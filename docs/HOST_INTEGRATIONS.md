@@ -92,6 +92,10 @@ On 8 December 2026 (KST), main at [`e840c1c`](https://github.com/hynk-studio/aug
 - **Model connection.** The settings retain the Augnes default and offer a personal API or Otari. Palmer compared the same local model directly and through self-hosted Otari. [PR #1840](https://github.com/hynk-studio/augnes/pull/1840) · [tested revision and setup](https://github.com/hynk-studio/augnes/blob/0ee776f814e7fc757ab0364926c2c872c4c3e39b/apps/web_planning/README.md#connect-a-personal-model)
 - **Host review.** A saved Web work supplies a revision-bound request. The owner inspects, adds and saves the returned file in Workbench. An authorized CLI, MCP client or pi extension can return and read back the attachment directly. Previous trials covered a real Codex session, pi 1.5.2 and 1.8.0 with a controlled provider, and MCP clients. A signed-in ChatGPT Chat returned both judgments and all eight cited rows by file. After saving, the owner signed in again and read the same review bytes from the original work. The private ChatGPT MCP tunnel remains unverified. [PR #1841](https://github.com/hynk-studio/augnes/pull/1841) · [ChatGPT file trial](https://github.com/hynk-studio/augnes/blob/0bce2b9470677d156c8da27f89d743dc4f041be8/apps/web_planning/README.md#chatgpt-file-trial)
 
+## Cross-host results
+
+See [the 17 December 2026 host comparison](HOST_INTEROPERABILITY.md) for tested client versions, setup guides, Palmer handoffs, recovery steps and execution records.
+
 ## Maintain the owning integration
 
 When another host supports the same operation, reuse its result format, ordinary save path and readback. Skills guide the choice of operation, MCP and CLI adapters carry its inputs and results under the existing grant, and hooks handle registered host events. Ship a separate integration only when those responsibilities, the required authority or the transport differ.

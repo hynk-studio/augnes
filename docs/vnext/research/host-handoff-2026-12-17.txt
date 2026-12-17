@@ -1,0 +1,182 @@
+Augnes host handoffs, 17 December 2026 (KST)
+hynk-studio/augnes | macOS 27.2.1 arm64 | Node 24.22.1 | npm 11.16.0
+Disposable projects, synthetic identities, no external users or production operations.
+Selected lines of observable execution output. Work IDs, keys and fingerprints refer to closed local fixtures.
+Each capture hash identifies the complete source capture before excerpting. Times in the captures are UTC.
+The sections describe different runs. See docs/HOST_INTEROPERABILITY.md for versions, commands and scope.
+
+1. Installed stdio clients with deterministic tool selection
+Source a1e5037976b6adb941f054f70b429c45b1121467
+Capture SHA-256 800203baadda3984d8ad317498483be7250b296a3b70d26399497c7fd97dad5d
+
+node --import tsx scripts/assistant-hosts/stdio/handoff.mjs pi=$PI opencode=$OPENCODE claude-code=$CLAUDE
+{"host":"pi","executable_sha256":"e79626f2dd6f94aa45d30f3fa63cd84319a6eefcd150b353cfaf274366926774","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+{"host":"opencode","executable_sha256":"caf965f08f58574a79a9b5b579856d1cf443e8ed55d310e3529ddd5ae8cf5698","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+{"host":"claude-code","executable_sha256":"0f19a841eeb28706d4264421655fdf2a456d256ec2f3a154ee7f0bce0171634c","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+{"host":"pi","phase":"submit","calls":["list_file_requests","read_exchange_text","return_text_edit(check)","return_text_edit","lookup_file_return","read_exchange_text"],"work":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":3,"fingerprint":"sha256:2225ed536ffa90a9b8f8a8e0c9341710961fd930ec44679ad612509b290264c0"},"basis":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":2,"fingerprint":"sha256:a18e5e573f6d5a9981029c562c7cfa7e7473b448d1252d241e3c527013c9fefb"},"key":"c1376f98-b368-4400-8bee-35e54afddc5e","digest":"sha256:e4f9e5d12143a15f0107b2272817f44bc0aefebdc19d38f58622b59b2577265e","prior":null,"review":"Pooled finding: Retain the negative association. all-birds (342): -191.64 g/mm. Within-group direction remains open.","next":"Use the previous finding to assess whether the pooled direction applies within each of the six groups. Cite all six rows. Keep the survey limitation."}
+{"host":"pi","phase":"fresh","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_exchange_text"],"reopened":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":3,"fingerprint":"sha256:2225ed536ffa90a9b8f8a8e0c9341710961fd930ec44679ad612509b290264c0"},"original":{"fingerprint":"sha256:a18e5e573f6d5a9981029c562c7cfa7e7473b448d1252d241e3c527013c9fefb","revision":2,"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b"},"digest":"sha256:e4f9e5d12143a15f0107b2272817f44bc0aefebdc19d38f58622b59b2577265e","next":"Use the previous finding to assess whether the pooled direction applies within each of the six groups. Cite all six rows. Keep the survey limitation."}
+{"host":"opencode","phase":"submit","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_exchange_text","return_text_edit(check)","return_text_edit","lookup_file_return","read_exchange_text"],"work":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":5,"fingerprint":"sha256:4bc2b58fcd893b38131dce77c10987162453aff0dc95b64fd642ff1273f72552"},"basis":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":4,"fingerprint":"sha256:2837876bc2c392cd05c1c9d13845bfc2653d07bc71f3c5c165dde28f7e547722"},"key":"c03a6956-8412-46c6-8c88-4fc07a2d3737","digest":"sha256:937232e051a0ecc34be6cb5cd187cf855c1677c0fcdd2446a02ef5bdbd0aa970","prior":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":3,"fingerprint":"sha256:2225ed536ffa90a9b8f8a8e0c9341710961fd930ec44679ad612509b290264c0"},"review":"Group finding: Revise the negative within-group claim. All six slopes are positive. adelie-female (73): 113.39 g/mm, adelie-male (73): 54.31 g/mm, chinstrap-female (34): 142.95 g/mm, chinstrap-male (34): 164.31 g/mm, gentoo-female (58): 193.82 g/mm, gentoo-male (61): 107.11 g/mm.","next":"Check the group counts against the two pooled fits. Explain whether the nine excluded rows alone account for the sign change. State what remains unknown."}
+{"host":"opencode","phase":"fresh","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_exchange_text"],"reopened":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":5,"fingerprint":"sha256:4bc2b58fcd893b38131dce77c10987162453aff0dc95b64fd642ff1273f72552"},"original":{"fingerprint":"sha256:2837876bc2c392cd05c1c9d13845bfc2653d07bc71f3c5c165dde28f7e547722","revision":4,"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b"},"digest":"sha256:937232e051a0ecc34be6cb5cd187cf855c1677c0fcdd2446a02ef5bdbd0aa970","next":"Check the group counts against the two pooled fits. Explain whether the nine excluded rows alone account for the sign change. State what remains unknown."}
+{"host":"claude-code","phase":"submit","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_exchange_text","return_text_edit(check)","return_text_edit","lookup_file_return","read_exchange_text"],"work":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":7,"fingerprint":"sha256:a5a44d8e23a6e00f1e3d8b57e79c8c38523b489d9000e222a8d67ce7d0fbe81b"},"basis":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":6,"fingerprint":"sha256:5788a52b4dca82ee9b7dad9de42c5e98d87559e3cb5b6d2a4b86ec0db2757a54"},"key":"527a773e-e152-4c97-813e-3ee436e7e301","digest":"sha256:1d48e6072cbaae44aa33385d8907eb3ab4724bf249aca032099ca8ed84fb1fbe","prior":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":5,"fingerprint":"sha256:4bc2b58fcd893b38131dce77c10987162453aff0dc95b64fd642ff1273f72552"},"review":"Coverage: Excluding 9 observations cannot alone explain the sign reversal. recorded-sex (333): -193.01 g/mm versus all-birds (342): -191.64 g/mm. Causation and generalization remain open.","next":"Does the same pattern hold in a different region or survey year?"}
+{"host":"claude-code","phase":"fresh","calls":["list_file_requests","lookup_file_return","read_exchange_text","read_exchange_text"],"reopened":{"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b","revision":7,"fingerprint":"sha256:a5a44d8e23a6e00f1e3d8b57e79c8c38523b489d9000e222a8d67ce7d0fbe81b"},"original":{"fingerprint":"sha256:5788a52b4dca82ee9b7dad9de42c5e98d87559e3cb5b6d2a4b86ec0db2757a54","revision":6,"work_id":"1a14d810-fc45-4c9a-942d-133a48a76a4b"},"digest":"sha256:1d48e6072cbaae44aa33385d8907eb3ab4724bf249aca032099ca8ed84fb1fbe","next":"Does the same pattern hold in a different region or survey year?"}
+PASS pi -> opencode -> claude-code 3 returns, fresh reconnections, owner comparison, no decisions and cleanup
+node --import tsx scripts/assistant-hosts/stdio/handoff.mjs copilot=$COPILOT codex=$CODEX cline=$CLINE
+{"host":"copilot","executable_sha256":"eeabc391c9eaf1fdbd1da30ee6a79a87aad9b61c9e62e7ea8fc66fc5bd4fd30b","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+{"host":"codex","executable_sha256":"cc8389183181e651fcab5c92413918be51dfaf8fda5b03fb610dd52546fff377","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+{"host":"cline","executable_sha256":"3f32a61ac3787ab4a9f5b3b0c303a1290098baaaa186f01b22d3b257b23df139","provider":"deterministic loopback","node":"v24.22.1","platform":"darwin","arch":"arm64"}
+PASS copilot -> codex -> cline 3 returns, fresh reconnections, owner comparison, no decisions and cleanup
+node --import tsx scripts/assistant-hosts/stdio/handoff.mjs opencode=$OPENCODE pi=$PI copilot=$COPILOT
+PASS opencode -> pi -> copilot 3 returns, fresh reconnections, owner comparison, no decisions and cleanup
+
+2. Local inference. Tool calls issued by Gemma through three separate clients
+Source a1463c4b438899079587bd36cf2fc85e66cf14ef
+Capture SHA-256 35f1fd2c2d975d1274f0125083c475641bc869a1df41a2548c1401da09b5d61f
+
+llama-server 49984 685941b8df982e4e205fd20492f9aaa9418f2d1224ba3d311a686abd0edb0439
+gemma-4-12b-it-qat-q4_0.gguf 6975879296 93567e57a8fe10b23569b9d9ec38cd005deedf71e29477c421a4b83f418a538b
+{"time": "2026-12-17T00:36:43Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["pi", "opencode", "claude-code"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok"}
+{"host":"pi","stage":0,"recover":false}
+{"observed":[{"name":"mcp__augnes__list_file_requests","fields":["offset"]}]}
+{"observed":[{"name":"mcp__augnes__list_file_requests","error":false,"result":{"work":"f55a677a-49d6-4b15-b51a-bbf803606116","hasBody":false}}]}
+{"observed":[{"name":"mcp__augnes__read_exchange_text","version":2,"fields":["filename","version"],"file":"analysis.md"}]}
+{"observed":[{"name":"mcp__augnes__read_exchange_text","error":false,"result":{"version":2,"work":"f55a677a-49d6-4b15-b51a-bbf803606116","digest":"sha256:cd18a1ca410bcfb8d416a2b8ab4b9ea64fe3b7ddcf2dce1cfd58ee1a87bca8b4","hasBody":true}}]}
+{"observed":[{"name":"mcp__augnes__return_text_edit","version":2,"fields":["check_only","filename","find","next_action","replacement","review","save_base","source_digest","version"],"file":"analysis.md","digestLen":71,"baseLen":71}]}
+{"observed":[{"name":"mcp__augnes__return_text_edit","error":false,"result":{"work":"f55a677a-49d6-4b15-b51a-bbf803606116","outcome":"saved","op":"submit","hasBody":false}}]}
+{"host":"pi","label":"session","exit":0,"elapsed_ms":78056,"clean":true,"remaining":0,"failure":null}
+{"callCount":3,"errors":0}
+{"work":"f55a677a-49d6-4b15-b51a-bbf803606116","revs":[2,3],"decisions":0}
+{"ref":{"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116","revision":3,"fingerprint":"sha256:b6229dd0fedf4a27e98dc268b3ff183f3fea7ece7daa8c7177d4824e48b96791"},"basis":{"fingerprint":"sha256:a83b8922246bfff9b41f01d1f92a27a6c27d98bef4551aa92cf060d45ad70069","revision":2,"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116"},"bytes":1111,"unaltered":true,"edit":"Pooled finding: Negative slope of -191.64 g/mm (Row 1).","file_digest":"sha256:8735dc2bb594e255b506fa21d65f4cbc6ab0bb4a47ad2333ee44c3bfbb64a31d","review":"The pooled slope for all birds is -191.64 g/mm, indicating a negative association between bill depth and body mass.","next":"Does the same pattern hold in a different region or survey year?"}
+{"host":"opencode","stage":1,"recover":false}
+{"observed":[{"name":"augnes_list_file_requests","status":"completed","fields":["offset"]}]}
+{"observed":[{"name":"augnes_read_exchange_text","status":"completed","version":3,"fields":["filename","version"]}]}
+{"observed":[{"name":"augnes_read_exchange_text","status":"completed","version":4,"fields":["filename","version"]}]}
+{"observed":[{"name":"augnes_return_text_edit","status":"completed","version":4,"fields":["check_only","filename","find","next_action","replacement","review","save_base","source_digest","version"],"digestLen":71,"baseLen":71}]}
+{"host":"opencode","label":"session","exit":0,"elapsed_ms":133836,"clean":true,"remaining":0,"failure":null}
+{"callCount":4,"errors":0}
+{"work":"f55a677a-49d6-4b15-b51a-bbf803606116","revs":[2,3,4,5],"decisions":0}
+{"ref":{"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116","revision":5,"fingerprint":"sha256:bb5c98aae4c1ec9b43a07a6c38afa6c7c2344a1aa6b8032160527af493db59eb"},"basis":{"fingerprint":"sha256:60ba482270a166be3977413c44b0fc049731ee6965e4a6308ed862335f01c029","revision":4,"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116"},"bytes":1306,"unaltered":true,"edit":"Group finding: Positive slopes for all subgroups (adelie-female: 113.39 g/mm, adelie-male: 54.31 g/mm, chinstrap-female: 142.95 g/mm, chinstrap-male: 164.31 g/mm, gentoo-female: 193.82 g/mm, gentoo-male: 107.11 g/mm).","file_digest":"sha256:38e01043433c2ac6d2e8c087b64fe15deb56ea684e4edb49388cbc241c241761","review":"The pooled finding is negative (-191.64 g/mm), but all six subgroup slopes are positive. The second draft claim that the negative association held within each group is incorrect.","next":"Does the same pattern hold in a different region or survey year?"}
+{"host":"claude-code","stage":2,"recover":false}
+{"observed":[{"tools":[["mcp__augnes__list_file_requests",null,["offset"]]]}]}
+{"observed":[{"toolResult":true,"error":false,"work":"f55a677a-49d6-4b15-b51a-bbf803606116","hasBody":false}]}
+{"observed":[{"tools":[["mcp__augnes__read_exchange_text",5,["filename","version"]]]}]}
+{"observed":[{"toolResult":true,"error":false,"work":"f55a677a-49d6-4b15-b51a-bbf803606116","read":5,"digest":"sha256:38e01043433c2ac6d2e8c087b64fe15deb56ea684e4edb49388cbc241c241761","hasBody":true}]}
+{"observed":[{"tools":[["mcp__augnes__read_exchange_text",6,["filename","version"]]]}]}
+{"observed":[{"toolResult":true,"error":false,"work":"f55a677a-49d6-4b15-b51a-bbf803606116","read":6,"digest":"sha256:38e01043433c2ac6d2e8c087b64fe15deb56ea684e4edb49388cbc241c241761","hasBody":true}]}
+{"observed":[{"tools":[["mcp__augnes__return_text_edit",6,["check_only","filename","find","next_action","replacement","review","save_base","source_digest","version"]]]}]}
+{"observed":[{"toolResult":true,"error":false,"work":"f55a677a-49d6-4b15-b51a-bbf803606116","op":"submit","outcome":"saved","hasBody":false}]}
+{"observed":[{"tools":[]}]}
+{"host":"claude-code","label":"session","exit":0,"elapsed_ms":138384,"clean":true,"remaining":0,"failure":null}
+{"callCount":4,"errors":0}
+{"work":"f55a677a-49d6-4b15-b51a-bbf803606116","revs":[2,3,4,5,6,7],"decisions":0}
+{"ref":{"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116","revision":7,"fingerprint":"sha256:75839f8e2ed7b32b8a8fcb016406e928dcb3c52fb18b2db5a13468eab3790929"},"basis":{"fingerprint":"sha256:701ed31b5e42a3b2c307c855aa20d67a406f49f808ad635a8e27bc51f547e82c","revision":6,"work_id":"f55a677a-49d6-4b15-b51a-bbf803606116"},"bytes":1519,"unaltered":true,"edit":"Coverage: The pooled slope (-191.64 g/mm) is opposite to all subgroup slopes (all > 50 g/mm). Missing sex data (9 birds) cannot account for this, as the recorded-sex slope (-193.01 g/mm) is nearly identical to the all-birds slope.","file_digest":"sha256:f41232e42c382ab2e8e8b9791c6f39cab6e9a64a4e8310ef6d3cb54dbc7a87a1","review":"The pooled slope is negative, while all six subgroups show positive slopes. The difference between 'all-birds' (342) and 'recorded-sex' (333) is only 9 birds; since the 'recorded-sex' slope (-193.01 g/mm) is very close to the 'all-birds' slope (-191.64 g/mm), the missing sex data is not the cause of the discrepancy. The discrepancy suggests a significant interaction or Simpson's paradox effect.","next":"Why does the pooled slope differ so significantly from the subgroup slopes?"}
+Worker and task profiles closed
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+
+Separate trial, outcome or counterexample, capture SHA-256 6c87e542c47737bed03f48b3b89f202a0c92e9265df0a515d7d14d6c4aa8c8bd
+{"time": "2026-12-17T00:14:16Z", "variant": "qwen", "model": "qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", "host": ["pi"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"failed":"pi session Error: canonical child timed out: suite=unknown label=pi-session timeout_ms=undefined"}
+{"work":"23ffcdbb-ee3b-4679-8e3f-11786d0aff4f","revs":[2],"decisions":0}
+{"outcome":"no save"}
+
+Separate trial, outcome or counterexample, capture SHA-256 8a29bdd44f12fa75a563751336f086ffa77e4998db6ea4629af86fff0c604c48
+{"time": "2026-12-17T00:35:06Z", "variant": "lfm", "model": "LFM3-1.7B-QAD-Q4_0.gguf", "host": ["pi", "opencode", "claude-code"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"ref":{"work_id":"c604b3b8-fbd0-4224-8b19-038bdb81acd2","revision":7,"fingerprint":"sha256:32ee2f5a8ffb13f149c7b175f1a559a1b2a652f1802b1c9766e5d359cda5b4b6"},"basis":{"fingerprint":"sha256:4d1b569039ceb572ee9ea1559f7a32c730eba18fd1780beba6e5258fd06b122c","revision":6,"work_id":"c604b3b8-fbd0-4224-8b19-038bdb81acd2"},"unaltered":true,"edit":"Coverage: DONE – pooled slope -191.64 g/mm (all-birds); groups show mixed signs; missing sex data may explain some variation but cannot fully account for difference.","file_digest":"sha256:02f08ef09cb0b6d40a2e3421a7264d0e23dc67f4fe30272298910521eefa5d78","review":"Recalculated within-group slopes needed before extending claim; pattern holds across species/sex but open region/survey year question remains.","next":"Confirm recalculated subgroup slopes and decide if pooled trend extends to new data edition/region."}
+
+Separate trial, outcome or counterexample, capture SHA-256 5d99caf49a659070b5ff2b8494a7323cabf8458d7a207a78b5f22a0a8c640eed
+{"time": "2026-12-17T00:21:18Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["pi", "opencode", "claude-code"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"work":"b1866013-d514-4207-8263-269e203152fd","revs":[2,3],"decisions":0}
+{"failed":"opencode session Error: canonical child timed out: suite=assistant-hosts label=opencode-session timeout_ms=155000"}
+{"work":"b1866013-d514-4207-8263-269e203152fd","revs":[2,3,4,5],"decisions":0}
+{"failed":"claude-code session Error: canonical child timed out: suite=assistant-hosts label=claude-code-session timeout_ms=155000"}
+{"work":"b1866013-d514-4207-8263-269e203152fd","revs":[2,3,4,5,6],"decisions":0}
+{"outcome":"no save"}
+
+3. OpenClaw agent exec and Hermes chat. Scripted local provider, same participant
+Source ae49c0f9808fbe23172e5f54770705a56f66f802
+Capture SHA-256 9d30ce1528e40ae40aa67773b5966485eb8708f39bbfc08a6bf19bb7487a1df7
+
+{"at":"2026-12-17T00:23:59.302Z","event":"committed","kind":"openclaw","saved":"saved","revision":3,"bytes":303,"digest":"sha256:a04652e1f2cfa81ba108cc8202b444856b32535bdf54d718cd5135fd025444d7"}
+{"at":"2026-12-17T00:23:59.818Z","event":"process","kind":"openclaw","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":14658,"failure":null}
+{"at":"2026-12-17T00:23:59.822Z","event":"model-verified","kind":"openclaw","correlated":7,"revision":3,"priorVerified":false}
+{"at":"2026-12-17T00:24:00.392Z","event":"owner","kind":"openclaw","revision":3,"digest":"sha256:a04652e1f2cfa81ba108cc8202b444856b32535bdf54d718cd5135fd025444d7","bytes":303,"matched":true,"noDecision":true,"recipientMatched":true}
+{"at":"2026-12-17T00:24:14.675Z","event":"process","kind":"hermes","label":"login-account","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":11632,"failure":null,"pkce":1,"consent":1}
+{"at":"2026-12-17T00:24:25.909Z","event":"process","kind":"hermes","label":"login-participant","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":11234,"failure":null,"pkce":1,"consent":1}
+{"at":"2026-12-17T00:25:22.239Z","event":"committed","kind":"hermes","saved":"saved","revision":5,"bytes":476,"digest":"sha256:e3dff816c9d41d15751232633e29136265e809a5cda28761bed3845dab29be92"}
+{"at":"2026-12-17T00:25:23.537Z","event":"process","kind":"hermes","label":"agent-review","exit":0,"timeout":false,"clean":true,"remaining":0,"elapsed_ms":24608,"failure":null}
+{"at":"2026-12-17T00:25:24.238Z","event":"gateway-shutdown","kind":"hermes","exit":0,"signal":null,"clean":true,"remaining":0,"timeout":false}
+{"at":"2026-12-17T00:25:24.318Z","event":"model-verified","kind":"hermes","correlated":10,"revision":5,"priorVerified":true}
+{"at":"2026-12-17T00:25:25.727Z","event":"owner","kind":"hermes","revision":5,"digest":"sha256:e3dff816c9d41d15751232633e29136265e809a5cda28761bed3845dab29be92","bytes":476,"matched":true,"noDecision":true,"recipientMatched":true}
+{"at":"2026-12-17T00:25:27.157Z","event":"pass","kinds":["openclaw","hermes"],"calls":17,"revisions":[3,5],"distinctGrants":2,"provider":"scripted local","user":"synthetic"}
+{"at":"2026-12-17T00:25:27.181Z","event":"cleanup","fixture":"closed","profiles":"removed"}
+
+4. Host tool handlers. Separate participant and grant checks, then lost acknowledgement
+Source ae49c0f9808fbe23172e5f54770705a56f66f802
+Capture SHA-256 5a7b1f661e71ba6cd0446953c8c5ae36498dc6e89617bae159568f37f615c562
+
+node --import tsx scripts/assistant-hosts/follow-up.mjs "$OPENCLAW" "$HERMES" "$PYTHON"
+Saved review at r3 sha256:a04652e1f2cfa81ba108cc8202b444856b32535bdf54d718cd5135fd025444d7 from r2 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+Saved review at r5 sha256:e3dff816c9d41d15751232633e29136265e809a5cda28761bed3845dab29be92 from r4 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+openclaw augnes_lookup_participant_file_return 403 bearer
+Excluding the 9 birds alone does not reverse the pooled sign. all-birds (n=342): -191.64 g/mm
+recorded-sex (n=333): -193.01 g/mm
+The same 333 birds have a negative pooled slope and positive slopes in every group. Causality remains unresolved. Does the same pattern hold in a different region or survey year?
+Saved review at r7 sha256:751017abfcb74b472c0dfd9c0bb0c0ae4ad4c3b66066024ccf459996b8951991 from r6 15241 source bytes sha256:f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93
+hermes augnes_read_participant_request 403 oauth-0
+PASS OpenClaw → Hermes (same participant) → OpenClaw (different participant), [ 3, 5, 7 ] owner readback, no adoption
+node --import tsx scripts/assistant-hosts/handoff.mjs openclaw "$OPENCLAW" "$HERMES" "$PYTHON"
+openclaw augnes_submit_participant_review 200 stored, 503 delivered bearer
+openclaw augnes_read_participant_request 403 bearer
+hermes augnes_lookup_participant_file_return 403 oauth-0
+PASS openclaw submission, cross-host recovery, owner readback and grant revocation
+node --import tsx scripts/assistant-hosts/handoff.mjs hermes "$OPENCLAW" "$HERMES" "$PYTHON"
+hermes augnes_read_participant_request 403 oauth-0
+openclaw augnes_lookup_participant_file_return 403 bearer
+PASS hermes submission, cross-host recovery, owner readback and grant revocation
+
+5. Tool discovery without account login. Config, loader, adapter and lockfile matched
+Source files in b5c71a886a6559a24abe32110cfc5ddae35dad45
+Capture SHA-256 57aaa40bb130d227c7fe50baab44fa04f119512dc291e04f3a9fa74429f9486e
+
+Cursor agent mcp list-tools augnes
+Tools for augnes (4):
+- list_file_requests (offset)
+- lookup_file_return (request_key)
+- read_exchange_text (version, filename, offset, find)
+- return_text_edit (version, filename, source_digest, save_base, find, replacement, review, next_action, check_only)
+Google Antigravity CLI, ACP session/new result and names of generated schemas
+{"jsonrpc":"2.0","error":{"code":-32000,"message":"Authentication required"},"id":2}
+list_file_requests.json 336156bc94fb54f50e1a52802779b3df7d01128344800253738e77a887451969
+lookup_file_return.json 4b4dd5f4833d5c88c8c5aa1445543bd2245eedd9600588675730d1cd3b77ca8f
+read_exchange_text.json 0cd564206023e0086938365f4ab5b055b094193eac3e30ae75464ba858fbbd49
+return_text_edit.json 552c0f7f84dafce4951303f45f26aaacf11f5c49ad76733061df03b7bc409205
+
+6. Local file review, scripted owner confirmation and fresh Pi recovery
+Source local combination tree 18e42981872ac6459748409cb0b4138dc6923bad
+Capture SHA-256 3c7a2c21fdc75611404484b1e312c17a85b7aca155ef6b817bdf55da9aa89096
+
+{"time": "2026-12-17T00:49:38Z", "variant": "gemma", "model": "gemma-4-12b-it-qat-q4_0.gguf", "host": ["file", "pi"], "ctx": 16384, "build": "llama-b12359", "seed": 123, "offline": true, "parallel": 1}
+{"health": "ok"}
+{"actor":"local owner CLI","project":"Palmer evidence","title":"Check what the Palmer penguin measurements support about bill depth and body mass.","work":"baf2fced-fd5f-45f9-aa50-f15ef0a2592f","found":2,"selected":2,"operation":["tasks","search","inspect-match","select-match","list"]}
+{"actor":"file export","rev":2,"source":"sha256:cd18a1ca410bcfb8d416a2b8ab4b9ea64fe3b7ddcf2dce1cfd58ee1a87bca8b4","bytes":1079,"export_bytes":2144,"only_selected":true}
+{"actor":"local file reviewer","fields":["binding","find","replacement","review","next_action"],"exact_binding":true,"selected_find":true,"mentions_pooled":true}
+{"actor":"scripted local preview","result":"Pooled finding: The pooled slope for body mass against bill depth is -191.64 g/mm (row 1).","review":"The evidence in the table shows that the 'all-birds' pooled estimate for the slope of body mass against bill depth is -191.64 g/mm. This indicates a negative correlation where deeper bills are associated with lower body mass.","next":"Keep the group question open.","unchanged_history":true}
+{"actor":"file CLI","saved":"saved","request":{"work_id":"baf2fced-fd5f-45f9-aa50-f15ef0a2592f","revision":2,"fingerprint":"sha256:512ffe515403705718c310f4b67856dad70f56a2bc9a73e7f543be2b1bb03ba8"},"returned":{"work_id":"baf2fced-fd5f-45f9-aa50-f15ef0a2592f","revision":3,"fingerprint":"sha256:649cebe0c2f8133f16e0488f7f2f468d62fc160866e937114ff5caf6919faad5"},"bytes":1146,"digest":"sha256:eef056c8822e7c5c3fb4abf1bbc276442ef9cefd332f54f52342fb7d12c0ab93","compared":true}
+{"host":"pi","tool":"mcp__augnes__list_file_requests","fields":["offset"]}
+{"host":"pi","error":false,"recovered":false,"paired":false}
+{"host":"pi","tool":"mcp__augnes__lookup_file_return","fields":["request_key"]}
+{"host":"pi","outcome":"saved","error":false,"recovered":true,"paired":false}
+{"host":"pi","tool":"mcp__augnes__read_exchange_text","fields":["filename","version","with_original"],"version":3}
+{"host":"pi","outcome":"reopened","error":false,"recovered":true,"paired":true}
+{"host":"pi","label":"session","exit":0,"elapsed_ms":65029,"clean":true,"remaining":0,"failure":null}
+{"actor":"owner","saved_once":true,"decisions":0,"history_unchanged":true,"paired":true,"recovered":true}
+{"fixture_closed":true}
+{"server_exit": 0, "port_closed": true, "client_finished": true}
+
+7. Private Palmer MCP launch with missing nested SDK
+Source 96ae23147b985d13043e54dad0232ce2f1e00abb
+Capture SHA-256 d8c838efbcaf468ed79807bdc8270d93196fb9f48eba6200221564aecbf294ab
+
+{"option": ["--check"], "code": 1, "output_bytes": 0, "stderr": "missing_review_sdk: From the checkout root run npm ci --prefix apps/augnes_apps/scripts/host-review-mcp --omit=dev"}
+{"option": [], "code": 1, "output_bytes": 0, "stderr": "missing_review_sdk: From the checkout root run npm ci --prefix apps/augnes_apps/scripts/host-review-mcp --omit=dev"}
+{"option": ["--check", "extra"], "code": 2, "output_bytes": 0, "stderr": "Usage: node host-review-stdio.mjs SETUP codex|pi|chatgpt|other [--check]"}
