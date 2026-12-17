@@ -1,4 +1,5 @@
 import { emailApplicantMode, workspaceConfigured, type Environment } from './access';
+import { configuredPolicy } from './beta-enrollment';
 import { hash, UUID } from './contract';
 import type { Database } from './store';
 
@@ -96,7 +97,7 @@ export async function agentOfferSchemaReady(db: Database, policy?: AgentPolicy |
 // A missing growth meter must not hide an otherwise readable history.
 export async function researchAvailability(db: Database, env: Environment) {
   if (env.BETA_AGENT_RESEARCH !== 'public-review-v1') return null;
-  return db.prepare(`SELECT
+  const schema = await db.prepare(`SELECT
     (EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='web_planning_agent_research_meter')
       AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_inventory'
         AND instr(sql,'web_planning_agent_research')>0)
@@ -109,4 +110,9 @@ export async function researchAvailability(db: Database, env: Environment) {
         'operation_digest','participant_id','applicant_hash','material_fingerprint','result_digest','payload','payload_bytes','recorded_at'))=15
       AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='view' AND name='web_planning_beta_projects')`)
     .first<{metered:number}>();
+  if (!schema?.metered) return schema;
+  // A deployment can retain the views while missing a shared quota
+  // trigger or policy. Keep history readable until the meter recovers.
+  const ready = await db.prepare(`SELECT 1 WHERE ${configuredPolicy}`).first().catch(()=>null);
+  return ready ? schema : {metered:0};
 }

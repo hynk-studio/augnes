@@ -58,12 +58,12 @@ function researchOwner(section, path, button, field) {
   const decisions = { adopt: 'Adopt', partial: 'Adopt in part', hold: 'Hold', reject: 'Reject' };
   const changes = { source_changed: 'Source changed', judgment_changed: 'Judgment changed' };
 
-  function history(event, latest) {
+  function history(event, latest, reassessed) {
     const { kind, basis, review, target } = event;
     const titles = {
       allow: 'You allowed one result', revoke: 'You withdrew permission',
       result: 'Agent submitted a result · ' + event.category,
-      review: 'Your decision · ' + decisions[event.disposition],
+      review: (reassessed ? 'Your reassessment of the earlier result · ' : 'Your decision · ') + decisions[event.disposition],
       record_use: 'You recorded use', recheck: 'You requested a recheck · ' + changes[event.change]
     };
     const item = disclosure(panel, titles[kind] + ' · ' + new Date(event.at).toLocaleString());
@@ -107,7 +107,9 @@ function researchOwner(section, path, button, field) {
     paragraph(panel, 'Interest and permission are separate. Nothing here grants file access or publishes a result. Check the reported sources and evidence independently.');
     if (recent[0]?.kind === 'allow') paragraph(panel, 'One public-source result was requested. No reply recorded yet.');
     if (!recent.length) paragraph(panel, 'No permission or result recorded yet.');
-    for (const event of recent) history(event, event === recent[0] || event === result);
+    for (const event of recent) history(event, event === recent[0] || event === result,
+      event.kind === 'review' && events.some(prior => prior.kind === 'review' &&
+        prior.result_digest === event.result_digest && prior.version < event.version));
     if (archived || !Array.isArray(actions) || !actions.length) {
       paragraph(panel, archived ? 'Archived · Read only' : 'No actions available right now.');
       return;
@@ -119,7 +121,11 @@ function researchOwner(section, path, button, field) {
     if (actions.includes('allow')) action('allow', 'Allow one text result', 'Task for the agent');
     if (actions.includes('revoke')) action('revoke', 'Withdraw permission', 'Why are you withdrawing permission?');
     if (!result?.result_digest) return;
-    if (actions.includes('review')) action('review', 'Share a decision');
+    if (actions.includes('review')) {
+      if (events.some(e => e.kind === 'review' && e.result_digest === result.result_digest))
+        paragraph(panel, 'A new decision reassesses the earlier submission and closes this recheck. Allow another result first if you need fresh evidence.');
+      action('review', 'Share a decision');
+    }
     if (actions.includes('record_use')) {
       if (targets?.length) action('record_use', 'Record use', 'How did you use this result?');
       else paragraph(panel, 'No saved project revision is available to record use.');

@@ -172,7 +172,9 @@ carries the new participant's own credit.
 
 A new map edition can change a current-area claim while leaving a dated
 historical claim intact. Record this explicitly with `recheck`. A later
-result or reassessment resolves that signal. Loss of the published request's
+result or reassessment resolves that signal. A later decision on the same
+`result_digest` reassesses the earlier submission. Only another `result`
+event records new work by the agent. Loss of the published request's
 current basis also flags a retained result. The caller can inspect the
 history even when no further work can be permitted. A withdrawal alone
 does not assert a change to the evidence. Augnes does not continuously

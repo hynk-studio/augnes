@@ -320,23 +320,45 @@ try {
   assert.equal((await visit('/explore.json?open=1&q=News%20Watch')).directory.projects.length,0);
   assert.deepEqual((await a(path)).events,latest.events);
   assert(!(await editor()).actions.includes('allow'));
-  const {sql}=await query("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='web_planning_agent_research_meter'");
-  await server.db.prepare('DROP TRIGGER web_planning_agent_research_meter').run();
-  try {
-    assert.deepEqual(await profiles('selected'),[]);
-    assert.equal((await visit('/assistant-connections.json?authority=independent_selected_registration&need=read_result')).profiles.length,1);
-    assert.deepEqual((await a(path)).events,latest.events);
-    assert.deepEqual((await editor()).actions,[]);
-    await editor(change(7,reviewed.result_digest,'judgment_changed',later,'Check the held claim.'),409);
-  } finally {await server.db.prepare(sql).run();}
-  assert((await editor()).actions.includes('recheck'));
+  for(const trigger of ['web_planning_agent_research_meter','web_planning_beta_grant_quota']) {
+    const {sql}=await query("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?",trigger);
+    await server.db.prepare('DROP TRIGGER '+trigger).run();
+    try {
+      assert.deepEqual(await profiles('selected'),[]);
+      assert.equal((await page('Palmer')).intake.agent.research,undefined);
+      assert.equal((await visit('/assistant-connections.json?authority=independent_selected_registration&need=read_result')).profiles.length,1);
+      assert.deepEqual((await a(path)).events,latest.events);
+      assert.deepEqual((await editor()).actions,[]);
+      await editor(change(7,reviewed.result_digest,'judgment_changed',later,'Check the held claim.'),409);
+    } finally {await server.db.prepare(sql).run();}
+    assert((await editor()).actions.includes('recheck'));
+    assert.equal((await profiles('selected')).length,1);
+  }
+  // An owner can reconsider the same result. A new decision alone must
+  // never appear as new work or a new edition supplied by the contributor.
+  await editor(change(7,reviewed.result_digest,'judgment_changed',later,'Review the population caveat again.'));
+  await editor(feedback(8,reviewed.result_digest,'partial','Keep the area correction only.'));
+  const reassessed=await a(path);
+  assert.equal(reassessed.recheck_required,false);
+  assert.equal(reassessed.events.at(-1).result_digest,reviewed.result_digest);
+  assert.deepEqual(reassessed.events.filter(e=>e.kind==='result'),latest.events.filter(e=>e.kind==='result'));
+  await watch.api(watch.work+'/public-requests/revoke',{publication_id:watch.id});
+  const ended=await a(path);
+  assert.equal(ended.source_current,false);
+  assert.equal(ended.recheck_required,true);
+  assert.deepEqual(ended.actions,[]);
+  assert.deepEqual(ended.events,reassessed.events);
+  const closed=(await a(collection)).items.find(i=>i.publication_id===watch.id);
+  assert.equal(closed.research.recheck_required,true);
+  assert.equal(closed.research.results,2);
+  console.log('Shared and research meters restored. Reassessment preserved the original evidence. Retiring the request flagged history for follow-up.');
   const total=await inventory();
   assert.equal(total.stored,total.inventory);
   const remaining=await counts();
   assert.deepEqual([remaining.authors,remaining.projects,remaining.grants],[1,2,0]);
   assert.equal(remaining.revisions,seats.revisions+1);
   const meter=await query("SELECT count(*) AS events,sum(kind='result') AS results,sum(payload_bytes) AS bytes FROM web_planning_agent_research");
-  assert.deepEqual(meter,{events:24,results:5,bytes:total.research});
+  assert.deepEqual(meter,{events:26,results:5,bytes:total.research});
   console.log('Retained canonical JSON in the portfolio',meter,'final limited-mode usage',await usage(),
     'one separately saved revision, no author, project or file grant added. No external issuer calls.');
   fixture.check();
