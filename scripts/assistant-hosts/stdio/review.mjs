@@ -226,6 +226,7 @@ async function session(ctx, { host, command }, recover, signal) {
 const specs = process.argv.slice(2);
 assert(specs.length > 0 && specs.length <= 3, 'Pass one to three HOST=/absolute/path/to/executable arguments.');
 const hosts = [];
+const family = (host) => (host === 'opencode-v2' ? 'opencode' : host);
 for (const spec of specs) {
   const at = spec.indexOf('='),
     host = spec.slice(0, at),
@@ -233,10 +234,10 @@ for (const spec of specs) {
   assert(
     at > 0 &&
       path.isAbsolute(filename) &&
-      ['pi', 'opencode', 'claude-code', 'copilot', 'codex', 'cline'].includes(host),
+      ['pi', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'codex', 'cline'].includes(host),
     'Select a supported client and absolute path.',
   );
-  assert(!hosts.some((h) => h.host === host), 'Choose distinct host types.');
+  assert(!hosts.some((h) => family(h.host) === family(host)), 'Choose distinct host types.');
   const command = await realpath(filename);
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(command)) hash.update(chunk);

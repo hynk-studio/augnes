@@ -65,6 +65,21 @@ node --import tsx "$RUN" "copilot=$COPILOT" "codex=$CODEX" "cline=$CLINE"
 node --import tsx "$RUN" "opencode=$OPENCODE" "pi=$PI" "copilot=$COPILOT"
 ```
 
+To test [OpenCode 2](https://opencode.ai/docs/) with the first example's Pi
+and Claude Code clients, install its native package in **a different
+directory**. The two releases use the same command name and can otherwise
+share a profile. The test selects the [V2 provider](https://opencode.ai/docs/providers/),
+`mcp.servers` and [ordered permissions](https://opencode.ai/docs/permissions/).
+It uses [standalone mode](https://opencode.ai/docs/cli/) to avoid a shared
+background service. Two releases of OpenCode count as one kind of host.
+
+```sh
+V2_PEER="$(mktemp -d)"
+npm install --prefix "$V2_PEER" --ignore-scripts --save-exact @opencode/cli@2.5.1
+OPENCODE_V2="$V2_PEER/node_modules/@opencode/cli-darwin-arm64/bin/opencode"
+node --import tsx "$RUN" "pi=$PI" "opencode-v2=$OPENCODE_V2" "claude-code=$CLAUDE"
+```
+
 Supply one to three distinct clients. A single client exercises the first
 request and recovery. Two exercise the first handoff. The check prints the
 SHA-256 of each executable, the tool sequence, work and version references,

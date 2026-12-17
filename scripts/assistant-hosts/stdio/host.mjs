@@ -151,6 +151,43 @@ export async function runHost({ root, host, command, connection, url, prompt, ti
       'exercise/' + model,
       prompt,
     );
+  } else if (host === 'opencode-v2') {
+    // V2 has its own provider and permission formats and starts a shared
+    // service by default. Give every test session a private server instead.
+    Object.assign(env, {
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DISABLE_DEFAULT_PLUGINS: '1',
+      OPENCODE_DISABLE_LSP_DOWNLOAD: '1',
+      EXERCISE_LOCAL_KEY: 'local-fixture',
+    });
+    await asJson(path.join(cwd, 'opencode.json'), {
+      ...cfg,
+      providers: {
+        exercise: {
+          name: 'Local test provider',
+          env: ['EXERCISE_LOCAL_KEY'],
+          package: '@opencode/ai/providers/openai-compatible',
+          settings: { baseURL },
+          models: { [model]: { name: model } },
+        },
+      },
+      permissions: [
+        { action: '*', resource: '*', effect: 'deny' },
+        { action: 'augnes_*', resource: '*', effect: 'allow' },
+      ],
+    });
+    runArgs.push(
+      'run',
+      '--standalone',
+      '--format',
+      'json',
+      '--model',
+      'exercise/' + model,
+      '--title',
+      'Augnes file review',
+      prompt,
+    );
   } else if (host === 'opencode') {
     const config = path.join(home, 'opencode.json');
     Object.assign(env, {
