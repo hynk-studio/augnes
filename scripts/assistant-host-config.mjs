@@ -6,10 +6,11 @@ import { pathToFileURL } from 'node:url';
 import { assertPreparationNode, inspectWebSetup } from './prepare-llama-connection.mjs';
 
 const hosts = ['pi', 'openclaw', 'hermes', 'opencode', 'opencode-v2', 'claude-code', 'copilot', 'antigravity', 'cursor', 'cline', 'codex'];
-const help = `Usage: node scripts/assistant-host-config.mjs HOST SETUP_FILE HTTPS_ORIGIN
+const help = `Usage: node scripts/assistant-host-config.mjs HOST SETUP_FILE HTTPS_ORIGIN [--read-only]
 HOST: ${hosts.join(', ')}
 Print one private Web file-review entry. Review it before adding it to the host.
 Use an existing task or participant setup and select its HTTPS origin independently.
+Use --read-only to omit editing and submission from this server.
 `;
 
 // A pure format conversion also lets local integration checks use the exact
@@ -46,12 +47,13 @@ AUGNES_WEB_ORIGIN = ${quote(env.AUGNES_WEB_ORIGIN)}
 
 export function prepareHostConfig(argv) {
   assertPreparationNode();
-  const [host, filename, origin] = argv;
-  if (argv.length !== 3 || !hosts.includes(host) || !filename || !origin) throw new Error(help);
+  const [host, filename, origin, mode] = argv;
+  if (!(argv.length === 3 || (argv.length === 4 && mode === '--read-only')) ||
+      !hosts.includes(host) || !filename || !origin) throw new Error(help);
   const { setupPath, digest } = inspectWebSetup(filename, origin);
   const adapter = realpathSync(path.join(import.meta.dirname, '../apps/augnes_apps/scripts/file-review-stdio.mjs'));
   return hostConfig(host, {
-    command: realpathSync(process.execPath), args: [adapter, setupPath, '--setup-sha256', digest],
+    command: realpathSync(process.execPath), args: [adapter, setupPath, '--setup-sha256', digest, ...argv.slice(3)],
     env: { AUGNES_WEB_ORIGIN: origin },
   });
 }

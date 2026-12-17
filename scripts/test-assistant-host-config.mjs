@@ -61,6 +61,15 @@ try {
   const cli = path.join(import.meta.dirname, 'assistant-host-config.mjs');
   for (const host of ['pi', 'openclaw', 'hermes'])
     assert.deepEqual(JSON.parse(await launch(command, [cli, host, setup, origin], {})), generate(host));
+  const restricted = [...args, '--read-only'];
+  for (const host of ['pi', 'openclaw', 'hermes', 'codex', 'opencode', 'opencode-v2', 'copilot',
+    'claude-code', 'cline', 'cursor', 'antigravity']) {
+    assert.deepEqual(prepareHostConfig([host, setup, origin, '--read-only']),
+      hostConfig(host, {...server, args: restricted}));
+  }
+  assert.deepEqual(JSON.parse(await launch(command, [cli, 'pi', setup, origin, '--read-only'], {}))
+    .mcpServers.augnes.args, restricted);
+  assert.throws(() => prepareHostConfig(['pi', setup, origin, '--read-only', '--read-only']), /Usage/);
   await launch(command, [cli, 'pi', setup, 'https://another.example.test'], {}, /does not match/);
   assert.throws(() => generate('missing'), /Usage/);
   assert.throws(() => prepareHostConfig(['pi', setup, origin, 'ignored']), /Usage/);
@@ -68,6 +77,11 @@ try {
     assert.throws(() => hostConfig('opencode', {...server, args: [unsafe]}), /placeholders/);
   await launch(command, args, env);
   await launch(command, [...args, '--images'], env);
+  await launch(command, restricted, env);
+  await launch(command, [...restricted, '--images'], env);
+  await launch(command, [...args, '--images', '--read-only'], env);
+  await launch(command, [...restricted, '--read-only'], env, /Supply/);
+  await launch(command, [...restricted, '--write'], env, /Supply/);
   await launch(command, args.slice(0, -1), env, /Supply/);
   await launch(command, [...args, '--unexpected'], env, /Supply/);
 
@@ -77,6 +91,7 @@ try {
     request: {work_id: selection.work_id, revision: 2, fingerprint: sha} };
   await writeFile(setup, JSON.stringify(participant));
   await launch(command, args, env, /Task setup changed/);
+  await launch(command, restricted, env, /Task setup changed/);
   const rebound = generate('pi').mcpServers.augnes;
   assert.notEqual(rebound.args.at(-1), sha);
   assert.deepEqual(generate('openclaw').mcp.servers.augnes.args, rebound.args);

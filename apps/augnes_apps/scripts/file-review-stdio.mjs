@@ -15,9 +15,13 @@ import originalPng from './exchange-image.cjs';
 const [setup, ...options] = process.argv.slice(2);
 const pinned = options[0] === '--setup-sha256';
 const expectedDigest = pinned ? options.splice(0, 2)[1] : undefined;
+const readOnly = options.includes('--read-only');
+if (readOnly) options.splice(options.indexOf('--read-only'), 1);
+const readTools = new Set(['list_file_requests', 'read_exchange_text', 'read_exchange_image',
+  'lookup_file_return', 'read_participant_feedback']);
 if (!setup || (pinned && !/^sha256:[a-f0-9]{64}$/.test(expectedDigest)) ||
     options.length > 1 || (options.length === 1 && options[0] !== '--images'))
-  throw new Error('Supply the Web setup file, optional --setup-sha256 sha256:… and optional --images.');
+  throw new Error('Supply the Web setup file, optional --setup-sha256 sha256:… and optional --images and --read-only.');
 const setupBytes = await readFile(setup);
 const setupDigest = digest(setupBytes);
 // The existing per-call check protects a running server. A prepared host also
@@ -62,6 +66,8 @@ function editArguments(args, original) {
 
 const text = value => ({ content: [{ type: 'text', text: JSON.stringify(value) }] });
 function tool(name, description, inputSchema, readOnlyHint, handle, outputSchema) {
+  // Exclude the handler itself. A cached tool name must also fail on direct calls.
+  if (readOnly && (!readOnlyHint || !readTools.has(name))) return;
   server.registerTool(name, { description, inputSchema, outputSchema,
     annotations: { readOnlyHint, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
   async args => {
