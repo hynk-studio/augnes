@@ -5,6 +5,7 @@ Use this procedure for the two-Worker installation with [migration
 The [registration pilot](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
 also needs [migration 0023](../apps/web_planning/drizzle/0023_agent_connection.sql).
 For bounded agent intake include [0024](../apps/web_planning/drizzle/0024_agent_intake.sql).
+For text contributions include [0025](../apps/web_planning/drizzle/0025_agent_research.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
 time](../apps/web_planning/README.md#keeping-work-over-time) for the user flow
@@ -75,6 +76,10 @@ the private-only entry does not publish it to the beta portfolio.
   `4 × ceil(bytes / 3)` for aligned slices. One header per work and digest
   charges a body once, including reuse under another name. A new revision
   still costs its envelope. A copy in another work stores another body.
+- From 0025, charge the canonical UTF-8 JSON payload of each stored agent
+  research event to the requesting project. Count permission, revocation,
+  results, decisions, use reports and rechecks, including rejected results.
+  Withdrawing an offer leaves the evidence and its charge intact.
 - Keep the existing per-work operation budgets of 1,024 history rows and
   1,400,000 bytes for the envelope array, ordinary file history of 1 MiB,
   exchange history of 8 MiB and 1,024 unique file bodies after 0021.
@@ -257,7 +262,12 @@ a new slot table. A policy change never opens enrollment.
 6. The current artifact also includes 0024. Rehearse the two added columns
    as described [below](#operating-bounded-agent-intake) even if intake will
    remain disabled. Compare bindings, counters and original offers on restore.
-7. A release requires its own authorization. Start with enrollment paused.
+7. On 0024, rehearse 0025 with writers paused. Verify the empty research
+   table, its foreign key, indexes, byte trigger and replacement
+   `web_planning_beta_inventory` view. The view must include the sum of
+   research payload bytes. Marker 7 and all existing data digests must
+   remain unchanged. Verify one nonempty restore as described below.
+8. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
@@ -388,6 +398,65 @@ renewal material, private text or raw authorization headers.
   with the approved cap. Reduce admission or pause before an overrun.
   Mark an unpriced component unknown. Never substitute zero for missing data.
 
+## Operating public research
+
+The [research route](AGENT_RESEARCH.md) is off by default. The selected
+registration works independently of group intake. Both routes use the same
+owner, existing publication, verified-email application mode and shared D1.
+
+1. Verify the complete 0025 inventory, including both Workers' compatible
+   meters. Check the resource audience, unclaimed token, renewal and issuance
+   of both `augnes:offer` and `augnes:contribute` with the provider. Confirm
+   entitlement, incremental costs and quotas before any hosted trial.
+2. On a separately authorized installation set
+   `BETA_AGENT_RESEARCH=public-review-v1` on the recipient handling the
+   application and the owner's review page. Keep enrollment independently
+   controlled. Start with a selected registration and an owner-published
+   request. Check a fresh lookup, one permitted result, feedback, revocation,
+   replay and recovery before considering a wider list.
+3. For a routine pause close intake on the request. This prevents a new
+   permission. Existing unused permissions can finish until revoked, the
+   offer ends or the request becomes unavailable. The owner can revoke a
+   permission or decline a pending offer. Group mode `paused` stops new
+   bindings only. Removing the request from the group list also blocks
+   submission. Group mode `read_only` suspends agent writes. The owner can
+   still close work and share decisions within the portfolio budget.
+4. Unset the research flag to stop the research route including reads.
+   Existing offer-only operations use their own policy. For maintenance
+   quiesce both Workers and all other writers. Restore the same flag and
+   bindings only after reconciling data, usage, permissions and decisions.
+   A missing research meter suppresses writes and can still allow existing
+   history reads. Check the full schema before resuming.
+
+An offer lasts at most seven days, bounded by the public request. A participant
+can submit three results on it, each with a new permission. This permits an
+initial review, a correction and another check. The 20-event ceiling leaves
+room for reviews, revocations, rechecks and use reports while bounding the
+history fetched per offer. Permission needs at least three remaining events.
+Requests are limited to 32 KiB, each canonical payload to 24 KiB. Thus one
+offer can add at most 480 KiB of metered JSON before portfolio limits.
+These ceilings live in the [research contract](../apps/web_planning/src/agent-research-contract.ts)
+and [schema](../apps/web_planning/db/schema.ts). Changing a persisted bound
+requires a reviewed migration and a restore rehearsal. For ordinary adjustment
+use the intake, publication, membership and portfolio controls first.
+
+Allowing work requires room for two full payloads above the completion
+reserve. A result or recheck requires one. There is no prepaid allocation.
+The committing write rechecks current usage. Reviews, revocations and use
+reports can draw on the completion reserve up to the actual storage limit.
+Count these events alongside the [issuer, compute and storage measurements](#what-to-measure-before-expanding).
+In the intended workspace compare the daily retained additions with the
+physical D1 size, rows read and written, Worker CPU and the provider invoice.
+The query contains no review text or registration identifiers.
+
+```sql
+SELECT substr(recorded_at,1,10) AS utc_day, kind,
+       count(*) AS events, sum(payload_bytes) AS retained_bytes
+FROM web_planning_agent_research
+WHERE workspace_id=?1 AND recorded_at>=?2 AND recorded_at<?3
+GROUP BY utc_day,kind;
+```
+
 ## Backup and recovery
 
 Preserve the provider checkpoint and protected original independently of
@@ -409,9 +478,14 @@ recharge member storage.
 | 1 | `workspace`, `mcp_connection`, `agent_connection` (from 0023, including both UTC fields from 0024) |
 | 2 | `revision`, `erased`, `participation`, `continuation`, `public_request`, `project_listing` |
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
-| 3 | `intake_event`, `request_application`, `return_publication`, `beta_author`, `beta_policy` |
+| 3 | `intake_event`, `request_application`, `agent_research` (from 0025), `return_publication`, `beta_author`, `beta_policy` |
 | 4 | `beta_second_project`, `beta_default`, `beta_override`, `beta_portfolio` |
 | 5 | `beta_work`, `beta_issuance` |
+
+Load research events after their offers and before the saved portfolio
+totals. This order avoids charging imported events twice. Restore the exact
+application, participant, source, operation and result digests. Compare
+per-table hashes before opening access.
 
 The [isolated round trip](../scripts/test-web-planning-beta-recovery.mjs)
 uses local Wrangler data-only exports for groups 1–5 and bound D1 values
@@ -426,7 +500,7 @@ module](../scripts/web-planning-beta-reconcile.mjs) with the verified,
 quiesced binding and the repository's TypeScript loader. `auditBetaUsage(db)`
 returns counts only. Expect one ready row, equal owner and measured counts
 and zero discrepancies. `rebuildBetaUsage(db)` first validates lineage,
-history chains, disclosures and complete bodies using the application's
+history chains, research events and attribution, disclosures and complete bodies using the application's
 readers. On a separately approved copy it repairs derived heads, times
 of head revisions and byte totals only, then repeats the audit. Check
 source and destination inventories and hashes independently. Missing
@@ -438,7 +512,8 @@ query.
 Reconcile **all** changes after the checkpoint, including saves, erasures,
 continuing-plan selections, archive versions, overrides, sign-in permissions,
 agent bindings, MCP pauses and disconnects, expiry, invitation revocations,
-withdrawn listings, offers, owner decisions and publication receipts. Reapply only verified
+withdrawn listings, offers, research permissions, consent, results, owner
+decisions, rechecks, reported use and publication receipts. Reapply only verified
 missing changes in order against their exact predecessors. Compare hashes,
 meter totals, role-specific reads and grant outcomes again. Keep MCP and
 agent access disabled until their respective records and current admission
