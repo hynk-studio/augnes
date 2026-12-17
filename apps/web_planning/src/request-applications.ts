@@ -212,10 +212,17 @@ export async function listRegistrationApplications(s:Context, registrationLogin:
     const application=applicantView(s.env,row);
     const characters=[...row.offer.trim().replace(/\s+/gu,' ')];
     const excerpt=characters.length>160?characters.slice(0,159).join('')+'…':characters.join('');
+    const status_url=policy.resource+'/'+row.publication_id;
+    // A superseded source can make the brief unavailable while the exact
+    // offer still blocks archive. Match withdrawAgentOffer, not source_live.
+    // Keep the original offer-only collection shape for older clients.
+    const withdraw=research && policy.intake?.mode!=='read_only' && row.decision===null &&
+      row.invalidated_at===null && row.expires>Date.now();
     return {id:application.id,publication_id:row.publication_id,offer_excerpt:excerpt,status:application.status,
-      owner_interested:application.owner_interested,expires:application.expires,...(research?{source_current:!!row.source_live}:{}),
-      source_url:s.env.APP_ORIGIN+'/public-requests/'+row.publication_id,status_url:policy.resource+'/'+row.publication_id,
-      actions:['check_response']};
+      owner_interested:application.owner_interested,expires:application.expires,...(research?{source_current:!!row.source_live,invalidated_at:row.invalidated_at}:{}),
+      source_url:s.env.APP_ORIGIN+'/public-requests/'+row.publication_id,status_url,
+      ...(withdraw ? {withdrawal:{method:'POST',url:status_url+'/withdraw',body:{application_id:application.id}}} : {}),
+      actions:withdraw?['check_response','withdraw_offer']:['check_response']};
   });
   return {schema:'augnes.agent-applications.v1',items,next:results.length>page.length?page[page.length-1].publication_id:null};
 }

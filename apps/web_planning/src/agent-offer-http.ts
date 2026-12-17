@@ -5,6 +5,7 @@ import type { Environment } from './access';
 import { acceptsAgentOffer, admitsRegistration, agentApplicantKey, agentMetadataPath, agentOfferPath, agentOfferPolicy,
   agentOfferSchemaReady, agentOfferScope, researchAvailability, resultScope } from './agent-offer-policy';
 import { collaborationMode } from './agent-round-policy';
+import { sharedTextAdvice } from './public-requests';
 import { fail, hash, Refusal, UUID } from './contract';
 import { readJsonBody } from './handler';
 import { researchIndex, researchThread } from './agent-research';
@@ -133,6 +134,7 @@ export async function agentOfferResponse(request: Request, env: Environment, url
     const headers = new Headers(responseHeaders);
     if (status === 401) headers.set('WWW-Authenticate', 'Bearer resource_metadata="' + env.APP_ORIGIN + agentMetadataPath + '"');
     if (status === 405) headers.set('Allow', metadata || collection ? 'GET' : withdrawal ? 'POST' : 'GET, POST');
-    return Response.json({ error: error instanceof Refusal ? error.code : 'agent_offer_unavailable' }, { status, headers });
+    const code = error instanceof Refusal ? error.code : 'agent_offer_unavailable';
+    return Response.json({error:code,...(request.method==='POST' ? sharedTextAdvice(error) : {})}, { status, headers });
   }
 }

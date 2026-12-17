@@ -45,10 +45,10 @@ function searchable(text:string) {
   return text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu,' ');
 }
 
-function directoryText(value:unknown,limit:number,required:boolean) {
+function directoryText(field:'name'|'purpose'|'keywords',value:unknown,limit:number,required:boolean) {
   const text=boundedText(value,required);
   if([...text].length>limit)fail('invalid_listing_text');
-  if(text)requirePublishableText(text);
+  if(text)requirePublishableText(text,'listing.'+field);
   return text;
 }
 
@@ -76,7 +76,7 @@ function publicResult(value:unknown,policy?:LinkPolicy):string|null {
   try {decoded=decodeURIComponent(url.href);} catch {fail('invalid_public_result');}
   if(/(?:^|[?&#])(?:[^=&]*[_-])?(?:token|signature|credential|secret|password|api[_-]?key|session|sig)(?:[_-][^=&]+)?=/iu.test(decoded))
     fail('invalid_public_result');
-  requirePublishableText(decoded);
+  requirePublishableText(decoded,'listing.result_url');
   if(url.href.length>1000)fail('invalid_public_result');
   return url.href;
 }
@@ -85,8 +85,8 @@ function listingMaterial(value:unknown,policy?:LinkPolicy):ListingMaterial {
   exact(value,'name,purpose,keywords,result_url,publication_id');
   if(value.publication_id!==null && (typeof value.publication_id!=='string' || !UUID.test(value.publication_id)))
     fail('invalid_listing_publication');
-  return {name:directoryText(value.name,120,true),purpose:directoryText(value.purpose,500,true),
-    keywords:directoryText(value.keywords,240,false),result_url:publicResult(value.result_url,policy),publication_id:value.publication_id};
+  return {name:directoryText('name',value.name,120,true),purpose:directoryText('purpose',value.purpose,500,true),
+    keywords:directoryText('keywords',value.keywords,240,false),result_url:publicResult(value.result_url,policy),publication_id:value.publication_id};
 }
 
 const ownerWhere='w.workspace_id=? AND w.project_id=? AND w.owner_login_hash=? AND w.author_ref=?';

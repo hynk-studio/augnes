@@ -4,7 +4,7 @@ import { acceptsAgentOffer, agentMetadataPath, agentOfferPolicy, agentOfferSchem
   firstConnectionAvailable, researchAvailability, resultScope } from './agent-offer-policy';
 import { mayOffer, roundLimit } from './agent-round-policy';
 import { publicationHasCapacity } from './application-limits';
-import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
+import { binding, boundedText, canonical, exact, fail, FINGERPRINT, hash, headBinding, reference, Refusal, sameBinding, UUID, workRef, type Binding, type WorkRef } from './contract';
 import { boundedDatabase, readWork, type Database, type Store } from './store';
 import { detectPrivacyRedactionRuntimeGuardFindingsV01 } from '../../../lib/privacy/redaction-guard';
 
@@ -57,17 +57,28 @@ function containsLocalPath(value:string) {
   return [...value.matchAll(/(?:^|[\s("'`])[a-zA-Z]:/gu)].some(match=>
     !/^[A-Za-z]:[ \t]+[\p{L}\p{N}]/u.test(value.slice(match.index+match[0].length-2)));
 }
-export function requirePublishableText(text:string) {
+// A caller can correct a specific input without receiving any refused
+// text, matching fragments, private locations or detector findings.
+class SharedTextRefusal extends Refusal {
+  constructor(readonly field:string) { super('public_material_not_publishable'); }
+}
+export function sharedTextAdvice(error:unknown) {
+  return error instanceof SharedTextRefusal ? {
+    field:error.field,
+    hint:'Check for paths, email addresses, credentials and private details. Cite the public study by name and edition in prose. Keep references in their designated fields.'
+  } : {};
+}
+export function requirePublishableText(text:string,field:string) {
   if(containsLocalPath(text) || /[\w.+-]+@[\w.-]+\.[a-z]{2,}/iu.test(text) ||
     /\b(?:cookie|authorization|token|secret|account_id|session_id|OPENAI_API_KEY|GITHUB_TOKEN)\s*[:=]/iu.test(text) ||
-    detectPrivacyRedactionRuntimeGuardFindingsV01(text).some(f=>f.action!=='allowed')) fail('public_material_not_publishable');
+    detectPrivacyRedactionRuntimeGuardFindingsV01(text).some(f=>f.action!=='allowed')) throw new SharedTextRefusal(field);
 }
 function summary(value:unknown):PublicRequestSummary {
   exact(value,SUMMARY_KEYS);
   const result:Record<string,string>={};
   for(const key of SUMMARY_KEYS.split(',')) {
     const text=boundedText(value[key],true);
-    requirePublishableText(text);
+    requirePublishableText(text,'summary.'+key);
     result[key]=text;
   }
   return result as unknown as PublicRequestSummary;
