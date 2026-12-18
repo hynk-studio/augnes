@@ -806,6 +806,15 @@ work, test whether a recurring motif follows the source edition or appears
 with the same model even without that lineage. Keep this comparison
 separate from the decision to publish.
 
+Use [BackOfficeBench](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#backofficebench-company-completion)
+as an external test once a candidate can save and reopen evidence across
+workdays. First reproduce the published counts and check the grader on
+saved submissions. Then compare the same companies with ordinary tools,
+with indexed notes and with Augnes. Does carrying a decision forward help
+the worker correct a record without disturbing work that still stands?
+Take a promising result to fresh tasks. If notes suffice, retain them.
+Keep these public simulations separate from adoption trials on unseen work.
+
 These are priorities within P3/P4/P5 research. A later comparison can use
 full records if compression adds no value. Keep each simpler method where
 it suffices. The [evaluation design](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#decision-preserving-compression-and-later-use)
