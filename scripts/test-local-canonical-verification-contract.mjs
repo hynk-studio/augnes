@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { WEB_PLANNING_D1_SEGMENTS, WEB_PLANNING_D1_TIMEOUTS } from "./web-planning-check-group.mjs";
+import { readImprovementOwnerRegistration } from "./local-canonical-improvement.mjs";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { assertVerificationDocumentation } from "./validate-canonical-docs-change.mjs";
@@ -1016,9 +1018,7 @@ assert.equal(
 );
 
 const integrationChildren = [
-  "web-planning-d1-foundation",
-  "web-planning-d1-returns",
-  "web-planning-d1-recovery",
+  ...WEB_PLANNING_D1_SEGMENTS.map(segment => "web-planning-d1-" + segment),
   "project-verify-material",
   "project-verify-lifecycle",
   "project-verify-production-lifecycle",
@@ -1166,9 +1166,18 @@ for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'req
   requireText(nativeMethodRegistration.block, fragment, "cross-project method use retains bounded native owners and process settlement");
 for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'requireNaturalExit: true', '"database"', '"migrations"', '"filesystem"', '"process-owning"', '"listener-port-owning"', '"mutable-module-state"', '"scripts/test-profile-task-continuation.ts"'])
   requireText(profileContinuationRegistration.block, fragment, "cross-task continuation retains bounded ordinary writers and process ownership");
-for (const segment of ['foundation', 'returns', 'recovery']) {
+assert.deepEqual(WEB_PLANNING_D1_TIMEOUTS, {
+  'foundation-core': 120_000, 'foundation-directory': 480_000,
+  'returns-delivery': 240_000, 'returns-projects': 270_000,
+  'recovery-content': 210_000, 'recovery-storage': 270_000,
+});
+for (const segment of WEB_PLANNING_D1_SEGMENTS) {
   const registration = readCanonicalChildRegistration(integrationSource, 'web-planning-d1-' + segment);
-  for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 120_000', 'requireNaturalExit: true',
+  const observed = readImprovementOwnerRegistration(canonicalSuite, registration.id);
+  assert.equal(observed.suite, 'integration');
+  assert.equal(observed.bound_ms, WEB_PLANNING_D1_TIMEOUTS[segment]);
+  assert.deepEqual(observed.command, ['node', '--import', 'tsx', 'scripts/test-web-planning.mjs', segment]);
+  for (const fragment of ['group: "supporting-serial"', 'requireNaturalExit: true',
     'exclusive: true', `"scripts/test-web-planning.mjs", "${segment}"`, '"backup-restore"'])
     requireText(registration.block, fragment, "each web planning D1 segment retains a bounded storage and recovery owner");
 }

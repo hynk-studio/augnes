@@ -1,12 +1,23 @@
-// Groups sharing on-disk fixtures run in their existing order. Only
-// runtimes owned by the completed group end here; the outer child owns the
-// overall deadline and final process-tree cleanup.
-export const WEB_PLANNING_D1_SEGMENTS = Object.freeze(['foundation', 'returns', 'recovery']);
+// Per-child wall time, including setup and cleanup. Linux measurements were
+// 70s for core, 315s for the longer directory lane, 351s for the two returns
+// groups together, and 138s / 163s for the recovery groups before child setup.
+export const WEB_PLANNING_D1_TIMEOUTS = Object.freeze({
+  'foundation-core': 120_000,
+  'foundation-directory': 480_000,
+  'returns-delivery': 240_000,
+  'returns-projects': 270_000,
+  'recovery-content': 210_000,
+  'recovery-storage': 270_000,
+});
+export const WEB_PLANNING_D1_SEGMENTS = Object.freeze(Object.keys(WEB_PLANNING_D1_TIMEOUTS));
 
 export function selectWebPlanningD1Segments(args) {
-  if (args.length > 1 || (args.length === 1 && !WEB_PLANNING_D1_SEGMENTS.includes(args[0])))
+  if (!args.length) return [...WEB_PLANNING_D1_SEGMENTS];
+  // Existing callers of foundation / returns / recovery still run the full selection.
+  const selected = WEB_PLANNING_D1_SEGMENTS.filter(name => name === args[0] || name.split('-')[0] === args[0]);
+  if (args.length !== 1 || !selected.length)
     throw new Error('Use no argument or one Web D1 segment: ' + WEB_PLANNING_D1_SEGMENTS.join(', '));
-  return args.length ? [args[0]] : [...WEB_PLANNING_D1_SEGMENTS];
+  return selected;
 }
 
 export async function runWebPlanningCheckGroup({ name, open, run, checks, log = console.log }) {

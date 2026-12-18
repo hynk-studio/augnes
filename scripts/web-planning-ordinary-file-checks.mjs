@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import { canonical, headBinding, reference, selectedWorkSourceInput } from '../apps/web_planning/src/contract.ts';
 import { digestBytes, validateFileExport } from '../apps/web_planning/src/files.ts';
@@ -5,7 +6,7 @@ import { saveOperation } from '../apps/web_planning/src/relations.ts';
 import { fixtureScope, migrationPrefix } from './web-planning-local-runtime.mjs';
 import { predecessorCode } from './web-planning-branch-checks.mjs';
 
-const base='66ab79ca8106fb9037300a3aada9f915e2c5c5f9';
+const base=webD1Revisions.ordinaryFiles;
 const upload=(name,text,role='source')=>({name,role,data:Buffer.from(text).toString('base64')});
 const route=(r,action='')=>`/api/work/${r.work_id}${action?'/'+action:''}`;
 const ok=async promise=>{const r=await promise;assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};

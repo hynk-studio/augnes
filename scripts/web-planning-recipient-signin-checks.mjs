@@ -200,7 +200,16 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal(explore.headers.get('link'),'</explore.json>; rel="alternate"; type="application/json"');
   assert.equal((await get('/explore','',{method:'HEAD'})).status,200);
   assert.equal((await post('/explore')).status,405);
-  assert(!exploreHtml.includes('/public-projects') && exploreHtml.includes('href="'+alternate+'"'));
+  // The verified reader remembers routes even on sites without a directory.
+  const exploreMarkup = exploreHtml.replace(inline, '');
+  assert(!exploreMarkup.includes('/public-projects'));
+  assert(exploreMarkup.includes('href="'+alternate+'"'));
+  const exploreIndex = await get('/explore.json');
+  assert.equal(exploreIndex.status,200);
+  const catalogue = await exploreIndex.json();
+  assert.equal(catalogue.directory,null);
+  assert.equal(catalogue.project_overview,null);
+  assert.equal(catalogue.search.open_requests_template,null);
   assert(exploreHtml.includes('<a href="/projects">Workspace</a>'));
   for(const path of cases)assert(exploreHtml.includes('href="'+path+'"'));
   const searched=await (await get('/explore.json?q=neuron')).json();
