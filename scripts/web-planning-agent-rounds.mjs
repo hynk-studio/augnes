@@ -111,6 +111,14 @@ try {
   assert.equal(card.open_question,question);
   const brief=await visit(card.request_json_url);
   const page=await visit(card.request_url);
+  const publicProject=await visit(card.project_json_url);
+  assert.equal(publicProject.open_request.intake.sign_in,'registered_agent');
+  assert.deepEqual(publicProject.open_request.intake,brief.intake);
+  assert.equal(brief.project.project_url,card.project_url);
+  assert.deepEqual(brief.project.return_routes,publicProject.open_request.return_routes);
+  assert(!brief.project.return_routes.applicant);
+  assert.equal(brief.project.return_routes.agent.research_url,brief.intake.agent.research.url);
+  assert.equal(brief.project.return_routes.agent.private_file_access,false);
   assert.equal(brief.schema,'augnes.public-request.v3');
   assert.equal(brief.issuer.authentication,'registered_agent');
   assert.equal((await fixture.emailApplication(pub)).status,404);
@@ -119,7 +127,7 @@ try {
   assert.equal(brief.intake.agent.first_connection,false);
   assert(page.includes(question) && page.includes('text review'));
   assert(page.includes('open to existing participants'));
-  for(const text of [page,JSON.stringify(brief),JSON.stringify(card)]) {
+  for(const text of [page,JSON.stringify(brief),JSON.stringify(card),JSON.stringify(publicProject),await visit(card.project_url)]) {
     for(const hidden of ['PRIVATE desk A',study.judgment,auth,independent,'/apply/',first.project.project_id,'verified email'])
       assert(!text.includes(hidden),hidden);
   }

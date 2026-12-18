@@ -7,7 +7,7 @@ import { activeContinuation, continuationContext, continuationView, createContin
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
 import recordWorkspaceClient from './record-workspace.js.txt?raw';
-import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest } from './public-requests';
+import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest, sharedTextAdvice } from './public-requests';
 import { applicationPage, publicationPage, publicRequestResponse } from './public-request-page';
 import publicationClient from './publication-client.js.txt?raw';
 import applicantClient from './application-client.js.txt?raw';
@@ -43,12 +43,14 @@ import { readWorkResume } from './work-resume';
 import { followUpView } from './follow-up-questions';
 import newsWatchClient from './news-watch-client.js.txt?raw';
 import newsSentenceReviewClient from './news-watch-sentence-review-client.js.txt?raw';
-import { directoryEnabled, ownerListing, saveListing } from './project-directory';
+import { directoryEnabled, ownerListing, ownerListingDetails, previewListing, projectLinks, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
 import { inspectPalmerHostReview } from './palmer-host-http';
 import { modelConnectionResponse } from './model-connection-http';
-import { listingPage } from './project-directory-page';
+import { listingPage } from './project-listing-editor';
+import { listingOrigin, presentRequest, previewProject } from './public-project';
+import { projectPreview } from './public-project-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
@@ -71,7 +73,7 @@ import { authorize, authorizeApplicant, authorizeSharedHome, mcpConnectionsEnabl
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { readJsonBody as body, requestText } from "./request-json";
-import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, readWorkHistory, reconstruct, reconstructWorks, requestRevision } from "./store";
+import { append, boundedDatabase, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, readWorkHistory, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
@@ -148,16 +150,25 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   const csrf=csrfToken(access,request);
   const formHeaders={...headers,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin','Set-Cookie':csrfCookie(access,csrf)};
   if(request.method==='GET') {
-    const state=await ownerListing(access);
+    const {state,id}=await ownerListingDetails(access);
+    const publicUrl=id ? listingOrigin(access)+projectLinks(id).project_url : undefined;
     if(selected)await ownedPublication(access,selected.work,selected.publication);
-    return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived),{headers:formHeaders});
+    return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived,{publicUrl}),{headers:formHeaders});
   }
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')
     fail('invalid_form',415);
-  const form=new URLSearchParams(await requestText(request,32_768));
+  // Accommodate percent-encoded UTF-8 plus repeatable form controls. The
+  // normalized public selection has its own byte limit shared with JSON.
+  const form=new URLSearchParams(await requestText(request,131_072));
   requireCsrf(access,request,form.get('csrf'));
   const input=listingSubmission(form,access.env);
   try {
+    if(form.get('action')==='preview') {
+      const {state,listing}=await previewListing(access,input);
+      const archived=(await workState(access,''))?.project_archived;
+      const preview=projectPreview(await previewProject(access,listing));
+      return new Response(listingPage(access,csrf,state,undefined,undefined,archived,{draft:listing,preview}),{headers:formHeaders});
+    }
     await saveListing(access,input);
   } catch(e) {
     const archived=betaQuotaRefusal(e)==='beta_project_archived';
@@ -170,7 +181,7 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
     if(!(e instanceof Refusal) || ![400,409,422].includes(e.status)) throw e;
     const current=await ownerListing(access);
     const conflict=e.status===409 || current.revision!==input.revision;
-    const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),
+    const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),field:sharedTextAdvice(e).field,
       draft:input.listing??undefined};
     return new Response(listingPage(access,csrf,current,feedback,undefined,(await workState(access,''))?.project_archived),{status:conflict?409:e.status,headers:formHeaders});
   }
@@ -257,7 +268,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       try {
         if(request.method!=='GET')fail('method_not_allowed',405);
         if(url.search||url.origin!==env.APP_ORIGIN)fail('scope_denied',403);
-        return publicRequestResponse(await readPublicRequest(env,published[1]),!!published[2],200,env);
+        const bounded={...env,DB:boundedDatabase(env.DB)};
+        const view=await readPublicRequest(bounded,published[1]);
+        return publicRequestResponse(await presentRequest(bounded,view),!!published[2],200,env);
       } catch(e) {
         return publicRequestResponse({error:e instanceof Refusal?e.code:'storage_unavailable'},true,e instanceof Refusal?e.status:503);
       }

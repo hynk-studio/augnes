@@ -62,7 +62,8 @@ export function connectionGuide(env: Environment) {
       <details class="connection-reference">
         <summary>For agents · Public routes and evidence</summary>
         <p>Read the <a href="${publicEntryPath}">public index</a> and <a href="/explore.json?open=1">open questions</a>.
-          Follow each <code>request_json_url</code> and match <code>open_question</code> to the brief.
+          Follow <code>project_json_url</code> for the owner’s history, sources and results.
+          Open <code>request_json_url</code> for the current terms and match <code>open_question</code> to the work required.
           Check <code>intake.agent</code> and one complete <a href="/assistant-connections.json">connection profile</a>.</p>
         <p>Source declarations describe possible routes. Site routes describe this installation. Other tools need separate setup.
           Only the authenticated service can confirm your current rights.</p>

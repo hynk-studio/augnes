@@ -4,6 +4,8 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { assistantConnections } from '../lib/assistant-connections.mts';
+import { checkListingForm } from './test-web-planning-listing-form.mjs';
+import { checkPublicProject } from './web-planning-public-project-checks.mjs';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
@@ -122,6 +124,11 @@ async function checkPrivateOwnerRecipientOrigins(server, owner, material, root) 
   }
   const publicLinks = {...material, result_url: legacy + material.result_url,
     publication_id: legacy + '/public-requests/' + material.publication_id + '.json'};
+  const staged = await edit.submit({...publicLinks, action:'preview'});
+  assert.equal(staged.status, 200);
+  const preview = (await staged.text()).split('id="listing-preview"')[1]?.split('<form')[0];
+  assert(preview?.includes('data-request-status="check_public_site"'));
+  assert(!preview.includes('/apply/') && !preview.includes('/public-requests/'));
   assert.equal((await edit.submit(publicLinks)).status, 303);
   assert.deepEqual((await owner.session.request('/api/project-listing')).data, {revision: edit.revision, listing: material});
   env.PUBLIC_RECIPIENT_LEGACY_ORIGIN = legacy + '/';
@@ -182,6 +189,7 @@ export async function createBetaOwner(server, provider, email = 'new-owner@examp
 
 export async function checkProjectDirectory({ root: owned, passed }) {
   if (!owned) throw new Error('owned_test_root_required');
+  checkListingForm(passed);
   await mkdir(owned, { recursive: true });
   const root = await mkdtemp(path.join(owned, 'project-directory-'));
   let server;
@@ -679,7 +687,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const card=requests.directory.projects[0];
     assert.equal(card.open_question, 'One independent replay.');
     assert.equal(card.request_json_url,card.request_url+'.json');
-    assert(openHtml.includes(card.open_question));
+    assert.equal(card.request_title,'Replay the recipe');
+    assert(openHtml.indexOf(publicA.purpose)>0 && openHtml.indexOf(publicA.purpose)<openHtml.indexOf(card.request_title));
+    assert(!openHtml.includes(card.open_question), 'detailed work instructions belong in the brief');
     assert(openHtml.includes(publicA.name) && openHtml.includes(requests.directory.projects[0].request_url));
     assert(!openHtml.includes('id="study-results"') && !openHtml.includes('class="public-specimen"'));
     assert.equal(ranked.projects[2].result_url, publicC.result_url);
@@ -691,7 +701,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(html.includes('action="/public-projects"') && html.includes('name="q"') && html.includes('name="open"'));
     let previous = -1;
     for (const project of ranked.projects) {
-      const position = html.indexOf('<h2>' + project.name + '</h2>');
+      const position = html.indexOf(`<h2><a href="${project.project_url}">${project.name}</a></h2>`);
       assert(position > previous, project.name + ' follows the JSON search result ordering');
       previous = position;
     }
@@ -702,6 +712,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(discovered.name, publicA.name);
     assert.equal((await visit(discovered.result_url)).status, 200);
     assert.deepEqual(names(await open(publicOrigin)), [publicA.name]);
+    const standalone = await success(await visit(discovered.project_json_url));
+    assert.equal(standalone.open_request.need, discovered.open_question);
+    assert.equal(standalone.open_request.intake.url, requestOrigin + '/apply/' + linked.id);
+    assert.equal(standalone.project_url, '/public-projects/' + discovered.id);
+    assert.equal((await success(await visit(discovered.request_json_url))).project.project_url, standalone.project_url);
     const brief = await visit(discovered.request_url);
     assert.equal(brief.status, 200);
     const briefHtml = await brief.text();
@@ -712,6 +727,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(briefHtml.includes('href="#request-apply"') && briefHtml.includes('id="request-apply"'));
     const legacyOrigin = 'https://former-recipient.example.test';
     await usePublic({...publicBindings, PUBLIC_RECIPIENT_ORIGIN: publicOrigin, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacyOrigin});
+    const legacyPage = await server.mf.dispatchFetch(legacyOrigin + discovered.project_url);
+    assert((await legacyPage.text()).includes(`rel="canonical" href="${publicOrigin}${discovered.project_url}"`));
     const legacyBrief = await server.mf.dispatchFetch(legacyOrigin + discovered.request_url + '.json');
     assert.equal((await success(legacyBrief)).intake.url, applyUrl, 'the separate applicant site also owns applications from the old recipient');
     for (const route of ['/api/project-listing', '/api/works', '/project-listing/' + a.project.project_id]) {
@@ -734,6 +751,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const resultOnly = (await search(publicOrigin, 'OpenRefine')).projects[0];
     assert.equal(resultOnly.result_url, publicA.result_url);
     assert.equal(resultOnly.request_url, null);
+    assert.equal((await success(await visit(resultOnly.project_json_url))).open_request, null);
     assert(!('open_question' in resultOnly) && !('request_json_url' in resultOnly));
     for (const id of [linked.id, linkOnly.id]) {
       for (const suffix of ['', '.json']) {
@@ -752,6 +770,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
     assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
+    const closedProject = await success(await server.mf.dispatchFetch(server.origin + discovered.project_json_url));
+    assert.equal(closedProject.open_request, null);
+    assert.equal(closedProject.result_url, publicA.result_url);
+    assert(!JSON.stringify(closedProject).includes(linked.id));
+    assert(!closedBrief.includes(discovered.project_url));
     assert.deepEqual(names(await open(server.origin)), []);
     await usePublic(publicBindings);
     await checkEntryStatus('none_listed');
@@ -784,6 +807,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(hidden(conflictHtml, 'revision'), '3');
     await usePublic(publicBindings);
     assert(!names(await search(publicOrigin, 'OpenRefine')).includes(publicA.name));
+    for (const path of [discovered.project_url,discovered.project_json_url]) assert.equal((await visit(path)).status,404);
     const after = await (await visit('/public-projects')).text();
     assert(!after.includes(discovered.result_url) && !after.includes(discovered.request_url));
     passed('directory: current intake closes without hiding reusable results, cross-owner refusal, concurrent edit, exact retry and withdrawal');
@@ -828,6 +852,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('directory: reclassified result origins suppress only the affected public link and allow its owner to edit or withdraw');
 
     await usePrivate();
+    await checkPublicProject({server, owner:unlisted, otherPublication:linked.id, ownerForm, createInvitations, manage,
+      usePublic, usePrivate, publicBindings, publicOrigin, passed});
     const chooser = await projectSession(server, 'B');
     const listingSessions = new Map([[publicB.name, b.session]]);
     for (let index = 1; index <= 21; index++) {

@@ -140,6 +140,12 @@ async function browser(root) {
     await click(page, '.search-line button');
     await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".context-note").length === 1', 'filtered');
     assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
+    await click(page, '.project-card a[href^="/public-projects/"]');
+    await ready(page, 'document.querySelector(".project-home") && document.querySelector("#participate")', 'project home');
+    await grid('.project-intro .public-actions a, #participate .public-actions a');
+    await click(page, '[data-back-to-results]');
+    await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".project-card").length === 1', 'filtered return');
+    assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
     await click(page, 'a[href="' + publication + '"]');
     await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
     assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);

@@ -5,6 +5,7 @@
   const docs = 'https://github.com/hynk-studio/augnes/blob/main/docs/';
   const publication = '[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
   const requestPath = new RegExp('^/public-requests/(' + publication + ')\\.json$');
+  const projectPath = new RegExp('^/public-projects/' + publication + '$');
   const resource = '/.well-known/oauth-protected-resource';
   const applications = '/api/agent-applications', projects = '/api/agent-projects';
   const guide = { research:'Review public evidence', projects:'Your independent project',
@@ -122,8 +123,9 @@
           const match = requestPath.exec(item.request_json_url);
           check(match && item.open_question);
           const row = add(list, 'li');
-          add(row, 'span', item.name, 'record-context');
-          link(row, '/public-requests/' + match[1], item.open_question);
+          if (projectPath.test(item.project_url)) link(add(row, 'span'), item.project_url, item.name);
+          else add(row, 'span', item.name, 'record-context');
+          link(row, '/public-requests/' + match[1], item.request_title && item.request_title !== item.name ? item.request_title : item.open_question);
         }
         link(brief, '/explore?open=1', 'Search all open questions');
       }
@@ -154,6 +156,8 @@
     add(terms, 'p', 'Public request ID · ' + id, 'hint');
     const links = add(panel, 'div', null, 'public-actions');
     link(links, path.slice(0, -5), 'Check request revision ' + record.source.request.revision);
+    if (projectPath.test(record.project?.project_url))
+      link(links, record.project.project_url, 'Project history and evidence');
     if (item?.result_url && /^\/research\/[a-z0-9-]+$/.test(item.result_url))
       link(links, item.result_url, 'Open the listed study');
     const agent = record.intake.agent;
