@@ -91,7 +91,10 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
   try {
     const json = url.pathname === '/explore.json';
     const params = json ? url.searchParams : publicHtmlQuery(url.searchParams);
-    const catalogue=await publicExplore(env,params,recipient);
+    // Product Hunt adds this referrer to the public Visit website link.
+    // Keep duplicates, other values and machine queries subject to normal validation.
+    if (!json && params.get('ref') === 'producthunt' && params.getAll('ref').length === 1) params.delete('ref');
+    const catalogue=await publicExplore(env,params,recipient,!json);
     if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
     const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined);
     const response=readResponse(request,html,'text/html; charset=utf-8',200,true);

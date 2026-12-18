@@ -173,5 +173,26 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert.equal((await read(json)).project_url,path);
   assert.equal((await read(json)).open_request,null);
   assert.equal((await edit(7,null)).status,200);
+  const app={...source,kind:'app',label:'Play the two clips and write a handoff',url:'https://review.example.org/'};
+  const demo={...material,result_url:app.url,overview:{...overview,resources:[app]}};
+  assert.equal((await edit(8,demo)).status,200);
+  await usePublic(publicBindings);
+  const referral='/explore?ref=producthunt&utm_source=producthunt&q=stream';
+  const featured=await read(referral,publicOrigin);
+  const play=featured.indexOf(`class="action-link" href="${app.url}" rel="noreferrer">${app.label}`);
+  const history=featured.indexOf(`href="${path}#history"`);
+  const request=featured.indexOf(`href="${brief}"`);
+  assert(play>0 && history>play && request>history);
+  assert.equal(featured,await read('/explore?q=stream',publicOrigin));
+  assert(!featured.includes('Open public result'));
+  const questions=await read('/explore?open=1&q=stream',publicOrigin);
+  assert(questions.includes(`class="action-link" href="${brief}"`) && !questions.includes(app.label));
+  const exploreCard=(await read('/explore.json?q=stream',publicOrigin)).directory.projects[0];
+  assert.deepEqual(exploreCard,(await read('/public-projects.json?q=stream',publicOrigin)).projects[0]);
+  assert(!('appAction' in exploreCard));
+  await usePrivate();
+  assert.equal((await edit(9,null)).status,200);
+  assert(!(await read('/explore?q=stream')).includes(app.url));
+  passed('Explore: public app before history and request, unchanged open questions and JSON, withdrawal removes the app');
   passed('project overview: paired ingress, reclassified links, legacy edits, relinking, independent withdrawals and republication');
 }

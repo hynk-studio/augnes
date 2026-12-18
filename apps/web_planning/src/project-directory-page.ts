@@ -43,6 +43,8 @@ export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3
   return projects.map(project => {
     const current=project.highlight || project.status;
     const question=project.request_title && project.request_title!==project.name ? project.request_title : project.open_question;
+    const app=project.appAction;
+    const context=`<span class="sr-only"> for ${escape(project.name)}</span>`;
     return `<article class="context-note project-card">
       <${heading}><a href="${project.project_url}">${escape(project.name)}</a></${heading}>
       <p>${escape(shortText(project.purpose,260))}</p>
@@ -50,8 +52,10 @@ export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3
       ${question?`<p class="open-question"><strong>${question===project.purpose?'Open for contributions':'Open question'}</strong>${question===project.purpose?'':' · '+escape(shortText(question))}</p>`:
         '<p class="hint">No open request listed.</p>'}
       <div class="public-actions">
-        ${project.request_url?`<a class="action-link" href="${escape(project.request_url)}">Read request and terms<span class="sr-only"> for ${escape(project.name)}</span></a>`:''}
-        ${project.result_url?`<a href="${escape(project.result_url)}" rel="noreferrer">Open public result<span class="sr-only"> for ${escape(project.name)}</span></a>`:''}
+        ${app && project.result_url?`<a class="action-link" href="${escape(project.result_url)}" rel="noreferrer">${escape(app.label.length<=48?app.label:'Try the app')}${context}</a>`:''}
+        ${app && app.history?`<a href="${project.project_url}#history">View project history${context}</a>`:''}
+        ${project.request_url?`<a${app?'':' class="action-link"'} href="${escape(project.request_url)}">Read request and terms${context}</a>`:''}
+        ${project.result_url && !app?`<a href="${escape(project.result_url)}" rel="noreferrer">Open public result${context}</a>`:''}
         <small class="hint">Listed <time datetime="${escape(project.listed_at)}">${escape(project.listed_at.slice(0,10))}</time></small>
       </div>
     </article>`;

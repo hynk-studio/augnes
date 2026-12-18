@@ -462,7 +462,25 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(taggedHead.status, 200);
     assert.equal(taggedHead.headers.get('link'), '</explore.json?q=bills>; rel="alternate"; type="application/json"');
     assert.equal(await taggedHead.text(), '');
+    const referral = 'ref=producthunt&utm_source=producthunt';
+    for (const path of ['/explore', '/explore?q=OpenRefine&open=1']) {
+      const tagged = path + (path.includes('?') ? '&' : '?') + referral;
+      const clean = await visit(path);
+      const response = await dispatchNavigation(server, publicOrigin + tagged, {
+        headers: {'Sec-Fetch-Mode':'navigate', Accept:'text/html'},
+      });
+      assert.equal(response.status, 200, tagged);
+      assert.equal(response.headers.get('link'), clean.headers.get('link'));
+      assert.equal(response.headers.get('set-cookie'), null);
+      assert.equal(await response.text(), await clean.text());
+      const head = await server.mf.dispatchFetch(publicOrigin + tagged, {method:'HEAD'});
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get('link'), clean.headers.get('link'));
+      assert.equal(await head.text(), '');
+    }
     for (const route of ['/explore.json?q=bills&utm_source=newsletter', '/public-projects.json?utm_source=newsletter', '/explore?q=a&q=b&utm_source=email',
+      '/explore.json?ref=producthunt', '/public-projects?ref=producthunt', '/explore?ref=other',
+      '/explore?ref=producthunt&ref=producthunt', '/explore?ref=producthunt&open=0', '/explore?ref=producthunt&extra=1',
       '/explore?open=0&utm_medium=email', '/explore?utm_unknown=x']) {
       assert.deepEqual(await success(await visit(route), 400), {error:'invalid_directory_query'});
     }

@@ -92,6 +92,10 @@ projects. **Read these results as JSON** opens `/explore.json` with the current
 `q` and `open` filters. Links to the public home, published studies, Explore and the
 public project directory can include the campaign tags `utm_source`,
 `utm_medium`, `utm_campaign`, `utm_id`, `utm_term` and `utm_content`.
+The Explore HTML page also ignores a single `ref=producthunt` added by the
+Product Hunt website button. The JSON endpoints still require their documented filters.
+On **All public work**, projects whose published result is also listed as an app
+offer that app first. **Open questions** keeps the contribution request first.
 Filtering to open requests uses the public directory's current intake.
 The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.
