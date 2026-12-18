@@ -1,12 +1,13 @@
 // Per-child wall time, including setup and cleanup. Linux measurements were
 // 70s for core, 315s for the longer directory lane, 351s for the two returns
 // groups together, and 138s / 163s for the recovery groups before child setup.
+// With two checkouts running, the recovery children took 208s / 209s end to end.
 export const WEB_PLANNING_D1_TIMEOUTS = Object.freeze({
   'foundation-core': 120_000,
   'foundation-directory': 480_000,
   'returns-delivery': 240_000,
   'returns-projects': 270_000,
-  'recovery-content': 210_000,
+  'recovery-content': 270_000,
   'recovery-storage': 270_000,
 });
 export const WEB_PLANNING_D1_SEGMENTS = Object.freeze(Object.keys(WEB_PLANNING_D1_TIMEOUTS));

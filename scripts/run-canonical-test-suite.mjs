@@ -693,7 +693,7 @@ const suites = {
       label: "web planning D1 large files and content recovery",
       exclusive: true,
       ...rootNode("scripts/test-web-planning.mjs", "recovery-content"),
-      timeoutMs: 210_000,
+      timeoutMs: 270_000,
       requireNaturalExit: true,
     },
     {
@@ -1602,7 +1602,8 @@ const suites = {
       ...rootNode(
         "scripts/test-local-canonical-verification-contract.mjs",
       ),
-      timeoutMs: 30_000,
+      // Cover both serial controls (60 s + 20 s), setup and child cleanup.
+      timeoutMs: 120_000,
     },
     {
       label: "local Canonical executor identity and scheduling contract",
