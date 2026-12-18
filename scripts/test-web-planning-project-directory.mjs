@@ -389,6 +389,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await enterOwnerHost(openEmailBeta);
     passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);
+    const studyHtmlWithPlot = await study.text();
     assert(study.headers.get('link').includes('<' + review.manifest + '>'));
     const across = (path, init = {}) => server.mf.dispatchFetch(publicOrigin + path, {
       ...init, headers: {Origin:requestOrigin, ...init.headers},
@@ -407,7 +408,6 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {headers:{Cookie:'synthetic=1'}})).status, 403);
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
-    const studyHtmlWithPlot = await study.text();
     for (const claim of draftClaims) {
       assert(studyHtmlWithPlot.includes(`data-claim-id="${claim.id}">${escape(claim.text)}`), 'initial claims carry their review IDs');
     }
@@ -517,6 +517,55 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();
+    const guide = entry.collaboration_guide;
+    assert.deepEqual(guide, {html:'/explore#collaboration', json:'/explore/collaboration.json'});
+    assert.deepEqual(studySearch.collaboration_guide, guide);
+    assert(firstHome.includes(`href="${guide.html}"`) && exploreHtml.includes('id="collaboration"'));
+    assert(exploreHtml.includes(`href="${guide.json}"`));
+    const guideResponse = await visit(guide.json);
+    assert.equal(guideResponse.headers.get('set-cookie'), null);
+    const examples = await success(guideResponse);
+    assert.equal(examples.schema, 'augnes.collaboration-guide.v1');
+    assert.equal(examples.purpose, 'examples_only');
+    assert.equal(examples.html, guide.html);
+    assert.deepEqual(examples.patterns.map(p => p.id).sort(), [
+      'competing_hypotheses','complementary_inputs','joint_validation','pooled_resources',
+      'shared_infrastructure','shared_observation','shared_prerequisite',
+    ]);
+    for (const {id, title, when, example, question} of examples.patterns) {
+      const selection = exploreHtml.split(`value="${id}"`)[1]?.split('</figure>')[0];
+      assert(selection?.includes(`aria-controls="example-${id}"`) && selection.includes(`id="example-${id}"`));
+      assert.equal(example.projects.length, 2);
+      for (const value of [title, when, question, example.shared_result,
+        ...example.projects.flatMap(p => [p.name, p.need, p.decision])]) {
+        assert(value && selection.includes(escape(value)), 'the visual example matches the machine-readable pattern');
+      }
+    }
+    const networkExample = examples.connected_example;
+    const network = exploreHtml.split('id="linked-example"')[1]?.split('</figure>')[0];
+    assert(network && exploreHtml.includes('aria-controls="linked-example"'));
+    const steps = [...networkExample.input_pattern_ids, networkExample.pattern_id];
+    assert.equal(networkExample.input_pattern_ids.length, 2);
+    assert.equal(new Set(steps).size, 3);
+    assert.deepEqual([...network.matchAll(/data-pattern="([^"]+)"/g)].map(match => match[1]), steps);
+    const projects = new Set();
+    for (const id of steps) {
+      const pattern = examples.patterns.find(item => item.id === id);
+      assert(pattern && network.includes(escape(pattern.title)));
+      if (id === networkExample.pattern_id) continue;
+      assert(network.includes(escape(pattern.example.shared_result)));
+      for (const {name, need, decision} of pattern.example.projects) {
+        projects.add(name);
+        assert([name, need, decision].every(value => network.includes(escape(value))));
+      }
+    }
+    assert.equal(projects.size, 4);
+    assert([networkExample.title, networkExample.shared_result, networkExample.question].every(value => value && network.includes(escape(value))));
+    assert.equal((await visit(guide.json + '?q=bills')).status, 400);
+    assert.equal((await server.mf.dispatchFetch(publicOrigin + guide.json, {method:'POST'})).status, 405);
+    const guideHead = await server.mf.dispatchFetch(publicOrigin + guide.json, {method:'HEAD'});
+    assert.equal(guideHead.status, 200);
+    assert.equal(await guideHead.text(), '');
     const featured = entry.featured_example;
     assert(entry.examples.some(example => example.url === featured.url));
     assert(featured.question && featured.finding && firstHome.includes(featured.question) && firstHome.includes(featured.finding));
@@ -990,6 +1039,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(!disabledHome.includes('href="/public-projects?open=1"'));
     assert(!disabledHome.includes('href="/public-projects"'));
     assert(!disabledHome.includes('href="/public-projects.json"'));
+    assert.deepEqual(await success(await visit(guide.json)), examples, 'the guide does not depend on directory intake');
     const disabledResults = await (await visit('/explore?open=1')).text();
     assert.equal((await catalogue('?open=1')).directory,null);
     assert(disabledResults.includes('Request listings are not available here'));

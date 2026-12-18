@@ -171,6 +171,134 @@ export const publicStyle = sharedStyle + projectStyle + `
 .explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
 .open-question { color: var(--title); font-size: 1.05rem; }
 
+/* The guide is independent of search results. Native radios work without scripts. */
+.collaboration-guide { margin-block: var(--gap); padding-top: var(--inset); border-top: 1px solid var(--line); }
+.collaboration-guide h2 { margin: 0; }
+.collaboration-guide .public-title { gap: 0 .75rem; }
+.guide-intro { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .8rem; margin: .35rem 0 1.2rem; }
+.guide-intro p { margin: 0; color: var(--muted); }
+.guide-mode { display: none; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); }
+.guide-mode label {
+  cursor: pointer; margin: 0; position: relative; display: flex; justify-content: center; align-items: center;
+  min-height: 44px; padding-inline: 1rem; font: 550 .94rem var(--body); color: var(--muted);
+}
+.guide-mode input { position: absolute; opacity: 0; }
+.guide-mode label:hover { background: var(--soft); }
+.guide-mode label:has(:checked) { color: var(--trace); background: var(--sheet); box-shadow: inset 0 -3px; }
+.guide-mode label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.collaboration-options { display: grid; gap: 0 var(--inset); }
+.collaboration-options label {
+  display: flex; gap: .8rem; align-items: center; min-height: 44px; cursor: pointer;
+  margin: 0; padding: .7rem 1rem; border-top: 1px solid var(--line);
+  font: 400 .94rem/1.4 var(--body); color: var(--muted);
+}
+.collaboration-options label:hover { background: var(--soft); }
+.collaboration-options label:has(:checked) { background: var(--sheet); box-shadow: inset 3px 0 var(--trace); }
+.collaboration-options label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.collaboration-options label strong {
+  display: block; font: 600 1rem/1.5 var(--heading); letter-spacing: -.02em; color: var(--title);
+}
+.public-page .collaboration-options input { margin: 0; accent-color: var(--trace); }
+.collaboration-flow {
+  --a: var(--observation); --b: var(--confirmed);
+  margin: 0; padding: 1.35rem var(--inset); min-width: 0; color: var(--desk-ink); background: var(--well);
+  display: grid; grid-template-columns: minmax(0,1fr); align-content: space-between; box-shadow: var(--rise);
+}
+.collaboration-options label:has(input:not(:checked)) + figure { display: none; }
+.collaboration-flow figcaption {
+  margin-bottom: 1.25rem; display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .85rem;
+  font: 550 1.06rem/1.4 var(--heading); letter-spacing: -.02em;
+}
+.collaboration-flow small, .shared-result strong {
+  color: var(--desk-muted); font: .78rem/1.45 var(--mono); text-transform: uppercase; letter-spacing: .075em;
+}
+.collaboration-flow small { padding-right: .85rem; border-right: 1px solid var(--desk-line); }
+.collaboration-flow figcaption span { display: none; }
+.project-pair, .linked-pairs { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+.project-pair { text-align: center; line-height: 1.4; text-wrap: balance; }
+.project-pair > div { padding-inline: .6rem; }
+.project-pair strong { display: block; color: var(--a); font: 600 .95rem/1.4 var(--heading); margin-bottom: .25rem; }
+.project-pair strong::before {
+  content: ''; display: inline-block; border: .26em solid; margin-right: .55em;
+  vertical-align: .12em; border-radius: 50%;
+}
+.project-pair > div + div strong { color: var(--b); }
+.project-pair > div + div strong::before { border-radius: 0; transform: rotate(45deg); }
+.shared-result {
+  margin-inline: 8%; padding: .85rem 1rem; background: var(--inspected); text-align: center;
+  border: 1px solid var(--desk-line); text-wrap: balance; font: 550 1.14rem/1.4 var(--heading);
+}
+.shared-result strong { display: block; margin-bottom: .32rem; }
+/* Only the paths stretch. The arrowheads stay the same size at every width. */
+.project-branches { --end: 44%; position: relative; margin-block: .5rem .25rem; }
+.project-branches svg { display: block; width: 100%; height: 2.2rem; fill: none; stroke: var(--a); stroke-width: 1.7; }
+.project-branches path { vector-effect: non-scaling-stroke; stroke-linecap: round; }
+.project-branches path + path { stroke: var(--b); }
+.project-branches::before, .project-branches::after {
+  content: ''; position: absolute; bottom: 0; width: .44rem; height: .44rem;
+  border: solid var(--a); border-width: 0 2px 2px 0; left: var(--end); transform: translateX(-50%) rotate(45deg);
+}
+.project-branches::after { left: calc(100% - var(--end)); border-color: var(--b); }
+:is(.shared-result + .project-branches, .decisions .project-branches) { --end: 25%; margin-block: .25rem .55rem; }
+:is(.shared-result + .project-branches, .decisions .project-branches) svg { transform: scaleY(-1); }
+.collaboration-flow p {
+  display: flex; align-items: center; gap: .7rem; max-width: none; margin: 1.35rem 0 0; padding-top: 1rem;
+  border-top: 1px solid var(--desk-line); color: var(--desk-muted); line-height: 1.4;
+}
+.collaboration-flow p span { flex: none; width: 1.3rem; border: 1px solid; border-radius: 50%; text-align: center; font: .85rem/1.2rem var(--mono); }
+.linked-pairs > div { display: grid; grid-template-rows: subgrid; grid-row: span 3; }
+.linked-pairs > div:first-child { --b: var(--a); }
+.linked-pairs > div + div { --a: var(--b); }
+.linked-pairs .shared-result { font: 500 1rem/1.4 var(--body); margin-inline: 3%; background: transparent; }
+.linked-pairs .shared-result strong { color: var(--a); }
+.linked-flow > .shared-result { margin-inline: 16%; }
+.decisions > div { grid-row: span 2; }
+@supports selector(label:has(:checked)) {
+  .guide-mode { display: grid; }
+  .guide-intro:has([value="pair"]:checked) ~ .linked-flow,
+  .guide-intro:has([value="network"]:checked) + .collaboration-options { display: none; }
+  @container entry (width < 55rem) {
+    .collaboration-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); column-gap: .5rem; }
+    .collaboration-options label { padding: .6rem .4rem; gap: .45rem; }
+    .collaboration-options label strong { font-size: .91rem; line-height: 1.35; }
+    .collaboration-options label strong + span { display: none; }
+    .collaboration-flow { order: 1; grid-column: 1 / -1; }
+    .collaboration-flow figcaption span { display: block; width: 100%; font: 400 .94rem/1.4 var(--body); letter-spacing: 0; color: var(--desk-muted); }
+  }
+  @container entry (min-width: 55rem) {
+    .collaboration-options { grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr); }
+    .collaboration-options label { grid-column: 1; }
+    .collaboration-flow { grid-column: 2; grid-row: 1 / 8; }
+  }
+}
+@container entry (width < 40rem) {
+  .linked-flow small { width: 100%; border: 0; }
+  .linked-pairs > div { grid-row: span 4; }
+  .decisions > div { grid-row: span 3; }
+  .linked-pairs .project-pair { grid-row: span 2; grid-template-columns: 1fr; grid-template-rows: subgrid; }
+  .linked-pairs .project-pair > div + div { padding-top: .85rem; }
+  .linked-pairs .project-branches { width: 2px; justify-self: center; height: 1.4rem; background: var(--a); --end: 50%; }
+  .linked-pairs .project-branches svg, .linked-pairs .project-branches::after { display: none; }
+  .linked-pairs .shared-result { padding: .65rem .4rem; font-size: .93rem; }
+  .linked-flow > .shared-result { margin-inline: 0; }
+}
+@container entry (max-width: 29rem) {
+  .collaboration-guide .public-title a span { display: none; }
+  .guide-mode { width: 100%; }
+  .guide-mode label { padding-inline: .4rem; }
+  .collaboration-flow { padding: .95rem; font-size: .94rem; }
+  .collaboration-flow figcaption { font-size: .96rem; margin-bottom: 1rem; }
+  .collaboration-flow small { font-size: .72rem; }
+  .project-pair > div { padding-inline: .3rem; }
+  .project-pair strong { font-size: .88rem; }
+  .shared-result { font-size: 1rem; padding-inline: .5rem; margin-inline: 0; }
+}
+@container entry (width < 21rem) {
+  .collaboration-guide h2 { font-size: 1.125rem; }
+  .collaboration-flow small { width: 100%; border: 0; }
+  .project-pair strong { font-size: .85rem; letter-spacing: -.02em; }
+}
+
 /* The guide keeps one public route and its setup in the same reading order. */
 .connection-guide { container: guide / inline-size; }
 .connection-mode { display: flex; flex-wrap: wrap; gap: 1.5rem; border-bottom: 1px solid var(--line); }
@@ -783,6 +911,12 @@ export const publicStyle = sharedStyle + projectStyle + `
   }
   .public-page a:not(.action-link) { text-decoration: underline; }
   .public-page .plot-mode input { appearance: auto; }
+  .guide-mode input { position: static; opacity: 1; }
+  .guide-mode label:has(:checked) { outline: 2px solid Highlight; outline-offset: -2px; }
+  @container entry (width < 40rem) {
+    .linked-pairs .project-branches { background: CanvasText; }
+  }
+  .project-branches path, .project-branches path + path { stroke: CanvasText; }
   .plot-grid .plot-marks path, .grid-lines, .pooled-fit, .group-fits { stroke: CanvasText; }
   .plot-grid .plot-marks .filled { fill: CanvasText; }
   #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }

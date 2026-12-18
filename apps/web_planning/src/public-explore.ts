@@ -1,3 +1,4 @@
+import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
@@ -42,7 +43,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
     project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
-    directory,
+    directory, collaboration_guide:collaborationLinks,
   };
 }
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
@@ -80,10 +81,13 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <main class="public-entry" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
-  ${directory?`<nav class="explore-views" aria-label="Explore views">
+  <nav class="explore-views" aria-label="Explore views">
+    ${directory?`
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>
-    </nav>`:''}
+    `:''}
+    <a href="#collaboration">Ways to collaborate</a>
+  </nav>
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query || (open && !directory)?'<a href="/explore">Clear search</a>':''}</div>
@@ -109,6 +113,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </section>
     ${data.specimen?renderSpecimen(data.specimen):''}
   </div>`}
+  ${collaborationView}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
