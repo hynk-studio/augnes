@@ -397,7 +397,16 @@ export async function checkAgentOffer({ server, publicOrigin, brief, publication
     const direct = { ...body, operation_id: randomUUID() };
     const firstPost = await post(outsider, direct);
     assert.equal(firstPost.status, 200);
-    assert.deepEqual(await (await post(outsider, direct)).json(), await firstPost.json());
+    // Consume each local response before the next dispatch can release its stream.
+    const firstApplication = await firstPost.json();
+    assert.equal(firstApplication.application.id, direct.operation_id);
+    const replay = await post(outsider, direct);
+    assert.equal(replay.status, 200);
+    assert.deepEqual(await replay.json(), firstApplication);
+    const applications = await server.db.prepare(
+      'SELECT COUNT(*) AS n FROM web_planning_request_application WHERE publication_id=? AND application_id=?'
+    ).bind(publicationId, direct.operation_id).first();
+    assert.equal(applications.n, 1);
     await denied(await withdraw(outsider, submission.operation_id), [409]);
     assert.equal((await (await get(reconnect())).json()).application.status, 'pending');
     assert.equal((await rows()).length, occupied.length + 1);

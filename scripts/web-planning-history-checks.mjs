@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -141,7 +142,7 @@ export async function checkRetainedNotes({c,passed}) {
 
 // Test-only clock; production keeps its ordinary clock and 24-hour seals.
 export function advancedClock(code,days=4){return `const OriginalDate=Date;globalThis.Date=class extends OriginalDate{constructor(...args){super(...(args.length?args:[OriginalDate.now()+${days*86400000}]));}static now(){return OriginalDate.now()+${days*86400000};}};\n`+code;}
-const predecessor='f618ed105308c51bcd247afec08614800f125f08';
+const predecessor=webD1Revisions.cumulativeHistory;
 const definition={goal:'Retain a qualified cumulative plan',success_criteria:['Read exact saved context'],non_goals:['No execution authority']};
 const scope={workspace_id:fixtureScope.workspace_id,project_id:fixtureScope.project_id};
 const unchanged=async server=>{

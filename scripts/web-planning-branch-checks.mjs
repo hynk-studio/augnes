@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import { mkdir, readFile, writeFile, cp } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { seal } from '../apps/web_planning/src/access.ts';
 
 // Real predecessor application, bundled from immutable Git source. It creates
 // the nonempty v0 store through its production writer, never inserted envelopes.
-export async function predecessorCode(ref='c8fab8410705d0fa022eab6be9552964fd13a956',entry='scripts/web-planning-local-ingress.ts'){return (await build({entryPoints:[path.resolve(entry)],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['node:crypto','node:buffer'],loader:{'.txt':'text'},tsconfig:path.resolve('tsconfig.json'),plugins:[{name:'reviewed-v0-source',setup(b){b.onLoad({filter:/\/apps\/web_planning\/src\//},args=>({contents:execFileSync('git',['show',ref+':'+path.relative(process.cwd(),args.path)],{encoding:'utf8'}),loader:args.path.endsWith('.txt')?'text':'ts'}));}}]})).outputFiles[0].text;}
+export async function predecessorCode(ref=webD1Revisions.branches,entry='scripts/web-planning-local-ingress.ts'){return (await build({entryPoints:[path.resolve(entry)],bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',external:['node:crypto','node:buffer'],loader:{'.txt':'text'},tsconfig:path.resolve('tsconfig.json'),plugins:[{name:'reviewed-v0-source',setup(b){b.onLoad({filter:/\/apps\/web_planning\/src\//},args=>({contents:execFileSync('git',['show',ref+':'+path.relative(process.cwd(),args.path)],{encoding:'utf8'}),loader:args.path.endsWith('.txt')?'text':'ts'}));}}]})).outputFiles[0].text;}
 
 export async function checkBranching({start,client,newWork,save,edit,passed,open}) {
  const oldMigrations=path.join(process.env.AUGNES_CANONICAL_TEMP_ROOT,'pre-files-migrations');

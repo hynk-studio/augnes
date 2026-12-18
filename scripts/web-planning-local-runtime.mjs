@@ -87,17 +87,19 @@ export async function applyDirectLocalMigrations({ root, runtimeConfig, migratio
   const config = path.join(root, 'wrangler.local.json');
   const databases = runtimeConfig.d1_databases.map(db => ({ ...db, migrations_dir: migrationsFolder }));
   await writeFile(config, JSON.stringify({ ...runtimeConfig, d1_databases: databases }));
+  // A nonempty local Wrangler upgrade through 0028 took 43.53 s on Linux.
+  const suite = 'web-planning', timeoutMs = 90_000;
   const migrated = await runCanonicalChild({
-    suite: 'web-planning', label: 'direct-local-migrations', command: process.execPath,
+    suite, label: 'direct-local-migrations', command: process.execPath,
     args: [
       path.join(path.dirname(localRequire.resolve('wrangler/package.json')), 'bin/wrangler.js'),
       'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', path.join(root, 'state'),
     ],
     cwd: webRoot,
     env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' },
-    timeoutMs: 30000,
+    timeoutMs,
   });
-  const failure = canonicalChildAcceptanceFailure(migrated, { requireNaturalExit: true });
+  const failure = canonicalChildAcceptanceFailure(migrated, { suite, timeoutMs, requireNaturalExit: true });
   if (failure) throw failure;
 }
 
