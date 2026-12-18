@@ -14,13 +14,13 @@ function querySuffix(params:URLSearchParams):string {
   return params.size?'?'+params.toString():'';
 }
 
-async function exploreDirectory(env:Environment,params:URLSearchParams,recipient:boolean) {
+async function exploreDirectory(env:Environment,params:URLSearchParams,recipient:boolean,showApps:boolean) {
   if(!directoryEnabled(env))return null;
   const suffix=querySuffix(params);
   const links={html:'/public-projects'+suffix,json:'/public-projects.json'+suffix};
   const settings=recipient && !requestOrigin(env)?{...env,REQUEST_APPLICATION_MODE:undefined}:env;
   try {
-    const {projects,next}=await readDirectory(settings,params);
+    const {projects,next}=await readDirectory(settings,params,showApps);
     const after=new URLSearchParams(params);
     if(next)after.set('cursor',next);
     return {...links,status:'available' as const,projects,
@@ -31,12 +31,12 @@ async function exploreDirectory(env:Environment,params:URLSearchParams,recipient
   }
 }
 
-export async function publicExplore(env:Environment,params:URLSearchParams,recipient:boolean) {
+export async function publicExplore(env:Environment,params:URLSearchParams,recipient:boolean,html=false) {
   if(params.has('cursor'))fail('invalid_directory_query',400);
   const {query,open}=directoryQuery(params);
   const studies=open?[]:findPublicStudies(query);
   const reading=open?null:query?studies[0]?.url:featuredResearchExample.url;
-  const directory=await exploreDirectory(env,params,recipient);
+  const directory=await exploreDirectory(env,params,recipient,html && !open);
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
     project_overview:directory?projectDiscovery:null,

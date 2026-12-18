@@ -241,7 +241,7 @@ function readCursor(env:Environment,token:string,filter:string):Cursor {
   return fail('invalid_directory_cursor',400);
 }
 
-export async function readDirectory(env:Environment,params:URLSearchParams) {
+export async function readDirectory(env:Environment,params:URLSearchParams,showApps=false) {
   const db=publicDatabase(env),{query,open}=directoryQuery(params);
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
@@ -265,7 +265,10 @@ export async function readDirectory(env:Environment,params:URLSearchParams) {
   const page=rows.results.slice(0,pageSize);
   const projects=page.map(row=>{
     const {overview,...entry}=publicListing(row,env);
+    // Only the public app published as this card's result can be its primary action.
+    const app=showApps && overview?.resources.find(r=>r.kind==='app' && r.url===entry.result_url);
     return {...entry,
+      ...(app ? {appAction:{label:app.label,history:Boolean(overview?.history.length)}} : {}),
       ...(overview?.status ? {status:overview.status} : {}),
       ...(overview?.highlight ? {highlight:overview.highlight} : {}),
       ...(row.request_id ? {...publicQuestion(row),request_json_url:'/public-requests/'+row.request_id+'.json'} : {}),
