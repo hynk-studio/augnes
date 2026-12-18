@@ -28,7 +28,7 @@ const labels:Record<string,string> = {
   terms:'Terms of use', directions:'How to find it inside the site or app',
   title:'Entry title', date:'Date', question:'Question or goal', work:'What you did',
   finding:'Type of finding', observation:'Result or interpretation', decision:'What you decided and why', limits:'Limits and uncertainties',
-  resources:'Related resources',
+  resources:'Related resources', request_focus:'History entry to review',
 };
 
 function fieldName(path:string) {
@@ -46,7 +46,8 @@ function unsavedEntry(draft:ListingMaterial) {
   return `<details><summary>Compare your unsaved entry</summary>
     <dl>${pairs({...base,...text})}</dl>
     ${resources.map(({id,kind,...info},i)=>`<h3>Resource ${i+1}</h3><dl>${pairs({kind:resourceKinds[kind],...info})}</dl>`).join('')}
-    ${history.map((item,i)=>`<h3>History entry ${i+1}</h3><dl>${pairs({...item,finding:item.finding && findingKinds[item.finding],
+    ${history.map((item,i)=>`<h3>History entry ${i+1}</h3><dl>${pairs({...item,request_focus:item.request_focus?'Selected':'',
+      finding:item.finding && findingKinds[item.finding],
       resources:item.resources.map(id=>'Resource '+(resources.findIndex(r=>r.id===id)+1)).join(', ')})}</dl>`).join('')}
   </details>`;
 }
@@ -96,6 +97,7 @@ function historyRow(choices:{id:string;label:string}[],index:number,row?:Project
 function editFields(fields:ListingMaterial|null, selectedRequest:string|undefined, invalid:boolean, canManageRequests:boolean) {
   const text=fields?.overview, resources=text?.resources??[], history=text?.history??[];
   const publication=selectedRequest??fields?.publication_id;
+  const focus=publication && publication===fields?.publication_id ? history.findIndex(item=>item.request_focus) : -1;
   const choices=resources.map(({id,label})=>({id,label}));
   let next=1;
   while(choices.some(r=>r.id==='r'+next))next++;
@@ -142,6 +144,14 @@ function editFields(fields:ListingMaterial|null, selectedRequest:string|undefine
       <label for="listing-request">Published request link or ID</label>
       <input id="listing-request" name="publication_id" ${urlInput} value="${escape(publication)}" aria-describedby="request-hint">
       <p id="request-hint" class="hint">${canManageRequests?'Paste a request from this project or choose one in Manage public requests. The project shows it while it accepts applications.':'This site is not accepting applications.'} Clear the field to unlink it without withdrawing the request.</p>
+      <label for="request-history">History entry to review (optional)</label>
+      <input type="hidden" name="history_request" value="${escape(publication)}">
+      <select id="request-history" name="request_history" aria-describedby="history-hint">
+        <option value="">No specific entry</option>
+        ${history.map((item,i)=>`<option value="${i+1}"${i===focus?' selected':''}>${i+1} · ${escape(item.title)}</option>`).join('')}
+      </select>
+      <p id="history-hint" class="hint">While the request is open, its link takes visitors to this entry and its sources. Changing the request clears the selection.</p>
+      <noscript><p>Preview after changing the request or adding history, then choose the entry.</p></noscript>
     </details>`:'<input type="hidden" name="publication_id" value="">'}`;
 }
 

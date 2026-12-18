@@ -6,6 +6,7 @@
   const limit=Number(form.dataset.limit), preview=byId('listing-preview');
   const notice=byId('listing-notice');
   const resources=byId('listing-resources'), history=byId('listing-history');
+  const focus=byId('request-history');
   const slot=(row,key)=>row.querySelector('[name$=".'+key+'"]');
 
   // Keep the server form as the only editor. With no script its spare row
@@ -63,13 +64,18 @@
     }
   }
   function updateRows() {
+    const selected=focus?.value;
+    if(focus)focus.length=1;
     const choices=Array.from(resources.children,(row,i)=>{
       const title='Resource '+(i+1)+' · '+(slot(row,'label').value.trim() || 'Untitled');
       row.querySelector('summary').textContent=title;
       return {id:slot(row,'id').value,title,removed:slot(row,'remove').checked};
     });
     Array.from(history.children).forEach((row,i)=>{
-      row.querySelector('summary').textContent='Entry '+(i+1)+' · '+(slot(row,'title').value.trim() || 'Untitled');
+      const title=slot(row,'title').value.trim();
+      row.querySelector('summary').textContent='Entry '+(i+1)+' · '+(title || 'Untitled');
+      if(focus && title && !slot(row,'remove').checked)
+        focus.add(new Option((i+1)+' · '+title,String(i+1),false,selected===String(i+1)));
       const list=row.querySelector('[data-links]');
       // Keep live checkboxes in place when a title changes on blur.
       const prior=new Map(Array.from(list.querySelectorAll('input'),field=>[field.name,field]));
@@ -114,7 +120,11 @@
   form.addEventListener('input',event=>{
     edited();
     if(event.target.matches('[name$=".url"],#listing-result'))resultChoices();
-    if(event.target.id==='listing-request')byId('listing-request-state').textContent=event.target.value.trim()?'Selected':'';
+    if(event.target.id==='listing-request'){
+      byId('listing-request-state').textContent=event.target.value.trim()?'Selected':'';
+      focus.value='';
+      form.elements.history_request.value='';
+    }
   });
   form.addEventListener('submit',event=>{
     if(new URLSearchParams(new FormData(form,event.submitter)).toString().length>131072){

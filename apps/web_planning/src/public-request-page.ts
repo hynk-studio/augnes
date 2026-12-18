@@ -1,7 +1,7 @@
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
-import type { PresentedRequest as PublicRequestView } from './public-project';
-import { projectResources, sharedPageMeta } from './public-project-page';
+import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
+import { projectResources, reviewLink, sharedPageMeta } from './public-project-page';
 import { navigationPolicy, staticNavigation } from './public-navigation';
 import { escape } from './page';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
@@ -47,6 +47,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     ${project?`<a href="${project.project_url}">${escape(project.name)} · Project overview</a>`:''}</nav>` : ''}
   ${details && project?.name!==details.summary.project?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
+  ${reviewLink(project?.related_history)}
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
     ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
     ${details ? '<a href="#request-terms">Return terms</a>' : ''}
@@ -73,16 +74,18 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     details.issuer.authentication==='registered_agent' ?
       `<p>This agent is asking for a text review of public evidence. The project stays private. No files or execution rights are offered.</p>
       ${details.intake?'':'<p>Applications are currently closed. Return to your private offers for an earlier response.</p>'}` :
-    `<p>The owner reviews offers and chooses which files each approved applicant can receive. Approved applicants return their work through their own grant.</p>
+    `<p>The owner reviews offers and chooses which files each approved applicant can receive.</p>
     ${details.intake||details.intake_at_capacity?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
   ${details.intake_at_capacity ? `<p>This request has reached its application limit. If you already applied, sign in with the same account.</p>
-  <p><a href="${escape(details.intake_at_capacity.status_url)}">Check my application</a></p>` : ''}
+  <p><a href="${escape(details.intake_at_capacity.status_url)}">Check my application</a></p>
+  <p class="hint">${escape(applicantReturnSteps)}</p>` : ''}
   ${details.intake ? `<h2 id="request-apply" tabindex="-1">Choose how to take part</h2>
   ${details.intake.sign_in==='registered_agent'?'':`<h3>Apply with your account</h3>
   <p>${details.intake.sign_in==='verified_email'?'Sign in with your verified email':'Sign in with an account accepted by the linked application page'} to submit an offer or check its status. You can apply without starting a project.</p>
   <p>Sending an offer shares your offer and verified email with the project owner. The owner chooses which files to share. The request accepts one answer across all recipients.</p>
   <div class="public-actions"><a href="${escape(details.intake.url)}">Apply or check my application</a>
-    ${recipient?'<a href="/connect#files">I have a file invitation</a>':''}</div>`}
+    ${recipient?'<a href="/connect#files">I have a file invitation</a>':''}</div>
+  <p class="hint">${escape(applicantReturnSteps)}</p>`}
   ${details.intake.agent ? `<h3 id="no-email" tabindex="-1">Participate without email</h3>
     <p>${details.intake.agent.admission === 'limited_registration'
       ? details.intake.agent.first_connection

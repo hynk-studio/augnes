@@ -56,6 +56,11 @@ export function listingSubmission(form:URLSearchParams,env:Environment):{revisio
       format:take(key+'format'),version:take(key+'version'),terms:take(key+'terms'),directions:take(key+'directions')});
     if(checked(key+'remove'))removed.add(id);
   }
+  // Resolve the selected form row before removing blank or deleted entries.
+  // A changed request must not inherit the previous selection without script.
+  const focus=fields.has('request_history')?take('request_history'):'';
+  const original=fields.has('history_request')?take('history_request'):'';
+  if(focus && (!/^[1-9]\d?$/.test(focus) || !fields.has('history.'+focus+'.title')))fail('invalid_form');
   const history:ProjectMilestone[]=[];
   for(let i=1;i<=overviewLimit && fields.has('history.'+i+'.title');i++){
     const key='history.'+i+'.';
@@ -67,7 +72,10 @@ export function listingSubmission(form:URLSearchParams,env:Environment):{revisio
       observation:take(key+'observation'),decision:take(key+'decision'),limits:take(key+'limits'),next_question:take(key+'next_question'),
     };
     const resources=rows.map(r=>r.id).filter(id=>checked(key+'link.'+id) && !removed.has(id));
-    if(!checked(key+'remove') && (resources.length || Object.values(entry).some(v=>v.trim())))history.push({...entry,resources});
+    if(checked(key+'remove'))continue;
+    const selected=focus===String(i) && listing.publication_id && (!original || original===listing.publication_id);
+    if(selected || resources.length || Object.values(entry).some(v=>v.trim()))
+      history.push({...entry,resources,...(selected?{request_focus:true as const}:{})});
   }
   if(fields.size)fail('invalid_form');
   // An untouched spare row is empty. Keep partially written and referenced
@@ -84,6 +92,7 @@ export function listingErrorMessage(code:string):string {
     case 'listing_changed': return 'The listing changed since you opened it. Review the current version before saving again.';
     case 'invalid_public_result': return 'Use a public HTTPS link or a published Augnes research example for each result and source.';
     case 'invalid_listing_publication': return 'Choose a published request from this project, or leave the request field empty.';
+    case 'invalid_request_focus': return 'Choose one history entry for a published request, or clear the selection.';
     case 'public_material_not_publishable': return 'Remove private contact details, local paths or credentials before publishing.';
     case 'invalid_project_date': return 'Use a calendar date for each dated entry, or leave the date blank.';
     case 'invalid_finding': return 'Enter the finding or choose Observation to leave it blank.';
