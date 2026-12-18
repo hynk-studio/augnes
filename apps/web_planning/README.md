@@ -443,6 +443,11 @@ the returned `cursor`. The HTML list uses the same ordering and limit of
    access directions and terms. Empty fields mean the owner supplied no
    information. A link alone conveys no license. The service does not fetch
    the material or certify the claims.
+   When an open request has a selected step, `related_history` on the
+   project and `project.related_history` on the request give the same
+   title, one-based display position, visible resource IDs and URL.
+   Use that URL for the expanded entry. Its fragment follows the request
+   across reordering. The latest entry can answer a different question.
 2. Check `request_status` (`open`, `none_listed` or `unavailable`).
    When open, follow `open_request.request_json_url` for the latest terms.
    Cards retain `open_question` (the full work requested) and add the shorter
@@ -466,9 +471,12 @@ needed. **Use a goal from saved work** copies only the chosen text into the
 draft or a new history entry. Review that copy for private details. It stays
 separate from later private edits. Add a source once, link it to the relevant
 steps and optionally use it as the main result. Prefer a versioned URL or
-a link into the app. Give directions when only a landing page is available.
+a link into the app. Include the file size in **Format** for large downloads.
+Use **Directions** to identify the relevant table, JSON key or analysis.
 
-Choose a request from **Manage public requests** or paste its link. Use
+Choose a request from **Manage public requests** or paste its link.
+Optionally choose **History entry to review**. Changing the request clears
+the selection. Without scripts, preview first and then choose a step. Use
 **Preview as a visitor** to check the proposed page privately, then publish or
 update it. If a separate site serves the public page, check the live intake
 there after publishing. A private preview cannot confirm that site's settings.
@@ -509,6 +517,10 @@ against the current selection before saving again.
   `finding` of `tentative` or `owner_checked`. The latter requires a
   description of the work and a selected source. Both are owner statements.
   Augnes checks publication and participation state separately.
+  With a linked publication, one entry may carry `request_focus: true`.
+  Omit the key elsewhere. Five-field edits retain the selection only
+  when the request stays the same. The public page and JSON show the
+  association only while the linked request accepts offers.
 - Up to 16 entries and 16 resources fit within 28,000 canonical UTF-8 bytes
   for the listing and 32,768 bytes for the JSON request. Text has a
   500-character ceiling, reduced to 160 for status, 120 for titles, names
@@ -526,6 +538,11 @@ on all ingresses, retain a recoverable snapshot, update every Worker sharing
 the directory and verify old cards, detail links, applications and withdrawal
 on an isolated copy. Resume edits only after all readers understand the
 expanded shape. Check both the current and any legacy public host.
+
+The first overview release also rejects the optional `request_focus` key.
+Apply the same pause and reader upgrade before enabling this field. To
+return to that release use the safeguards below, removing only that key
+and preserving the rest of the overview.
 
 Before any new-format writes, the prior release can read the original rows.
 Afterwards, keep a compatible reader during recovery. If a full downgrade is

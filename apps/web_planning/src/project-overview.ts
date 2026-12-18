@@ -20,6 +20,7 @@ export interface ProjectResource {
 export const findingKinds = {owner_checked:'Checked by owner', tentative:'Tentative interpretation'} as const;
 export interface ProjectMilestone {
   finding?:keyof typeof findingKinds;
+  request_focus?:true;
   title:string; date:string; question:string; work:string; observation:string;
   decision:string; limits:string; next_question:string; resources:string[];
 }
@@ -97,9 +98,15 @@ function overview(value:unknown,policy?:LinkPolicy):ProjectOverview {
       terms:publicText(prefix+'terms',item.terms),directions:publicText(prefix+'directions',item.directions),
     });
   }
+  let hasFocus=false;
   const history:ProjectMilestone[]=value.history.map((item:unknown,index:number)=>{
     const tagged=item!=null && Object.hasOwn(item,'finding');
-    exact(item,'title,date,question,work,observation,decision,limits,next_question,resources'+(tagged?',finding':''));
+    const focused=item!=null && Object.hasOwn(item,'request_focus');
+    exact(item,'title,date,question,work,observation,decision,limits,next_question,resources'+(tagged?',finding':'')+(focused?',request_focus':''));
+    if(focused) {
+      if(hasFocus || item.request_focus!==true)fail('invalid_request_focus');
+      hasFocus=true;
+    }
     const prefix='overview.history.'+index+'.';
     const date=boundedText(item.date);
     if(date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
@@ -117,6 +124,7 @@ function overview(value:unknown,policy?:LinkPolicy):ProjectOverview {
       title:publicText(prefix+'title',item.title,120,true),date,
       question:publicText(prefix+'question',item.question),work,observation,
       ...(tagged?{finding:item.finding as keyof typeof findingKinds}:{}),
+      ...(focused?{request_focus:true as const}:{}),
       decision:publicText(prefix+'decision',item.decision),
       limits:publicText(prefix+'limits',item.limits),next_question:publicText(prefix+'next_question',item.next_question),
       resources:item.resources.filter((id:string)=>!hidden.has(id)),
@@ -141,6 +149,7 @@ export function listingMaterial(value:unknown,policy?:LinkPolicy):ListingMateria
     publication_id:value.publication_id,
     ...(extended && value.overview!==null ? {overview:overview(value.overview,policy)} : {}),
   };
+  if(!listing.publication_id && listing.overview?.history.some(item=>item.request_focus))fail('invalid_request_focus');
   if(canonicalBytes(listing)>listingByteLimit)fail('listing_too_large');
   return listing;
 }

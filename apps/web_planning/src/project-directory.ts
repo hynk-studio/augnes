@@ -76,7 +76,10 @@ async function prepareListing(s:Access,input:unknown) {
   // A legacy client editing the five original fields cannot accidentally
   // delete an owner's history. Clearing it requires explicit overview: null.
   if(listing && !Object.hasOwn(input.listing,'overview') && prior.material) {
-    const overview=storedListing(prior.material).listing.overview;
+    const {overview,publication_id}=storedListing(prior.material).listing;
+    // A five-field edit cannot select a step for a different request.
+    if(overview && publication_id!==listing.publication_id)
+      for(const entry of overview.history)delete entry.request_focus;
     if(overview)listing=listingMaterial({...listing,overview},{env:s.env,unavailable:'refuse'});
   }
   return {expected,listing,prior};

@@ -30,6 +30,14 @@ export function checkListingForm(passed) {
   assert.deepEqual(submit({...fields,action:'save'}),value);
   assert.deepEqual(listingMaterial(value.listing,{env,unavailable:'refuse'}),value.listing);
 
+  const focus={...fields,request_history:'2',history_request:request,'history.1.remove':'1','history.2.title':'Sun study'};
+  const focused=submit(focus).listing;
+  assert.equal(listingMaterial(focused).overview.history[0].request_focus,true);
+  assert.throws(()=>listingMaterial({...focused,publication_id:null}),{code:'invalid_request_focus'});
+  assert.throws(()=>submit({...focus,request_history:'3'}),{code:'invalid_form'});
+  for(const edit of [{request_history:''},{publication_id:''},{history_request:'previous'}])
+    assert.equal(submit({...focus,...edit}).listing.overview.history[0].request_focus,undefined);
+  assert.deepEqual(submit({...focus,'history.2.remove':'1'}).listing.overview.history,[]);
   const described={...fields,'history.1.finding':'owner_checked','history.1.work':'Compared winter shadow lengths.'};
   assert.equal(listingMaterial(submit(described).listing).overview.history[0].finding,'owner_checked');
   assert.throws(()=>listingMaterial(submit({...described,'resource.1.remove':'1','resource.2.remove':'1'}).listing),

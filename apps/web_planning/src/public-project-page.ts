@@ -47,16 +47,21 @@ export function projectResources(resources:ProjectResource[],result:string|null)
   </ul>`;
 }
 
-function historyItem(item:ProjectMilestone,index:number,resources:ProjectResource[],last:boolean) {
+export function reviewLink(entry:PublicProject['related_history']) {
+  return entry?`<p class="project-review"><a href="${escape(entry.url)}">Review history ${String(entry.position).padStart(2,'0')} · ${escape(entry.title)}</a></p>`:'';
+}
+
+function historyItem(item:ProjectMilestone,index:number,resources:ProjectResource[],last:boolean,focusId?:string) {
   const notes=[
     ['Question',item.question],['Work',item.work],[item.finding?findingKinds[item.finding]:'Observation',item.observation],
     ['Decision',item.decision],['Limits',item.limits],['Next question',item.next_question],
   ].filter(([,value])=>value);
   const sources=item.resources.map(id=>resources.find(r=>r.id===id)!);
   const marker=item.date?`<time datetime="${item.date}">${item.date}</time>`:`<span>${String(index+1).padStart(2,'0')}</span>`;
-  const label=marker+escape(item.title);
-  if(!notes.length && !sources.length)return `<li id="step-${index+1}" tabindex="-1" class="step-title">${label}</li>`;
-  return `<li><details${index===0 || last?' open':''} id="step-${index+1}" tabindex="-1">
+  const label=marker+escape(item.title)+(focusId?' <strong class="review-tag">For this request</strong>':'');
+  const row=focusId?`<li id="${escape(focusId)}" tabindex="-1" class="review-entry">`:'<li>';
+  if(!notes.length && !sources.length)return `${row}<div id="step-${index+1}" tabindex="-1" class="step-title">${label}</div></li>`;
+  return `${row}<details${index===0 || last || focusId?' open':''} id="step-${index+1}" tabindex="-1">
     <summary>${label}</summary>
     ${notes.length?`<dl>${notes.map(([label,value])=>`<dt>${label}</dt><dd class="note-text">${escape(value)}</dd>`).join('')}</dl>`:''}
     ${item.finding==='owner_checked' && !sources.length?'<p class="hint">The source link is no longer available here.</p>':''}
@@ -100,6 +105,7 @@ function projectBody(p:PublicProject|ProjectPreview) {
       <p class="project-label">Open for contributions</p>
       <h2 id="question-title">${escape(request.title)}</h2>
       <p class="request-reason">${escape(shortText(request.reason,200))}</p>
+      ${reviewLink(p.related_history)}
       <div class="public-actions"><a class="action-link" href="${escape(request.request_url)}">Read request and terms</a>
       <a href="#participate">How to take part</a></div>
     </section>`:p.request_status==='check_public_site'?`<aside class="project-availability" data-request-status="check_public_site">
@@ -119,7 +125,8 @@ function projectBody(p:PublicProject|ProjectPreview) {
   ${history.length?`<section class="project-section" id="history" tabindex="-1">
     <div><h2>Work history</h2><p class="hint">${history.every(item=>item.date)?'Earliest first':'In the owner’s sequence'}</p>
       ${history.length>2?`<a href="#step-${history.length}">Jump to the last entry</a>`:''}</div>
-    <ol class="project-timeline">${history.map((step,index)=>historyItem(step,index,resources,index===history.length-1)).join('')}</ol></section>`:''}
+    <ol class="project-timeline">${history.map((step,index)=>historyItem(step,index,resources,
+      !p.related_history && index===history.length-1,p.related_history?.position===index+1?p.related_history.id:undefined)).join('')}</ol></section>`:''}
   ${request?`<section class="project-section" id="participate" tabindex="-1">
     <div><h2>How to take part</h2><p class="hint">The owner reviews offers. Public reading grants no private access.</p>
       ${links?`<a href="${links.html}">Connect an assistant</a>`:''}</div>

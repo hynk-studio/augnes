@@ -64,6 +64,9 @@ export const projectStyle = `
 .project-resources p { margin: .25rem 0 0; }
 .project-resources .resource-terms { font-size: .94rem; color: var(--muted); }
 .project-timeline details { margin: 0; border: 0; scroll-margin-top: 1rem; }
+.project-review { overflow-wrap: anywhere; }
+.project-timeline .review-entry { scroll-margin-top: 1.25rem; background: var(--soft); padding-inline: .75rem; }
+.project-timeline .review-tag { display: inline-block; color: var(--selected); font-size: .88rem; }
 .project-timeline li + li { border-top: 1px solid var(--line); }
 .project-timeline :is(summary,.step-title) {
   width: 100%; font-size: 1.08rem; font-weight: 600; color: var(--title);
