@@ -19,6 +19,13 @@ export async function checkReturnViews(c,wait,requests) {
   assert.equal(events.returned.file.name,'seat-plan.md');
   assert.equal(events.current.recorded_at,events.returned.recorded_at);
   assert.doesNotMatch(raw,/Keep the loading door clear|pack one kit|request_key|download|contributor/);
+  assert.ok(await c.eval(`(()=>{
+    const link=Array.from($('return-views').querySelectorAll('button')).find(b=>b.textContent.includes('1 note outside packet'));
+    link?.click();
+    const visible=document.activeElement===$('return-conditions') && document.activeElement.innerText.includes('Keep the loading door clear');
+    $('return-view-back')?.click();
+    return visible;
+  })()`));
   const row={label:'Check seating',text:'Compare with the latest conditions',refs:['returned']};
   const screen={title:'Original count',lead:'There is room for all 32 guests',refs:['basis'],blocks:[
     {kind:'notes',title:'Original plan',items:[row,row]},
@@ -49,6 +56,7 @@ export async function checkReturnViews(c,wait,requests) {
   await load(1,review);
   assert.ok(await contains(review.workspace.lead));
   assert.ok(await contains('Both cite'));
+  assert.ok(await contains('Review cites · 1 note outside packet'));
   assert.ok(await c.eval("document.activeElement.closest('#return-views details')?.open"));
   await c.eval("document.activeElement.click()");
   assert.ok(await c.eval("document.activeElement===$('return-conditions')"));

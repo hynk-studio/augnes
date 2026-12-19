@@ -116,6 +116,13 @@ export async function mountReturnViews(host,{view,scope,sources,decisions,live,c
   const plans=[null,null], slots=columns(), coverage=el('div');
   const {events}=packet;
   const caption=id=>titles[id]+' · r'+events[id].revision;
+  // A citation covers the exported fields only. Show the owner what the
+  // agents did not see without putting even the note count in the packet.
+  function outsidePacket(id) {
+    if(id==='request' || id==='returned')return 'File contents outside packet';
+    const n=(id==='basis'?view.request_basis:view.current).notes.length;
+    return n?n+(n===1?' note':' notes')+' outside packet':'';
+  }
   function jump(target,trigger) {
     document.getElementById('return-view-back')?.remove();
     const back=button('Back to citation',()=>{
@@ -139,7 +146,9 @@ export async function mountReturnViews(host,{view,scope,sources,decisions,live,c
       for(const item of block.items) {
         if(block.kind==='trace') {
           const trace=details(caption(item));
-          trace.append(el('p',events[item].recorded_at),el('p',sources[item].textContent));
+          trace.append(el('b','Original record · '+events[item].recorded_at));
+          if(outsidePacket(item))trace.append(el('p',outsidePacket(item)));
+          trace.append(el('p',sources[item].textContent));
           if(item==='returned')trace.append(el('p','Sender’s next action · '+events.returned.next_action),
             el('p',events.returned.file.name+' · '+events.returned.file.digest));
           trace.append(source(item));
@@ -171,7 +180,7 @@ export async function mountReturnViews(host,{view,scope,sources,decisions,live,c
       const [a,b]=readings.map(lines=>lines.length);
       const label=a&&b?'Both cite':a?'Work summary cites':b?'Review cites':
         plans.some(Boolean)?'Uncited in loaded views':'Original';
-      summary.textContent=caption(id)+' · '+label;
+      summary.textContent=[caption(id),label,outsidePacket(id)].filter(Boolean).join(' · ');
       sides.replaceChildren();
       sides.hidden=!plans.some(Boolean);
       readings.forEach((lines,i)=>{
@@ -240,11 +249,13 @@ export async function mountReturnViews(host,{view,scope,sources,decisions,live,c
   });
   roles.forEach((role,i)=>slots.append(slot(role,i)));
   compare();
+  const omitted=ids.filter(id=>(id==='basis' || id==='current') && outsidePacket(id))
+    .map(id=>button(titles[id]+' · '+outsidePacket(id),e=>jump(sources[id],e.currentTarget)));
   host.replaceChildren(
     el('h4','Private preview · '+events.returned.file.name+' · return r'+packet.scope.return_revision+' · work r'+packet.scope.revision),
     el('p','You choose the roles. Augnes cannot verify independence. Views and check marks stay in this tab and never record a decision.'),
     el('p','Share this packet only with agents you choose, in separate sessions. It includes conditions, messages and file metadata. Notes, file contents and earlier decisions stay out.'),
-    preview,download,slots,
+    ...omitted,preview,download,slots,
     el('h4','Original timeline · citations across both screens'),
     el('p','These four records cover this inspection only. Matching revision numbers refer to the same snapshot.'),
     coverage,button('Go to recorded choices',e=>jump(decisions,e.currentTarget)),button('Clear views and return to originals',close)
