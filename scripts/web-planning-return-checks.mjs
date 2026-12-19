@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { planningDraft,prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
+import { preparePacket, checkPlan } from '../apps/web_planning/src/return-views.mjs';
 import { hash, canonical, reference, headBinding } from '../apps/web_planning/src/contract.ts';
 
 export async function checkReturnContinuation({start,client,newWork,save,passed}){
@@ -23,6 +24,25 @@ export async function checkReturnContinuation({start,client,newWork,save,passed}
   const first=await event('return',a.ref,[same,big]),second=await event('return',b.ref,[same]);
   const inspect=(r,i=0,after=null)=>req(route(src,'inspect-return'),{returned:r.ref,index:i,after});
   const one=await inspect(first),two=await inspect(second),oversize=await inspect(first,1);
+  const stamps=(await req(route(src,'history'))).revisions.map(r=>r.recorded_at);
+  assert.ok(stamps[3]);
+  assert.deepEqual(one.recorded_at,{basis:stamps[0],request:stamps[1],returned:stamps[3],current:stamps[4]});
+  assert.equal(two.recorded_at.returned,two.recorded_at.current);
+  // Identical returned bytes can belong to different exchanges. A view
+  // belongs to the selected occurrence and cannot assert a different scope.
+  const packet=await preparePacket(one,src);
+  const row={label:'Question',text:'Read the source',refs:['returned']};
+  const screen={title:'Comparison',lead:'Check this return',refs:['request'],blocks:[
+    {kind:'notes',title:'Check',items:[row,row]},
+    {kind:'trace',title:'Recorded order',items:['basis','request','current']}
+  ]};
+  const proposal={v:2,packet:packet.hash,scope:packet.scope,workspace:screen,chronicle:{...screen,title:'Events'}};
+  assert.equal(checkPlan(proposal,packet),null);
+  for(const other of [await preparePacket(two,src),await preparePacket(oversize,src),
+    await preparePacket(one,{...src,project_id:randomUUID()})])assert.equal(checkPlan(proposal,other),'version');
+  for(const bad of [{...proposal,approve:true},{...proposal,chronicle:null},{...proposal,workspace:{...screen,lead:'<markup>'}},
+    {...proposal,workspace:{...screen,blocks:[screen.blocks[0],{...screen.blocks[1],items:['current','request','basis']}]}}])
+    assert.equal(checkPlan(bad,packet),'format');
   assert.deepEqual(one.request.ref,a.ref);assert.deepEqual(one.request_basis.ref,reference(src));assert.equal(one.current.ref.revision,5);
   assert.deepEqual(two.request.ref,b.ref);assert.equal(one.decisions.length,0);assert.deepEqual(one.selection.original,two.selection.original);
   assert.equal((await c.request(route(src,'inspect-return'),{returned:first.ref,index:0,after:null,project_id:randomUUID()})).status,403);

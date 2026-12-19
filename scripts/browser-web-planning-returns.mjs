@@ -4,6 +4,67 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { runCanonicalChild,canonicalChildAcceptanceFailure } from './canonical-child-runner.mjs';
 
+// Real inspector and private reads. The two short JSON plans are scripted
+// fixtures, including a plausible but incorrect claim about the old capacity.
+export async function checkReturnViews(c,wait,requests) {
+  const start=requests.length;
+  const unchanged=()=>c.eval("JSON.stringify([inputEpoch,returnEdited,returnPrepared,returnMarker,$('return-reason').value,$('return-text').value,saved.fingerprint])");
+  const before=await unchanged();
+  assert.ok(await c.eval("$('return-basis').innerText.includes('Room limit 24') && !$('return-views').open"));
+  await c.eval("$('return-views').open=true");
+  await wait(()=>c.eval("!!$('return-views').querySelector('input[type=file]')"),'optional view controls');
+  const raw=await c.eval("$('return-views').querySelector('pre').textContent");
+  const {scope,events}=JSON.parse(raw);
+  assert.equal(scope.file_digest,events.returned.file.digest);
+  assert.equal(events.returned.file.name,'seat-plan.md');
+  assert.equal(events.current.recorded_at,events.returned.recorded_at);
+  assert.doesNotMatch(raw,/Keep the loading door clear|pack one kit|request_key|download|contributor/);
+  const row={label:'Check seating',text:'Compare with the latest conditions',refs:['returned']};
+  const screen={title:'Original count',lead:'There is room for all 32 guests',refs:['basis'],blocks:[
+    {kind:'notes',title:'Original plan',items:[row,row]},
+    {kind:'checklist',title:'Follow up',items:[row,row]}
+  ]};
+  const plan={v:2,packet:createHash('sha256').update(raw).digest('hex'),scope,workspace:screen,
+    chronicle:{...screen,title:'Reported events'}};
+  const load=(index,value)=>c.eval(`(async()=>{
+    const input=$('return-views').querySelectorAll('input[type=file]')[${index}];
+    const files=new DataTransfer();
+    files.items.add(new File([${JSON.stringify(JSON.stringify(value))}],'opinion.json'));
+    input.files=files.files;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    await input.onchange();
+  })()`);
+  const contains=text=>c.eval(`$('return-views').textContent.includes(${JSON.stringify(text)})`);
+  await load(0,plan);
+  assert.ok(await contains(screen.lead));
+  assert.ok(await contains('Uncited'));
+  await c.eval(`(()=>{
+    const root=$('return-views');
+    root.querySelector('input[type=checkbox]').click();
+    const event=Array.from(root.querySelectorAll('details')).find(d=>d.firstElementChild.textContent.startsWith('Work at inspection'));
+    event.open=true;
+    event.querySelector('button').focus();
+  })()`);
+  const review={...plan,workspace:{...screen,lead:'Count staff in the new limit',refs:['current']}};
+  await load(1,review);
+  assert.ok(await contains(review.workspace.lead));
+  assert.ok(await contains('Both cite'));
+  assert.ok(await c.eval("document.activeElement.closest('#return-views details')?.open"));
+  await c.eval("document.activeElement.click()");
+  assert.ok(await c.eval("document.activeElement===$('return-conditions')"));
+  await c.eval("$('return-view-back').click()");
+  assert.ok(await c.eval("document.activeElement.closest('#return-views details')?.open"));
+  await load(1,{...review,scope:{...scope,revision:scope.revision-1}});
+  assert.equal(await contains(review.workspace.lead),false);
+  assert.ok(await contains(screen.lead));
+  await load(0,{...plan,workspace:{...screen,refs:['outside']}});
+  assert.equal(await contains(screen.lead),false);
+  await c.eval("$('return-views').open=false");
+  await wait(()=>c.eval("!$('return-views').querySelector('input')"),'preview discarded');
+  assert.equal(await unchanged(),before);
+  assert.deepEqual(requests.slice(start).filter(r=>r.method!=='GET' && !r.path.endsWith('/capacity')).map(r=>r.path),[]);
+}
+
 // The producer is a scripted fixture. The consumers use visible Chrome controls
 // and independent owner CLI processes against the very same private local D1.
 export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,settled,wait,navigate,barrier,checks,requests}){
@@ -60,6 +121,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     assert.equal(writes.length,0,stage+' must refuse before sending another form');
     assert.match(await c.eval("$('status').innerText"),/return decision|return save/i);
   }
+  await checkReturnViews(c,wait,requests);
   await ordinaryWhileEditing('no-op work Save',()=>click(c,'save'));
   await set(c,'goal','Local edit to check the loading door');
   await ordinaryWhileEditing('dirty work form submit',()=>c.eval("$('work-form').requestSubmit()"));

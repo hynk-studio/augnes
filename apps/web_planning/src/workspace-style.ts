@@ -313,6 +313,15 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #exchange-panel :is(fieldset,legend), .participant-work :is(fieldset,legend) { max-width: 100%; }
 #exchange-panel legend { font: 600 1.1rem/1.4 var(--heading); }
 #return-inspector { margin-block: 1.5rem; }
+#return-views .checking-views { visibility: hidden; }
+#return-views .view-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; margin-block: .75rem; }
+#return-views .view-columns .view-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+#return-views .view-columns > div { min-width: 0; padding: .8rem; border-inline-start: 3px solid var(--selected); background: var(--soft); }
+#return-views :is(h5,strong) { display: block; margin: .8rem 0 .35rem; font-size: 1rem; }
+#return-views :is(p, details) { margin-block: .5rem; }
+#return-views [role=status] { font-size: .9rem; color: var(--muted); }
+#return-views pre { max-height: 18rem; overflow: auto; white-space: pre-wrap; }
+#return-basis p[tabindex]:focus, #return-decisions:focus { outline: 2px solid var(--focus); outline-offset: .2rem; }
 #return-basis, #return-preview { background: var(--surface); padding: 1rem; }
 #return-fields { margin-block: 1rem; }
 #local-handoff { border: 0; margin-block-start: 0; padding: 0; }

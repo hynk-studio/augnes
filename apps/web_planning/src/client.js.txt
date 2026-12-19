@@ -504,7 +504,10 @@ async function checkCapacity(epoch){
   finally{capacityInFlight=false;if(capacityQueued&&!accessLost)queueCapacity(0);}
 }
 let listEpoch=0, openEpoch=0, inputEpoch=0;
-for(const event of ['input','change']) $('private-view').addEventListener(event,()=>inputEpoch++,true);
+for(const event of ['input','change']) $('private-view').addEventListener(event,e=>{
+  // Local reading controls must not invalidate a pending editor operation.
+  if(!e.target.closest('#return-views'))inputEpoch++;
+},true);
 const compactWorkspace=window.matchMedia('(max-width: 52em)');
 function fitWorkNavigation(){
   const menu=$('work-navigation');

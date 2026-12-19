@@ -77,6 +77,7 @@ import { append, boundedDatabase, completeExport, downloadFile, erased, eraseWor
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
+import returnViews from "./return-views.mjs?raw" with { type: "text" };
 import exchangeRecovery from "../../augnes_apps/scripts/exchange-recovery.cjs?raw" with { type: "text" };
 import returnTimingClient from "./return-timing-client.js.txt?raw";
 import pngRules from "../../augnes_apps/scripts/exchange-image.cjs?raw" with { type: "text" };
@@ -434,7 +435,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     const projectArchive=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/archive$/);
     const accountEntry=projectEntryEnabled(env)&&(!!projectArchive||path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
-      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
+      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/return-views.mjs','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
@@ -527,6 +528,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
       }
       if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/return-views.mjs" && !url.search) return new Response(returnViews,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
