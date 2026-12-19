@@ -130,6 +130,34 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert.equal(mirrored.assistant_connections.json,'/assistant-connections.json');
   assert.equal(mirrored.open_request.intake.url,publicBindings.PUBLIC_PROJECT_REQUEST_ORIGIN+'/apply/'+linked.id);
   assert.equal((await read(brief+'.json',publicOrigin)).project.project_json_url,json);
+  const grant={id:card.id,revision:1};
+  const searchBindings={...publicBindings,PUBLIC_RECIPIENT_ORIGIN:publicOrigin,PUBLIC_SEARCH_ORIGIN:publicOrigin,
+    PUBLIC_SEARCH_PROJECTS:JSON.stringify([grant])};
+  const sitemap=async()=> (await get('/sitemap.xml',publicOrigin)).text();
+  const robots=async(route,method='GET')=>(await get(route,publicOrigin,{method})).headers.get('x-robots-tag');
+  await usePublic(searchBindings);
+  for(const method of ['GET','HEAD'])assert.equal(await robots(path,method),'index, follow');
+  const approvedMap=await sitemap();
+  assert(approvedMap.includes('<loc>'+publicOrigin+path+'</loc>'));
+  for(const value of [linked.id,linkOnly.id,project.project_id,saved.work_id,source.url,original.name])
+    assert(!approvedMap.includes(value));
+  for(const route of [json,brief,other,path+'?utm_source=friend','/public-projects','/explore?q=stream'])
+    assert.equal(await robots(route),'noindex, nofollow',route);
+  const others=(await read('/public-projects.json',publicOrigin)).projects.filter(item=>item.id!==card.id);
+  assert(others.length);
+  assert.equal(await robots('/explore'),'noindex, nofollow');
+  assert(!approvedMap.includes('<loc>'+publicOrigin+'/explore</loc>'));
+  for(const item of others)assert(!approvedMap.includes(item.id));
+  const all=[grant,...others.map(({id,revision})=>({id,revision}))];
+  await usePublic({...searchBindings,PUBLIC_SEARCH_PROJECTS:JSON.stringify(all)});
+  assert.equal(await robots('/explore'),'index, follow');
+  assert((await sitemap()).includes('<loc>'+publicOrigin+'/explore</loc>'));
+  for(const invalid of ['broken',JSON.stringify([grant,grant]),JSON.stringify([{...grant,revision:'1'}]),
+      `[{"id":"${card.id}","revision":2,"revision":1}]`]) {
+    await usePublic({...searchBindings,PUBLIC_SEARCH_PROJECTS:invalid});
+    assert.equal(await robots(path),'noindex, nofollow');
+    assert(!(await sitemap()).includes(path));
+  }
   await usePublic({...publicBindings,PUBLIC_RECIPIENT_ORIGIN:publicOrigin,PUBLIC_RECIPIENT_LEGACY_ORIGIN:new URL(source.url).origin});
   const hidden=await read(json,publicOrigin);
   assert.deepEqual(hidden.resources,[]);
@@ -144,6 +172,10 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const legacyEdit=await edit(1,{...original,name:'Stream house study'});
   assert.deepEqual((await legacyEdit.json()).listing.overview,overview);
   assert.equal((await read(json)).revision,2);
+  await usePublic(searchBindings);
+  assert.equal(await robots(path),'noindex, nofollow');
+  assert(!(await sitemap()).includes(path));
+  await usePrivate();
   const relinked=await edit(2,{...original,publication_id:linkOnly.id});
   assert.equal((await relinked.json()).listing.overview.history[0].request_focus,undefined);
   assert(!('related_history' in await read(json)));
@@ -193,6 +225,11 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   await usePrivate();
   assert.equal((await edit(9,null)).status,200);
   assert(!(await read('/explore?q=stream')).includes(app.url));
+  await usePublic({...searchBindings,PUBLIC_SEARCH_PROJECTS:JSON.stringify([{...grant,revision:9}])});
+  assert(!(await sitemap()).includes(path));
+  assert.equal((await get(path,publicOrigin)).status,404);
+  await usePrivate();
+  passed('discovery: exact approved revision, mixed catalog, invalid grants, mutation and withdrawal');
   passed('Explore: public app before history and request, unchanged open questions and JSON, withdrawal removes the app');
   passed('project overview: paired ingress, reclassified links, legacy edits, relinking, independent withdrawals and republication');
 }

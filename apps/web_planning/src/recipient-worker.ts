@@ -4,7 +4,7 @@ import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, 
   type HeadersBag } from '@workos/authkit-session';
 import { emailApplicantMode, listingProjectId, login, mcpConnectionsPath, recipientListEntry, sharedHomeEnabled } from './access';
 import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
-import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
+import { betaEnabled } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
 import { FINGERPRINT, hash, UUID } from './contract';
 import { requestText } from './request-json';
@@ -15,7 +15,8 @@ import { browseDirectoryLink, directoryResponse, palmerPlot, publicEntry, resear
 import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
 import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
-import { boundedDatabase } from './store';
+import { searchablePage } from './public-search';
+import { sharedPageMeta } from './public-project-page';
 import { agentKeyResponse } from './agent-key-http';
 import { agentControlResponse } from './agent-control-http';
 import { agentProjectsResponse } from './agent-project-http';
@@ -107,7 +108,7 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp) {
+function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp,metadata='') {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
@@ -124,6 +125,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
         <div class="public-actions">
           ${entry.directory ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
+          ${entry.requester_enrollment?.start_url ? '<a href="/projects">Start a private project</a>' : ''}
           <a href="/connect">Connect an assistant</a>
         </div>
         ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}
@@ -182,8 +184,8 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       ${homeLink}${loginForm}${signInHelp}`;
   const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes' : title + ' · Augnes'}</title>
-    ${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
+    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes · Resume work across people and AI agents' : title + ' · Augnes'}</title>
+    ${metadata}${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
@@ -194,8 +196,9 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
+  const entry = path==='/' ? await publicEntry(env,{canSignIn:()=>canSignIn(env)}) : undefined;
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
+    undefined,entry,locationPattern(path),entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '');
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
@@ -206,17 +209,6 @@ function canSignIn(env:RecipientEnvironment):boolean {
     serviceFor(env);
     return true;
   } catch {
-    return false;
-  }
-}
-async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
-  if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' ||
-    env.PUBLIC_RECIPIENT_ORIGIN!==env.APP_ORIGIN || env.BETA_ENROLLMENT!=='open' || !canSignIn(env))return false;
-  try {
-    const db=boundedDatabase(env.DB);
-    return await betaSchemaReady(db) && await newRequesterStatus(env,db)==='available';
-  } catch {
-    // The directory stays readable if its optional sign-in or enrollment check fails.
     return false;
   }
 }
@@ -247,8 +239,9 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (projects) return projects;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=await researchResponse(request,url,env,{canSignIn:()=>canSignIn(env)})
-    ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const recipient={canSignIn:()=>canSignIn(env)};
+  const publicRead=await researchResponse(request,url,env,recipient)
+    ?? await directoryResponse(request,env,url,recipient);
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){
@@ -310,6 +303,10 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(!auth.user || !email || auth.impersonator || auth.claims.sub!==auth.user.id ||
     auth.claims.iss!==env.WORKOS_ISSUER){
     const requestedEntry=path+url.search;
+    if (!auth.user && requestedEntry==='/' && (request.method==='GET' || request.method==='HEAD')) {
+      const home=searchablePage(await signin('/',env),env,url);
+      return request.method==='HEAD' ? new Response(null,{headers:home.headers}) : home;
+    }
     if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
     // Keep the same refusal and avoid suggesting whether a private resource exists.
     if (isDocumentRequest(request) && !path.endsWith('.json') &&
