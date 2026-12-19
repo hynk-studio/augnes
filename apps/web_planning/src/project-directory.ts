@@ -135,6 +135,17 @@ const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspa
     AND w.owner_login_hash=d.issuer_hash AND w.author_ref=d.issuer_ref
   WHERE d.material IS NOT NULL AND (c.multi=1 OR w.project_id=c.project)
     AND (w.singleton<>1 OR (w.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))`;
+// Keep approved listings plus one counterexample, even if none of the
+// grants are on the first directory page. Do not load any project text.
+export async function listedSearchRevisions(env:Environment,ids:string[]) {
+  const db=publicDatabase(env);
+  await requireSchema(db);
+  const rows=await db.prepare(`${publicationScope} SELECT d.listing_id AS id,d.revision
+    ${listedFrom} ORDER BY d.listing_id IN (SELECT value FROM json_each(?)) DESC,d.listing_id LIMIT ?`)
+    .bind(...publicationScopeValues(env),JSON.stringify(ids),ids.length+1).all<{id:string;revision:number}>();
+  return rows.results;
+}
+
 const selectedRequest="json_extract(d.material,'$.publication_id')";
 async function openIntake(env:Environment,db:Database) {
   const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner(await betaProjectBindings(db))}` : '';

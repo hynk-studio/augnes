@@ -264,6 +264,51 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
+    assert.equal((await visit('/explore')).headers.get('x-robots-tag'),'noindex, nofollow');
+    const searchable = { ...openEmailBeta, PUBLIC_SEARCH_ORIGIN:publicOrigin,
+      PUBLIC_RECIPIENT_LEGACY_ORIGIN:'https://previous.example.test' };
+    await enterOwnerHost({...searchable, PUBLIC_SEARCH_ORIGIN:requestOrigin});
+    assert.equal((await visit('/')).headers.get('x-robots-tag'),'noindex, nofollow');
+    assert.notEqual((await visit('/sitemap.xml')).status,200);
+    await enterOwnerHost(searchable);
+    const discover = await success(await visit('/public-entry.json'));
+    assert.equal(discover.requester_enrollment.availability,'available');
+    assert.equal(discover.requester_enrollment.start_url,'/projects');
+    const manifestResponse = await visit(discover.discovery.sitemap);
+    assert.match(manifestResponse.headers.get('content-type'),/^application\/xml/);
+    const map = await manifestResponse.text();
+    assert.deepEqual((await success(await visit('/assistant-connections.json?authority=independent_project_owner'))).profiles,[]);
+    assert.equal((map.match(/<loc>/g) || []).length,6);
+    for (const path of ['/','/connect','/explore',...discover.examples.map(example=>example.url)]) {
+      assert(map.includes('<loc>'+publicOrigin+path+'</loc>'),path);
+      const response = await visit(path);
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get('x-robots-tag'),'index, follow',path);
+      const html = await response.text();
+      assert(html.includes('rel="canonical" href="'+publicOrigin+path+'"'),path);
+      if (path==='/' || path==='/explore') assert(html.includes('href="/projects">Start a private project'));
+      const head = await server.mf.dispatchFetch(publicOrigin+path,{method:'HEAD'});
+      assert.equal(head.headers.get('x-robots-tag'),'index, follow',path);
+      assert.equal(await head.text(),'');
+      const legacy = await server.mf.dispatchFetch(searchable.PUBLIC_RECIPIENT_LEGACY_ORIGIN+path);
+      assert.equal(legacy.headers.get('x-robots-tag'),'noindex, nofollow',path);
+    }
+    for (const path of ['/projects','/explore?ref=producthunt','/explore?q=bills','/explore.json',
+        '/public-entry.json','/assistant-connections.json','/connect?name=other','/auth/logout']) {
+      assert.equal((await visit(path)).headers.get('x-robots-tag'),'noindex, nofollow',path);
+    }
+    const robots = await (await visit('/robots.txt')).text();
+    assert(robots.includes('Sitemap: '+publicOrigin+'/sitemap.xml'));
+    assert((await (await visit(discover.discovery.guide)).text()).includes(publicOrigin+'/assistant-connections.json'));
+    for (const path of ['/robots.txt','/sitemap.xml','/llms.txt']) {
+      assert.equal((await server.mf.dispatchFetch(publicOrigin+path,{method:'POST'})).status,405);
+      assert.equal((await visit(path+'?q=private')).status,404);
+      assert.equal(await (await server.mf.dispatchFetch(publicOrigin+path,{method:'HEAD'})).text(),'');
+      assert.notEqual((await server.mf.dispatchFetch(searchable.PUBLIC_RECIPIENT_LEGACY_ORIGIN+path)).status,200);
+    }
+    await enterOwnerHost(openEmailBeta);
+    assert.notEqual((await visit('/sitemap.xml')).status,200);
+    passed('discovery: public pages, canonical links, owner entry, sitemap, assistant guide and alias isolation');
     const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
     const source = assistantConnections(new URLSearchParams());
@@ -589,6 +634,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(projectEntry, '/projects');
     for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
       await enterOwnerHost({ ...openEmailBeta, ...config });
+      assert.equal((await success(await visit(entryLink))).requester_enrollment.start_url,null);
+      assert(!(await (await visit('/explore')).text()).includes('>Start a private project</a>'));
       const unavailable = await (await visit(directoryLink)).text();
       assert(unavailable.includes('id="public-research"') && !unavailable.includes(createProjectAction));
       if (config.WORKOS_CLIENT_ID === '') {
@@ -630,8 +677,20 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     assert.equal(provider.codeExchangeCount, 0);
     const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
+    await enterOwnerHost(searchable);
+    for (const route of ['/','/projects','/?project='+beta.project.project_id]) {
+      const signedIn = await server.mf.dispatchFetch(publicOrigin+route,{headers:{cookie:beta.session.cookies}});
+      assert.equal(signedIn.status,200,route);
+      assert.equal(signedIn.headers.get('x-robots-tag'),'noindex, nofollow',route);
+    }
+    assert.equal((await visit('/')).headers.get('x-robots-tag'),'index, follow');
+    await enterOwnerHost(openEmailBeta);
     const full = await (await visit(directoryLink)).text();
-    assert.equal((await (await visit(entryLink)).json()).requester_enrollment.status, 'check_after_sign_in');
+    const filled = (await success(await visit(entryLink))).requester_enrollment;
+    assert.equal(filled.status,'check_after_sign_in');
+    assert.equal(filled.availability,'full');
+    assert.equal(filled.start_url,null);
+    assert(!(await (await visit('/explore')).text()).includes('>Start a private project</a>'));
     assert(full.includes('id="public-research"') && !full.includes(createProjectAction));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });

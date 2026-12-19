@@ -52,7 +52,7 @@ export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
-export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string):string {
+export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,start?:string|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
@@ -80,6 +80,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <main class="public-entry" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
+  ${start?`<p class="public-actions"><a class="action-link" href="${escape(start)}">Start a private project</a>
+    Sign in with a verified email to join. Places are limited.</p>`:''}
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>

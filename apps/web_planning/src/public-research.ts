@@ -1,3 +1,4 @@
+import { sharedPageMeta } from './public-project-page';
 import { interactiveNavigation, staticNavigation } from './public-navigation';
 import { appearanceHead } from './web-appearance';
 import { penguinReviewSection } from './agentic-review-ui';
@@ -253,6 +254,7 @@ function researchPage(study:ResearchCase, env:Environment, recipient:boolean, pl
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${palmer ? appearanceHead : publicMeta}
 ${palmer ? modelOriginsMeta(env) : ''}
 <title>${study.tab} · Augnes</title>
+${recipient ? sharedPageMeta(env,study.path,study.title,study.introduction) : ''}
 <link rel="stylesheet" href="/auth/style.css">
 </head><body class="public-page">
 ${publicHeader({env,recipient})}
