@@ -2718,6 +2718,23 @@ report failures and regressions, and identify what the verified result made
 possible in practice. Assess any advantage over a
 [strong alternative](#strong-comparisons-and-independence) separately.
 
+**Does a handoff that preserves today's decision also support new work?**
+Before revealing test tasks, freeze the starting record, a second version
+with a verified method and a third adding a counterexample that limits
+its use. Keep task sources fixed. For each version, compare against a
+worker using indexed notes prepared from the same accumulated evidence.
+Pair a new case where the method helps with one where it must be set
+aside. Check the first action and the evidence in the reopened work.
+Keep variants together and withhold scores from all subsequent snapshots.
+
+Fix a reliability criterion before scoring. For each adjacent pair and
+from first to last, count original tasks gained, lost, retained, missed
+both times or unresolved. A positive balance can hide lost capability.
+Only call the observed range a strict expansion if it gains tasks, loses
+none and all pairs are resolved. Confirm sustained gains on fresh families.
+Report the cost of building and maintaining the record separately from
+the cost per new task, and include both in the cumulative comparison.
+
 ### Next decisions and concise reporting
 
 Return enough to connect the target opportunity/loss, working hypothesis and
@@ -3662,6 +3679,18 @@ Charge for the index, reconstruction, updates and failed reads. A class
 count in a finite model measures distinctions, not bytes saved. A search
 that stops early leaves coverage open. A changed question, missing link or
 new source can require a fresh read or an explicit hold.
+
+**What can one read recover?** A and B verified a claim independently.
+C and D each cite exactly one of them. Withdraw A. B still supports the
+claim in all four histories, but which of C and D lost support? Freeze
+the summary before asking either question. With zero, one or two reads
+of individual citation targets, the second question needs at least four,
+two or one distinct summary values respectively. Each value and its
+possible read sequences must distinguish the affected sets. A single
+binary read distinguishes at most two sets per value. Keeping both
+targets, just C's, or neither attains the bounds. If a read only tells
+whether a report verified the claim directly, every reply is identical
+across histories. All four distinctions remain necessary at any budget.
 
 **Where did recovery fail?** Adapt the distinction between generating and
 choosing actions in [Ma et al., §2](https://arxiv.org/abs/2612.11711v2).
