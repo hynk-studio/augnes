@@ -110,6 +110,55 @@ function columns() {
   return group;
 }
 
+// Compare the two saved endpoints locally. Preserve order and duplicates,
+// without treating a revision change as evidence that a condition changed.
+// These rows must stay separate from the packet and from imported claims.
+export function conditionChanges({request_basis,current}) {
+  const fields=[
+    ['goal','Goal',s=>[s.definition.goal]],
+    ['success_criteria','Success criteria',s=>s.definition.success_criteria],
+    ['non_goals','Out of scope',s=>s.definition.non_goals],
+    ['notes','Note summaries',s=>s.notes],
+    ['files','Work file details',s=>s.files.map(({name,role,bytes,digest})=>({name,role,bytes,digest}))]
+  ];
+  return fields.map(([key,label,read])=>({key,label,basis:read(request_basis),current:read(current)}))
+    .filter(row=>JSON.stringify(row.basis)!==JSON.stringify(row.current));
+}
+
+function savedComparison(view,source) {
+  const changes=conditionChanges(view);
+  const range='r'+view.request_basis.ref.revision+' to r'+view.current.ref.revision;
+  const panel=details('Saved changes · '+range+' · '+(changes.length?changes.map(c=>c.label).join(', '):'Compared fields match'));
+  panel.className='saved-comparison';
+  panel.append(el('p','Only the request basis and the work at inspection are compared. Intermediate edits and file contents are outside this comparison.'));
+  if(!changes.length)panel.append(el('p','The goal, success criteria, exclusions, note summaries and work file details match.'));
+  for(const row of changes) {
+    const title=el('h5',row.label),pair=columns();
+    pair.dataset.condition=row.key;
+    if(row.key==='notes' || row.key==='files')title.append(el('small',' · Outside the agent packet'));
+    for(const side of ['basis','current']) {
+      const cell=el('div'),items=row[side];
+      cell.append(el('b',titles[side]+' · r'+(side==='basis'?view.request_basis:view.current).ref.revision));
+      if(!items.length)cell.append(el('p','None recorded'));
+      else {
+        const list=el('ol');
+        for(const item of items) {
+          const line=el('li');
+          line.className='note-text';
+          if(row.key==='files')line.append(el('b',item.name),el('p',item.role+' · '+item.bytes+' bytes'),el('code',item.digest));
+          else line.textContent=item;
+          list.append(line);
+        }
+        cell.append(list);
+      }
+      pair.append(cell);
+    }
+    panel.append(title,pair);
+  }
+  panel.append(el('p','Check the original conditions'),source('basis'),source('current'));
+  return panel;
+}
+
 export async function mountReturnViews(host,{view,scope,sources,decisions,live,current,close}) {
   const packet=await preparePacket(view,scope);
   if(!live())return;
@@ -253,6 +302,7 @@ export async function mountReturnViews(host,{view,scope,sources,decisions,live,c
     .map(id=>button(titles[id]+' · '+outsidePacket(id),e=>jump(sources[id],e.currentTarget)));
   host.replaceChildren(
     el('h4','Private preview · '+events.returned.file.name+' · return r'+packet.scope.return_revision+' · work r'+packet.scope.revision),
+    savedComparison(view,source),
     el('p','You choose the roles. Augnes cannot verify independence. Views and check marks stay in this tab and never record a decision.'),
     el('p','Share this packet only with agents you choose, in separate sessions. It includes conditions, messages and file metadata. Notes, file contents and earlier decisions stay out.'),
     ...omitted,preview,download,slots,

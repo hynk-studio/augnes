@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { planningDraft,prepareReturnDraft } from '../apps/augnes_apps/scripts/planning-notes.mjs';
-import { preparePacket, checkPlan } from '../apps/web_planning/src/return-views.mjs';
+import { preparePacket, checkPlan, conditionChanges } from '../apps/web_planning/src/return-views.mjs';
 import { hash, canonical, reference, headBinding } from '../apps/web_planning/src/contract.ts';
 
 export async function checkReturnContinuation({start,client,newWork,save,passed}){
@@ -28,9 +28,23 @@ export async function checkReturnContinuation({start,client,newWork,save,passed}
   assert.ok(stamps[3]);
   assert.deepEqual(one.recorded_at,{basis:stamps[0],request:stamps[1],returned:stamps[3],current:stamps[4]});
   assert.equal(two.recorded_at.returned,two.recorded_at.current);
+  // Two different revisions can have identical conditions. A file with the
+  // same name and byte count can still have a different digest.
+  assert.deepEqual(conditionChanges(one),[]);
+  const oldFile={name:'owner.txt',role:'source',bytes:4,digest:'sha256:'+'1'.repeat(64)};
+  const newFile={...oldFile,digest:'sha256:'+'2'.repeat(64)};
+  const basis={...one.request_basis,notes:['a','b','a'],files:[oldFile]};
+  const current={...one.current,notes:['a','a','b'],files:[newFile]};
+  const comparison={...one,request_basis:basis,current};
+  assert.deepEqual(conditionChanges(comparison).map(({key,basis,current})=>[key,basis,current]),
+    [['notes',['a','b','a'],['a','a','b']],['files',[oldFile],[newFile]]]);
+  assert.deepEqual(conditionChanges({...comparison,current:{...current,definition:{
+    ...current.definition,goal:'New task',non_goals:['Keep / separate','items']}}}).map(c=>c.key),
+    ['goal','non_goals','notes','files']);
   // Identical returned bytes can belong to different exchanges. A view
   // belongs to the selected occurrence and cannot assert a different scope.
   const packet=await preparePacket(one,src);
+  assert.equal((await preparePacket(comparison,src)).text,packet.text);
   const row={label:'Question',text:'Read the source',refs:['returned']};
   const screen={title:'Comparison',lead:'Check this return',refs:['request'],blocks:[
     {kind:'notes',title:'Check',items:[row,row]},

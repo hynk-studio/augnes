@@ -30,6 +30,24 @@ export async function checkReturnViews(c,wait,requests) {
     assert.deepEqual({revision,fingerprint,recorded_at},history.find(r=>r.revision===revision),id);
   }
   assert.doesNotMatch(raw,/Keep the loading door clear|pack one kit|request_key|download|contributor/);
+  // This comparison uses the saved records before either agent supplies a
+  // view. Each side stays bound to the same inspection across later imports.
+  const compare=`[...$('return-views').querySelectorAll('[data-condition]')].map(row=>
+    [row.dataset.condition,...[...row.children].map(side=>[...side.querySelectorAll('li')].map(item=>item.textContent))])`;
+  const expected=[
+    ['success_criteria',['Set 32 guest places'],['Room limit 24, including 2 staff; mezzanine closed']],
+    ['notes',[],['Keep the loading door clear.']]
+  ];
+  assert.deepEqual(await c.eval(compare),expected);
+  assert.ok(await c.eval(`(()=>{
+    const panel=$('return-views').querySelector('.saved-comparison');
+    panel.open=true;
+    const link=panel.querySelectorAll('button')[1];
+    link.click();
+    const reached=document.activeElement===$('return-conditions');
+    $('return-view-back').click();
+    return reached && document.activeElement===link;
+  })()`));
   assert.ok(await c.eval(`(()=>{
     const link=Array.from($('return-views').querySelectorAll('button')).find(b=>b.textContent.includes('1 note outside packet'));
     link?.click();
@@ -65,6 +83,8 @@ export async function checkReturnViews(c,wait,requests) {
   })()`);
   const review={...plan,workspace:{...screen,lead:'Count staff in the new limit',refs:['current']}};
   await load(1,review);
+  assert.deepEqual(await c.eval(compare),expected);
+  assert.ok(await c.eval("$('return-views').querySelector('.saved-comparison').open"));
   assert.ok(await contains(review.workspace.lead));
   assert.ok(await contains('Both cite'));
   assert.ok(await contains('Review cites · 1 note outside packet'));

@@ -707,7 +707,7 @@ async function inspectReturned(ref,index,refresh=false){
 function offerReturnViews(box,view,sources){
   const root=document.createElement('details'),summary=document.createElement('summary');
   root.id='return-views';
-  summary.textContent='Compare agent views · optional';
+  summary.textContent='Compare changes and agent views · optional';
   root.append(summary);box.append(root);
   const head=view.current.ref;
   const active=()=>root.isConnected && returnView===view && work===head.work_id &&

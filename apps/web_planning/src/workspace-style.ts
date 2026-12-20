@@ -317,6 +317,11 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #return-views .view-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: .8rem; margin-block: .75rem; }
 #return-views .view-columns .view-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 #return-views .view-columns > div { min-width: 0; padding: .8rem; border-inline-start: 3px solid var(--selected); background: var(--soft); }
+#return-views .saved-comparison .view-columns > div:first-child { border-color: var(--trace); }
+#return-views .saved-comparison small { color: var(--muted); font-weight: 500; }
+#return-views .saved-comparison ol { margin: .45rem 0 0; padding-inline-start: 1.35rem; }
+#return-views .saved-comparison li:only-child { list-style: none; margin-inline-start: -1.35rem; }
+#return-views .saved-comparison li + li { margin-block-start: .45rem; }
 #return-views :is(h5,strong) { display: block; margin: .8rem 0 .35rem; font-size: 1rem; }
 #return-views :is(p, details) { margin-block: .5rem; }
 #return-views [role=status] { font-size: .9rem; color: var(--muted); }
