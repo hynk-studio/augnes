@@ -381,6 +381,11 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-register-open { font-size:.84rem; background:var(--soft); color:var(--trace); }
 #work-chronicle .ch-register :is(button,summary), #work-chronicle .ch-question-edit select { min-height:44px; }
 .ch-register h3,.ch-register h4,.ch-question-edit p { margin-block:.45rem; }
+@media(max-width:25rem){
+  .ch-register .ch-panel-title { gap:.3rem; }
+  .ch-register .ch-panel-title h2 { font-size:1.05rem; }
+  #work-chronicle .ch-register .ch-panel-title button { padding-inline:.35rem; }
+}
 #work-chronicle .ch-register .ch-decision-row {
   width:100%; text-align:left; display:grid; gap:.35rem; border-top:1px solid var(--line); padding:1rem .4rem;
 }
@@ -397,6 +402,10 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-terms-editor .ch-hint { margin:.65rem 0; }
 .ch-terms-state { padding:.65rem .85rem; background:var(--soft); border-left:3px solid var(--trace); }
 .ch-terms-state .ch-field { margin:.35rem 0; }
+.ch-terms-state .ch-read-reason { margin-block:.4rem; }
+.ch-terms-state .ch-read-reason summary { line-height:1.55; }
+#work-chronicle .ch-check-addition { color:var(--link); background:var(--sheet); text-align:left; margin-top:.35rem; }
+#work-chronicle .ch-check-addition:enabled:hover { background:var(--chosen); }
 .ch-applied { margin:.3rem 0 .6rem; padding-inline-start:1.3rem; }
 .ch-applied li::marker { color:var(--trace); }
 #work-chronicle .ch-register .ch-register-check { display:block; text-align:left; background:var(--sheet); color:var(--link); border-left:3px solid var(--selected); margin:.55rem 0; }

@@ -109,12 +109,28 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       if(pending.length>1)current.append(hint('More changes to review under each basis.'));
     }
     if(t.version){
-      current.append(mono(location(chronicleEffects[t.version.effect.mode],t.version)));
-      field(current,'Reason',t.version.text);
+      const version=t.version;
+      const compact=version.text.length>240||version.source.length>70;
+      const action=chronicleEffects[version.effect.mode];
+      if(compact){
+        current.append(mono(location(action,{...version,source:''})));
+        const lead=version.text.split(/(?<=[.!?])\s|\n/,1)[0];
+        const reason=disclosure('Review and reasons · '+short(lead));
+        reason.classList.add('ch-read-reason');
+        field(reason,'Source or attribution',version.source);
+        field(reason,'Reason',version.text);
+        record(reason,'Open review',version);
+        current.append(reason);
+      }else{
+        current.append(mono(location(action,version)));
+        field(current,'Reason',version.text);
+      }
     }
     const suggestion=t.current_basis[t.suggested_check_index];
     if(suggestion&&!pending.length){
-      const label='Check for changes · '+short(suggestion.scope||suggestion.role)+' →';
+      const context=suggestion.scope&&suggestion.scope.length<=40?suggestion.scope:
+        suggestion.role+' from Rev '+suggestion.via.revision;
+      const label='Check for changes · '+context+' →';
       current.append(route(label,'ch-check-addition',()=>actions.inspect(suggestion)));
     }
     if(current.childElementCount)box.append(current);
@@ -233,6 +249,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     nav.append(button('← All decisions','ch-decisions-back',()=>actions.show({filter,page,focus:index-page*6})));
     const d=file.decision;
     box.append(mono(file.project+' · '+location('Original',d)));
+    if(file.terms.text!==d.text)box.append(mono(report.latest?'Revised wording':'Revised wording at this cutoff'));
     box.append(el('h3','',file.terms.text));
     terms(file);
     if(file.issues.length)box.append(hint('Some updates could not be matched. Check the saved statements.'));
