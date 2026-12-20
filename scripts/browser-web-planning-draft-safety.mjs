@@ -5,7 +5,7 @@ import { checkControlBoundaryContrast } from './browser-control-contrast.mjs';
 
 // These checks run in the existing owned Chrome/workerd/D1 harness. Faults hold
 // real responses or the native File.text continuation; mutations use UI handlers.
-export async function browserDraftSafety({c,root,click,set,saved,settled,wait,barrier,requests,replaceRuntime,checks}) {
+export async function browserDraftSafety({c,root,click,set,saved,settled,wait,barrier,requests,replaceRuntime,checks,group,fixture,share}) {
   const failures=[];
   async function check(name,fn){try{await fn();checks.push(name);console.log('draft-safety PASS: '+name);}catch(e){failures.push({name,error:e.stack});console.log('draft-safety FAIL: '+name+' '+e.message);}}
   async function pick(id,file){const {root:node}=await c.send('DOM.getDocument');const {nodeId}=await c.send('DOM.querySelector',{nodeId:node.nodeId,selector:'#'+id});await c.send('DOM.setFileInputFiles',{nodeId,files:[file]});}
@@ -13,7 +13,7 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
   // Only navigation/explicit discard confirmations are accepted by default.
   let accept=true;
   const dialogs=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept});};c.handlers.push(dialogs);
-  try {
+  async function editing(){
     await check('Editing during a new or existing work ticket requires a fresh explicit Save',async()=>{
       await click(c,'new-work');await settled(c);await set(c,'criteria','Retain my edits');
       for(const [route,revision] of [['/api/drafts',1],['/ticket',2]]){
@@ -87,6 +87,9 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
     const exported=await c.eval("api('/api/work/'+work+'/export')");
     const reconstructionRoute=['web_planning_export.v0.3','web_planning_export.v0.4','web_planning_export.v0.5'].includes(exported.format)?'/api/reconstruct-files':'/api/reconstruct';
     const exportPath=path.join(root,'draft-safety-export.json');await writeFile(exportPath,JSON.stringify(exported));
+    // This file is immutable for the rest of the run. Both readers start
+    // on their own clean stores and perform the actual import via the UI.
+    share(Object.freeze({exportPath,reconstructionRoute}));
     await check('Stale project token rechecks the same owner without losing edits or repeating a write',async()=>{
       const checked=()=>wait(()=>c.eval("!capacityInFlight&&$('draft-capacity')?.dataset.state==='fits'"),'draft capacity');
       const dropToken=()=>c.send('Network.deleteCookies',{name:'web_planning_csrf',url:c.origin+'/'});
@@ -141,6 +144,8 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
       const files=await c.eval('selectedFiles.map(f=>f.name)');console.log(JSON.stringify({file_chooser_boundary:{boundary,locked,files}}));
       assert(files.includes('during-import.txt'),'an enabled file chooser must not silently discard the selected bytes');
     });
+  }
+  async function mutations({exportPath,reconstructionRoute}){
     for(const boundary of ['file','response'])for(const mutation of ['remove-note','remove-file','authored-input','reselect-file'])await check('H6 '+mutation+' during '+boundary,async()=>{
       await replaceRuntime();await click(c,'new-work');await settled(c);await set(c,'goal','Retained local draft');await click(c,'new-authored');await settled(c);await set(c,'authored-text','Local original');await click(c,'add-note');await pick('import-file',exportPath);
       let held;
@@ -159,6 +164,8 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
       if(mutation==='authored-input')assert.equal(await c.eval("$('authored-text').value"),'Newer original writing');
       assert.equal(requests.slice(start).filter(r=>r.path===reconstructionRoute).length,boundary==='file'?0:1);
     });
+  }
+  async function recovery({exportPath,reconstructionRoute}){
     await check('H9 lost erase acknowledgement followed by failed list read',async()=>{
       await replaceRuntime();await create();await click(c,'erase');const held=await barrier(c,'/erase');const start=requests.length;
       await click(c,'confirm-erase');await held.wait();c.listFailure='http';await held.release('disconnect');
@@ -274,6 +281,15 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
         assert(observation.top>=-1&&observation.bottom<=observation.height+1&&observation.scrollWidth<=observation.width,'visible general error without horizontal overflow at '+width);
       }
     });
-  } finally {accept=true;await replaceRuntime();c.handlers.splice(c.handlers.indexOf(dialogs),1);}
+  }
+  try {
+    if(group==='workspace')await editing();
+    else if(group==='draftMutations')await mutations(fixture);
+    else if(group==='draftRecovery')await recovery(fixture);
+    else assert.fail('unknown_draft_group');
+  } finally {
+    accept=true;
+    try{await replaceRuntime();}finally{c.handlers.splice(c.handlers.indexOf(dialogs),1);}
+  }
   assert.deepEqual(failures,[],'rendered draft safety failures');
 }
