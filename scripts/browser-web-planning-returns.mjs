@@ -17,7 +17,18 @@ export async function checkReturnViews(c,wait,requests) {
   const {scope,events}=JSON.parse(raw);
   assert.equal(scope.file_digest,events.returned.file.digest);
   assert.equal(events.returned.file.name,'seat-plan.md');
-  assert.equal(events.current.recorded_at,events.returned.recorded_at);
+  // An ordinary work save can follow the return before inspection. Check each
+  // event against its saved revision, even when two share a snapshot.
+  const history=await c.eval(`(async()=>{
+    const {revisions}=await api('/api/work/'+work+'/history');
+    return revisions.map(({revision,fingerprint,recorded_at})=>({revision,fingerprint,recorded_at}));
+  })()`);
+  assert.equal(events.returned.revision,await c.eval('returnView.returned.ref.revision'));
+  assert.equal(events.current.revision,history.at(-1).revision);
+  for(const id of ['basis','request','returned','current']){
+    const {revision,fingerprint,recorded_at}=events[id];
+    assert.deepEqual({revision,fingerprint,recorded_at},history.find(r=>r.revision===revision),id);
+  }
   assert.doesNotMatch(raw,/Keep the loading door clear|pack one kit|request_key|download|contributor/);
   assert.ok(await c.eval(`(()=>{
     const link=Array.from($('return-views').querySelectorAll('button')).find(b=>b.textContent.includes('1 note outside packet'));
