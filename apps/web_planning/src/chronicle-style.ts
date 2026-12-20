@@ -38,7 +38,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-title .ch-code { color: var(--trace); }
 .ch-goal { font: 600 clamp(1.1rem,2.4vw,1.65rem)/1.3 var(--heading); letter-spacing: -.035em; margin-top: .25rem; }
 .ch-time { background: var(--surface); border: 1px solid var(--line); flex: 1 1 18rem; max-width: 26rem; }
-.ch-time input { width: 100%; min-width: 0; border: 0; padding: 0; accent-color: var(--selected); cursor: pointer; }
+.ch-time input { width: 100%; min-height: 32px; min-width: 0; border: 0; padding: 0; accent-color: var(--selected); cursor: pointer; }
 #work-chronicle .ch-time button { min-width: 44px; flex: none; }
 #work-chronicle .ch-time button:not(:last-child) { font-size: 1.5rem; line-height: 1; }
 .ch-plot { margin: 1.2rem 0 1rem; background: var(--sheet); border: 1px solid var(--line); box-shadow: var(--rise); }
@@ -397,6 +397,11 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-terms-editor .ch-hint { margin:.65rem 0; }
 .ch-terms-state { padding:.65rem .85rem; background:var(--soft); border-left:3px solid var(--trace); }
 .ch-terms-state .ch-field { margin:.35rem 0; }
+.ch-applied { margin:.3rem 0 .6rem; padding-inline-start:1.3rem; }
+.ch-applied li::marker { color:var(--trace); }
+#work-chronicle .ch-register .ch-register-check { display:block; text-align:left; background:var(--sheet); color:var(--link); border-left:3px solid var(--selected); margin:.55rem 0; }
+#work-chronicle .ch-register .ch-register-check:hover { background:var(--chosen); }
+.ch-question > strong { display:block; margin-block:.35rem; }
 .ch-question-list { margin:1rem 0; }
 .ch-question-list h3 { font-size:1rem; }
 .ch-omit .ch-pin .ch-value { display:block; }

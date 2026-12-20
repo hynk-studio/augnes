@@ -324,8 +324,13 @@ replacement or a reopening. You can choose one source before opening the
 form and explicitly pin it to your report. Each report keeps its own
 evidence. Receipt, checking the result, declaring an answer, independent
 verification and authority to act have different meanings. Recheck a
-changed source before relying on the answer. Only changes visible in these
-histories can raise a warning. **Adjust selected context** can leave
+changed source before relying on the answer. Only visible changes in the
+selected histories or authorized preview can raise a warning. Use
+**Record check** to answer a particular challenge to this evidence.
+That Follow-up pins one examined change and updates one question.
+Any new evidence needs its own pin. Other changes still require attention.
+
+**Adjust selected context** can leave
 previously saved, independent declarations out of your next draft. Changes
 to that selection take effect when you add the new note. Review the
 selection again in Workspace before saving.
@@ -337,8 +342,11 @@ local ID made from that statement's source reference and slot. A Review
 or a Follow-up in the deciding work can update up to five questions,
 identifying the expected previous step. Replacements get their own slots.
 Stale and concurrent dispositions need confirmation. The reader rebuilds
-this register from the authorized prefix of the chain. A selected snapshot
-alone cannot restore it. Earlier readers can keep the note as text. Use
+this register from the authorized prefix of the chain. Its short list of
+changes on each active basis examines up to six matches. Use **Review
+changes** for the paged list across selected histories. A selected snapshot
+alone cannot restore it. Earlier readers can keep the note as text, but
+cannot reconstruct these updates and may still suggest prior cases. Use
 the complete work export to preserve authorship and the chain.
 
 **Effect on this decision** starts at **Review only**. Choose **Use

@@ -34,7 +34,7 @@ function chronicleOrder(change,decision){
   return change.recorded_at<decision.recorded_at?'recorded_before':'recorded_after';
 }
 
-function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup){
+function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=false){
   const {via,link,declaration:s,use,file}=claim;
   const decision=chroniclePoint(via,s);
   // Both inputs must resolve to the same admitted source. A whole-save
@@ -52,7 +52,6 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup){
     change_already_linked_as:included?.role};
   const key=chronicleCaseKey(chronicleReviewPins(item));
   const history=reviews.get(key)||[];
-  const questions=[...file.questions.values()].filter(q=>q.group===key);
   // Re-adoption and a new local scope start a new application. Preserve
   // earlier outcomes, but never settle that application with an old reply.
   const qualifies=r=>r.ref.revision>when.ref.revision||r.statement===when.statement;
@@ -76,6 +75,9 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup){
     latest?'reviewed':history.length?'recheck_scope':included?'already_linked':match==='scope_overlap'?'check_scope':
     crossedScope?'recheck_scope':
     earlier?'earlier_change':'needs_review';
+  const open=['needs_review','recheck_scope','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state);
+  if(summary)return {change,state,open,order:item.order,outcome:conflict?undefined:latest?.outcome};
+  const questions=[...chroniclePreviewFile(view,file,lookup).questions.values()].filter(q=>q.group===key);
   const downstream=[];
   for(const other of chronicleDownstream(view,file)){
     downstream.push(other);
@@ -83,7 +85,7 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup){
   }
   const recent=history.slice(-Math.max(current.length,3)).map(r=>
     qualifies(r)?r:{...r,earlier_application:true});
-  return {...item,state,open:['needs_review','recheck_scope','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state),
+  return {...item,state,open,
     timing_conflicts:timing,outstanding_questions:questions.filter(chronicleQuestionOpen).map(q=>q.text),
     questions_to_check:questions.filter(chronicleQuestionNeedsCheck).map(q=>q.text),
     questions:questions.map(q=>chronicleQuestionInfo(q,false,view,lookup)),
@@ -270,13 +272,34 @@ function* chronicleSelectedPairs(view,lookup,entries){
     yield pair;
   }
 }
-function chroniclePageOf(view,key){
+function chroniclePageOf(view,key,lookup=null){
   let index=0;
-  for(const pair of chronicleSelectedPairs(view,null,chronicleRelatedEntries(view))){
+  for(const pair of chronicleSelectedPairs(view,lookup,chronicleRelatedEntries(view))){
     if(chronicleCandidateId(...pair)===key)return Math.floor(index/chroniclePageSize);
     index++;
   }
   return 0;
+}
+// A bounded shortcut inside one decision. Only look for changes to its
+// active, readable uses. The full queue remains the pagination authority.
+function chronicleTermChecks(view,use,lookup){
+  const {event:via,link}=use;
+  const edge=view.inputs.get(via.id)?.find(e=>e.link===link);
+  const index=via.links.indexOf(link);
+  const preview=!edge&&lookup?.via===via&&lookup.index===index&&lookup.preview;
+  if(!edge&&!preview?.reference)return;
+  const claim=chronicleClaim(view,via,link);
+  if(!claim)return;
+  const checks=[];
+  const {reviews}=chronicleContinuity(view);
+  const entries=[{via,link,edge,index,claim}];
+  let more=!!preview&&(preview.more_responses||use.role==='Prior decision');
+  for(const pair of chronicleSelectedPairs(view,lookup,entries)){
+    if(checks.length===chroniclePageSize){more=true;break;}
+    const check=chronicleCase(view,reviews,...pair,false,lookup,true);
+    if(check)checks.push(check);
+  }
+  return {checks,more_checks:more};
 }
 function chronicleUnchecked(view,e){
   return e.links.some(link=>(chronicleClaim(view,e,link)||chronicleAmendment(link))&&

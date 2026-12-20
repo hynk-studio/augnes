@@ -2,13 +2,15 @@
 // revision describing a use from the original decision and from any
 // change to the source. A declaration never proves current validity.
 function chronicleTerms(event,s){
-  const uses=new Map(),versions=[];
+  const uses=new Map(),byLink=new Map(),versions=[];
   for(const b of s.basis){
     if(b.role==='Context only')continue;
     const link=chronicleTermLink(event,s,b);
-    uses.set(chronicleUseKey(b),{event,link,original:true,role:b.role,scope:b.scope,active:true});
+    const use={event,link,original:true,role:b.role,scope:b.scope,active:true};
+    uses.set(chronicleUseKey(b),use);
+    byLink.set(link,use);
   }
-  return {event,s,uses,versions,past:[],attempts:[],after:s.source_ref,wording:s.text,withdrawn:false};
+  return {event,s,uses,byLink,versions,past:[],attempts:[],after:s.source_ref,wording:s.text,withdrawn:false};
 }
 function chronicleTermLink(event,s,b){
   return event.links.find(l=>l.declared===s.source_ref&&l.ref.fingerprint===b.pin&&l.note===b.note);
@@ -70,7 +72,9 @@ function chronicleUpdateTerms(file,batch,versions){
     const link=chronicleTermLink(event,s,s.basis[2]);
     const past=file.uses.get(changeKey);
     if(past)file.past.push(past);
-    file.uses.set(changeKey,{event,link,original:false,role,scope,active:true,adopted:entry});
+    const adopted={event,link,original:false,role,scope,active:true,adopted:entry};
+    file.uses.set(changeKey,adopted);
+    file.byLink.set(link,adopted);
   }
   file.withdrawn=mode==='Withdraw';
   if(effect.wording)file.wording=effect.wording;
@@ -78,7 +82,9 @@ function chronicleUpdateTerms(file,batch,versions){
     for(const failed of file.conflict)failed.confirmed_by=s.source_ref;
     file.issues=file.issues.filter(i=>!i.unsettled_terms);
   }
-  file.conflict=file.legacy=undefined;
+  file.conflict=undefined;
+  // A simultaneous legacy review could not have been confirmed here.
+  if(file.legacy?.ref.revision!==event.n)file.legacy=undefined;
   file.after=s.source_ref;
   const version={event,s,entry};
   file.versions.push(version);
@@ -93,7 +99,10 @@ function chronicleTermInfo(view,file,lookup,history){
     const {event,link,scope,role,original,adopted,narrowed,retired}=use;
     const item={role,scope,origin:original?'original':'review',adopted_at:adopted?.recorded_at||file.event.r.recorded_at,
       narrowed,previous_scope:use.before,retired,...chronicleUseInfo(view,event,link,lookup)};
-    (use.active&&!file.withdrawn?terms:inactive).push(item);
+    if(use.active&&!file.withdrawn){
+      if(history)Object.assign(item,chronicleTermChecks(view,use,lookup));
+      terms.push(item);
+    }else inactive.push(item);
   }
   const status=chronicleTermStatus(file);
   const limit=history?Infinity:5;

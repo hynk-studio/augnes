@@ -297,7 +297,9 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     uses.setAttribute('aria-label','Uses of this statement · '+decision.attribution);
     return uses;
   }
+  const applications=new Map();
   for(const decision of chronicleGroups(view,data)){
+    for(const basis of decision.basis)if(basis.dependency)applications.set(basis.evidence_index,basis);
     const group=el('section','ch-claim'),header=el('div','ch-claim-title');
     group.tabIndex=-1;group.dataset.statement=decision.statement;
     const label=[decision.kind,decision.outcome,decision.attribution,decision.retained?'Kept from Rev '+decision.via.revision:null].filter(Boolean).join(' · ');
@@ -347,6 +349,13 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(group){
       if(item.application)copy.append(el('div','ch-value',item.application));
       if(item.evidence_role==='Context only')copy.append(hint('Reference only · no dependency declared.'));
+      const use=applications.get(i);
+      if(use){
+        if(use.role==='Change examined')field(copy,'Adopted as '+use.adopted_role,use.adopted_scope||'No narrower scope recorded.');
+        if(!use.in_use)copy.append(hint('Historical use · this application ended.'));
+        else if(use.current_scope!==use.adopted_scope)field(copy,'Scope at this cutoff',use.current_scope);
+        if(['legacy_unconfirmed','conflict'].includes(use.decision_status))copy.append(hint('Check the current terms in Decisions & questions.'));
+      }
     }
     if(!group&&declaration?.text&&declaration.text!==view.event.title)copy.append(el('div','ch-value',short(declaration.text)));
     if(edge){

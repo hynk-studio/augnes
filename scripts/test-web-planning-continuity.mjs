@@ -72,6 +72,27 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(read(7,q2).state,'deferred');
   assert.equal(read(7,q3).replacement,q4);
   assert.equal(read(7,q4).replaces,q3);
+  // An explicit check applies to the question, change and answer up
+  // through that save. A second objection remains for the next reader.
+  const receiptCheck=write(3031,'Follow-up','Inspection desk',[
+    pin('Decision followed',work[0],d),pin('Answer change examined',origin[3],withdrawal)],
+    {updates:[action(id,partial,'Reopen')]});
+  save(work[7],24,receiptCheck);
+  const afterCheck=read(8,id);
+  assert.equal(afterCheck.state,'reopened');
+  assert.equal(afterCheck.latest.answer_change.original.statement,withdrawal.source_ref);
+  assert.equal(afterCheck.evidence,'Received');
+  assert(!afterCheck.alerts&&!afterCheck.check_status);
+  assert.equal(read(8,id,'2026-10-23').check_status,true);
+  assert.equal(read(8,id,null,[]).latest.answer_change.status,'not_checked');
+  const second=write(3032,'Objection','Other check',[{...proof,role:'Change target'}],{},2);
+  save(origin[4],24,second);
+  assert.equal(read(8,id).alerts.length,1);
+  assert.equal(read(8,id).alerts[0].change.statement,second.source_ref);
+  // An unrelated new report cannot silently dispose of the original alert.
+  save(work[7],24,follow(3033,[action(id,partial,'Resolve',{evidence:'Checked'})]));
+  assert.equal(read(8,id).alerts.length,2);
+  save(origin[4],24);
   const cold=find(7,null,[]);
   assert.equal(cold.questions.find(q=>q.id===id).answer_evidence.status,'not_checked');
   for(const point of [origin[0],origin[1],origin[2],origin[3]])assert(!JSON.stringify(cold).includes(point.fingerprint));
@@ -91,6 +112,13 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(trail().answer_evidence.original.statement,nextReport.source_ref);
   save(work[7],24,accepted);
   assert.equal(trail().answer_evidence.order,'tied_across_work');
+  // Equal clocks can hide a delayed predecessor. The source was not
+  // available then, even if its own time agrees with the answer.
+  save(origin[3],25,withdrawal);
+  assert.equal(trail().answer_evidence.order,'tied_across_work');
+  assert(trail().answer_evidence.source_prefix_later&&trail().check_timing&&trail().check_status);
+  assert.equal(read(8,id,'2026-10-24').answer_evidence.status,'not_checked');
+  save(origin[3],23,withdrawal);
   save(work[7],24,follow(3022,[action(id,partial,'Resolve',{evidence:'Meets condition'})]));
   assert.equal(trail().answer_evidence,undefined);
   assert.equal(trail().history[1].evidence_reference.original.statement,report.source_ref);
@@ -252,6 +280,19 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(selectCase(5,'M19b').reviews[0].earlier_application,true);
   assert.equal(terms(5).inactive_basis[0].retired.statement,retirement.source_ref);
   assert.equal(terms(5).current_basis[1].role,'Support');
+  function recordedUse(n,r){
+    const profile=chronicleAgent(shared(n,null,r),'Lineage',null,false,null,true);
+    return profile.recorded_reviews[0].basis[2];
+  }
+  const before=recordedUse(3,work[1]),ended=recordedUse(5,work[1]),newUse=recordedUse(5,work[4]);
+  assert(before.dependency&&before.in_use);
+  assert.equal(before.adopted_scope,'Night load test');
+  assert.equal(before.current_scope,'Day only');
+  assert(ended.dependency&&!ended.in_use);
+  assert.equal(ended.adopted_scope,'Night load test');
+  assert.equal(ended.adopted_role,'Condition');
+  assert(newUse.in_use&&newUse.dependency);
+  assert.equal(newUse.adopted_role,'Support');
   save(work[1],18,together,replace);
   const another=[triple[0],triple[1],pin('Change examined',origin[3],m20)];
   const stale=write(3123,'Review','Stale',another,{outcome:'Revise conditions',effect:adopted('Add')});
@@ -273,6 +314,13 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
     assert.equal(selectCase(2,'M20').state,'recheck_scope');
     assert.equal(selectCase(2,'M17').state,'reviewed');
   }
+  const legacy=write(3130,'Review','Previous client',another,{outcome:'Withdraw'},2);
+  for(const batch of [[onlyScope,legacy],[legacy,onlyScope]]){
+    save(work[1],21,...batch);
+    assert.equal(terms(2).status,'legacy_unconfirmed');
+    assert.equal(terms(2).check_legacy_review.outcome,'Withdraw');
+  }
+  save(work[1],21,onlyScope);
   // The prior edition may contain another decision. A pin of the whole
   // edition detects an overlap, never an exact reliance on that sibling.
   const broad=write(3128,'Decision','D12',[{role:'Prior decision',pin:work[0].fingerprint}],{},2);
@@ -299,10 +347,28 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(denied.terms.current_basis[1].status,'unavailable');
   assert(!JSON.stringify(denied).includes(origin[1].fingerprint));
   const timeline=project(3);
+  const ready=chronicleRegister(timeline,true,null,{index:0}).entries[0];
+  const here=ready.terms.current_basis.find(b=>b.original?.source==='M17');
+  assert(here.checks.some(c=>c.change.source==='M19b'&&c.open));
+  assert(!denied.terms.current_basis[1].checks);
   const change=check(3).change.source==='M17'?check(3).change:
     chronicleImpact(timeline,null,true,true).cases.find(c=>c.change.source==='M17').change;
   const preview=inspected({...marker,preview:{original:{...change,sources:[{...change,source_ref:change.statement}]}}});
   assert.equal(preview.questions[0].answer_evidence.status,'in_preview');
   assert.equal(preview.terms.current_basis[1].status,'in_preview');
+  const late={...marker,preview:{through:{available_at:at(25)},
+    original:{...change,recorded_at:at(22),available_at:at(24),sources:[{...change,source_ref:change.statement}]}}};
+  const live=chronicleRegister(page,true,late);
+  assert.equal(live.timeline_through,at(19));
+  assert.equal(live.through,at(25));
+  assert.equal(live.entries[0].question_counts.check,1);
+  assert(inspected(late).questions[0].check_timing);
+  const pointed={...late,preview:{...late.preview,direct_responses:[
+    {declaration:m19.source_ref,ref:origin[2],note:m17.source_ref,role:'Withdrawal',
+      evidence_role:'Change target',recorded_at:at(25),available_at:at(25),source:'M19b'}]}};
+  assert.equal(inspected(pointed).questions[0].alerts[0].change.source,'M19b');
   assert.equal(inspected(null).questions[0].answer_evidence.status,'not_checked');
+  assert.equal(inspected(null).question_counts.check,0);
+  const fixed=chronicleCollection([track(work.slice(0,3))]).read({revision:2});
+  assert.equal(chronicleRegister(fixed,false,null).revision,2);
 }

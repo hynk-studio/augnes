@@ -248,10 +248,16 @@ function chronicleGroups(view,evidence){
       question_actions:s.updates?.map(u=>({question:u.question,action:u.action,wording:u.wording,evidence:u.evidence,cited:u.cite})),
       outcome:s.outcome,declared_effect:s.effect&&chroniclePublicEffect(s.effect),recorded_at:via.r.recorded_at,
       available_at:via.available,retained:item.retained,basis:[]});
-    const use=chronicleClaim(view,via,view.evidence[index].link)?.use;
+    // Classify this declaration at the time of its adoption. The same
+    // pin may have been narrowed, retired or taken up again in a new role.
+    const file=chronicleContinuity(view).owners.get(s);
+    const use=file?.byLink.get(view.evidence[index].link);
+    const current=use&&use.active&&!file.withdrawn;
     groups.get(s).basis.push({evidence_index:index,role:item.evidence_role,scope:item.application,
       pin_scope:item.pin_scope,status:item.status,ref:item.reference?.ref,statement:item.reference?.note,
-      action:item.action,dependency:!!use,adopted_role:use?.role,adopted_scope:use?.scope});
+      action:item.action,dependency:!!use,adopted_role:use?.role,
+      adopted_scope:use?.adopted?.effect.scope??(use?.original?item.application:undefined),
+      in_use:current,current_scope:current?use.scope:undefined,decision_status:use&&chronicleTermStatus(file)});
   }
   return [...groups.values()];
 }

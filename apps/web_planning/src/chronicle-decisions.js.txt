@@ -159,17 +159,27 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     });
     compose(trigger,'review',item,evidence,file);
   }
-  function questions(trigger,file,focus){
+  function questions(trigger,file,focus,change,lookup){
     if(!visible||file.event.work!==origin.key)return;
     const {event,s}=file;
     const decision={ref:chronicleRef(event.r),note:s.source_ref,text:s.text,source:s.source,
       choice:trackChoice(event),role:'Decision followed'};
-    compose(trigger,'follow-up',null,[decision],file,focus);
+    const items=[decision];
+    if(change){
+      const track=tracks().find(t=>t.model.key===chronicleWork(change.ref));
+      const choice=track?trackChoice({work:track.model.key}):lookup?.choice;
+      if(!choice||choice.project_id!==change.ref.project_id||choice.ref.work_id!==change.ref.work_id)
+        throw Error('refresh_required');
+      items.push({ref:change.ref,note:change.statement,source:change.source,text:change.text,
+        choice,role:'Answer change examined'});
+    }
+    compose(trigger,'follow-up',null,items,file,focus);
   }
   function compose(trigger,mode='decision',subject,evidence,file,focus){
     const decision=mode==='decision',amend=mode==='change',follow=mode==='follow-up';
     const proof=follow&&focus&&chosen.size===1?[...chosen.values()][0]:subject?.change;
     const items=evidence||[...chosen.values()];
+    const checking=follow&&items.length>1;
     if(amend&&items.length!==1)return;
     // Keep unsent words with the same explicit selection. Removing
     // and choosing a source again requires a fresh role and scope.
@@ -212,6 +222,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       form.append(hint('Only this use and this change are under review. Other cases stay open.'));
       if(chosen.size)form.append(hint('Your other choices are outside this review. Adding it will clear the temporary selection.'));
     }
+    if(checking)form.append(hint('Record your check for this question only. Other changes and the decision stay as recorded.'));
     const list=el('div','ch-basis-list');
     form.append(list);
     for(const [i,item] of items.entries()){
@@ -253,7 +264,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     control(form,decision?'Decision and reasons':amend?'Change and reasons':follow?'Update and reasons':'Review and reasons',words,formData,'text',2000);
     control(form,'Still to check (optional)',question,formData,'open',240);
     const questionData=amend?()=>({open:question.value.trim()||undefined}):
-      chronicleQuestionEditor({form,formData,file,focus,review:subject,proof,ui,measure});
+      chronicleQuestionEditor({form,formData,file,focus,review:subject,proof,ui,measure,checking});
     const omit=new Set(),earlier=host.carriedNotes?.()||[];
     const selection=disclosure('Adjust selected context'),notice=hint('');
     if(earlier.length){

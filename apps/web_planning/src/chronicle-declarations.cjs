@@ -87,10 +87,16 @@ function chronicleDecision(note){
     !/^[a-f0-9]{24}$/.test(data.occurrence)))return null;
   const value={text:data.text,basis,open:data.open,outcome:data.outcome,occurrence:data.occurrence};
   if(follow){
-    if(basis.length>2||basis[0].role!=='Decision followed'||!basis[0].note||
-       basis[1]&&basis[1].role!=='Answer evidence'||basis.some(b=>b.scope)||
+    // A reply to a correction names just one question and one change.
+    // Its new evidence (if any) is a separate pin, never implied by a check.
+    const check=basis[1]?.role==='Answer change examined';
+    const proof=basis[check?2:1];
+    if(basis.length>(check?3:2)||basis[0].role!=='Decision followed'||!basis[0].note||
+       check&&(!basis[1].note||data.updates?.length!==1)||
+       proof&&proof.role!=='Answer evidence'||basis.some(b=>b.scope)||
        data.outcome!==undefined||!data.open&&!data.updates)return null;
   }else if(!chronicleRelation(kind,basis,data.outcome))return null;
+  const answerPin=follow&&basis.at(-1).role==='Answer evidence';
   if(modern){
     if(kind==='Decision'){
       if(!data.additional)return null;
@@ -111,13 +117,13 @@ function chronicleDecision(note){
            ids.has(change.question)||!seal(change.after)||!chronicleQuestionActions.includes(change.action)||
            (['Replace','Reword'].includes(change.action)?!words(change.wording,240):change.wording!==undefined)||
            change.evidence!==undefined&&!chronicleEvidenceStages.includes(change.evidence)||
-           change.cite!==undefined&&(change.cite!==true||!change.evidence||follow&&!basis[1]))return null;
+           change.cite!==undefined&&(change.cite!==true||!change.evidence||follow&&!answerPin))return null;
         ids.add(change.question);
         const {question,after,action,wording,evidence,cite}=change;
         value.updates.push({question,after,action,wording,evidence,cite});
       }
     }
-    if(follow&&basis[1]&&!value.updates?.some(u=>u.cite))return null;
+    if(answerPin&&!value.updates?.some(u=>u.cite))return null;
     if(data.effect!==undefined){
       const {after,mode,role,scope,remaining,wording}=data.effect||{};
       if(kind!=='Review'||!seal(after)||!chronicleEffectAllowed(data.outcome,mode))return null;

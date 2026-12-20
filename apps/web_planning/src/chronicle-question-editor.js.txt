@@ -1,6 +1,6 @@
 // Standalone follow-ups and reviews share a question editor. The default
 // produces no action. Only touched question IDs travel to the next save.
-function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measure}){
+function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measure,checking}){
   const {el,button,hint,mono,field}=ui;
   const all=file?[...file.questions.values()]:[];
   const shown=focus?[focus]:review?all.filter(q=>chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)):[];
@@ -29,6 +29,7 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
       }else if(last!==first)field(line,'Last update · '+last.attribution,last.reason);
       if(q.alerts)line.append(hint('The evidence has a related change. Check the answer before reuse.'));
       const state=select(line,'Question action','Leave unchanged',chronicleQuestionActionsFor(q),draft,'action');
+      if(checking)state.required=true;
       const details=el('div','ch-question-fields'),newText=el('label'),wording=el('input');
       wording.maxLength=240;wording.value=draft.wording||'';
       wording.oninput=()=>{draft.wording=wording.value;measure();};

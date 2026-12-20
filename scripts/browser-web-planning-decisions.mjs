@@ -157,6 +157,15 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('.ch-back');
   assert.equal((await snapshot()).selected.fingerprint,result.fingerprint);
 
+  // Keep the decision detail open through the grant change below. Both
+  // the expandable source and the local Agent view borrow this preview.
+  await preview('Context only');
+  await click('.ch-register-open');
+  await click('.ch-decision-row','D11');
+  await waitFor(at('.ch-register pre',shared.fingerprint),'authorized register preview');
+  const onFile=c;
+  await fresh(8);await open();
+
   // A revocation after staging stops a new save. The existing decision
   // remains a local authored record. No grant is required to retain it.
   await preview('Context only');await choose('Whole revision');
@@ -174,6 +183,12 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('#save');
   await waitFor("$('status')?.textContent.includes('Nothing was saved')",'shared v1 source changed');
   assert.equal(await c.eval('dirty&&saved.revision'),8);
+  await settled(c);
+  c=onFile;
+  await c.eval('window.dispatchEvent(new Event("focus"))');
+  await waitFor('!'+at('.ch-preview'),'retire preview behind register');
+  for(const marker of [shared.fingerprint,shared.work_id,shared.project_id,shared.definition.goal])
+    assert.equal(await c.eval('document.querySelector("#work-chronicle").textContent.includes('+JSON.stringify(marker)+')'),false);
   await settled(c);
   c=newerDraft;
   await click('#save');
