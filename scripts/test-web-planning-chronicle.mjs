@@ -729,6 +729,55 @@ function changeScope(){
   assert(!summary.direct_review);
   const claim=evidenceFor(read(21)).evidence.find(e=>e.evidence_role==='Condition');
   assert(!claim.direct_checks.some(n=>n.role==='Review'));
+  // A bounded jump is an alternative to paging, not a new definition
+  // of an open case. Keep earlier and scope matches reachable in order.
+  const book=chain(70,1,14),updates=chain(71,75,17),desk=chain(72,76,18);
+  const receipt=note(801,'Observation','Station','Witnessed test.');
+  const choice=write(802,'Dispatch','Decision',[ref(book[0],receipt,'Condition')],'Wait for a certificate.');
+  set(book[0],14,receipt);set(desk[0],16,choice);
+  for(const [i,entry] of updates.entries()){
+    const amendment=write(810+i,'Test '+i,'Verification',[ref(book[0],i===6?null:receipt,'Change target')],'Report '+i);
+    set(entry,17,amendment);
+    if(i===6)continue;
+    const examined=[ref(desk[0],choice,'Decision under review'),ref(book[0],receipt,'Basis under review'),ref(entry,amendment,'Change examined')];
+    set(desk[i+1],18,write(900+i,'Filed '+i,'Review',examined,'Report read.',
+      {open:i===7?'Certificate number?':undefined,outcome:i===72?'Defer':'Keep'}));
+  }
+  const full=project([desk,book,updates],null,desk[0]);
+  const seek=(view,page)=>chronicleImpact(view,null,true,true,page,true);
+  const scan=seek(full,0);
+  assert.equal(scan.next_open_page_limit,10);
+  assert.equal(scan.page,10);assert(scan.more);assert(!scan.open_scan.found);
+  assert.equal(scan.open_scan.skipped_cases,54);
+  assert.equal(scan.open_scan.scope_or_timing_checks,1);
+  assert.equal(scan.open_scan.with_open_questions,1);
+  assert.equal(chronicleImpact(full,null,true,true,1).cases[0].state,'check_scope');
+  const next=seek(full,scan.page);
+  assert.equal(next.page,12);assert(!next.more);assert(next.open_scan.found);
+  assert.equal(next.open_scan.after_page,10);
+  assert.equal(next.open_scan.through_page,12);
+  assert.equal(next.cases[0].state,'deferred');
+  assert.deepEqual(next.cases,chronicleImpact(full,null,true,true,next.page).cases);
+  assert(!next.complete_outside_selection);
+  // Another decision can be missing its source altogether. A jump
+  // across earlier reports may not hide that gap or infer awareness.
+  const late=desk.map(r=>({...r,recorded_at:at(18)}));
+  late[9].sources=[];
+  const incomplete=project([late,book,updates,map.slice(0,1)],null,late[0]);
+  const outside=seek(incomplete,0);
+  assert.equal(outside.unresolved,1);
+  assert.equal(outside.open_scan.scope_or_timing_checks,2);
+  assert.equal(outside.open_scan.with_open_questions,1);
+  assert(!outside.open_scan.found);
+  assert(chronicleImpact(incomplete,null,true,true,1).cases.some(c=>c.state==='earlier_change'&&c.awareness==='unknown'));
+  assert.equal(seek(incomplete,outside.page).cases[0].state,'deferred');
+  const before=seek(project([desk,book,updates],17,desk[0]),0);
+  assert.equal(before.page,1);assert(before.open_scan.found);
+  assert(before.cases.every(c=>!c.can_record&&!c.reviews.length));
+  assert(!JSON.stringify(before).includes('Certificate number?'));
+  const noOpen=seek(project([desk,book,updates.slice(0,70)],null,desk[0]),10);
+  assert(!noOpen.more);assert(!noOpen.open_scan.found);assert.equal(noOpen.cases.length,4);
+  assert.equal(chronicleImpact(full,null,true,false,0,true).open_scan,undefined);
   const partial=chronicleImpact(spread,null,false,true,1);
   assert.equal(partial.explicit_decisions,2);
   assert.equal(partial.cases.length,6);

@@ -586,10 +586,15 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const box=showPanel(jump,'ch-picker ch-case-queue');
     if(!box)return;
     const view=projection();
-    function show(page){
-      panel.queue={page};
-      const current=chronicleImpact(view,null,host.canDraft(),true,page);
+    // Jump history stores page numbers, never statements, grants or
+    // inferred dispositions. Recompute the landing page on return.
+    function show(page,jumps=[]){
+      const from=jumps.at(-1);
+      const current=chronicleImpact(view,null,host.canDraft(),true,from??page,from!==undefined);
+      panel.queue={page:current.page,jumps};
       const list=chronicleReviewPanel(view,current,ui,{page:show,
+        nextOpen:()=>show(current.page,[...jumps.slice(-31),current.page]),
+        undoJump:()=>show(from,jumps.slice(0,-1)),
         unchecked:()=>{
           const saves=[...view.byId.values()].filter(e=>chronicleUnchecked(view,e));
           dismiss();openSearch(saves,'Unchecked saves');
@@ -605,7 +610,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       dialog.scrollTop=0;
       list.querySelector('h3').focus({preventScroll:true});
     }
-    show(previous?.page??0);
+    show(previous?.page??0,previous?.jumps);
     if(previous?.key)focusCase(box,previous.key);
   }
   function openSearch(items,title,term='',trigger=jump){

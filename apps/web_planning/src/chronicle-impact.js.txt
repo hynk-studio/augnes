@@ -178,7 +178,7 @@ function* chroniclePairs(view,lookup,entries){
   }
 }
 
-const chroniclePageSize=6;
+const chroniclePageSize=6,chronicleScanPages=10;
 function chronicleCandidateId(claim,basis,change){
   return chronicleCaseKey(chronicleReviewPins({decision:chroniclePoint(claim.via,claim.declaration),basis,change}));
 }
@@ -207,7 +207,7 @@ function chronicleUnchecked(view,e){
   return e.links.some(link=>(chronicleAdoption(link)||chronicleAmendment(link))&&
     !view.inputs.get(e.id)?.some(edge=>edge.link===link));
 }
-function chronicleImpact(view,lookup,canDraft=false,all=false,page=0){
+function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=false){
   if(!all&&lookup?.index===null)return;
   const relevant=view.evidence.filter(e=>chronicleAdoption(e.link)||chronicleAmendment(e.link)||chronicleReviewedUse(view,e));
   if(!all&&!relevant.length)return;
@@ -219,12 +219,25 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0){
       if(chronicleUnchecked(view,e))unresolved++;
     }
   }else unresolved=relevant.filter(e=>!e.edge&&!(preview&&lookup.via===e.via&&lookup.index===e.index)).length;
+  // A shortcut in the selected-histories queue. Keep ordinary pages and
+  // their case keys stable. Evaluate at most ten *following* pages, never
+  // a second unbounded join or a lookup outside the current projection.
+  const scan=all&&seekOpen?{after_page:page,skipped_cases:0,scope_or_timing_checks:0,with_open_questions:0}:undefined;
   const cases=[];
-  let reviews,more=false,offset=page*chroniclePageSize;
+  let reviews,more=false,offset=(scan?page+1:page)*chroniclePageSize;
   const pairs=all?chronicleQueue(view):chronicleSelectedPairs(view,lookup,relevant);
   for(const [claim,basis,change] of pairs){
     if(offset>0){offset--;continue;}
-    if(cases.length===chroniclePageSize){more=true;break;}
+    if(cases.length===chroniclePageSize){
+      if(!scan||cases.some(item=>item.open)||page-scan.after_page===chronicleScanPages){more=true;break;}
+      // Tell the reader what an open-only jump passed over. A recorded
+      // outcome and an unresolved factual question can coexist.
+      scan.skipped_cases+=cases.length;
+      scan.scope_or_timing_checks+=cases.filter(c=>c.state==='check_scope'||c.state==='earlier_change').length;
+      scan.with_open_questions+=cases.filter(c=>c.outstanding_questions.length).length;
+      cases.length=0;
+    }
+    if(scan&&!cases.length)page++;
     reviews??=chronicleReviews(view);
     const item=chronicleCase(view,reviews,claim,basis,change,canDraft);
     if(item)cases.push(item);
@@ -239,5 +252,7 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0){
     through:view.latest&&lookup?.preview?.through?.available_at>view.cutoff?lookup.preview.through.available_at:view.cutoff,
     includes_preview:!!preview,more_in_preview:!!preview?.more_responses,
     explicit_decisions:all?decisions:undefined,unresolved,unresolved_unit:all?'saved_events':'references',complete_outside_selection:false,
-    page,more,cases,changes_do_not_invalidate:true,indirect_depth:1};
+    page,more,cases,changes_do_not_invalidate:true,indirect_depth:1,
+    next_open_page_limit:all&&more?chronicleScanPages:undefined,
+    open_scan:scan&&{...scan,through_page:page,found:cases.some(item=>item.open)}};
 }

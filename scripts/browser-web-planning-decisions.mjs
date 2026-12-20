@@ -397,6 +397,46 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert.equal(responseView.decisions.length,4);
   assert.deepEqual(responseView.decisions_without_roles.map(item=>[item.attribution,item.pin_scope]),[['Offsite','none']]);
   assert.equal((await history()).length,10);
+  // Seven precise corrections and twelve subsequent whole-save changes.
+  // Skipping scope checks must disclose them, not mark them reviewed.
+  await clock(20);
+  const walk=projects.walk,trail=records.W10;
+  const observed=trail.sources.find(n=>n.compatibility_source_ref.external_id.endsWith('|W10'));
+  const target={pin:trail.fingerprint,note:observed.source_ref};
+  await save('walk','Directions','Observation','Prepare the trail notice.',null,'Recheck the trail.',{
+    extra:[decision('Dispatch','Offer the trail.',[{role:'Condition',...target}])]});
+  const change=(name,ref)=>({label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    text:JSON.stringify({text:'Inspect the path.',basis:[{role:'Change target',...ref}]}),
+    source:'augnes.chronicle.v2|Correction|'+name});
+  await save('walk','Station','Observation','Trail update.',null,'Check the gate.',{extra:[change('Gate',target)]});
+  for(const prefix of ['East','West'])await save('walk',prefix,'Observation','Local updates.',null,'Check the gate.',
+    {extra:Array.from({length:3},(_,i)=>change(prefix+' '+i,target))});
+  await clock(21);
+  for(const prefix of ['Field','Team','Survey'])await save('walk',prefix,'Observation','General updates.',null,'Check each scope.',
+    {extra:Array.from({length:4},(_,i)=>change(prefix+' '+i,{pin:trail.fingerprint}))});
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,local.origin+'/?project='+walk.project.project_id);
+  await restored(walk.head.revision);await click('#open-chronicle');
+  await click('#chronicle-actions button','Quick nav');await click('.ch-review-queue');
+  const queueState=()=>c.eval('JSON.parse(document.querySelector(".ch-case-queue pre").textContent)');
+  await click('.ch-next-open');
+  await waitFor(at('.ch-case-queue .ch-case','Gate'),'found exact use');
+  const found=await queueState();
+  assert.equal(found.page,2);assert(found.open_scan.found);
+  assert.equal(found.open_scan.scope_or_timing_checks,6);
+  assert.equal(found.cases[0].change.source,'Gate');
+  await click('.ch-case-queue .ch-case','Gate','.ch-inspect-case');
+  await waitFor(at('.ch-case[open]','Gate'),'inspect after jump');
+  await click('.ch-back');await waitFor(at('.ch-case-queue .ch-case[open]','Gate'),'restore jump');
+  assert.deepEqual(await queueState(),found);
+  await click('.ch-next-open');
+  assert.equal((await queueState()).page,3);
+  await click('.ch-case-queue button','Back to page 3');
+  assert.deepEqual(await queueState(),found);
+  await click('.ch-case-queue button','Back to page 1');
+  assert.equal((await queueState()).page,0);
+  await click('.ch-case-queue button','Next cases');
+  assert((await queueState()).cases.every(item=>item.state==='check_scope'));
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));
 }

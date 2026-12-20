@@ -23,6 +23,28 @@ function chronicleReviewPanel(view,impact,ui,actions){
     if(impact.more)header.append(button('Next cases','',()=>actions.page(impact.page+1)));
   }
   box.append(header);
+  const scan=impact.open_scan;
+  if(queue&&(impact.more||scan)){
+    const tools=el('div','ch-proof-actions');
+    if(impact.more){
+      const next=button('Find next open','ch-next-open',()=>actions.nextOpen());
+      next.title='Look for an open review on up to '+impact.next_open_page_limit+' following pages';
+      tools.append(next);
+    }
+    if(scan)tools.append(button('Back to page '+(scan.after_page+1),'',()=>actions.undoJump()));
+    box.append(tools);
+    if(scan){
+      const range=scan.after_page+1===impact.page?'page '+(impact.page+1):
+        'pages '+(scan.after_page+2)+'–'+(impact.page+1);
+      const result=[scan.found?'Open review on page '+(impact.page+1)+'.':'No open review on '+range+'.'];
+      if(scan.skipped_cases)result.push('Skipped '+scan.skipped_cases+' cases.');
+      if(scan.scope_or_timing_checks)result.push('Earlier changes or scope checks among them · '+scan.scope_or_timing_checks+'.');
+      if(scan.with_open_questions)result.push('Skipped cases with open review questions · '+scan.with_open_questions+'.');
+      if(!scan.found&&impact.more)result.push('Further pages remain unchecked.');
+      const notice=hint(result.join(' '));
+      notice.setAttribute('role','status');box.append(notice);
+    }else box.append(hint('Find an open review within the next '+impact.next_open_page_limit+' pages. Earlier changes and scope checks stay in the list.'));
+  }
   const location=impact.selected_works+' selected '+(impact.selected_works===1?'work':'works')+
     (impact.includes_preview?' and one preview':'')+' · '+(view.latest?'Latest':view.cutoff);
   const coverage=[location];
