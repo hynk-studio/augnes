@@ -152,6 +152,8 @@ other plans. If sharing is enabled, **Shared with me** lists only active grants.
 Opening a shared row never opens the rest of its project. The chooser uses
 current titles, so selecting new work requires returning to the latest view.
 Use the focus menu to narrow an existing selection at a historical cutoff.
+Focusing a project filters the timeline and its responses. A decision still
+shows its sources from the other selected works at the same cutoff.
 
 Choose a UTC date or a time heading to move the cutoff. Choose a mark to
 inspect a save. A numbered mark opens its separate records. A single work
@@ -182,7 +184,11 @@ view** previews the same selection locally. It sends nothing to a model.
 The read-only view groups consecutive saves by goal for navigation. These
 groups never change the original records. **Back to selection** follows
 the local trail. Escape closes the open panel, then returns to Workspace.
-Leaving the tab clears the view. Unsaved editor changes stay in the tab.
+Leaving the tab clears the records. A fully loaded timeline keeps only work
+references, role labels and navigation state in memory. On return, Chronicle
+checks the selected versions and access before reloading their histories,
+then checks again before restoring the selection. An open picker or unfinished
+load closes instead. Unsaved Workspace changes stay in the tab.
 
 The editor loads the Chronicle module on demand. The private
 `GET /api/project/chronicle` picker pages 20 projects or grants, or 10 work

@@ -100,7 +100,7 @@ import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 const historyClient = historyTools + "\n" + chronicleSession;
 const chronicleTools = [chronicleModel,chronicleProjects,chronicleCalendar,workChronicle,
-  "export {chronicleModel,renderChronicle};"].join("\n");
+  "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
@@ -624,7 +624,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
         if(match[2]==="history"&&request.headers.get('x-chronicle-history')==='1')
-          return json({revisions:chain,...followUpOccurrences(chain)});
+          return json({revisions:chain,project_name:access.projectName||"Private planning workspace",...followUpOccurrences(chain)});
         if(match[2]==="history")return json({revisions:chain,...followUpView(chain),...await workState(access,match[1])});
         return json({saved:chain.at(-1),...await ownerResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }

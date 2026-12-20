@@ -119,8 +119,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-modes input { flex: 1 1 9rem; }
 #work-chronicle .ch-periods button { font-size: 1.45rem; min-width: 44px; line-height: 1; }
 .ch-axis-tools { justify-content: space-between; padding: .55rem .7rem; border-bottom: 1px solid var(--line); }
-.ch-calendar { --names: 12rem; --cell: 48px; scroll-padding-inline-start: var(--names); }
-.ch-calendar.ch-precise { --cell: 96px; }
+.ch-calendar { --names: 12rem; --cell: max(48px,3.125rem); scroll-padding-inline-start: var(--names); }
+.ch-calendar.ch-precise { --cell: max(96px,6.25rem); }
 .ch-calendar .ch-row { grid-template-columns: var(--names); grid-auto-columns: minmax(var(--cell),1fr); }
 .ch-calendar .ch-row:not(:first-child) { min-height: 3.1rem; }
 #work-chronicle .ch-row-name {
@@ -131,7 +131,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-row-name[aria-current] { color: var(--selected); background: var(--chosen); font-weight: 650; }
 #work-chronicle .ch-calendar .ch-tick { white-space: pre-line; font-size: .76rem; }
 .ch-decision { width: 1rem; height: .95rem; background: var(--success); clip-path: polygon(50% 0,100% 100%,0 100%); }
-.ch-count { position: absolute; margin: -1.65rem 0 0 1.5rem; font: 600 .75rem var(--mono); color: var(--ink); background: var(--surface); padding: .1rem; }
+.ch-count { position: absolute; top: .15rem; right: .22rem; font: 600 .75rem/1.1 var(--mono); color: var(--ink); background: var(--surface); padding: .08rem; }
 #work-chronicle .ch-related { background-color: color-mix(in srgb,var(--observation) 15%,transparent); }
 .ch-reports { margin: 1rem 0; padding: .75rem 1rem; border-left: .3rem solid var(--warning-line); background: var(--warning); }
 .ch-reports h3 { color: var(--warning-line); margin: 0 0 .35rem; }

@@ -43,7 +43,7 @@ function chronicleReader(head,current,tools){
     if(!last||last.project_id!==project_id||last.workspace_id!==head.workspace_id||last.work_id!==ref.work_id||
        last.revision!==ref.revision||last.fingerprint!==ref.fingerprint||
        grant_id&&(data.grant_id!==grant_id||data.work_id!==ref.work_id||data.project_id!==project_id))throw Error('refresh_required');
-    return {model:chronicleModel(last,chain,data.follow_up_occurrences),name:grant_id?null:choice.title,role,grant_id};
+    return {model:chronicleModel(last,chain,data.follow_up_occurrences),name:grant_id?null:data.project_name,role,grant_id};
   }
   async function page(params){
     const start=performance.now();
@@ -54,16 +54,17 @@ function chronicleReader(head,current,tools){
     }
     return page;
   }
-  return {page,load,check:tracks=>confirm(tracks.map(pointer)),
+  return {page,load,pointer,confirm,check:tracks=>confirm(tracks.map(pointer)),
     checkChoice:({project_id,grant_id,ref})=>confirm([pointer({model:{head}}),{project_id,grant_id,ref}]),
     stop:()=>stop.abort(),multiple:!!$('change-project'),shared:$('work-chronicle').hasAttribute('data-shared')};
 }
 
 // The editor owns the draft. This modal owns a short-lived, read-only
 // collection. Drop callbacks and late responses along with the projection.
-let chronicleEpoch=0,chronicleSession=null;
+let chronicleEpoch=0,chronicleSession=null,chronicleReturn=null;
 function clearChronicle(){
   chronicleEpoch++;
+  chronicleReturn=null;
   chronicleSession?.dispose();
   chronicleSession=null;
   const dialog=$('work-chronicle');
@@ -90,7 +91,37 @@ $('work-chronicle').oncancel=event=>{event.preventDefault();closeChronicle();};
 $('work-chronicle').onclose=function(){if(!this.open)clearChronicle();};
 window.addEventListener('popstate',()=>{if($('work-chronicle')?.open)closeChronicle(true);});
 window.addEventListener('pagehide',()=>closeChronicle(true));
-document.addEventListener('visibilitychange',()=>{if(document.hidden)closeChronicle();});
+document.addEventListener('visibilitychange',async()=>{
+  const dialog=$('work-chronicle'),body=$('chronicle-content');
+  if(!dialog?.open)return;
+  if(document.hidden){
+    // Release the histories, titles, chooser and agent text. Keep only
+    // opaque work references and navigation coordinates in this tab.
+    const bookmark=chronicleSession?.bookmark();
+    if(!bookmark){closeChronicle();return;}
+    clearChronicle();
+    chronicleReturn=bookmark;
+    body.textContent='Checking access and saved versions…';
+    return;
+  }
+  const bookmark=chronicleReturn;
+  if(!bookmark)return;
+  chronicleReturn=null;
+  const head=saved;
+  if(accessLost||!head||work!==head.work_id||head.fingerprint!==bookmark.heads[0].ref.fingerprint){
+    closeChronicle();return;
+  }
+  const session=chronicleSession=chronicleSessionFor(head,dialog,body);
+  try{
+    // A grant, editor, or saved head may have changed in the other tab.
+    // Check before loading anything and again after the last read.
+    const [{chronicleTracks,renderChronicle}]=await Promise.all([session.tools,session.reader.confirm(bookmark.heads)]);
+    const choices=bookmark.heads.map((p,i)=>({...p,role:bookmark.roles[i]}));
+    const tracks=await chronicleTracks(session.reader,choices,session.current);
+    if(await session.verify(tracks))
+      renderChronicle(tracks,body,$('chronicle-actions'),session,dirty||returnEdited||reassessmentBlocks(),bookmark.position);
+  }catch(error){session.failed(error);}
+});
 window.addEventListener('focus',()=>chronicleSession?.recheck());
 
 function chronicleSessionFor(head,dialog,body){
@@ -166,7 +197,12 @@ function chronicleSessionFor(head,dialog,body){
     row.querySelector('[data-field=text]').focus();
     status('Note added to this draft. Review the source and save to record it.');
   }
-  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft};
+  function bookmark(){
+    if(!current()||!tracks.length)return;
+    const position=session.position?.();
+    if(position)return {heads:tracks.map(reader.pointer),roles:tracks.map(track=>track.role),position};
+  }
+  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft,bookmark};
   return session;
 }
 

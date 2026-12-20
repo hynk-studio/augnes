@@ -5,8 +5,13 @@ import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['record-workspace','chronicle-model','chronicle-calendar'].map(name=>
   readFile(new URL('../apps/web_planning/src/'+name+'.js.txt',import.meta.url),'utf8')));
-const {chronicleModel,chronicleCollection,chronicleColumns,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods})');
+const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods})');
+assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
+assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
+assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
+assert.equal(chronicleTick('2026-10','Month',false),'Oct\n2026');
+assert.equal(chronicleTick('2026 Q4','Quarter',false),'Q4\n2026');
 const seal=i=>'sha256:'+i.toString(16).padStart(64,'0');
 const at=day=>'2026-10-'+String(day).padStart(2,'0')+'T12:00:00.000Z';
 const chain=(key,count,day=6)=>Array.from({length:count},(_,i)=>({
@@ -35,6 +40,9 @@ b[0].sources=[note(4,'Correction','A09','Withdraw recommendation',a[1].fingerpri
 b[1].sources=[note(5,'Objection','B09','Keep bus service',a[1].fingerprint)];
 c[0].sources=[note(6,'Reuse','C10','Use the correction',b[0].fingerprint)];
 const collection=chronicleCollection([a,b,c].map(track));
+const duplicates=chronicleCollection([a,b].map(rows=>({...track(rows),name:'Route'})));
+assert.equal(duplicates.read({at:'2026-10-08'}).rows[0].caption,'Route');
+assert.deepEqual([...duplicates.read({}).rows].map(row=>row.caption),['Route · Work work1','Route · Work work2']);
 const read=(extra={})=>collection.read({selected:a[1].fingerprint,...extra});
 const agent=v=>JSON.stringify(chronicleAgent(v,'Lineage'));
 const early=read({at:'2026-10-08'});
@@ -58,6 +66,12 @@ assert.equal(now.rows[1].judgment,undefined); // A correction and an objection a
 assert.equal(read({direct:true}).search.length,4);
 assert(!read({direct:true}).search.some(e=>e.r===c[0])); // no transitive correction
 assert.equal(read({focus:b[0].project_id}).event.r,a[1]);
+const focused=read({focus:b[0].project_id,selected:b[0].fingerprint});
+assert.equal(focused.scoped.length,1);
+assert(focused.search.every(e=>e.r.project_id===b[0].project_id));
+assert.equal(focused.sources[0].from.r,a[1]);
+assert.equal(chronicleAgent(focused,'Lineage').references[0].ref.fingerprint,a[1].fingerprint);
+assert.equal(focused.uses.length,0);
 assert.equal(chroniclePeriods(now.active.visible).length,3);
 const unbound=chronicleCollection([track(b)]).read({selected:b[0].fingerprint});
 assert.equal(unbound.sources.length,0);

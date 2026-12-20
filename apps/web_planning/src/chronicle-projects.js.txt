@@ -1,5 +1,15 @@
 // No persistent cache and no traversal by reference. A pinned work remains
 // on the board until the owner explicitly changes the selection or closes it.
+// A fresh selection and a return from a source tab use the same read limit.
+async function chronicleTracks(reader,list,current){
+  const next=[];
+  for(let i=0;i<list.length;i+=2){
+    if(!current())throw Error('closed');
+    next.push(...await Promise.all(list.slice(i,i+2).map(item=>item.track||reader.load(item))));
+  }
+  return next;
+}
+
 function chronicleChooser(box,tracks,reader,ui,apply,cancel,failed){
   const {el,button,hint}=ui;
   let sequence=0,timer,deadline=Infinity;
@@ -28,8 +38,10 @@ function chronicleChooser(box,tracks,reader,ui,apply,cancel,failed){
     count.textContent=chosen.size+' of 6 works'+(pending.size?' · Checking access…':'');
     applyButton.disabled=pending.size>0;
     selected.replaceChildren();
+    const titleOf=item=>item.track?.name||item.track?.model.head.definition.goal||item.title;
     for(const [id,item] of chosen){
-      const label=item.track?.name||item.track?.model.head.definition.goal||item.title;
+      const name=titleOf(item),duplicate=[...chosen.values()].some(other=>other!==item&&titleOf(other)===name);
+      const label=duplicate?name+' · Work '+(item.track?.model.head||item.ref).work_id.slice(0,6):name;
       if(id===origin.key)selected.append(el('span','ch-fixed',label+' · Workspace'));
       else selected.append(button(label+' ×','',()=>{chosen.delete(id);update();title.focus();},'Remove '+label));
     }
@@ -78,7 +90,7 @@ function chronicleChooser(box,tracks,reader,ui,apply,cancel,failed){
         name.append(el('strong','',query.project?item.goal:item.title));
         if(item.ref)name.append(el('small','',[
           item.grant_id?(item.role==='shared_reader'?'Shared · Read only':'Shared · Contributor'):query.project?'':'Continuing plan',
-          'R'+item.ref.revision,query.project?'':item.goal].filter(Boolean).join(' · ')));
+          'R'+item.ref.revision,query.project?'Work '+item.ref.work_id.slice(0,6):item.goal].filter(Boolean).join(' · ')));
         else name.append(el('small','','Choose a saved work in this project.'));
         label.append(name);row.append(label);
         if(query.section==='owned')row.append(button('Browse work','',()=>open({project:item.project_id}),'Browse work in '+item.title));
@@ -96,14 +108,7 @@ function chronicleChooser(box,tracks,reader,ui,apply,cancel,failed){
     const nonce=++sequence;
     box.replaceChildren(hint('Checking access and saved versions…'),done);
     try{
-      const list=[...chosen.values()];
-      // Read in pairs to bound simultaneous long histories. Every group is
-      // checked again together immediately before rendering.
-      const next=[];
-      for(let i=0;i<list.length;i+=2){
-        if(!box.isConnected||nonce!==sequence)return;
-        next.push(...await Promise.all(list.slice(i,i+2).map(item=>item.track||reader.load(item))));
-      }
+      const next=await chronicleTracks(reader,[...chosen.values()],()=>box.isConnected&&nonce===sequence);
       if(box.isConnected&&nonce===sequence)await apply(next);
     }catch(error){if(box.isConnected&&nonce===sequence)failed(error);}
   }

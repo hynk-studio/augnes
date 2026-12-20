@@ -198,6 +198,13 @@ function chronicleCollection(tracks){
         }
       }
     }
+    // Disambiguate only among rows already visible at the cutoff. A later
+    // work with the same title must not change an earlier label.
+    for(const row of rows){
+      const matches=rows.filter(other=>other!==row&&other.name===row.name);
+      row.projectLabel=matches.some(other=>other.project!==row.project)?row.name+' · '+row.project.slice(0,6):row.name;
+      row.caption=matches.length?row.name+' · Work '+row.last.r.work_id.slice(0,6):row.name;
+    }
     const visible=rows.flatMap(row=>row.visible).sort((a,b)=>a.available.localeCompare(b.available));
     const byId=new Map(visible.map(e=>[e.id,e]));
     const project=rows.some(row=>row.project===focus)?focus:null;
@@ -219,9 +226,11 @@ function chronicleCollection(tracks){
       outputs.get(from.id).push(edge);
     }
     const connected=new Set([event?.id]);
-    const accept=e=>!project||e.r.project_id===project||e.work===event?.work;
-    const sources=(inputs.get(event?.id)??[]).filter(edge=>accept(edge.from));
-    const uses=(outputs.get(event?.id)??[]).filter(edge=>accept(edge.to));
+    // Focus narrows the rows and reactions. A judgment still needs its
+    // original evidence, even when the selected source row is off screen.
+    // Inputs already come only from admitted histories at this cutoff.
+    const sources=inputs.get(event?.id)??[];
+    const uses=(outputs.get(event?.id)??[]).filter(({to})=>!project||to.r.project_id===project||to.work===event?.work);
     for(const edge of sources)connected.add(edge.from.id);
     for(const edge of uses)connected.add(edge.to.id);
     const scoped=rows.filter(row=>!project||row.project===project).flatMap(row=>{

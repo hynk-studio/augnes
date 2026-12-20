@@ -131,6 +131,13 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
     assert.deepEqual((await snapshot()).uses.map(edge=>edge.ref.fingerprint),[records[id].fingerprint]);
     await byText('.ch-rail .ch-go',answer);
     await selected(id);
+    assert((await snapshot()).references.some(edge=>edge.ref.fingerprint===records.R09.fingerprint));
+    await byText('.ch-views button','Lineage');
+    await byText('.ch-article .ch-go','R09');
+    await selected('R09');
+    await click('.ch-back');
+    await selected(id);
+    assert.equal((await snapshot()).focus_project,projects[p].project.project_id);
     await click('.ch-back');
     await selected('R09');
   }
@@ -170,6 +177,26 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert.match(await text(),/North lift restoration is unconfirmed/);
   assert(!requests.slice(start).some(r=>r.method!=='GET'&&!r.path.endsWith('/capacity')));
   assert.equal(requests.slice(start).filter(r=>r.path.endsWith('/history')).length,5);
+  // Simulate tab visibility in headless Chromium. The new reads and the
+  // permission changes below use the actual local Worker and D1.
+  const visibility=(client,hidden)=>client.eval(`(()=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:${hidden}});
+    document.dispatchEvent(new Event('visibilitychange'));
+    delete document.hidden;
+  })()`);
+  await date('2026-10-08');await selected('R06');
+  await byText('.ch-views button','Lineage');
+  const beforeLeaving=await snapshot();
+  await visibility(c,true);
+  assert.doesNotMatch(await text(),/Trail map|R06|R09|ch-agent|Access map/);
+  assert.doesNotMatch(await c.eval('JSON.stringify(chronicleReturn)'),/Trail map|R06|R09|Access map|step-free|Joint route check/);
+  await visibility(c,false);
+  await exists('.ch-agent pre');
+  assert.deepEqual(await snapshot(),beforeLeaving);
+  await noFuture();
+  assert.equal(requests.slice(start).filter(r=>r.path.endsWith('/history')).length,10);
+  await byText('.ch-views button','Progress');
+  await byText('.ch-time button','Latest');await selected('R13');
   await agent();
   await c.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await click('.ch-flip');
@@ -204,6 +231,7 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await byText('.ch-panel-title button','Close');
   await choose();await byText('.ch-tabs button','This project');
   await byText('.ch-option label',other.definition.goal);await apply(6);
+  for(const id of [other.work_id,work.work_id])assert((await c.eval(one('.ch-calendar')+'.innerText')).includes(id.slice(0,6)));
   await agent();
   assert((await snapshot()).uses.some(x=>x.role==='Reuse'&&x.ref.work_id===other.work_id));
   await agent();await choose();
@@ -214,7 +242,7 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await agent();await exists('.ch-agent pre');
   assert((await snapshot()).scope.some(r=>r.role==='shared_reader'));
   assert.doesNotMatch(await text(),/Private operations log|Trail map/);
-  // Three independent windows at one real, local revocation boundary.
+  // Four independent windows at one real, local revocation boundary.
   // A choice can already be visible before any shared history is applied.
   async function sharedWindow(apply){
     const client=await page(local.env.LOCAL_SESSION);
@@ -236,7 +264,11 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
     }
     return client;
   }
-  const searching=await sharedWindow(true),choosing=await sharedWindow(false);
+  const searching=await sharedWindow(true),choosing=await sharedWindow(false),away=await sharedWindow(true);
+  await away.eval(all('.ch-panel-title button')+".find(b=>b.textContent==='Close').click()");
+  await wait(()=>away.eval("!document.querySelector('.ch-picker')"),'shared source selected');
+  await visibility(away,true);
+  assert.doesNotMatch(await away.eval("$('work-chronicle').outerHTML"),/Shared shift report|Private operations log/);
   // Hold just one genuine successful response, before application code sees
   // it. A foreground check after revocation must supersede that response.
   await c.eval(`(()=>{
@@ -253,13 +285,15 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await byText('.ch-views button','Outlook');
   await wait(()=>c.eval("typeof window.releaseCheck==='function'"),'successful check in flight');
   await revoke();await verifyRevoked();
+  await visibility(away,false);
+  await wait(()=>away.eval("$('chronicle-content').textContent.includes('access changed')"),'revoked while away');
   await c.eval("window.dispatchEvent(new Event('focus'))");
   await choosing.eval("window.dispatchEvent(new Event('focus'))");
   await searching.eval("(()=>{const f=document.querySelector('.ch-picker input');f.value='Shared shift';f.dispatchEvent(new Event('input'));})()");
   await wait(()=>c.eval("$('chronicle-content').textContent.includes('access changed')"),'revoked selection removed');
   await c.eval('window.releaseCheck()');
   await wait(()=>searching.eval("$('chronicle-content').textContent.includes('access changed')"),'revoked search removed');
-  for(const window of [choosing,searching])
+  for(const window of [choosing,searching,away])
     assert.doesNotMatch(await window.eval("$('work-chronicle').outerHTML"),/Shared shift report|Private operations log/);
   assert.doesNotMatch(await text(),/Shared shift report|R09|Shared with me|ch-agent|Trail map/);
   await click('#chronicle-close');
@@ -294,5 +328,41 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await click('[data-tick="2"]');
   assert.doesNotMatch(await text(),/repeat it unaided/);
   await click('#chronicle-close');
-  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:1,storage:'local D1',hosted_adoption:false}));
+
+  // Start a real draft in the access project and cite R09 across projects.
+  // The form only stages a note. Saving still uses the normal editor.
+  const access=projects.access.head,url=local.origin+'/?project='+access.project_id;
+  const savedAt=n=>wait(()=>c.eval("document.getElementById('saved-label')?.textContent.startsWith('Saved revision "+n+" ')"),'access map revision '+n);
+  const includeRoute=async()=>{
+    await open();await choose();
+    await byText('.ch-option label',projects.route.project.name);
+    await apply(2);
+  };
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,url);await savedAt(access.revision);await settled(c);
+  await set(c,'goal','Check the late shift before recommending a route');
+  await includeRoute();
+  await quick('R09');await byText('.ch-results button','The north lift stopped');
+  await byText('.ch-rail button','Add to draft');
+  assert.equal(await c.eval(one('.ch-compose select')+'.value'),'Citation');
+  await change('.ch-compose select','Observation');
+  await change('.ch-compose input[required]','Late shift');
+  await change('.ch-compose input[type=date]','2026-10-10');
+  await change('.ch-compose input[placeholder]','2026-10-10T23:07:00+09:00');
+  await change('.ch-compose textarea','The light was off. Repair still needs confirmation.');
+  await click('.ch-compose button[type=submit]');
+  await wait(()=>c.eval("!$('work-chronicle').open&&!history.state?.augnesChronicle"),'return to draft');
+  assert.equal(await c.eval("saved.fingerprint"),access.fingerprint);
+  assert.equal(await c.eval("dirty&&$('goal').value"),'Check the late shift before recommending a route');
+  await c.eval("$('save').click()");await savedAt(access.revision+1);await settled(c);
+  await navigate(c,url);await savedAt(access.revision+1);await settled(c);
+  await includeRoute();await agent();
+  const authored=await snapshot();
+  assert.equal(authored.references.find(link=>link.role==='Observation').ref.fingerprint,records.R09.fingerprint);
+  const report=authored.sources.find(s=>s.source==='Late shift');
+  assert.equal(report.occurred_on,'2026-10-10');
+  assert.equal(Date.parse(report.observed_at),Date.parse('2026-10-10T14:07:00Z'));
+  assert.equal(authored.recorded_at.slice(0,10),'2026-10-13');
+  await click('#chronicle-close');
+  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:1,authored_citation:true,storage:'local D1',hosted_adoption:false}));
 }

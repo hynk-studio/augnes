@@ -1,4 +1,4 @@
-function renderChronicle(tracks,body,actions,host,hasDraft=false){
+function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   let model=chronicleCollection(tracks);
   const origin=tracks[0].model;
   const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
@@ -333,7 +333,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
     trackScroll();
   }
   const projection=()=>model.read(state);
-  const resize=new ResizeObserver(center);
+  let width=0;
+  const resize=new ResizeObserver(()=>{
+    if(width!==plot.clientWidth){width=plot.clientWidth;center();}
+  });
   host.onClear=()=>{resize.disconnect();panel?.cleanup?.();};
   host.onRecheck=()=>{if(panel?.trigger===projects)dismiss(true);};
   dialog.onclick=event=>{
@@ -375,7 +378,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
     box.append(bar,find,results);
     const entries=items||view.search;
     const search=entries.map(e=>({e,text:[code(e.n),e.label,e.title,e.r.recorded_at,e.next,
-      view.rows.find(row=>row.key===e.work)?.name,e.r.definition.goal,...e.added.flatMap(s=>
+      view.rows.find(row=>row.key===e.work)?.caption,e.r.definition.goal,...e.added.flatMap(s=>
         [s.bounded_summary,chronicleProvenance(s),chronicleDeclaration(s)?.occurred_on])].filter(Boolean).join(' ').toLowerCase()})).reverse();
     function update(){
       if(!box.isConnected)return;
@@ -434,18 +437,20 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
       e.preventDefault();dismiss(true);
     }
   };
-  const returnTargets=()=>stage.querySelectorAll('.ch-go,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button');
-  function remember(){
+  const returnTargets=()=>stage.querySelectorAll('.ch-go,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open');
+  function capture(){
     const board=plot.querySelector('.ch-scroll');
     const source=[...returnTargets()].indexOf(document.activeElement);
     const open=[...stage.querySelectorAll('details')].map(node=>node.open);
-    trail=[...trail.slice(-31),{selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
+    return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
-      source,open,responses:reading.querySelectorAll('.ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length}];
+      source,open,responses:reading.querySelectorAll('.ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length};
   }
-  function back(){
-    const {scroll,left,top,detail,source,open,responses,reports,...previous}=trail.pop();
+  host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
+  function remember(){trail=[...trail.slice(-31),capture()];}
+  function back(){restore(trail.pop());}
+  function restore({scroll,left,top,detail,source,open,responses,reports,...previous}){
     Object.assign(state,previous);
     draw({responses,reports});
     stage.querySelectorAll('details').forEach((node,i)=>{node.open=open[i];});
@@ -474,7 +479,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
     const b=button('','ch-go',()=>select(e));
     b.dataset.event=e.n;
     const row=view.rows.find(row=>row.key===e.work);
-    const label=[state.calendar?row.name:'',role,code(e.n),e.statements[0]?.source].filter(Boolean);
+    const label=[state.calendar?row.caption:'',role,code(e.n),e.statements[0]?.source].filter(Boolean);
     b.append(mono(label.join(' · ')),el('span','',short(e.title)));
     return b;
   }
@@ -755,7 +760,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
   function related(rail,view,count){
     const {event:e,following,active}=view;
     if(trail.length)historyNav.append(button('← Back to selection','ch-back',back));
-    if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source kept in view · '+active.name));
+    if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source kept in view · '+active.caption));
     if(following.length){
       rail.append(el('h3','','Direct responses · '+following.length));
       const list=el('div','ch-responses');
@@ -787,7 +792,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
   }
   function draw(restore={}){
     const view=projection(),e=view.event;
-    const name=view.active?.name||'';
+    const name=view.active?.caption||'';
     dialog.querySelector('.ch-project').textContent=name;
     dialog.classList.toggle('ch-multi',state.calendar);
     titleBlock(view);timeControls(view);
@@ -805,7 +810,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
   // Changing the lens or baseline leaves the timeline and its scroll
   // position intact. Measure only after the complete article is mounted.
   function drawReading(view=projection(),count){
-    const {lens}=state,{event:e}=view,name=view.active?.name||'';
+    const {lens}=state,{event:e}=view,name=view.active?.caption||'';
     dialog.dataset.perspective=lens;
     section.hidden=!e&&!state.agent;
     heading.replaceChildren();reading.replaceChildren();route.replaceChildren();historyNav.replaceChildren();
@@ -865,6 +870,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false){
     trackScroll();
   }
   if(host.initial)Object.assign(state,host.initial);
-  draw();
+  if(bookmark){
+    trail=bookmark.trail;
+    restore(bookmark.current);
+  }else draw();
+  width=plot.clientWidth;
   resize.observe(plot);
 }

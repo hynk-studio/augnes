@@ -7,6 +7,16 @@ function chroniclePeriod(time,zoom){
   if(zoom==='Day')return time.slice(0,10);
   return time;
 }
+function chronicleTick(key,zoom,showYear){
+  if(zoom==='Year')return key;
+  if(zoom==='Event')return key.slice(0,10)+'\n'+key.slice(11,23);
+  const year=key.slice(0,4);
+  if(zoom==='Quarter')return key.slice(5)+'\n'+year;
+  const date=new Date(zoom==='Month'?key+'-01':key);
+  const month=date.toLocaleDateString('en-US',{timeZone:'UTC',month:'short'});
+  if(zoom==='Month')return month+'\n'+year;
+  return month+' '+date.getUTCDate()+(showYear?'\n'+year:'');
+}
 function chronicleColumns(view,zoom){
   const periods=new Map();
   function column(key){
@@ -36,12 +46,12 @@ function chronicleCalendar(view,ui,state,actions){
   direct.setAttribute('aria-pressed',String(state.direct));
   const focus=el('select');
   focus.setAttribute('aria-label','Focus on a project');
-  const all=el('option','','Focus on a project');
+  const all=el('option','','All projects');
   all.value='';
   focus.append(all);
   const projects=new Set();
   for(const row of view.rows)if(!projects.has(row.project)){
-    const option=el('option','',row.name);
+    const option=el('option','',row.projectLabel);
     option.value=row.project;
     option.selected=view.project===row.project;
     focus.append(option);
@@ -78,11 +88,11 @@ function chronicleCalendar(view,ui,state,actions){
   scroll.append(strip);
   ticks.append(mono('WORK  /  UTC'));
   const cutoff=chroniclePeriod(view.cutoff,zoom);
+  const showYear=columns.some(c=>c.key.slice(0,4)!==view.cutoff.slice(0,4));
   const linkIds=new Set([...view.sources.map(edge=>edge.from.id),...view.uses.map(edge=>edge.to.id)]);
   for(const col of slice){
     const key=col.key;
-    const short=zoom==='Event'?key.slice(5,10)+'\n'+key.slice(11,23):
-      zoom==='Day'?new Date(key).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'}):key;
+    const short=chronicleTick(key,zoom,showYear);
     const through=zoom==='Day'?key:col.last;
     const tick=button(short,'ch-tick',()=>actions.move(through),'Set cutoff at '+through);
     tick.dataset.period=key;
@@ -91,13 +101,12 @@ function chronicleCalendar(view,ui,state,actions){
     ticks.append(tick);
   }
   strip.append(ticks);
-  const repeating=new Set(view.rows.filter((r,i,list)=>list.some(other=>other!==r&&other.name===r.name)).map(r=>r.name));
   for(const row of view.scoped){
     const line=el('div','ch-row');
-    const name=button('','ch-row-name',()=>actions.focus(row.project,false),'Focus on '+row.name+' · '+row.goal);
+    const name=button('','ch-row-name',()=>actions.focus(row.project,false),'Focus on '+row.caption+' · '+row.goal);
     name.append(el('span','',row.name));
-    if(repeating.has(row.name))name.append(el('small','',row.goal));
-    name.title=row.name+' · '+row.goal;
+    if(row.caption!==row.name)name.append(el('small','','Work '+row.last.r.work_id.slice(0,6)+' · '+row.goal));
+    name.title=row.caption+' · '+row.goal;
     if(row.key===view.event.work)name.setAttribute('aria-current','true');
     line.append(name);
     for(const col of slice){
@@ -109,9 +118,9 @@ function chronicleCalendar(view,ui,state,actions){
       const event=hot||linked||items.at(-1);
       const caption=(items.length>1?items.length+' records · ':'')+identify(event);
       const b=button('',css+(linked?' ch-related':''),()=>{
-        if(items.length>1)actions.list(items,row.name+' · '+col.key);
+        if(items.length>1)actions.list(items,row.caption+' · '+col.key);
         else actions.select(event);
-      },row.name+' · '+col.key+' · '+caption);
+      },row.caption+' · '+col.key+' · '+caption);
       b.title=caption;
       b.dataset.mark=String(event.n);
       b.setAttribute('aria-pressed',String(!!hot));
@@ -128,7 +137,8 @@ function chronicleCalendar(view,ui,state,actions){
     item.append(el('i','ch-'+shape),label);
     legend.append(item);
   }
-  footer.append(legend,el('span','ch-help',view.tied?'Same time in different works · order unknown':
-    zoom==='Day'?'Choose a date to rewind or a mark to inspect.':'Periods with records · choose a mark to inspect.'));
+  const sparse=zoom!=='Day'||columns.some((col,i)=>i&&Date.parse(col.key)-Date.parse(columns[i-1].key)>86400000);
+  footer.append(legend,el('span','ch-help',(sparse?'Empty periods skipped · ':'')+
+    (view.tied?'Same time in different works · order unknown':'Choose a date to rewind or a mark to inspect.')));
   return [tools,scroll,footer];
 }
