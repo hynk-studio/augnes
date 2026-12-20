@@ -289,7 +289,7 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
     else assert.fail('unknown_draft_group');
   } finally {
     accept=true;
-    try{await replaceRuntime();}finally{c.handlers.splice(c.handlers.indexOf(dialogs),1);}
+    try{await replaceRuntime({finish:true});}finally{c.handlers.splice(c.handlers.indexOf(dialogs),1);}
   }
   assert.deepEqual(failures,[],'rendered draft safety failures');
 }

@@ -326,7 +326,16 @@ async function navigate(c,url){
    return frame.id===frameId&&(!loaderId||frame.loaderId===loaderId)&&await c.eval(`document.readyState==='complete'&&location.href===${JSON.stringify(frame.url+(frame.urlFragment??''))}`);
  },'destination document complete');
 }
-async function login(c,origin){await navigate(c,origin+'/_local/login');await wait(()=>c.eval("!!document.querySelector('form button')"),'login');await c.eval("document.querySelector('form button').click()");await wait(()=>c.eval("document.getElementById('list-state')?.textContent!=='Reading saved work…'&&!!document.getElementById('new-work')"),'workspace');}
+async function login(c,origin){
+ await navigate(c,origin+'/_local/login');
+ await wait(()=>c.eval("!!document.querySelector('form button')"),'login');
+ await c.eval("document.querySelector('form button').click()");
+ // The parser can expose New work before the list or its client script.
+ // A missing list must never count as a completed workspace read.
+ await wait(()=>c.eval(`document.readyState==='complete'&&typeof busy==='boolean'&&!busy&&
+   !!document.getElementById('list-state')&&document.getElementById('list-state').textContent!=='Reading saved work…'&&
+   typeof document.getElementById('new-work')?.onclick==='function'`),'workspace');
+}
 async function reopen(c){
  await wait(()=>c.eval("document.querySelectorAll('#work-list button').length>0"),'saved list');
  await c.eval("document.querySelector('#work-list button').click()");
@@ -354,12 +363,13 @@ async function reopen(c){
    const port=Number(new URL(c.origin).port),bindings=local.env;
    await browserDraftSafety({c,root,click,set,saved,settled,wait,barrier:sceneResponseBarrier,requests,checks,
      group:name,fixture,share:draftExport.resolve,
-     replaceRuntime:async()=>{
+     replaceRuntime:async({finish=false}={})=>{
        // A peer's first case begins with a replacement. Its fresh runtime
        // has not been navigated or logged in yet.
        if(!initial){
          for(const tab of clients)await navigate(tab,'about:blank');
          await closeLocalRuntime();local=null;
+         if(finish&&fixture)return;
          const directory=path.join(root,name+'-draft-safety-'+(++destination));
          local=await startFresh({root:directory,port,bindings});
        }
@@ -633,7 +643,7 @@ async function reopen(c){
    assert.equal(exceptions,0);assert.equal(external,0);
    assert.equal(unexpectedFailures,0);assert.equal(expectedFailures.size,0);
  }
- return {clients,checks,acknowledgementChecks,verify,
+ return {name,clients,checks,acknowledgementChecks,verify,
    get runtime(){return local;},get external(){return external;},get exceptions(){return exceptions;},
    async run(){
      const operation={workspace,direct,story,scenes,continuation,reassessment,draftMutations:draftPeer,draftRecovery:draftPeer}[name];
@@ -681,7 +691,15 @@ try {
  }
  // A failed group cannot tear down Chrome, the seed, or a sibling's D1
  // before that sibling finishes. A failed shared seed rejects with one error.
- const results=await Promise.allSettled(groups.map(group=>group.run()));
+ // The two short independent journeys share one execution slot. Running
+ // both alongside the four longer groups delayed the initial D1 migration
+ // and the browser's critical path. Always collect both results.
+ const jobs=new Map();
+ for(const group of groups){
+   const prior=group.name==='reassessment'?jobs.get('story'):null;
+   jobs.set(group.name,prior?prior.then(group.run,group.run):group.run());
+ }
+ const results=await Promise.allSettled(jobs.values());
  const errors=new Set(results.filter(r=>r.status==='rejected').map(r=>r.reason));
  try{await directStores?.close();}catch(error){errors.add(error);}
  directStores=null;
