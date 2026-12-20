@@ -297,6 +297,33 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
   .ch-article, .ch-rail, .ch-agent { padding: 1rem; }
   .ch-selected { margin: .7rem 0; }
 }
+#work-chronicle:has(.ch-basket:not([hidden])), .ch-section:has(.ch-basket:not([hidden])) { scroll-padding-bottom: 5.25rem; }
+.ch-basket:not([hidden]) {
+  position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem;
+  padding: .45rem .65rem max(.45rem,env(safe-area-inset-bottom)); margin-top: .6rem; border-top: 2px solid var(--trace);
+  background: var(--sheet); box-shadow: 0 -.4rem 1rem color-mix(in srgb,var(--ink) 7%,transparent);
+}
+#work-chronicle .ch-basket button { min-height:44px; padding-inline:.7rem; font-size:.86rem; }
+@media(max-width:23.5rem) {
+  #work-chronicle .ch-basket button { padding-inline:.38rem; font-size:.8rem; }
+  .ch-basket:not([hidden]) { gap:.2rem; padding-inline:.3rem; }
+}
+.ch-basket > span { font-size:.88rem; font-weight:650; margin-right:auto; }
+.ch-basket p:empty, .ch-decision-editor p:empty { display:none; }
+.ch-basket > .ch-hint { width:100%; margin:0; }
+#work-chronicle .ch-pick { margin:.45rem 0; font-size:.88rem; border:1px solid var(--line); color:var(--link); overflow-wrap:anywhere; max-width:100%; }
+#work-chronicle .ch-pick[aria-pressed=true] { font-weight:650; color:var(--selected); background:var(--chosen); border-color:var(--selected); }
+.ch-claim+.ch-claim { border-top:2px solid var(--trace); }
+.ch-claim-title { padding:.85rem 1rem; background:var(--soft); }
+.ch-claim-title h3 { margin:.3rem 0; font-size:1.02rem; font-weight:600; white-space:pre-wrap; }
+.ch-basis-edit { padding:1rem 0; margin-top:.7rem; border-top:1px solid var(--line); }
+.ch-basis-edit .ch-value { margin-top:.3rem; }
+.ch-decision-editor .ch-compose { max-width:42rem; }
+.ch-decision-editor .ch-more { margin-block:.45rem; }
+.ch-decision-editor label { display:block; margin-block:.6rem; }
+.ch-basis-edit label { display:inline-block; vertical-align:top; width:calc(50% - .5rem); margin-inline-end:.5rem; }
+#work-chronicle .ch-basis-edit select { min-height:44px; width:100%; }
+@media(max-width:38rem){ .ch-basis-edit label { width:100%; } }
 @media (forced-colors: active) {
   .ch-circle, .ch-square, .ch-diamond, .ch-decision { border: 2px solid ButtonText; }
   .ch-views button[aria-pressed=true] { border-bottom: 3px solid Highlight; }

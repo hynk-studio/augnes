@@ -86,6 +86,14 @@ try{
     await checkFestivalChronicle({local,page,navigate,wait,settled,set});
     assert.deepEqual(exceptions,[]);
   }
+  if(process.argv.includes('--decisions')){
+    await local.close();local=null;
+    const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');
+    const {checkDecisions}=await import('./browser-web-planning-decisions.mjs');
+    local=await startLocal({root:path.join(root,'decisions'),bindings:festivalBindings()});
+    await checkDecisions({local,page,navigate,wait,settled,set});
+    assert.deepEqual(exceptions,[]);
+  }
 }finally{
   for(const c of clients.reverse())await c.close();
   if(browser)await browser.close();

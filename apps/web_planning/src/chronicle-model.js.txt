@@ -8,7 +8,7 @@ function chronicleModel(head,chain,questionOccurrences=[]){
     r.work_id===head.work_id&&r.revision===i+1&&r.predecessor===(chain[i-1]?.fingerprint??null)))
     throw Error('refresh_required');
 
-  const events=chronicleEvents(chain,questionOccurrences,chronicleDeclaration);
+  const events=chronicleEvents(chain,questionOccurrences,chronicleDeclaration,chronicleSummary);
 
   // The revision cutoff remains available for a single chain, even at ties.
   function read(cut,selected){
@@ -130,7 +130,7 @@ function chronicleCollection(tracks){
     const path=event?[event]:[];
     let basis;
     while(path.length&&path.length<6){
-      const edge=inputs.get(path[0].id)?.find(edge=>edge.from.work===event.work&&edge.from.n<path[0].n);
+      const edge=inputs.get(path[0].id)?.find(edge=>edge.role!=='Context only'&&edge.from.work===event.work&&edge.from.n<path[0].n);
       if(!edge)break;
       path.unshift(edge.from);
       if(edge.role==='Request basis'){basis=edge.from.n;break;}
@@ -161,7 +161,7 @@ function chronicleCollection(tracks){
       const declaration=via.statements.find(s=>s.source_ref===link.declared);
       const row=edge&&rows.find(row=>row.key===edge.from.work);
       const reviews=edge?(outputs.get(edge.from.id)??[]).filter(reply=>
-        reply.to!==via&&(chronicleReview(reply.role)||reply.role==='Decision')&&
+        reply.link!==link&&(!link.note||!reply.note||reply.note===link.note)&&(chronicleReview(reply.role)||reply.role==='Decision')&&
         (reply.to.work===edge.from.work||searchable.has(reply.to))).reverse():[];
       evidence.push({via,link,index,edge,declaration,row,reviews});
     }
@@ -174,7 +174,7 @@ function chronicleCollection(tracks){
     }
     return {at,cutoff,revision,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,
       latest:at===null&&(revision===null||revision===tracks[0].model.count),canAdd:tracks.length<6,linked:new Set(inputs.keys()),
-      baseline:basis||sources.find(edge=>edge.from.work===event?.work)?.from.n||(event?.n-1),
+      baseline:basis||sources.find(edge=>edge.role!=='Context only'&&edge.from.work===event?.work)?.from.n||(event?.n-1),
       following,
       tied:event&&visible.some(e=>e.work!==event.work&&e.r.recorded_at===event.r.recorded_at),
       reports:reports.filter(s=>!project||included.has(chronicleWork(s.ref))),
@@ -190,14 +190,19 @@ function chronicleUnpinned(event){
     !event.r.relations?.materials.some(m=>m.source_ref===s.source_ref&&m.from));
 }
 function chronicleOtherResponses(view,lookup){
-  const {original}=lookup.preview;
+  const {original,reference}=lookup.preview;
+  const from={id:original.ref.fingerprint,work:chronicleWork(original.ref),n:original.ref.revision,
+    r:{...original.ref,recorded_at:original.recorded_at},available:original.available_at,
+    statements:original.sources.filter(s=>s.introduced)};
   return view.search.flatMap(event=>{
-    if(event===lookup.via)return [];
-    return event.links.filter(link=>link.declared&&link.ref.fingerprint===original.ref.fingerprint)
-      .map(link=>({event,role:link.role,reference:chronicleResponse({...link,to:event,family:chronicleFamily(link.role),
-        clockConflict:original.recorded_at>event.r.recorded_at,
-        prefixConflict:original.available_at>event.r.recorded_at,
-        tied:original.recorded_at===event.r.recorded_at})}));
+    const hits=[];
+    for(const link of event.links){
+      if(event===lookup.via&&link===event.links[lookup.index])continue;
+      if(!link.declared||reference.note&&link.note&&link.note!==reference.note)continue;
+      const edge=chronicleEdge(from,event,link);
+      if(edge)hits.push({event,role:edge.role,reference:chronicleResponse(edge)});
+    }
+    return hits;
   }).reverse().sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role)));
 }
 function chronicleEvidence(view,lookup){
@@ -213,6 +218,8 @@ function chronicleEvidence(view,lookup){
     const changes=edge?chronicleChanges(edge.from,row.through):preview;
     return {via:chronicleRef(via.r),retained:via!==view.event,link_index:index,role:link.role,
       basis:link.declared?'declared_pin':'saved_reference',declaration:link.declared,attribution:declaration?.source,
+      evidence_role:link.basisRole,application:link.scope,
+      pin_scope:link.declared?(link.note?'statement':'whole_revision'):undefined,
       status,reference,newer_revisions:newer,through:edge?chronicleRef(row.through.r):preview?.through.ref,
       goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
       direct_checks:follow?.filter(reply=>chronicleReview(reply.role)),
@@ -221,6 +228,23 @@ function chronicleEvidence(view,lookup){
         status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
   });
 }
+// Group only the links actually written in this declaration. Never join
+// statements by revision, shared text, an inspection, or adjacent time.
+function chronicleDecisions(view,evidence){
+  const groups=new Map();
+  for(const [index,item] of evidence.entries()){
+    const {via,declaration:s}=view.evidence[index];
+    if(!s?.basis)continue;
+    if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
+      attribution:s.source,text:s.text,open_question:s.open,recorded_at:via.r.recorded_at,
+      available_at:via.available,retained:item.retained,basis:[]});
+    groups.get(s).basis.push({evidence_index:index,role:item.evidence_role,scope:item.application,
+      pin_scope:item.pin_scope,status:item.status,ref:item.reference?.ref,statement:item.reference?.note,
+      action:item.action,dependency:item.evidence_role!=='Context only'});
+  }
+  return [...groups.values()];
+}
+
 // A reading group is a local view of existing edges. The same source
 // can belong to several episodes. Nothing is persisted or adopted here.
 function chronicleEpisodes(view){
@@ -260,7 +284,8 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     scope:view.scoped.map(row=>({project_id:row.project,work_id:row.last.r.work_id,name:row.name,
       role:row.role,through:chronicleRef(row.through.r),last_shown:chronicleRef(row.last.r),
       summary:row.last.title,next_action:row.last.next||null,
-      last_judgment:row.judgment?{ref:chronicleRef(row.judgment.r),kind:row.judgment.label,summary:row.judgment.title,
+      last_judgment:row.judgment?{ref:chronicleRef(row.judgment.r),kind:row.judgment.label,
+        summary:row.judgment.label==='Decision'&&row.judgment.decisionText||row.judgment.title,
         direct_review:row.challenge&&{ref:chronicleRef(row.challenge.to.r),role:row.challenge.role}}:null})),
     later_reports:view.reports,allowed_actions:['inspect',...(e?.n>1?['compare']:[]),...(offline?[]:[active?.role?.startsWith('shared_')?'open_shared_work':'open_in_workspace'])],
     unknown:['Personal awareness','Current applicability','Independent verification','Long-term capability']};
@@ -275,15 +300,24 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const unpinned=chronicleUnpinned(e);
   const reverse=lookup?.index===null;
   const preview=lookup?.preview;
-  // A statement identifies the displayed note. The author's pin binds
-  // the source revision as a whole, even when its first note is prominent.
+  // A v1 citation covers the revision. A v2 relationship may narrow
+  // its target to a single authored statement in that revision.
   if(evidence.some(item=>item.basis==='declared_pin')||view.uses.some(edge=>edge.declared)||
-      preview?.reference.basis==='declared_pin')result.declared_pin_scope='whole_revision';
+      preview?.reference.basis==='declared_pin'){
+    result.declared_pin_scope=evidence.some(item=>item.pin_scope==='statement')||view.uses.some(edge=>edge.declared&&edge.note)||
+      preview?.reference.pin_scope==='statement'||preview?.other_uses?.some(link=>link.pin_scope==='statement')||
+      preview?.direct_responses?.some(link=>link.pin_scope==='statement')?'per_reference':'whole_revision';
+  }
+  const decisions=chronicleDecisions(view,evidence);
+  if(decisions.length)result.decisions=decisions;
   if(reverse||preview||lookup?.state==='checking')result.allowed_actions.push('close_check');
   if(!preview&&!reverse&&unpinned.length)result.allowed_actions.push('search_selection');
   if(view.latest&&canDraft){
-    result.allowed_actions.push('stage_note_in_workspace');
+    result.allowed_actions.push('stage_note_in_workspace','choose_evidence_for_decision');
+    // Existing draft_target names the evidence for a citation. The
+    // Workspace destination never changes when a source is inspected.
     result.draft_target=preview?.original.ref??chronicleRef(r);
+    result.workspace_destination=chronicleRef(view.rows[0].through.r);
   }
   if(chronicleCanFindUses(view,lookup))result.allowed_actions.push('find_other_uses');
   if(preview&&view.latest&&preview.through.available_at>position.at){
@@ -306,7 +340,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     event:e.label,summary:e.title,attribution:e.attribution,goal:r.definition.goal,
     conditions:{criteria:r.definition.success_criteria,exclusions:r.definition.non_goals,
       context:j?.context,limits:j?.limits,reported_check:j?.reported_check},
-    sources:r.sources.map(s=>({source_ref:s.source_ref,source:chronicleProvenance(s),text:chronicleQuestion(e,s)?.question??s.bounded_summary,
+    sources:r.sources.map(s=>({source_ref:s.source_ref,source:chronicleProvenance(s),text:chronicleQuestion(e,s)?.question??chronicleSummary(s),
       kind:s.why_included,trust:s.trust_class,observed_at:s.external_ref?.observed_at??null,
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
     statements:e.statements.map(({kind,source_ref,detail})=>({kind,source_ref,detail})),

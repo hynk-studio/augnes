@@ -1,0 +1,209 @@
+// A private, temporary selection. Reading a preview never adds an item.
+// Labels and locators stay here. Only the writer's chosen roles, scopes and
+// immutable seals can enter the ordinary Workspace note.
+function chronicleDecisionDesk(host,origin,tracks,ui,open,close){
+  const {el,button,hint,short,mono,field,disclosure}=ui;
+  const chosen=new Map(),bar=el('div','ch-basket');
+  const message=hint(''),summary=el('span'),write=button('Write decision…','primary ch-write',()=>compose(write));
+  const reset=button('Clear','',()=>{clear();update();});
+  bar.append(summary,write,reset,message);
+  message.setAttribute('role','status');
+  let timer,visible=false,formData={},generation=0;
+  const key=item=>item.ref.fingerprint+'/'+(item.note||'');
+  function clear(){
+    clearTimeout(timer);generation++;
+    chosen.clear();formData={};
+  }
+  const pointer=({project_id,grant_id,ref})=>({project_id,grant_id:grant_id??null,ref:{
+    work_id:ref.work_id,fingerprint:ref.fingerprint,revision:ref.revision}});
+  function heads(items){
+    const unique=new Map();
+    for(const item of items){
+      const choice=pointer(item.choice),id=chronicleWork({...choice.ref,project_id:choice.project_id});
+      const previous=unique.get(id);
+      if(previous&&(!chronicleSame(previous.ref,choice.ref)||choice.grant_id!==previous.grant_id))
+        throw Error('refresh_required');
+      unique.set(id,choice);
+    }
+    return [...unique.values()];
+  }
+  function trackChoice(e){
+    const track=tracks().find(t=>t.model.key===e.work);
+    return {project_id:e.r.project_id,grant_id:track.grant_id,ref:track.model.head};
+  }
+  function expire(ms){
+    clearTimeout(timer);
+    if(ms!==null)timer=setTimeout(()=>host.recheck(),Math.min(ms,30000));
+  }
+  // The basket can outlive a single preview or a timeline row. Verify
+  // those grants independently. A removed row is never a permission cache.
+  host.sharedSelection=()=>[...chosen.values()].some(item=>item.choice.grant_id);
+  host.checkSelection=async()=>{
+    const token=++generation;
+    if(!chosen.size||host.offline)return true;
+    try{
+      const editor={project_id:origin.head.project_id,ref:origin.head};
+      const ms=await host.reader.confirm(heads([{choice:editor},...chosen.values()]));
+      if(token!==generation||!host.current())return false;
+      expire(ms);return true;
+    }catch(error){if(token===generation)host.failed(error);return false;}
+  };
+  function refresh(pick){
+    const active=chosen.has(pick.dataset.pick);
+    pick.setAttribute('aria-pressed',String(active));
+    pick.textContent=(active?'✓ Chosen · ':'Choose · ')+pick.dataset.label;
+  }
+  function update(error=''){
+    const n=chosen.size;
+    bar.hidden=!visible||!n;
+    summary.textContent=bar.hidden?'':n+' / '+chronicleBasisLimit+' chosen';
+    message.textContent=bar.hidden?'':error;
+    for(const pick of bar.closest('dialog')?.querySelectorAll('.ch-pick')??[])refresh(pick);
+  }
+  function pick(spec){
+    const id=key(spec);
+    const b=button('','ch-pick',()=>{
+      if(chosen.has(id))chosen.delete(id);
+      else{
+        if(chosen.size>=chronicleBasisLimit){
+          update('Selection full. Remove an item to choose another.');
+          bar.scrollIntoView({block:'nearest'});return;
+        }
+        chosen.set(id,spec);
+      }
+      if(!chosen.size)clearTimeout(timer);
+      update();
+      // Keep the clicked line in reach as the selection bar appears.
+      b.scrollIntoView({block:'nearest'});
+      if(spec.choice.grant_id)return host.checkSelection();
+    });
+    b.dataset.pick=id;
+    b.dataset.label=short(spec.source||'Rev '+spec.ref.revision);
+    b.title=spec.text;
+    refresh(b);return b;
+  }
+  function choices(box,ref,items,choice,title){
+    if(!visible)return;
+    const group=items.length>1?disclosure('Choose evidence from this revision'):box;
+    if(group!==box)box.append(group);
+    for(const item of items){
+      if(items.length>1)group.append(hint(short(item.text)));
+      group.append(pick({...item,ref,choice}));
+    }
+    const whole=pick({ref,choice,source:'Whole revision',text:title});
+    if(items.length===1){
+      const extra=disclosure('Choose the whole revision instead');
+      extra.append(whole);group.append(extra);
+    }else group.append(whole);
+  }
+  function eventChoices(box,e){
+    choices(box,chronicleRef(e.r),e.statements.map(s=>({note:s.source_ref,source:s.source,text:s.text})),trackChoice(e),e.title);
+  }
+  function previewChoices(box,item,update){
+    const o=item.preview.original;
+    if(update){
+      const text=update.statement||update.summary;
+      choices(box,update.ref,update.declaration?[{note:update.declaration,source:update.source,text}]:[],item.choice,text);
+      return;
+    }
+    const items=o.sources.filter(s=>s.introduced).map(s=>({note:s.source_ref,source:s.source,text:s.text}));
+    // A selected native file or a carried note can appear next to a
+    // different, newly declared statement on the same revision.
+    if(items.length===1&&items[0].note!==o.statement){
+      const extra=disclosure('Other statement on this revision');
+      extra.append(hint(items[0].text),pick({...items[0],ref:o.ref,choice:item.choice}));box.append(extra);
+      choices(box,o.ref,[],item.choice,o.revision_summary);
+    }else choices(box,o.ref,items,item.choice,o.revision_summary);
+  }
+
+  function compose(trigger){
+    const box=open(trigger,'ch-picker ch-decision-editor');
+    if(!box)return;
+    const form=el('form','ch-compose'),warning=hint(''),count=hint('');
+    const items=[...chosen.values()],fit=hint('');
+    fit.setAttribute('role','status');
+    const attribution=el('input'),words=el('textarea'),question=el('input');
+    warning.setAttribute('role','alert');
+    function control(parent,text,input,owner,name,limit){
+      const label=el('label','',text);
+      input.value=owner[name]||'';
+      if(limit)input.maxLength=limit;
+      input.oninput=()=>{owner[name]=input.value;measure();};
+      label.append(input);parent.append(label);
+    }
+    form.append(el('h2','','Write a decision'),
+      mono(['Workspace draft',tracks()[0].name,'Work '+origin.head.work_id.slice(0,6),'Rev '+origin.head.revision].filter(Boolean).join(' · ')),
+      hint(origin.head.definition.goal),
+      hint('Your words, roles and pins will be visible to readers of this work. The originals stay in their own work. No access is shared.'));
+    const list=el('div','ch-basis-list');
+    form.append(list);
+    for(const [i,item] of items.entries()){
+      const line=el('div','ch-basis-edit'),role=el('select'),scope=el('input');
+      line.append(mono([i+1,item.source,'Rev '+item.ref.revision].join(' · ')),el('div','ch-value',item.text));
+      const more=disclosure('Verify the pin');
+      field(more,'Revision fingerprint',item.ref.fingerprint);
+      field(more,'Statement',item.note||'Whole revision');
+      line.append(more);
+      const blank=el('option','','Select a role');blank.value='';role.append(blank);
+      for(const entry of chronicleBasisRoles)role.append(el('option','',entry));
+      role.required=true;
+      control(line,'Role for '+(i+1),role,item,'role');
+      control(line,'Applies to (optional)',scope,item,'scope',140);
+      list.append(line);
+    }
+    attribution.required=words.required=true;
+    words.rows=4;
+    control(form,'Source or attribution',attribution,formData,'source',125);
+    control(form,'Decision and reasons',words,formData,'text',2000);
+    control(form,'Still to check (optional)',question,formData,'open',240);
+    const buttons=el('div','ch-panel-title'),save=el('button','primary','Add decision to draft');
+    save.type='submit';
+    buttons.append(button('Back to selection','',()=>close(true)));
+    if(host.capacity)buttons.append(button('Check fit','',()=>prepare(true)));
+    buttons.append(save);
+    form.append(count,fit,warning,buttons);
+    box.replaceChildren(form);
+    function build(){
+      return JSON.stringify({text:words.value.trim(),
+        basis:items.map(item=>({role:item.role,pin:item.ref.fingerprint,note:item.note,scope:item.scope?.trim()||undefined})),
+        open:question.value.trim()||undefined});
+    }
+    function measure(){
+      fit.textContent=warning.textContent='';
+      const text=build();
+      count.textContent=[...text].length.toLocaleString('en-US')+' / 2,000 characters including pins · '+
+        new TextEncoder().encode(text).byteLength.toLocaleString('en-US')+' bytes of note text';
+    }
+    measure();
+    form.onsubmit=event=>{event.preventDefault();prepare(false);};
+    async function prepare(inspect){
+      if(!form.reportValidity())return;
+      const source=chronicleDecisionPrefix+'Decision|'+attribution.value.trim(),text=build();
+      if(!attribution.value.trim()||attribution.value.includes('|')||!words.value.trim()){
+        warning.textContent='Write a decision and enter an attribution without the | separator.';return;
+      }
+      if(!items.some(item=>item.role&&item.role!=='Context only')){
+        warning.textContent='Choose at least one basis for this decision. Context alone is a reference.';return;
+      }
+      if(!chronicleDecision({bounded_summary:text,compatibility_source_ref:{external_id:source},trust_class:'user_declaration'})){
+        warning.textContent='Check every role and keep the whole note within 2,000 characters.';return;
+      }
+      const note={text,source,label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null};
+      const current=()=>form.isConnected&&text===build()&&source===chronicleDecisionPrefix+'Decision|'+attribution.value.trim();
+      if(inspect){
+        fit.textContent='Checking this note with the current draft…';
+        let message;
+        try{message=await host.capacity(note);}
+        catch{message='Capacity could not be checked. Review the draft in Workspace.';}
+        if(current())fit.textContent=message;
+        return;
+      }
+      host.use(()=>{
+        if(current())host.draft(note,warning,heads(items));
+        else warning.textContent='Your text changed during the check. Review it and add it again.';
+      },true);
+    }
+    form.querySelector('select').focus({preventScroll:true});
+  }
+  return {bar,clear,eventChoices,previewChoices,show(isLatest){visible=isLatest&&host.canDraft();update();}};
+}

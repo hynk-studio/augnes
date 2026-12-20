@@ -151,7 +151,15 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     field(origin,'Reported check',o.conditions.reported_check);
     const full=disclosure('Exact record and fingerprint');
     field(full,'Revision fingerprint',o.ref.fingerprint);
-    if(reference.basis==='declared_pin')field(full,'Pin scope',reverse?
+    if(reference.pin_scope==='statement'){
+      if(reverse){
+        field(full,'Response statement',reference.declaration);
+        field(full,'Source revision',lookup.preview.based_on.fingerprint);
+      }
+      field(full,'Source statement',reference.note);
+      field(full,'Role in the decision',reference.evidence_role);
+      field(full,'Applies to',reference.application);
+    }else if(reference.basis==='declared_pin')field(full,'Pin scope',reverse?
       'This use cites the whole selected revision.':'The author pinned the whole revision. Individual notes and files were not singled out.');
     field(full,'Project',o.ref.project_id);
     field(full,'Work',o.ref.work_id);
@@ -181,6 +189,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       full.append(mono(note.trust.replaceAll('_',' ')+' · '+note.source_ref));
     }
     origin.append(full);
+    actions.choose(origin,lookup);
     const changes=el('div','ch-changes');
     const {through_conditions:current,nearby_saves:nearby}=lookup.preview;
     changes.append(el('h4','',newer?newer+' later '+(newer===1?'save':'saves')+' in this work':'No later save in this work'));
@@ -200,6 +209,15 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const warning=orderWarning(update);
       if(warning)line.append(hint(warning));
       if(update.decision)field(line,'Recorded decision',update.decision);
+      if(update.open_question)field(line,'Still to check',update.open_question);
+      if(update.evidence_role)field(line,'Role',[update.evidence_role,update.application].filter(Boolean).join(' · '));
+      if(update.declaration)field(detail,'Response statement',update.declaration);
+      if(update.note)field(detail,'Source statement',update.note);
+      if(update.source_statement){
+        field(detail,'Source revision',update.source_statement.ref.fingerprint);
+        field(detail,update.source_statement.source,update.source_statement.text);
+      }
+      actions.choose(line,lookup,update);
       return line;
     }
     for(const update of responses)changes.append(response(update));
@@ -244,16 +262,32 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after)));
     const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
-      reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
+      reference.pin_scope==='statement'?'Exact statement pinned':reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
       reverse?'Check how this work used the selection.':view.latest&&view.canAdd?
         'Check conditions before reuse. Open in timeline to find other uses.':'Check the conditions before reuse.'].join(' · '));
     box.append(top,columns,note,bar);
     return box;
   }
   const entries=view.evidence;
+  const groups=new Map();
+  for(const decision of chronicleDecisions(view,data)){
+    const group=el('section','ch-claim'),header=el('div','ch-claim-title');
+    group.tabIndex=-1;group.dataset.statement=decision.statement;
+    const label=[decision.kind,decision.attribution,decision.retained?'Kept from Rev '+decision.via.revision:null].filter(Boolean).join(' · ');
+    group.setAttribute('aria-label',label);
+    header.append(mono(label),el('h3','',decision.text));
+    if(decision.open_question)field(header,'Still to check',decision.open_question);
+    const details=disclosure('Decision record');
+    field(details,'Adopted on save',decision.recorded_at);
+    field(details,'Revision fingerprint',decision.via.fingerprint);
+    field(details,'Statement',decision.statement);
+    header.append(details);
+    group.append(header);groups.set(decision.statement,group);box.append(group);
+  }
   for(const [i,entry] of entries.entries()){
     const item=data[i],{declaration,edge,via}=entry;
-    if(edge&&!item.retained){
+    const group=groups.get(item.declaration);
+    if(!group&&edge&&!item.retained){
       if(actions.lens==='Lineage'||!entry.reviews.length&&!item.conditions_changed)continue;
       const updates=el('div','ch-check'),summary=el('div');
       summary.append(el('strong','',item.role+' · '+(edge.from.statements[0]?.source||entry.row.caption)+' · Rev '+edge.from.n));
@@ -264,14 +298,17 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       continue;
     }
     const row=el('div','ch-check'),copy=el('div');
-    const label=[item.role,declaration?.source,item.retained?'Kept from Rev '+via.n:null].filter(Boolean).join(' · ');
+    const label=group?item.evidence_role:[item.role,declaration?.source,item.retained?'Kept from Rev '+via.n:null].filter(Boolean).join(' · ');
     copy.append(el('strong','',label));
-    if(declaration?.text&&declaration.text!==view.event.title)copy.append(el('div','ch-value',short(declaration.text)));
+    if(group){
+      if(item.application)copy.append(el('div','ch-value',item.application));
+      if(item.evidence_role==='Context only')copy.append(hint('Reference only · no dependency declared.'));
+    }
+    if(!group&&declaration?.text&&declaration.text!==view.event.title)copy.append(el('div','ch-value',short(declaration.text)));
     if(edge){
-      if(item.newer_revisions)copy.append(hint('Later saves exist in this source work. Check conditions before reuse.'));
-      row.append(copy,actions.go(edge.from,'Exact revision'));
-      ui.relatedChecks(copy,entry,view);
-      box.append(row);continue;
+      row.append(copy,actions.go(edge.from,item.pin_scope==='statement'?'Exact statement':'Exact revision',edge.note));
+      ui.sourceDetails(copy,entry,view);
+      (group||box).append(row);continue;
     }
     const text={checking:'Checking readable work…',not_checked:'Reference saved · Original not checked here.',
       more:'More readable work remains to check.',interrupted:'Check interrupted. No source confirmed.',
@@ -283,7 +320,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
         'ch-find'+(i===0?' primary':''),()=>finder.find(entry,item.status==='more'?lookup.after:null));
     check.dataset.check=i;
     row.append(copy,check);
-    box.append(row);
+    (group||box).append(row);
   }
   for(const s of chronicleUnpinned(view.event)){
     const row=el('div','ch-check'),copy=el('div');

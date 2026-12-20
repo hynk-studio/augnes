@@ -1,7 +1,7 @@
 import { authorizeSharedHome, projectEntryEnabled, sharedHomeEnabled, type Access, type Principal } from './access';
 import { readAccountOverview } from './account-overview';
 import { workState } from './beta-lifecycle';
-import { chronicleDay, chronicleDeclaration, chronicleProvenance } from './chronicle-declarations.cjs';
+import { chronicleDay, chronicleDeclaration, chronicleProvenance, chronicleSummary } from './chronicle-declarations.cjs';
 import { chronicleEdge, chronicleEvents, chroniclePreview, chronicleSame, chronicleUsePreview } from './chronicle-events.mjs';
 import { activeContinuation } from './continuation';
 import { exact, fail, HISTORY_READ_ROWS, reference, UUID, workRef, type Revision } from './contract';
@@ -110,7 +110,7 @@ export function visibleChain(chain:Revision[],at:string|null) {
 }
 
 function events(chain:Revision[]) {
-  return chronicleEvents(chain,followUpOccurrences(chain).follow_up_occurrences,chronicleDeclaration);
+  return chronicleEvents(chain,followUpOccurrences(chain).follow_up_occurrences,chronicleDeclaration,chronicleSummary);
 }
 async function read(select:Select,choice:Choice) {
   const {project_id,grant_id,work_id}=choice;
@@ -196,7 +196,7 @@ export async function findChronicleSource(request:Request,origin:Access,principa
     next=hit.next;
     target=await read(select,found);
     chain=target.chain;
-    preview=chronicleUsePreview(selected,events(chain),chronicleDeclaration,chronicleProvenance);
+    preview=chronicleUsePreview(selected,events(chain),chronicleDeclaration,chronicleProvenance,chronicleSummary);
     if(!preview)return none(next);
   }else{
     // Native references already specify a work and revision. Intersect
@@ -210,7 +210,7 @@ export async function findChronicleSource(request:Request,origin:Access,principa
     chain=visibleChain(target.chain,at);
     const list=events(chain),edge=chronicleEdge(list[hit.revision-1],selected,link);
     if(!edge)return none(page.next);
-    preview=chroniclePreview(edge,list,chronicleDeclaration,chronicleProvenance);
+    preview=chroniclePreview(edge,list,chronicleDeclaration,chronicleProvenance,false,chronicleSummary);
   }
   const {scope,role}=target;
   const archive=at===null&&!found.grant_id?await workState(scope,found.work_id):undefined;

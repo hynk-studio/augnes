@@ -132,6 +132,9 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=noteTypeLabel(opt).replaceAll('_',' ');e.append(o);}
     if(key==='text'){e.rows=4;e.required=true;}if(key==='source')e.required=true;if(key==='observed_at')e.placeholder='Unknown, or ISO time with timezone';
     fillEditorField(e,value);wrap.append(l,e);return wrap;}
+  const decision=chronicleDecision({bounded_summary:note.text,trust_class:note.provenance,
+    compatibility_source_ref:{external_id:note.source}});
+  if(decision)row._decision=decision;
   row.append(field('text','Note',note.text));
   const source=field('source','Source / attribution',note.source);
   if(note.source?.startsWith(chroniclePrefix)){
@@ -155,6 +158,26 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     };
   }else row.append(source);
   const meta=document.createElement('div');meta.className='note-metadata';meta.append(field('label','Note type',note.label,labels),field('provenance','Provenance',note.provenance,['user_declaration','derived_interpretation','imported_unverified']),field('observed_at','Observation time (optional)',note.observed_at));row.append(meta);const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Required context';const label=document.createElement('label');label.textContent='Required whole notes (select all that apply)';const deps=document.createElement('select');deps.id=n+'dependencies';label.htmlFor=deps.id;deps.multiple=true;deps.className='dependencies';deps.setAttribute('aria-label','Required whole notes');deps.onchange=()=>{row._depIds=[...deps.selectedOptions].map(o=>o.value);changed();};label.append(deps);details.append(summary,label);row.append(details);const usage=document.createElement('p');usage.className='hint note-capacity';usage.id=n+'capacity';row.querySelector('[data-field=text]').setAttribute('aria-describedby',usage.id);row.append(usage);$('notes').append(row);
+  if(decision){
+    // Keep the exact note in the normal serializer. Editing the prose in
+    // isolation would silently assign the old evidence to a new claim.
+    const raw=document.createElement('details'),caption=document.createElement('summary');
+    caption.textContent='Stored text and pins';raw.append(caption);
+    for(const field of row.querySelectorAll('[data-field]')){
+      if(field.tagName==='SELECT')field.disabled=true;else field.readOnly=true;
+      raw.append(field.parentElement);
+    }
+    const copy=document.createElement('div');copy.className='record-note';
+    const title=document.createElement('strong');title.textContent=decision.kind+' · '+decision.source;
+    title.tabIndex=-1;copy.append(title);
+    for(const text of [decision.text,...decision.basis.map(b=>[b.role,b.scope].filter(Boolean).join(' · ')),
+        decision.open&&'Still to check · '+decision.open]){
+      if(!text)continue;
+      const line=document.createElement('p');line.textContent=text;copy.append(line);
+    }
+    row.querySelector('.note-metadata').remove();
+    h.after(copy,raw);
+  }
   return row;
 }
 function syncDependencies(){
@@ -165,7 +188,7 @@ function syncDependencies(){
     if(!row._historyEdit)row.querySelector('h4').textContent='Note '+number+' · '+row.querySelector('[data-field=label]').selectedOptions[0].textContent;
     row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');
     const select=row.querySelector('.dependencies');
-    select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
+    select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${(other._decision?.text??other.querySelector('[data-field=text]').value).slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
   }
 }
 function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
@@ -278,7 +301,7 @@ function showWorkingSource(editor,note){
   if(!note)return;
   const row=[...$('notes').children].find(item=>item._original===note.source_ref);
   const field=row?.querySelector('[data-field=text]');
-  if(field && !field.disabled){
+  if(field && !field.disabled&&!field.readOnly){
     const edit=recordElement('button','Edit this note');
     edit.type='button';
     edit.onclick=()=>{
@@ -864,6 +887,8 @@ async function acknowledged(r,fromEditor=false){
 const expiredSaveNotice='The save ticket has expired. The outcome remains unknown. Keep your draft and check the original save again.';
 async function dispatch(retrying=false){
   if(!pending)return;
+  // A pending retry can only reconcile the identical, already submitted
+  // ticket. A later source change must not strand an unknown save.
   const criteria=pending.definition.success_criteria.join('\n'),edits=inputEpoch;
   queueCapacity();
   $('edit-fields').disabled=true;$('save').disabled=true;
@@ -935,6 +960,14 @@ $('work-form').onsubmit=e=>{e.preventDefault();
       }
       if(!base)work=prepared.work_id;
       saveTicket=prepared.ticket;
+    }
+    // Only a newly composed choice carries this in-memory read guard.
+    // Retaining an existing readable citation never depends on a fresh grant.
+    const guards=[...$('notes').children].flatMap(row=>row._chronicleHeads||[]);
+    if(guards.length&&!await checkChronicleDraft(guards)){
+      saveTicket=null;
+      if(!accessLost)reportError('A selected source or this draft changed, or access could not be checked. Nothing was saved. Review the draft and reselect the evidence in Chronicle.');
+      return;
     }
     pending={ticket:saveTicket,...material};await dispatch();
   }catch(e){criteriaRefused(e,criteria);throw e;}});};
@@ -1125,7 +1158,7 @@ function resetDirections(){directionRequest=null;relationPending=null;relationUn
 function freezeDirection(unknown){for(const e of $('directions').querySelectorAll('textarea,select,input'))e.disabled=unknown;
   for(const id of ['branch-open','branch-preview','choose-branch','more-branches','incorporation-preview','recompare','relation-cancel'])$(id).disabled=unknown;
   $('incorporation-preview').disabled=unknown||!comparisonCurrent;
-  $('edit-fields').disabled=!!relationPending;$('save').disabled=!!relationPending;for(const e of $('scene-review').querySelectorAll('button,select,textarea'))e.disabled=!!relationPending||!!activeScene?.review||sceneInherited;}
+  $('edit-fields').disabled=$('save').disabled=!!(relationPending||pending);for(const e of $('scene-review').querySelectorAll('button,select,textarea'))e.disabled=!!relationPending||!!activeScene?.review||sceneInherited;}
 function requireSavedDirection(){if(!saved||dirty||pending||relationUnknown||sceneReviewPending){status('Save or resolve the current draft before comparing saved work. Your edits are retained.');return false;}return true;}
 function invalidateDirectionRequest(){if(!relationUnknown){directionRequest=null;if(relationPending)invalidatePreview();}}
 function directionSnapshot(){return JSON.stringify([work,binding(saved),dirty,fileSelectionVersion,comparison?.branch?.fingerprint,comparisonCurrent,$('branch-reason').value,choices(),targetChoices(),comparisonFileChoices(),$('comparison-rationale').value,$('comparison-next').value]);}
@@ -1161,13 +1194,13 @@ async function readComparison(source,retained=[]){if(!requireSavedDirection())re
 function showComparison(data,retained=[],retainedTarget=[],retainedFiles=[]){comparison=data;comparisonCurrent=true;invalidatePreview();$('comparison').hidden=false;$('comparison-summary').innerHTML=data.html;$('material-choices').replaceChildren();$('target-choices').replaceChildren();$('file-choices').replaceChildren();$('file-review').hidden=!!data.direction||!(data.target.files?.length||data.branch.files?.length||data.target.relations?.file_materials||data.branch.relations?.file_materials);$('target-review').hidden=!!data.direction;
  if(data.direction){showDirectionComparison(data,retained);return;}
  showComparisonFiles(data,retainedFiles);
- for(const [i,n] of data.target.sources.entries()){const row=document.createElement('section');row.className='context-note';const text=document.createElement('p');text.className='note-text';text.textContent=n.bounded_summary;
+ for(const [i,n] of data.target.sources.entries()){const row=document.createElement('section');row.className='context-note';const text=document.createElement('p');text.className='note-text';text.textContent=chronicleComparison(n);
    const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.id='retain-target-'+i;input.dataset.ref=n.source_ref;input.checked=retainedTarget.find(c=>c.source_ref===n.source_ref)?.retained??true;label.htmlFor=input.id;label.append(input,document.createTextNode(' Keep this note in the proposed current selection'));
    const attribution=document.createElement('p');attribution.textContent=n.compatibility_source_ref.external_id+' · '+n.trust_class+' · Observed: '+(n.external_ref.observed_at??'Unknown')+'. Currentness unknown.';
    row.append(text,attribution,label);$('target-choices').append(row);}
  const removedTarget=retainedTarget.filter(c=>!data.target.sources.some(s=>s.source_ref===c.source_ref));if(removedTarget.length){const p=document.createElement('p');p.textContent='Earlier target choices no longer present in this version (retained for review): '+JSON.stringify(removedTarget);$('comparison-summary').append(p);}
  for(const [i,n] of data.branch.sources.entries()){const row=document.createElement('section');row.className='context-note';row.dataset.ref=n.source_ref;const title=document.createElement('h4');title.textContent=`${i+1}. ${noteTypeLabel(n.why_included)}`;
-   const text=document.createElement('p');text.className='note-text';text.textContent=n.bounded_summary;const attribution=document.createElement('p');const m=data.branch.relations.materials.find(m=>m.source_ref===n.source_ref);attribution.textContent=`${n.compatibility_source_ref.external_id} · ${n.trust_class} · Observed: ${n.external_ref.observed_at??'Unknown'} · currentness unknown · ${m.kind}. Requires notes ${m.dependencies.map(d=>data.branch.sources.findIndex(s=>s.source_ref===d)+1).join(', ')||'none explicitly linked'}.`;
+   const text=document.createElement('p');text.className='note-text';text.textContent=chronicleComparison(n);const attribution=document.createElement('p');const m=data.branch.relations.materials.find(m=>m.source_ref===n.source_ref);attribution.textContent=`${n.compatibility_source_ref.external_id} · ${n.trust_class} · Observed: ${n.external_ref.observed_at??'Unknown'} · currentness unknown · ${m.kind}. Requires notes ${m.dependencies.map(d=>data.branch.sources.findIndex(s=>s.source_ref===d)+1).join(', ')||'none explicitly linked'}.`;
    const label=document.createElement('label');label.textContent='Disposition';const select=document.createElement('select');select.id='disposition-'+i;label.htmlFor=select.id;for(const value of ['not_selected','incorporated','deferred','declined']){const option=document.createElement('option');option.value=value;option.textContent=value.replaceAll('_',' ');select.append(option);}label.append(select);
    const why=document.createElement('label');why.textContent='Rationale (required for deferred or declined)';const rationale=document.createElement('textarea');rationale.id='disposition-rationale-'+i;why.htmlFor=rationale.id;rationale.rows=2;rationale.maxLength=500;why.append(rationale);const old=retained.find(d=>d.source_ref===n.source_ref);if(old){select.value=old.disposition;rationale.value=old.rationale;}
    if(data.target.sources.some(s=>s.source_ref===n.source_ref)){const shared=document.createElement('p');shared.textContent='This same note is currently selected in the target. To deselect it, uncheck it above and leave this branch item unincorporated. Conflicting choices refuse the preview.';row.append(shared);}

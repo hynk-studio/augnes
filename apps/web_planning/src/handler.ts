@@ -94,6 +94,7 @@ import historyTools from "./history-client.js.txt?raw";
 import { chronicleRead } from "./chronicle-reader";
 import chronicleSession from "./chronicle-session.js.txt?raw";
 import chronicleModel from "./chronicle-model.js.txt?raw";
+import chronicleDecisions from "./chronicle-decisions.js.txt?raw";
 import chronicleEvidence from "./chronicle-evidence.js.txt?raw";
 import chronicleProjects from "./chronicle-projects.js.txt?raw";
 import chronicleCalendar from "./chronicle-calendar.js.txt?raw";
@@ -103,7 +104,7 @@ import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 const recordWorkspaceClient = chronicleDeclarations + "\n" + recordWorkspace;
 const historyClient = historyTools + "\n" + chronicleSession;
-const chronicleTools = [chronicleEvents,chronicleModel,chronicleEvidence,chronicleProjects,chronicleCalendar,workChronicle,
+const chronicleTools = [chronicleEvents,chronicleModel,chronicleDecisions,chronicleEvidence,chronicleProjects,chronicleCalendar,workChronicle,
   "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;

@@ -141,7 +141,7 @@ function recordHandoff(revision,showFallback=true) {
     log.append(recordPair('Next question from comparison',revision.relations.review.next_question));
   }else if(showFallback){
     for(const note of revision.sources){
-      if(['Next check','Open question'].includes(note.why_included))log.append(recordPair(note.why_included,note.bounded_summary));
+      if(['Next check','Open question'].includes(note.why_included))log.append(recordPair(note.why_included,chronicleSummary(note)));
     }
   }
   return section;
@@ -187,7 +187,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       pick.type='button';
       const statement=chronicleDeclaration(note);
       const label=statement?statement.kind+' · '+statement.source:noteTypeLabel(note.why_included);
-      pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',note.bounded_summary,'note-text'));
+      pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',chronicleSummary(note),'note-text'));
       pick.onclick=()=>select(index);
       item.append(pick);rows.append(item);
       return pick;
@@ -210,6 +210,16 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       details.append(recordPair('Currentness',note.currentness?.status??'unknown'));
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
+      if(statement?.basis){
+        const authored=!material||material.kind==='authored';
+        aside.append(recordElement('strong',authored?'Recorded basis':'Source note · no new adoption'));
+        for(const item of statement.basis)aside.append(recordElement('p',[item.role,item.scope].filter(Boolean).join(' · ')));
+        if(statement.open)aside.append(recordElement('p','Still to check · '+statement.open));
+        if(authored&&!historical&&options.findSource){
+          const open=recordElement('button','Check evidence in Chronicle');
+          open.type='button';open.onclick=()=>options.findSource(note);aside.append(open);
+        }
+      }
       if(statement?.pin&&!historical&&options.findSource&&(!material||material.kind==='authored')){
         const find=recordElement('button','Find source in Chronicle');
         find.type='button';

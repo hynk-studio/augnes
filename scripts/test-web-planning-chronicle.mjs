@@ -410,6 +410,93 @@ assert.equal(chronicleAgent(observe(),'Lineage').episodes[0].use_indices.length,
 assert.equal(chronicleAgent(now,'Lineage').episodes[0].grouping,'automatic');
 assert.equal(chronicleAgent(early,'Outlook').review.forecast,'not_recorded');
 
+// A declared basis is attached to one statement. All decision and evidence
+// texts here are deliberately indistinguishable without that information.
+function declaration(id,source,basis,options={}){
+  const entry=note(id,'Decision',source,'Ignored');
+  entry.compatibility_source_ref.external_id='augnes.chronicle.v2|Decision|'+source;
+  entry.bounded_summary=JSON.stringify({text:'Keep the hold.',basis,...options});
+  return entry;
+}
+function decisionScope(){
+  const facts=chain(31,2,8),desk=chain(32,4,9);
+  const x=note(500,'Observation','Shift','Same reading.');
+  const y=note(501,'Result','Shift','Same reading.');
+  facts[0].sources=[x,y];
+  facts[1].sources=[x,y];
+  const pin=(s,role)=>({role,pin:facts[0].fingerprint,note:s.source_ref});
+  const observation=pin(x,'Observation'),condition={...pin(y,'Condition'),scope:'North gate'};
+  const a=declaration(502,'A',[observation,condition],{open:'Restored?'});
+  const b=declaration(503,'B',[observation]);
+  const c=declaration(504,'C',[pin(y,'Verification'),pin(x,'Context only')]);
+  desk[0].sources=[note(505,'Observation','Elsewhere','An unrelated reading.'),a,b];
+  desk[1].sources=[b,c];
+  desk[2].sources=[];
+  desk[3].sources=[a];
+  const timeline=chronicleCollection([desk,facts].map(track));
+  const view=(i=0)=>timeline.read({selected:desk[i].fingerprint});
+  const first=evidenceFor(view());
+  assert.deepEqual(Array.from(first.decisions,d=>d.basis.length),[2,1]);
+  assert.equal(first.scope[0].last_judgment.kind,'Decision');
+  assert.doesNotMatch(first.scope[0].last_judgment.summary,/unrelated/);
+  assert.equal(first.references[1].source_statement.kind,'Result');
+  assert.equal(first.references[1].source_statement.statement,y.source_ref);
+  assert.equal(first.references[1].application,'North gate');
+  assert.equal(first.references[1].ref.fingerprint,facts[0].fingerprint);
+  assert.equal(first.decisions[0].open_question,'Restored?');
+  assert.equal(first.decisions[0].statement,a.source_ref);
+  assert.deepEqual(Array.from(first.evidence[0].linked_decisions,r=>r.source),['B']);
+  const later=evidenceFor(view(1));
+  assert.equal(later.decisions.find(d=>d.attribution==='B').via.revision,1);
+  assert.equal(later.decisions.find(d=>d.attribution==='C').basis[1].dependency,false);
+  assert.equal(evidenceFor(view(3)).decisions[0].via.revision,1);
+  assert.equal(evidenceFor(view(3)).references.length,0);
+  assert(!evidenceFor(view(2)).decisions);
+  const uses=evidenceFor(timeline.read({selected:facts[0].fingerprint})).uses;
+  assert.equal(uses.length,5);
+  assert.equal(uses.filter(x=>x.role==='Context only').length,1);
+  assert.equal(uses.find(x=>x.declaration===a.source_ref).open_question,'Restored?');
+  const cold=chronicleCollection([track(desk)]).read({selected:desk[0].fingerprint});
+  assert.equal(evidenceFor(cold).decisions[0].basis[0].status,'not_checked');
+  assert(!agent(cold).includes(facts[0].fingerprint)&&!agent(cold).includes(x.source_ref));
+  const checked=evidenceFor(cold,previewFor(cold,track(facts).model.events));
+  assert.equal(checked.source_preview.original.statement,x.source_ref);
+  assert.equal(checked.source_preview.also_in_selection.find(r=>r.source==='B').declaration,b.source_ref);
+  assert.equal(checked.decisions[0].basis[1].status,'not_checked');
+  assert(!agent(timeline.read({at:at(8)})).includes(a.source_ref));
+
+  // A pin cannot resolve to a different or retained note, even if the text
+  // is identical. Changing the selected material is not a new adoption.
+  const invalid=chain(33,1,10);
+  invalid[0].sources=[declaration(511,'Ghost',[{...condition,note:seal(999)}]),
+    declaration(512,'Copy',[{...observation,pin:facts[1].fingerprint}])];
+  const orphan=chronicleCollection([invalid,facts].map(track)).read({selected:invalid[0].fingerprint});
+  assert.equal(orphan.evidence.length,2);
+  assert.equal(orphan.sources.length,0);
+  const copy=chain(34,3,11);
+  copy[0].sources=[a];copy[2].sources=[a];
+  copy[0].relations={materials:[{source_ref:a.source_ref,kind:'inherited',from:{...ref(desk[0]),source_ref:a.source_ref}}]};
+  const imported=track(copy);
+  assert.equal(imported.model.events[0].statements.length,0);
+  assert.equal(imported.model.events[2].statements.length,1);
+  const one=chain(35,3,12);
+  one[2].sources=[declaration(513,'Priority',[{role:'Context only',pin:one[0].fingerprint},{role:'Support',pin:one[1].fingerprint}])];
+  const same=chronicleCollection([track(one)]).read({});
+  assert.equal(same.path[0].n,2);
+  assert.equal(evidenceFor(same).compare_with.revision,2);
+  for(const entries of [[],[observation,observation],[pin(x,'Context only')],[pin(x,'Approved')],
+    [{...condition,note:'other'}],[{...observation,scope:'x'.repeat(141)}],
+    Array.from({length:6},(_,i)=>({...observation,pin:seal(i)}))]){
+    assert.equal(chronicleDeclaration(declaration(514,'Invalid',entries)),null);
+  }
+  for(const altered of [{...a,trust_class:'derived_interpretation'},
+    {...a,bounded_summary:a.bounded_summary.replace('{"text":','{"text":"duplicate","text":')},
+    {...a,bounded_summary:'{broken'},declaration(515,'Invalid',[condition],{extra:'Unrecognized'})]){
+    assert.equal(chronicleDeclaration(altered),null);
+  }
+}
+decisionScope();
+
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});
 assert.equal(tied.search.length,6144);

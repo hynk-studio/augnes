@@ -70,6 +70,36 @@ function chronicleReader(head,current,tools){
     stop:()=>stop.abort(),multiple:!!$('change-project'),shared:$('work-chronicle').hasAttribute('data-shared')};
 }
 
+// Each page is the existing editor plus at most five independent sources.
+// These pointers live in this tab only. No locator or grant enters a note.
+async function checkChronicleDraft(choices){
+  const head=saved,epoch=inputEpoch;
+  const current=()=>head&&head===saved&&head.work_id===work&&!accessLost&&epoch===inputEpoch;
+  if(!current())return false;
+  const reader=chronicleReader(head,current);
+  try{
+    const editor=reader.pointer({model:{head}}),known=new Map();
+    known.set(editor.project_id+'/'+editor.ref.work_id,editor);
+    for(const choice of choices){
+      // A conflict review may deliberately move the save base forward.
+      // The editor check covers its own immutable history at that new base.
+      if(!choice.grant_id&&choice.project_id===head.project_id&&choice.ref.work_id===head.work_id)continue;
+      const key=choice.project_id+'/'+choice.ref.work_id;
+      const previous=known.get(key);
+      if(previous&&(previous.ref.fingerprint!==choice.ref.fingerprint||previous.grant_id!==choice.grant_id))return false;
+      known.set(key,choice);
+    }
+    const rest=[...known.values()].slice(1);
+    let deadline=Infinity;
+    do{
+      const remaining=await reader.confirm([editor,...rest.splice(0,5)]);
+      if(remaining!==null)deadline=Math.min(deadline,performance.now()+remaining);
+    }while(rest.length);
+    return current()&&performance.now()<deadline;
+  }catch{return false;}
+  finally{reader.stop();}
+}
+
 // The editor owns the draft. This modal owns a short-lived, read-only
 // collection. Drop callbacks and late responses along with the projection.
 let chronicleEpoch=0,chronicleSession=null,chronicleReturn=null;
@@ -178,6 +208,7 @@ function chronicleSessionFor(head,dialog,body){
       const epoch=generation;
       checking=verify(tracks).then(async ok=>{
         if(!ok||epoch!==generation||!current())return false;
+        if(session.checkSelection&&!await session.checkSelection())return false;
         return (!session.checkPreview||await session.checkPreview())&&epoch===generation&&current();
       }).finally(()=>{
         if(epoch!==generation)return;
@@ -190,14 +221,23 @@ function chronicleSessionFor(head,dialog,body){
   async function use(action,force=false){
     if(!current())return;
     try{
-      if(checking||force||session.sharedPreview?.()||tracks.some(t=>t.grant_id)||performance.now()-checkedAt>30000){
+      if(checking||force||session.sharedSelection?.()||session.sharedPreview?.()||tracks.some(t=>t.grant_id)||performance.now()-checkedAt>30000){
         if(!await recheck(false))return;
       }
       if(current())await action();
     }catch(error){failed(error);}
   }
   const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&!relationPending&&!sceneReviewPending;
-  function draft(note,problem){
+  async function capacity(note){
+    const check=crypto.randomUUID(),expected=binding(head),material=draft(false),epoch=inputEpoch;
+    material.notes.push(note);
+    material.material_edits.push({adapts:null,dependencies:[]});
+    const data=await api('/api/work/'+work+'/capacity',{check_id:check,expected,...material});
+    if(!current()||inputEpoch!==epoch||!validCapacity(data,check,expected))throw Error('refresh_required');
+    return [data.fits?'Fits this selection.':'Review the draft before saving.',
+      capacityQuantity('Selected context',data.selection),data.issues[0]&&capacityReason(data.issues[0])].filter(Boolean).join(' ');
+  }
+  function stage(note,problem,heads){
     if(!canDraft()){
       problem.textContent='The Workspace draft is not available for editing.';return;
     }
@@ -206,9 +246,10 @@ function chronicleSessionFor(head,dialog,body){
     }
     closeChronicle();
     const row=noteRow(note);
+    if(heads?.length)row._chronicleHeads=heads;
     syncDependencies();changed();
     for(let parent=row.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
-    row.querySelector('[data-field=text]').focus();
+    row.querySelector(row._decision?'.record-note strong':'[data-field=text]').focus();
     status('Note added to this draft. Review the source and save to record it.');
   }
   function bookmark(){
@@ -216,7 +257,7 @@ function chronicleSessionFor(head,dialog,body){
     const position=session.position?.();
     if(position)return {heads:tracks.map(reader.pointer),roles:tracks.map(track=>track.role),position};
   }
-  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft,bookmark};
+  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft:stage,capacity,bookmark};
   return session;
 }
 
