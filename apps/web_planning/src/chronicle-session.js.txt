@@ -228,7 +228,11 @@ function chronicleSessionFor(head,dialog,body){
       if(current())await action();
     }catch(error){failed(error);}
   }
-  const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&!relationPending&&!sceneReviewPending;
+  // The two return editors exclude work saves. Staging another draft here
+  // would also block committing the prepared decision in its original work.
+  const decisionBusy=()=>returnDecisionActive()||reassessmentBlocks();
+  const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&
+    !relationPending&&!sceneReviewPending&&!decisionBusy();
   async function capacity(note){
     const check=crypto.randomUUID(),expected=binding(head),material=draft(false),epoch=inputEpoch;
     material.notes.push(note);
@@ -258,7 +262,7 @@ function chronicleSessionFor(head,dialog,body){
     const position=session.position?.();
     if(position)return {heads:tracks.map(reader.pointer),roles:tracks.map(track=>track.role),position};
   }
-  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft:stage,capacity,bookmark};
+  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,decisionBusy,draft:stage,capacity,bookmark};
   return session;
 }
 
