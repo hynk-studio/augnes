@@ -106,7 +106,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
   if(reverse&&!lookup.preview){
     const text={checking:'Checking other readable work…',interrupted:'Check interrupted.',
       more:'More work remains to check.',unavailable:'No further direct uses confirmed with current access.'};
-    const row=el('div','ch-check'),copy=hint(text[lookup.state]);
+    const row=el('div','ch-check'),copy=hint(actions.target+' · '+text[lookup.state]);
     copy.setAttribute('role','status');row.append(copy);
     if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>finder.uses(lookup.after)));
     if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>finder.uses(lookup.resume)));
@@ -123,8 +123,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     const close=ui.closeButton('Close preview','ch-close-proof',actions.close);
     top.append(title,close);
     const via=lookup.via;
-    const viaLabel=[via.statements[0]?.source,'Rev '+via.n].filter(Boolean).join(' · ');
-    if(reverse)top.append(hint('Directly references '+viaLabel+' · '+short(via.title)));
+    if(reverse)top.append(hint('Directly references '+actions.target));
     else if(view.evidence.length>1){
       const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
       top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
@@ -233,7 +232,8 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after)));
     const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
       reference.basis==='declared_pin'?'Author-pinned revision':'Saved reference',
-      reverse?'This work directly references the selection. Check how it was used.':'Check the conditions before reuse.'].join(' · '));
+      reverse?'Check how this work used the selection.':view.latest&&view.canAdd?
+        'Check conditions before reuse. Open in timeline to find other uses.':'Check the conditions before reuse.'].join(' · '));
     box.append(top,columns,note,bar);
     return box;
   }

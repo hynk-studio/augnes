@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
-    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance})');
+    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder})',{AbortController,setTimeout,clearTimeout});
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -278,6 +278,35 @@ assert.equal(usesFor(now,c),null);
 assert.equal(usesFor(now,noPin),null);
 assert(!evidenceFor(early).allowed_actions.includes('find_other_uses'));
 assert.equal(usesFor(knownBefore,c),null);
+// A reverse preview has a different permission lifetime from the source.
+// Losing the preview should offer a fresh check, never a false negative.
+{
+  const origin=track(a);
+  const selected=chronicleCollection([origin]).read({selected:a[1].fingerprint});
+  const choice={project_id:b[0].project_id,grant_id:'shared',ref:ref(b[1])};
+  const reader={checkChoice:async()=>null,find:async()=>({choice,preview:{...byWork,at:null}})};
+  const host={current:()=>true,verify:async()=>true,reader};
+  const finder=chronicleFinder(host,()=>[origin],()=>selected,()=>{});
+  await finder.uses();
+  assert(finder.lookup.preview);
+  assert(host.sharedPreview());
+  reader.checkChoice=async()=>{throw Error('expired');};
+  assert.equal(await host.checkPreview(),false);
+  assert(!host.sharedPreview());
+  assert.equal(finder.lookup.state,'interrupted');
+  const after=evidenceFor(selected,finder.lookup);
+  assert.equal(after.other_uses.can_continue,true);
+  assert(!JSON.stringify(after).includes(b[1].fingerprint));
+  // Cancelling during one page must also suppress later account pages.
+  let signal,calls=0;
+  reader.find=async(...args)=>{calls++;signal=args[5];return {next:{continue:true}};};
+  const pending=finder.uses();
+  finder.clear();
+  await pending;
+  assert(signal.aborted);
+  assert.equal(finder.lookup,null);
+  assert.equal(calls,1);
+}
 const trail=overview.read({selected:first.fingerprint});
 assert.equal(usesFor(trail,quote).other_uses.length,0);
 assert.equal(usesFor(trail,history).original.summary,'Withdraw.');

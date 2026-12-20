@@ -489,8 +489,13 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert.equal(found.evidence[0].direct_checks[0].ref.fingerprint,fix.fingerprint);
   assert.equal(found.evidence[0].applicability,'unverified');
   assert.equal(found.source_preview.newer_revisions,3);
+  assert.equal(found.draft_target.fingerprint,records.R09.fingerprint);
+  assert(!found.allowed_actions.includes('find_other_uses'));
+  assert.equal(await c.eval(all('.ch-find-uses')+'.length'),0);
   assert.equal(found.source_preview.conditions_changed,true);
   assert(!(await text()).includes(twin.fingerprint));
+  await c.send('Emulation.setDeviceMetricsOverride',{width:360,height:740,deviceScaleFactor:1,mobile:true});
+  await c.eval(one('.ch-follow')+'.scrollIntoView({block:"center"})');
   await click('.ch-follow');await wait(()=>c.eval(all('.ch-row-name')+'.length===2'),'add exact original');
   await selected('R09');
   // No target names or locations are supplied. Only direct work outside
@@ -515,12 +520,31 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert.deepEqual(responses.sort(),['F09','B09','W09','W10'].map(id=>records[id].fingerprint).sort());
   await click('.ch-close-proof');
   assert(await c.eval(one('.ch-find-uses')+'===document.activeElement'));
+  assert.match(await c.eval(one('#ch-uses-target')+'.textContent'),/R09/);
+  await c.send('Emulation.setDeviceMetricsOverride',{width:390,height:830,deviceScaleFactor:1,mobile:true});
+  await click('.ch-find-uses');await exists('.ch-preview');
+  // Focusing a preview action must not reflow it under the pointer.
+  assert(await c.eval(`(()=>{
+    const action=document.querySelector('.ch-include');
+    document.querySelector('.ch-preview h3').focus({preventScroll:true});
+    const y=action.getBoundingClientRect().top;
+    action.focus({preventScroll:true});
+    return y===action.getBoundingClientRect().top;
+  })()`));
+  await click('.ch-follow');await wait(()=>c.eval(all('.ch-row-name')+'.length===3'),'follow another team');
+  assert(responses.includes((await snapshot()).selected.fingerprint));
+  await click('.ch-back');await selected('R09');
   await click('.ch-back');
   const returned=await snapshot();
   assert.equal(returned.selected.fingerprint,citation);
   assert.equal(returned.evidence[0].status,'in_timeline');
   assert.equal(returned.evidence[0].direct_checks[0].ref.fingerprint,fix.fingerprint);
   assert.equal(returned.evidence[1].retained,true);
+  assert(await c.eval(`(()=>{
+    const title=document.querySelector('.ch-selected');
+    const top=title.getBoundingClientRect().top;
+    return title===document.activeElement&&top>=document.querySelector('.ch-views').getBoundingClientRect().bottom&&top<innerHeight-45;
+  })()`));
   await click('#chronicle-close');
   assert.equal(await c.eval("$('goal').value"),input);
   assert.equal(await c.eval('saved.fingerprint'),citation);

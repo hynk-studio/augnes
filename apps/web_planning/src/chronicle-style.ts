@@ -12,6 +12,11 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle button:where(:not(.primary)) { border: 0; padding: .45rem .8rem; background: transparent; font-size: .9rem; font-weight: 550; color: var(--link); }
 #work-chronicle button:disabled { color: var(--muted); opacity: .65; }
 #work-chronicle button:not(.primary):enabled:hover { background-color: var(--soft); }
+/* The editor's focus bar adds width. In a narrow preview that can
+   rewrap the heading and move a button between pointer down and up. */
+#work-chronicle :is(h2,h3)[tabindex="-1"]:focus {
+  border-inline-start: 0; padding-inline-start: 0; outline: 2px solid var(--focus); outline-offset: 3px;
+}
 #work-chronicle button:focus-visible { outline-offset: -3px; }
 .ch-bar, #chronicle-actions, .ch-overview, .ch-foot, .ch-legend, .ch-time, .ch-views, .ch-legend span {
   display: flex; align-items: center;
@@ -154,6 +159,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle :is(.ch-find,.ch-follow,.ch-include,.ch-copy,.ch-close-proof) { min-height: 44px; white-space: normal; }
 #work-chronicle .ch-unchecked { margin-top: .5rem; border: 1px solid var(--line); }
 #work-chronicle .ch-unchecked[aria-pressed=true] { background: var(--chosen); color: var(--selected); }
+.ch-selection-label { grid-column: 1 / -1; margin-top: .6rem; color: var(--selected); }
+#ch-uses-target { margin-top: .55rem; }
 .ch-preview { padding: .9rem 1.1rem 1rem; border-inline-start-color: var(--success); }
 .ch-proof-head { border-bottom: 1px solid var(--line); padding-bottom: .4rem; margin-bottom: .85rem; }
 .ch-proof-head > .ch-hint { flex-basis: 100%; margin: 0 0 .3rem; }

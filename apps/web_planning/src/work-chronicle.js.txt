@@ -445,17 +445,22 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         chronicleEdge(original,item.via,item.via.links[item.index]);
       if(!edge)throw Error('refresh_required');
       if(!await host.verify(next,()=>finder.active(item))||!finder.active(item))return;
-      tracks=next;model=chronicleCollection(tracks);trail=[];
+      tracks=next;model=chronicleCollection(tracks);
+      // Adding a row keeps earlier selections. Their old screen positions
+      // and single-work revision sliders do not describe this new layout.
+      trail=trail.map(position=>({...position,revision:null,offset:null,reflow:true}));
       Object.assign(state,{calendar:true,revision:null,at:null,offset:null,focus:null,direct:false,lookBack:false});
-      draw();
+      draw();showEvent();
       if(follow)select(original);
-      else showEvent();
     }catch(error){
       if(finder.active(item))host.failed(error);
     }finally{item.loading=false;}
   }
+  function targetLabel({active,event}){
+    return [short(active.caption),event.statements[0]?.source,'Rev '+event.n].filter(Boolean).join(' · ');
+  }
   function sourceChecks(view){
-    return chronicleEvidencePanel(view,finder,ui,{close:closeEvidence,add:addSource,lens:state.lens,
+    return chronicleEvidencePanel(view,finder,ui,{close:closeEvidence,add:addSource,lens:state.lens,target:targetLabel(view),
       search:source=>openSearch(null,'Search selected work',source),
       draft:host.canDraft()?(trigger,o)=>compose(trigger,{work:chronicleWork(o.ref),title:o.summary,
         n:o.ref.revision,id:o.ref.fingerprint}):null,
@@ -596,8 +601,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
   function remember(){trail=[...trail.slice(-31),capture()];}
   function back(){restore(trail.pop());}
-  function restore({scroll,left,top,detail,source,open,responses,reports,...previous}){
+  function restore({scroll,left,top,detail,source,open,responses,reports,reflow,...previous}){
     Object.assign(state,previous);
+    if(reflow){draw();showEvent();return;}
     draw({responses,reports});
     persistentNodes('details').forEach((node,i)=>{node.open=open[i];});
     dialog.scrollTop=scroll;section.scrollTop=detail;
@@ -899,7 +905,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       open.target='_blank';open.rel='noopener noreferrer';
       rail.append(open);
     }
-    if(host.canDraft()&&view.latest){
+    if(host.canDraft()&&view.latest&&!finder.lookup?.preview){
       const add=button('Add to draft…','',()=>compose(add,e));
       rail.append(add);
     }
@@ -926,10 +932,13 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       },'',4,count||4);
       rail.append(list);
     }
-    if(view.latest&&finder.lookup?.index!==null){
+    if(chronicleCanFindUses(view,finder.lookup)){
       const more=button('Find other uses','ch-find-uses',()=>finder.uses());
       more.dataset.check='-1';
-      rail.append(more);
+      const target=mono(targetLabel(view));
+      target.id='ch-uses-target';
+      more.setAttribute('aria-describedby',target.id);
+      rail.append(target,more);
     }
     if(view.sources.length&&state.lens!=='Lineage'){
       rail.append(el('h3','','Based on'));
@@ -991,6 +1000,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);
       if(checks)reading.append(checks);
+      if(finder.lookup?.preview){
+        const label=mono('Selection · '+targetLabel(view));
+        label.classList.add('ch-selection-label');
+        reading.append(label);
+      }
       const primary=e.statements[0];
       if(primary?.occurred_on||primary?.observed_at){
         const timing=el('div','ch-timing');

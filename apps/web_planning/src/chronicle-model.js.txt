@@ -250,6 +250,9 @@ function chronicleReports(view,lens){
     ...(outlook?{forecast:selected.length?'recorded':'not_recorded',outcome:'unverified'}:
       {independent_reproduction:'unverified',successor_transfer:'unverified',lasting_change:'unverified'})};
 }
+function chronicleCanFindUses(view,lookup){
+  return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
+}
 function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
@@ -270,18 +273,22 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   if(perspective==='Outlook'||perspective==='Capability')result.review=chronicleReports(view,perspective);
   const evidence=chronicleEvidence(view,lookup);
   const unpinned=chronicleUnpinned(e);
-  if(unpinned.length)result.allowed_actions.push('search_selection');
-  if(view.latest&&canDraft)result.allowed_actions.push('stage_note_in_workspace');
   const reverse=lookup?.index===null;
   const preview=lookup?.preview;
-  if(view.latest)result.allowed_actions.push('find_other_uses');
+  if(reverse||preview||lookup?.state==='checking')result.allowed_actions.push('close_check');
+  if(!preview&&!reverse&&unpinned.length)result.allowed_actions.push('search_selection');
+  if(view.latest&&canDraft){
+    result.allowed_actions.push('stage_note_in_workspace');
+    result.draft_target=preview?.original.ref??chronicleRef(r);
+  }
+  if(chronicleCanFindUses(view,lookup))result.allowed_actions.push('find_other_uses');
   if(preview&&view.latest&&preview.through.available_at>position.at){
     position.timeline_through=position.at;
     position.at=preview.through.available_at;
   }
   const references=view.sources.map(link=>chronicleReference(link,link.from));
   if(preview&&!reverse&&!evidence.some(s=>s.status==='in_preview'&&s.retained))references.push(preview.reference);
-  if(evidence.some(s=>s.action==='find_source'))result.allowed_actions.push('find_source');
+  if(!preview&&!reverse&&evidence.some(s=>s.action==='find_source'))result.allowed_actions.push('find_source');
   const more=lookup?.state==='more'||reverse&&(lookup.state==='interrupted'||!!lookup.after);
   if(more)result.allowed_actions.push('continue_search');
   if(preview&&view.canAdd&&view.latest)result.allowed_actions.push('add_to_timeline');
