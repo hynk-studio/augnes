@@ -544,6 +544,15 @@ function changeScope(){
   // A revision pin, a same-text sibling and a retained note never
   // satisfy a reverse lookup on an individual statement.
   const lookupView=project([map],null,map[0]);
+  const broad=chain(60,1);
+  set(broad[0],16,note(751,'Citation','Archive','Keep this edition.',map[0].fingerprint));
+  const broadView=project([broad],null,broad[0]);
+  const broadPreview=previewFor(broadView,track(map).model.events);
+  const whole=evidenceFor(broadView,broadPreview).source_preview;
+  assert.equal(whole.reference.pin_scope,'whole_revision');
+  assert.equal(whole.original.statement,undefined);
+  assert.equal(whole.original.source,undefined);
+  assert.deepEqual(whole.original.sources.map(n=>n.source).sort(),['D10','D11']);
   const narrow=(n,rows=staff)=>chronicleUsePreview(lookupView.event,track(rows).model.events,
     chronicleDeclaration,chronicleProvenance,undefined,n.source_ref);
   const specific=narrow(d10);

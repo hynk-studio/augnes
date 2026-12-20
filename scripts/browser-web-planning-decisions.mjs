@@ -381,6 +381,14 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await waitFor(at('.ch-claim','D12'),'response decision');
   await click('.ch-back');
   await waitFor('document.activeElement?.dataset.pinUse==='+JSON.stringify(key),'return to fourth response');
+  // A filing citation on the same response names an edition, not D10 or D11.
+  await c.eval(fourth+'.click()');
+  await waitFor(at('.ch-claim','D12'),'response decision');
+  await click('.ch-views button','Progress');
+  await waitFor(at('.ch-check','Citation · Whole revision'),'whole-revision attribution');
+  assert(!await c.eval(at('.ch-check','Citation · D1')));
+  await click('.ch-views button','Lineage');
+  await waitFor(at('.ch-go','Whole revision · Used as citation'),'whole-revision lineage');
   assert.equal((await history()).length,10);
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));

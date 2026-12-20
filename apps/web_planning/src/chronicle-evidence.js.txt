@@ -130,7 +130,8 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
       top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
     }
-    const identity=[name||o.goal,'Work '+o.ref.work_id.slice(0,6),'Rev '+o.ref.revision,o.source].filter(Boolean);
+    const whole=!reverse&&reference.pin_scope==='whole_revision'&&o.sources.filter(s=>s.introduced).length>1;
+    const identity=[name||o.goal,'Work '+o.ref.work_id.slice(0,6),'Rev '+o.ref.revision,whole?'Whole revision':o.source].filter(Boolean);
     const origin=el('div','ch-original');
     origin.append(mono(identity.join(' · ')),el('div','ch-proof-text',o.summary));
     const main=o.sources.find(n=>n.source_ref===o.statement);
@@ -317,7 +318,9 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(!group&&edge&&!item.retained){
       if(actions.lens==='Lineage'||!entry.reviews.length&&!item.conditions_changed)continue;
       const updates=el('div','ch-check'),summary=el('div');
-      summary.append(el('strong','',item.role+' · '+(edge.from.statements[0]?.source||entry.row.caption)+' · Rev '+edge.from.n));
+      const source=edge.note?edge.from.statements.find(s=>s.source_ref===edge.note)?.source:
+        item.pin_scope==='whole_revision'&&edge.from.statements.length>1?'Whole revision':null;
+      summary.append(el('strong','',item.role+' · '+(source||entry.row.caption)+' · Rev '+edge.from.n));
       if(item.conditions_changed)summary.append(hint('Source conditions changed. Compare them in Lineage.'));
       if(entry.reviews.length)ui.relatedChecks(summary,entry,view);
       updates.append(summary);

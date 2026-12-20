@@ -288,7 +288,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(!links.length)continue;
       box.append(el('h3','',family+' links'));
       for(const edge of links){
-        const label=edge.declared?edge.from.label+' · Used as '+edge.role.toLowerCase():edge.role+' · Saved reference';
+        const label=edge.declared?(edge.from.statements.length>1?'Whole revision':edge.from.label)+
+          ' · Used as '+edge.role.toLowerCase():edge.role+' · Saved reference';
         box.append(go(edge.from,label,view));
         const item=view.evidence.find(item=>item.edge===edge);
         sourceDetails(box,item,view);
@@ -1229,7 +1230,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         label.classList.add('ch-selection-label');
         reading.append(label);
       }
-      const primary=e.statements[0];
+      const primary=e.statements.length===1?e.statements[0]:null;
       if(primary?.occurred_on||primary?.observed_at){
         const timing=el('div','ch-timing');
         field(timing,'Occurred',primary.occurred_on||'Unknown');

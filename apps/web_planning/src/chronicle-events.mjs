@@ -221,7 +221,7 @@ export function chronicleHandoff(h){
 
 function entry(event){
   return {ref:chronicleRef(event.r),event:event.label,recorded_at:event.r.recorded_at,available_at:event.available,
-    summary:event.title,source:event.statements[0]?.source,next_action:event.next??null};
+    summary:event.title,source:event.statements.length===1?event.statements[0].source:undefined,next_action:event.next??null};
 }
 
 export function chronicleChanges(original,through){
@@ -253,7 +253,10 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
     event&&event!==e&&all.indexOf(event)===index&&!replies.some(reply=>reply.to===event));
   const note=r.sources.find(s=>s.source_ref===(reverse?edge.declared:edge.note)),file=!reverse&&edge.selection?.file;
   const subject=note?{source:provenance(note),summary:chronicleQuestion(e,note)?.question??summary(note),
-    statement:note.source_ref}:file?{source:'File',summary:file.name}:{statement:e.statements[0]?.source_ref};
+    statement:note.source_ref}:file?{source:'File',summary:file.name}:
+    // A whole save with several voices has no representative author,
+    // statement or observation clock. Keep them on their own notes.
+    e.statements.length===1?{statement:e.statements[0].source_ref}:{};
   return {reference:chronicleReference(edge,e),original:{...entry(e),...subject,author_ref:r.author_ref,
     revision_summary:e.title,goal:r.definition.goal,follow_up_questions:e.followUps,
     handoff:chronicleHandoff(e.handoff),handoff_as_of:e.handoff?.as_of,first_available_at:e.handoff?.first_available_at,
