@@ -751,6 +751,7 @@ function changeScope(){
   assert.equal(scan.open_scan.skipped_cases,54);
   assert.equal(scan.open_scan.scope_or_timing_checks,1);
   assert.equal(scan.open_scan.with_open_questions,1);
+  assert.deepEqual(Array.from(scan.open_scan.question_pages),[1]);
   assert.equal(chronicleImpact(full,null,true,true,1).cases[0].state,'check_scope');
   const next=seek(full,scan.page);
   assert.equal(next.page,12);assert(!next.more);assert(next.open_scan.found);
@@ -773,6 +774,7 @@ function changeScope(){
   assert.equal(seek(incomplete,outside.page).cases[0].state,'deferred');
   const before=seek(project([desk,book,updates],17,desk[0]),0);
   assert.equal(before.page,1);assert(before.open_scan.found);
+  assert.equal(before.open_scan.question_pages.length,0);
   assert(before.cases.every(c=>!c.can_record&&!c.reviews.length));
   assert(!JSON.stringify(before).includes('Certificate number?'));
   const noOpen=seek(project([desk,book,updates.slice(0,70)],null,desk[0]),10);

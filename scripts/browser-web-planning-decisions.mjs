@@ -301,6 +301,9 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await waitFor(at('.ch-case-queue .ch-case','M19'),'review queue');
   const queue=await c.eval('JSON.parse(document.querySelector(".ch-case-queue pre").textContent)');
   assert.equal(queue.cases.filter(item=>item.open).length,1);
+  // A completed review with a remaining question stays in view even
+  // beside a new, open review. It must never count as another open case.
+  assert(await c.eval(at('.ch-case-queue .ch-impact > .ch-case > summary','Reviewed · Keep · Open question')+'?.textContent.includes("M17")'));
   assert.equal(queue.cases.find(item=>item.open).change.ref.fingerprint,m19);
   assert.equal(queue.cases.find(item=>item.change.source==='M14'&&item.decision.source==='D10').state,'already_linked');
   await click('.ch-case-queue .ch-case','M19','.ch-inspect-case');
@@ -309,7 +312,15 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('.ch-back');
   await waitFor(at('.ch-case-queue .ch-case[open]','M19'),'return to queue');
   await click('.ch-case-queue button','Close');
-  assert.equal((await snapshot()).selected.fingerprint,review);
+  const selectedReview=await snapshot();
+  assert.equal(selectedReview.selected.fingerprint,review);
+  assert(selectedReview.allowed_actions.includes('review_selected_histories'));
+  assert.equal(selectedReview.review_scope.selected_works,2);
+  await click('.ch-review-all','Review changes in 2 works');
+  await waitFor(at('.ch-case-queue .ch-case','M19'),'timeline review entry');
+  assert.deepEqual(await c.eval('JSON.parse(document.querySelector(".ch-case-queue pre").textContent)'),queue);
+  await click('.ch-case-queue button','Close');
+  await waitFor(at('.ch-review-all:focus'),'return to timeline entry');
   const cutoff=async day=>{
     await c.eval('(()=>{const input=document.querySelector("[aria-label=\\\"Through date in UTC\\\"]");input.value="2026-10-'+day+'";input.dispatchEvent(new Event("change",{bubbles:true}));})()');
     const state=await snapshot();
@@ -417,7 +428,7 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   c=await page(local.env.LOCAL_SESSION);
   await navigate(c,local.origin+'/?project='+walk.project.project_id);
   await restored(walk.head.revision);await click('#open-chronicle');
-  await click('#chronicle-actions button','Quick nav');await click('.ch-review-queue');
+  await click('.ch-review-all','Review changes in this work');
   const queueState=()=>c.eval('JSON.parse(document.querySelector(".ch-case-queue pre").textContent)');
   await click('.ch-next-open');
   await waitFor(at('.ch-case-queue .ch-case','Gate'),'found exact use');
@@ -437,6 +448,8 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert.equal((await queueState()).page,0);
   await click('.ch-case-queue button','Next cases');
   assert((await queueState()).cases.every(item=>item.state==='check_scope'));
+  await click('.ch-case-queue button','Close');
+  await waitFor(at('.ch-review-all:focus'),'return after repeated jumps');
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));
 }

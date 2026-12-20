@@ -222,7 +222,7 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=fa
   // A shortcut in the selected-histories queue. Keep ordinary pages and
   // their case keys stable. Evaluate at most ten *following* pages, never
   // a second unbounded join or a lookup outside the current projection.
-  const scan=all&&seekOpen?{after_page:page,skipped_cases:0,scope_or_timing_checks:0,with_open_questions:0}:undefined;
+  const scan=all&&seekOpen?{after_page:page,skipped_cases:0,scope_or_timing_checks:0,with_open_questions:0,question_pages:[]}:undefined;
   const cases=[];
   let reviews,more=false,offset=(scan?page+1:page)*chroniclePageSize;
   const pairs=all?chronicleQueue(view):chronicleSelectedPairs(view,lookup,relevant);
@@ -234,7 +234,9 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=fa
       // outcome and an unresolved factual question can coexist.
       scan.skipped_cases+=cases.length;
       scan.scope_or_timing_checks+=cases.filter(c=>c.state==='check_scope'||c.state==='earlier_change').length;
-      scan.with_open_questions+=cases.filter(c=>c.outstanding_questions.length).length;
+      const questions=cases.filter(c=>c.outstanding_questions.length).length;
+      scan.with_open_questions+=questions;
+      if(questions)scan.question_pages.push(page);
       cases.length=0;
     }
     if(scan&&!cases.length)page++;
