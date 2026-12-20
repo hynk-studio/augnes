@@ -1,0 +1,71 @@
+// A review can finish without changing a single term. The optional
+// action names both sides of a replacement and the last version seen.
+function chronicleTermEditor({form,formData,file,subject,ui,measure}){
+  const {el,hint,field}=ui;
+  const box=el('div','ch-terms-editor');
+  const draft=formData.terms??={};
+  const selection=el('label','','Effect on this decision'),mode=el('select');
+  const detail=el('div'),what=hint('');
+  const linked=file.uses.get(chroniclePointKey(subject.change.ref.fingerprint,subject.change.statement))?.active;
+  const last=[...file.uses.values()].filter(u=>u.active).length===1;
+  function option(input,value,text){
+    const o=el('option','',text);
+    o.value=value;input.append(o);
+  }
+  function input(name,label,limit){
+    const wrap=el('label',''),title=el('span','',label),control=el(limit?'input':'select');
+    if(limit)control.maxLength=limit;
+    else{
+      option(control,'','Choose a role');
+      for(const role of chronicleBasisRoles)if(role!=='Context only')option(control,role,role);
+    }
+    control.value=draft[name]||'';
+    control.oninput=()=>{draft[name]=control.value;measure();};
+    wrap.append(title,control);detail.append(wrap);
+    return (visible,required,caption)=>{
+      wrap.hidden=control.disabled=!visible;
+      control.required=visible&&required;
+      if(caption)title.textContent=caption;
+      return visible?control.value.trim()||undefined:undefined;
+    };
+  }
+  const role=input('role','Use the change as');
+  const scope=input('scope','New scope',140);
+  const remaining=input('remaining','What still applies from the earlier basis',140);
+  const wording=input('wording','Revised decision',360);
+  mode.oninput=()=>{draft.mode=mode.value;measure();};
+  selection.append(mode);
+  if(file.conflict)box.append(hint('Changes disagree. Respond from the last uncontested terms or confirm those terms explicitly.'));
+  if(file.legacy)field(box,'Earlier review · check the terms',file.legacy.text);
+  box.append(selection,detail,what);
+  if(last&&!file.withdrawn)box.append(hint('To stop using the only remaining basis, replace it or withdraw the decision.'));
+  form.append(box);
+  let previous;
+  return ()=>{
+    const outcome=formData.outcome||'';
+    box.hidden=!outcome;
+    if(previous!==outcome){
+      previous=outcome;
+      mode.replaceChildren();
+      option(mode,'','Review only · keep basis as recorded');
+      for(const [value,label] of Object.entries(chronicleEffects)){
+        if(!chronicleEffectAllowed(outcome,value)||linked&&chronicleTakes(value)||
+           value==='Retire'&&last||
+           file.withdrawn!==(value==='Reinstate')||value==='Confirm'&&!file.conflict&&!file.legacy)continue;
+        option(mode,value,label);
+      }
+      mode.value=draft.mode||'';
+      if(mode.selectedIndex===-1)mode.selectedIndex=0;
+      draft.mode=mode.value;
+    }
+    const action=mode.value,take=chronicleTakes(action),partial=action==='Partial';
+    const change={after:file.after,mode:action,role:role(take,true),
+      scope:scope(take,partial,partial?'Scope for the new basis':'Scope for the new basis (optional)'),
+      remaining:remaining(partial||action==='Narrow',true),
+      wording:wording(!!action&&outcome==='Revise in part',action==='Restate',
+        action==='Restate'?'Revised decision':'Revised decision (optional)')};
+    detail.hidden=!action;
+    what.textContent=action?chronicleEffectText(change):'Examining a change does not add it to the basis.';
+    return action?change:undefined;
+  };
+}

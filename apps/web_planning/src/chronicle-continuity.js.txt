@@ -111,15 +111,24 @@ function chronicleQuestionConflicts(q){
   if(q.state!=='conflict')return;
   return q.history.filter(step=>step.ref.revision===q.history.at(-1).ref.revision&&step.conflict);
 }
-function chronicleQuestionInfo(q,full=false){
+function chronicleQuestionInfo(q,full=false,view,lookup){
   const {id,text,state,after,replaces,replacement,report,alerts,history}=q;
+  // A one-record preview must not mutate the cached timeline. Overlay
+  // only that explicit report, for the lifetime of this one inspection.
+  const match=lookup?.via&&q.proofs?.find(p=>p.event===lookup.via&&p.event.links[lookup.index]===p.link);
+  function step(record){
+    if(!match||match.record!==record)return record;
+    const ref=chronicleUseInfo(view,match.event,match.link,lookup);
+    if(ref.original)ref.order=chronicleOrder(ref.original,record);
+    return {...record,evidence_reference:ref};
+  }
   return {id,text,state,after,replaces,replacement,evidence:report?.evidence,
     active:chronicleQuestionOpen(q),check_status:chronicleQuestionNeedsCheck(q),
-    raised:history[0],latest:state==='conflict'?undefined:history.at(-1),
-    conflicts:chronicleQuestionConflicts(q),steps:history.length,
-    reported_on:report?.ref,answer_evidence:report?.evidence_reference,check_timing:q.checkTiming,
+    raised:history[0],latest:state==='conflict'?undefined:step(history.at(-1)),
+    conflicts:chronicleQuestionConflicts(q)?.map(step),steps:history.length,
+    reported_on:report?.ref,answer_evidence:step(report)?.evidence_reference,check_timing:q.checkTiming,
     alerts:alerts?.slice(0,3),more_alerts:alerts?.length>3,
-    history:full?history:undefined};
+    history:full?history.map(step):undefined};
 }
 function chronicleQuestionSummary(file){
   const all=[...file.questions.values()];
@@ -128,7 +137,7 @@ function chronicleQuestionSummary(file){
 function chronicleContinuity(view){
   const memo=chronicleRegisters.get(view.byId);
   if(memo)return memo;
-  const decisions=new Map(),owners=new Map(),reviews=new Map();
+  const decisions=new Map(),owners=new Map(),reviews=new Map(),versions=new Map();
   // Model each work in predecessor order. Do not order distinct works by
   // time or apply a report in a reader's work to the original decision.
   for(const row of view.rows)for(const event of row.visible){
@@ -136,9 +145,9 @@ function chronicleContinuity(view){
     for(const s of event.statements){
       if(!s.basis)continue;
       if(s.kind==='Decision'){
-        const file={event,s,questions:new Map(),issues:[],responses:[],uses:new Map()};
+        const file={...chronicleTerms(event,s),questions:new Map(),issues:[],responses:[]};
         decisions.set(chroniclePointKey(event.id,s.source_ref),file);
-        for(const b of s.basis)if(b.role!=='Context only')file.uses.set(chronicleUseKey(b),b);
+        versions.set(chroniclePointKey(event.id,s.source_ref),file);
         const step=chronicleLocalStep(event,s);
         chroniclePrompts(s).forEach((text,i)=>chronicleAddQuestion(file,step,i,text));
         owners.set(s,file);
@@ -153,19 +162,22 @@ function chronicleContinuity(view){
       if(!batches.has(file))batches.set(file,[]);
       batches.get(file).push({event,s,key});
       if(key){
-        const point=chroniclePoint(event,s);
+        const point=chronicleTermStep(event,s);
         if(!reviews.has(key))reviews.set(key,[]);
         reviews.get(key).push(point);
         file.responses.push(point);
       }
     }
-    for(const [file,batch] of batches)chronicleUpdateQuestions(file,batch);
+    for(const [file,batch] of batches){
+      chronicleUpdateQuestions(file,batch);
+      chronicleUpdateTerms(file,batch,versions);
+    }
   }
   for(const file of decisions.values()){
     for(const q of file.questions.values())chronicleQuestionProof(view,q);
     file.counts=chronicleQuestionSummary(file);
   }
-  const index={decisions,owners,reviews};
+  const index={decisions,owners,reviews,versions};
   chronicleRegisters.set(view.byId,index);
   return index;
 }
@@ -187,7 +199,7 @@ function chronicleUseInfo(view,event,link,lookup){
 function chronicleDecisionFiles(view,filter){
   const {decisions,owners}=chronicleContinuity(view);
   const selected=new Set(view.evidence.map(e=>owners.get(e.declaration)).filter(Boolean));
-  const urgent=file=>file.counts.active||file.counts.check||file.issues.length;
+  const urgent=file=>file.counts.active||file.counts.check||file.issues.length||file.legacy;
   const files=[...decisions.values()].filter(f=>filter!=='open'||urgent(f));
   // Prioritize unresolved questions; a selection never changes the set of
   // cases or implies any temporal ordering across concurrent work.
@@ -200,8 +212,9 @@ function chronicleDecisionState(view,file,canDraft,lookup,offset=0,history=false
   const attention=q=>Number(!chronicleQuestionOpen(q)&&!chronicleQuestionNeedsCheck(q));
   const ordered=[...questions.values()].sort((a,b)=>attention(a)-attention(b));
   return {decision:chroniclePoint(event,s),project:view.rows.find(r=>r.key===event.work).caption,
+    terms:chronicleTermInfo(view,file,lookup,history),
     original_basis:prior.map(link=>({role:link.basisRole,scope:link.scope,...chronicleUseInfo(view,event,link,lookup)})),
-    question_counts:counts,questions:ordered.slice(offset,offset+6).map(q=>chronicleQuestionInfo(q,history)),
+    question_counts:counts,questions:ordered.slice(offset,offset+6).map(q=>chronicleQuestionInfo(q,history,view,lookup)),
     question_offset:offset,more_questions:ordered.length>offset+6,
     reviews:history?responses:responses.slice(-3),earlier_reviews:!history&&responses.length>3,
     issues:file.issues,applicability:'unverified',independent_verification:'unknown',authority:'not_inferred',

@@ -218,10 +218,15 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       const line=el('div','ch-basis-edit'),role=el('select'),scope=el('input');
       line.append(mono([subject||follow?item.role:amend?'Change target':i+1,item.source,'Rev '+item.ref.revision].filter(Boolean).join(' · ')),
         el('div','ch-value',item.text));
+      if(subject&&i===0&&subject.current_version){
+        field(line,'Current wording',subject.current_text);
+        field(line,'Last amendment · Rev '+subject.current_version.ref.revision,subject.current_version.text);
+      }
       if(subject&&i===1)field(line,subject.role,subject.application||'No scope specified');
       if(subject&&i===2){
         chronicleTarget(line,subject,field);
         field(line,'Changed scope',subject.change.application);
+        if(subject.change.effect)field(line,'Prior decision update',chronicleEffectText(subject.change.effect));
       }
       const more=disclosure('Verify the pin');
       field(more,'Revision fingerprint',item.ref.fingerprint);
@@ -241,6 +246,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       control(form,'Review outcome',outcome,formData,'outcome');
       form.append(hint('Defer and Request evidence keep this check open. All outcomes remain in history.'));
     }
+    const readEffect=subject?chronicleTermEditor({form,formData,file,subject,ui,measure}):null;
     attribution.required=words.required=true;
     words.rows=4;
     control(form,'Source or attribution',attribution,formData,'source',125);
@@ -278,11 +284,13 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         scope:follow?undefined:(amend?formData.scope:item.scope)?.trim()||undefined}));
       // Keep ordinary single-question decisions and first reviews portable
       // with v2. Re-review in v3 explicitly preserves untouched questions.
-      const modern=follow||additional||updates||subject?.reviews.length;
+      const effect=readEffect?.();
+      const modern=follow||additional||updates||effect||subject?.reviews.length||
+        subject&&['Revise conditions','Revise in part','Withdraw'].includes(outcome.value);
       const type=amend?kind.value:subject?'Review':follow?'Follow-up':'Decision';
       const source=(modern?chronicleUpdatePrefix:chronicleDecisionPrefix)+type+'|'+attribution.value.trim();
       const text=JSON.stringify({text:words.value.trim(),basis,open,
-        outcome:subject?outcome.value:undefined,occurrence:formData.occurrence,additional,updates});
+        outcome:subject?outcome.value:undefined,occurrence:formData.occurrence,additional,updates,effect});
       return {source,text,included,excluded:[...omit].join(',')};
     }
     function measure(){

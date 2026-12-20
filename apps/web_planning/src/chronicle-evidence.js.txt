@@ -304,6 +304,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     group.setAttribute('aria-label',label);
     header.append(mono(label));
     if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
+    if(decision.declared_effect)field(header,'Declared terms',chronicleEffectText(decision.declared_effect));
     for(const question of decision.questions_raised||[])field(header,'Asked on this save',question);
     for(const u of decision.question_actions||[])field(header,chronicleShortQuestion(u.question),
       [u.action,u.wording,u.evidence,u.cited&&'Evidence pinned'].filter(Boolean).join(' · '));

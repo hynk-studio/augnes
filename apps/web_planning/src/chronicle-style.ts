@@ -392,6 +392,11 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-question :is(.ch-field,.ch-question-step),.ch-question-edit .ch-field { margin:.6rem 0; }
 .ch-register .ch-question-step { border-top:1px solid var(--line); padding-block:.5rem; }
 .ch-filter-questions[aria-pressed=true] { box-shadow:inset 0 -3px var(--observation); }
+.ch-terms-editor { margin:.8rem 0; padding:.15rem 1rem .5rem; border-left:3px solid var(--trace); background:var(--soft); }
+#work-chronicle .ch-terms-editor select { display:block; width:100%; min-height:44px; }
+.ch-terms-editor .ch-hint { margin:.65rem 0; }
+.ch-terms-state { padding:.65rem .85rem; background:var(--soft); border-left:3px solid var(--trace); }
+.ch-terms-state .ch-field { margin:.35rem 0; }
 .ch-question-list { margin:1rem 0; }
 .ch-question-list h3 { font-size:1rem; }
 .ch-omit .ch-pin .ch-value { display:block; }

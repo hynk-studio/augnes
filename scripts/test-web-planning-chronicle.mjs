@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
     chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey}=

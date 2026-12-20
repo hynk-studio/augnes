@@ -394,6 +394,14 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const register=button('Decisions & questions','ch-register-open',()=>showRegister());
   let beforeAgent;
   const inspect=button('Agent view','ch-action',()=>{
+    const local=panel?.box.querySelector('.ch-page-agent');
+    if(local){
+      local.open=!local.open;
+      local.querySelector('summary').focus({preventScroll:true});
+      if(local.open){panel.returnTop=dialog.scrollTop;local.scrollIntoView({block:'start'});}
+      else dialog.scrollTop=panel.returnTop||0;
+      return;
+    }
     dismiss();
     state.agent=!state.agent;
     if(state.agent)beforeAgent={scroll:dialog.scrollTop,detail:section.scrollTop};
@@ -588,6 +596,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function registerPosition(){
     return panel?.register&&{...panel.register,top:dialog.scrollTop,
+      expanded:[...panel.box.querySelectorAll('details')].map(d=>d.open),
       control:[...panel.box.querySelectorAll('button')].indexOf(document.activeElement)};
   }
   function showRegister(previous){
@@ -601,7 +610,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       select(event);
       if(point.statement)focusStatement(point.statement);
     };
-    function show({filter='all',page=0,index,offset,focus,top,control}={}){
+    function show({filter='all',page=0,index,offset,focus,top,control,expanded}={}){
       const position=panel.register={filter,page,index,offset};
       const data=chronicleRegister(view,host.canDraft(),finder.lookup,position);
       const heading=chronicleRegisterPanel(box,data,position,ui,{
@@ -620,6 +629,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           if(panel?.box!==box&&panel)panel.returnRegister=position;
         }
       });
+      if(expanded)box.querySelectorAll('details').forEach((d,i)=>{d.open=!!expanded[i];});
       dialog.scrollTop=top||0;
       const target=box.querySelectorAll('button')[control]||box.querySelectorAll('.ch-decision-row')[focus];
       (target||heading).focus({preventScroll:focus===undefined});
@@ -1274,6 +1284,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         go:(event,role,statement)=>go(event,role,view,statement),
         record:(trigger,item)=>desk.review(trigger,item,finder.lookup,
           chronicleContinuity(view).decisions.get(chroniclePointKey(item.decision.ref.fingerprint,item.decision.statement))),
+        decision:point=>{
+          const index=chronicleDecisionFiles(view).findIndex(f=>f.event.id===point.ref.fingerprint&&f.s.source_ref===point.statement);
+          if(index>=0)showRegister({index,page:Math.floor(index/6)});
+        },
         returnToSource:()=>{
           const title=checks.querySelector('h3');
           title.focus({preventScroll:true});revealInReading(title);

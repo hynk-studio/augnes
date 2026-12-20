@@ -341,6 +341,37 @@ this register from the authorized prefix of the chain. A selected snapshot
 alone cannot restore it. Earlier readers can keep the note as text. Use
 the complete work export to preserve authorship and the chain.
 
+**Effect on this decision** starts at **Review only**. Choose **Use
+both** to keep the previous basis and adopt the examined change in a
+specific role. **Replace part** asks for the scope of the new basis and
+what continues to apply from the earlier one. **Replace this basis**
+retains the old use in history. You can also change scope, stop using
+one of several bases, restate a decision or explicitly withdraw it.
+An ordinary Keep, a request for evidence, an answer and an examination
+by themselves add no dependencies. For an independent decision use
+**Write decision** and choose its own basis.
+
+A v3 Review can record an optional `effect` with its expected previous
+version, action and just the new terms. This requires the original
+decision, a recorded use and the exact change under review. A change
+taken up in a review can itself receive a correction. The reader checks
+the new use and preserves reviews that belonged to a previous application.
+A later reply to a retired basis stays historical. A scope description
+is for the reader to compare. Chronicle does not interpret natural
+language to rule out a possible impact.
+
+A prior-decision pin can refer to the original or a particular recorded
+amendment. Include that work to check the intervening editions. A
+whole-revision overlap requires a scope check. Each decision remains
+with its own work. A previous review with no explicit update cannot
+establish new terms. On conflicting edits check all proposals against
+the last uncontested version before recording a fresh response.
+
+Run `node scripts/test-web-planning-chronicle.mjs` for model checks and
+`node --import tsx scripts/browser-web-planning-projects.mjs --decisions`
+with the local browser test environment for the isolated save and
+fresh-session flow.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.

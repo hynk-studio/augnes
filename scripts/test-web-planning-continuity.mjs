@@ -125,4 +125,184 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
     invalid.bounded_summary=JSON.stringify(data);
     assert.equal(chronicleDeclaration(invalid),null);
   }
+
+  // Same wording, two review outcomes. Only the explicit, versioned
+  // amendment adds a use to Night. Day examined the very same change.
+  const successor=chain(73,1);
+  const adopted=(mode,extra={})=>({after:d.source_ref,mode,role:'Condition',scope:'Night load test',...extra});
+  const reviseTerms=(i,effect,more={})=>rev(i,{open:question,outcome:'Revise conditions',effect,...more});
+  const together=reviseTerms(3101,adopted('Add'));
+  const examined=write(3102,'Review','Night desk 3101',[pin('Decision under review',work[0],other),...triple.slice(1)],
+    {outcome:'Revise conditions'});
+  const m19=write(3103,'Withdrawal','M19b',[pin('Change target',origin[1],m17)],{},2);
+  const m20=write(3104,'Objection','M20',[{...condition,role:'Change target',scope:'Night only'}],{},2);
+  save(origin[2],19,m19);save(origin[3],20,m20);
+  const shared=(n,at,selected=work[0])=>chronicleCollection([work.slice(0,n),origin,successor].map(track))
+    .read({at,selected:selected.fingerprint});
+  function cases(v,queue=true){
+    const result=[];
+    for(let i=0;i<10;i++){
+      const data=chronicleImpact(v,null,true,queue,i);
+      result.push(...data.cases);
+      if(!data.more)return result;
+    }
+    assert.fail('unbounded search');
+  }
+  const targets=(n,name,day=null)=>cases(shared(n,day))
+    .filter(c=>c.change.source===name&&c.open).map(c=>c.decision.source).sort();
+  const terms=(n,at,others)=>find(n,at,others).terms;
+  const basis=n=>terms(n).current_basis.map(b=>b.original.source).join(',');
+  const inherited=(i,r,s)=>write(i,'Decision','D12',[pin('Prior decision',r,s)],{},2);
+  save(work[1],18,together,examined);
+  save(successor[0],18,inherited(3105,work[1],together));
+  assert.equal(basis(2),'M14,M17');
+  assert.equal(terms(2,'2026-10-17').current_basis.length,1);
+  assert.equal(terms(2).current_basis[1].origin,'review');
+  assert.equal(terms(2).current_basis[1].adopted_at,at(18));
+  assert.equal(terms(2).current_basis[1].original.statement,m17.source_ref);
+  assert.equal(terms(2,null,[]).current_basis[1].status,'not_checked');
+  assert(!JSON.stringify(terms(2,null,[])).includes(origin[1].fingerprint));
+  assert.deepEqual(targets(2,'M19b','2026-10-18'),[]);
+  assert.deepEqual(targets(2,'M19b'),['Night']);
+  assert.deepEqual(targets(2,'M20'),['Day','Night']);
+  for(const selected of [work[0],work[1],origin[2]]){
+    const item=cases(shared(2,null,selected),false).find(c=>c.change.source==='M19b');
+    assert.equal(item.decision.statement,d.source_ref);
+    assert.equal(item.adoption.statement,together.source_ref);
+    assert.equal(item.indirect[0].source,'D12');
+    assert.equal(item.order,'recorded_after');
+    assert.equal(item.open,true);
+  }
+  save(work[1],18,reviseTerms(3106,adopted('Partial',{remaining:'Witness on site'})));
+  assert.equal(terms(2).current_basis[0].scope,'Witness on site');
+  assert.equal(terms(2).current_basis[1].scope,'Night load test');
+  assert.deepEqual(targets(2,'M20'),['Day','Night']);
+  save(work[1],18,reviseTerms(3107,adopted('Replace')));
+  assert.equal(basis(2),'M17');
+  assert.equal(terms(2).inactive_basis[0].original.statement,m14.source_ref);
+  assert.deepEqual(targets(2,'M20'),['Day']);
+  assert.deepEqual(targets(2,'M19b'),['Night']);
+  assert(cases(shared(2)).some(c=>c.decision.source==='Night'&&c.change.source==='M20'&&c.state==='historical_use'&&!c.in_use));
+  // A second decision edit narrows only the active use it names. A
+  // successor that relied on the intervening edition sees a new check.
+  save(work[1],18,together);
+  const again=[triple[0],pin('Basis under review',origin[1],m17),pin('Change examined',origin[2],m19)];
+  const later=write(3108,'Review','On duty',again,{outcome:'Revise in part',
+    effect:{after:together.source_ref,mode:'Replace',role:'Condition',scope:'Inspection only',wording:'Hold pending inspection.'}});
+  save(work[2],21,later);
+  assert.equal(terms(3).text,'Hold pending inspection.');
+  assert.equal(terms(3,'2026-10-20').text,'Night');
+  assert.equal(basis(3),'M14,M19b');
+  assert.deepEqual(targets(3,'On duty'),['D12']);
+  const downstream=cases(shared(3,null,successor[0]),false).find(c=>c.change.source==='On duty');
+  assert.equal(downstream.can_record,false);
+  assert.equal(downstream.change.kind,'Decision update');
+  assert.equal(downstream.basis.statement,together.source_ref);
+  assert.deepEqual(targets(3,'M19b'),[]);
+  const revoked=write(3109,'Correction','Reinstatement',[pin('Change target',origin[2],m19)],{},2);
+  save(origin[4],22,revoked);
+  assert.deepEqual(targets(3,'Reinstatement'),['Night']);
+  save(work[3],23,reviseTerms(3110,adopted('Add')));
+  assert.equal(terms(4).status,'conflict');
+  assert.equal(basis(4),'M14,M19b');
+  const replace=reviseTerms(3111,adopted('Replace'));
+  for(const records of [[together,replace],[replace,together]]){
+    save(work[1],18,...records);
+    assert.equal(cases(shared(2)).find(c=>c.change.source==='M17'&&c.decision.source==='Night').state,'conflicting_reviews');
+    assert.equal(terms(2).status,'conflict');
+    assert.equal(terms(2).conflicts.length,2);
+    assert.equal(basis(2),'M14');
+  }
+  save(work[2],19,reviseTerms(3112,{after:work[1].fingerprint,mode:'Confirm'}));
+  assert.equal(terms(3).status,'declared');
+  save(work[1],18,first);
+  assert.equal(terms(2).status,'legacy_unconfirmed');
+  assert.deepEqual(targets(2,'M19b'),[]);
+  save(work[1],18,reviseTerms(3113,{after:d.source_ref,mode:'Withdraw'},{outcome:'Withdraw'}));
+  assert.equal(terms(2).status,'withdrawn');
+  assert.equal(basis(2),'');
+  assert.deepEqual(targets(2,'M20'),['Day']);
+  for(const mutate of [v=>v.outcome='Defer',v=>v.effect.role='Context only',v=>v.effect.mode='Auto',
+    v=>v.effect.after='oops',v=>v.effect.mode='Partial',v=>v.effect.extra='Accept']){
+    const n=structuredClone(together),data=JSON.parse(n.bounded_summary);
+    mutate(data);n.bounded_summary=JSON.stringify(data);
+    assert.equal(chronicleDeclaration(n),null);
+  }
+  // The prior outcome on a retired use cannot decide a new application
+  // of that pin. Expanding an edit also finds the affected successor.
+  save(work[1],18,together);
+  const narrow=write(3120,'Review','Narrow',again,{outcome:'Revise conditions',
+    effect:{after:together.source_ref,mode:'Narrow',remaining:'Day only'}});
+  save(work[2],20,narrow);
+  const selectCase=(n,name,selected=work[0])=>cases(shared(n,null,selected),false)
+    .find(c=>c.decision.source==='Night'&&c.change.source===name);
+  assert.equal(selectCase(3,'M19b').original_application,'Night load test');
+  assert.equal(selectCase(3,'M19b').application,'Day only');
+  assert.equal(selectCase(3,'M19b').state,'reviewed');
+  const viaChange=cases(shared(3,null,work[2]),false);
+  assert(viaChange.some(c=>c.decision.source==='D12'&&c.change.source==='Narrow'));
+  const retirement=write(3121,'Review','Retire',again,{outcome:'Revise conditions',
+    effect:{after:narrow.source_ref,mode:'Retire'}});
+  save(work[3],21,retirement);
+  assert.equal(selectCase(4,'M19b').state,'historical_use');
+  const reuse=reviseTerms(3122,adopted('Add',{after:retirement.source_ref,role:'Support',scope:'Other shift'}));
+  save(work[4],22,reuse);
+  assert.equal(selectCase(5,'M19b').state,'recheck_scope');
+  assert.equal(selectCase(5,'M19b').open,true);
+  assert.equal(selectCase(5,'M19b').reviews[0].earlier_application,true);
+  assert.equal(terms(5).inactive_basis[0].retired.statement,retirement.source_ref);
+  assert.equal(terms(5).current_basis[1].role,'Support');
+  save(work[1],18,together,replace);
+  const another=[triple[0],triple[1],pin('Change examined',origin[3],m20)];
+  const stale=write(3123,'Review','Stale',another,{outcome:'Revise conditions',effect:adopted('Add')});
+  save(work[2],21,stale);
+  assert.equal(selectCase(3,'M17').state,'conflicting_reviews');
+  assert.equal(terms(3).conflicts.length,3);
+  save(work[3],22,reviseTerms(3124,{after:work[2].fingerprint,mode:'Confirm'}));
+  assert.equal(terms(4).status,'declared');
+  assert.equal(find(4).issues.length,0);
+  save(work[1],18,reviseTerms(3125,{after:d.source_ref,mode:'Retire'}));
+  assert.equal(terms(2).status,'conflict');
+  assert.equal(basis(2),'M14');
+  // A scope change cannot silently close a different case, even if a
+  // second outcome shares its save. The review needs its own later step.
+  const onlyScope=reviseTerms(3126,{after:d.source_ref,mode:'Narrow',remaining:'Day shift'});
+  const sameSave=write(3127,'Review','Co-saved',another,{outcome:'Keep'});
+  for(const batch of [[onlyScope],[sameSave,onlyScope],[onlyScope,sameSave]]){
+    save(work[1],21,...batch);
+    assert.equal(selectCase(2,'M20').state,'recheck_scope');
+    assert.equal(selectCase(2,'M17').state,'reviewed');
+  }
+  // The prior edition may contain another decision. A pin of the whole
+  // edition detects an overlap, never an exact reliance on that sibling.
+  const broad=write(3128,'Decision','D12',[{role:'Prior decision',pin:work[0].fingerprint}],{},2);
+  save(successor[0],16,broad);
+  for(const v of [shared(2,null,successor[0]),shared(2,null,work[1])]){
+    for(const queue of [true,false]){
+      const overlap=cases(v,queue).find(c=>c.decision.source==='D12');
+      assert.equal(overlap.change.target,d.source_ref);
+      assert.equal(overlap.state,'check_scope');
+      assert.equal(overlap.open,false);
+    }
+  }
+  // One explicit pin can be both an answer and a new condition. A
+  // private preview, its dismissal and a denied read affect both equally.
+  save(work[1],18,first);
+  const filed=rev(3129,{updates:[action(id,first,'Resolve',{evidence:'Received',cite:true})],
+    effect:adopted('Add')});
+  save(work[2],19,filed);
+  const page=project(3,null,[]),via=page.byId.get(work[2].fingerprint);
+  const inspected=lookup=>chronicleRegister(page,true,lookup,{index:0}).entries[0];
+  const marker={via,index:2,state:'unavailable'};
+  const denied=inspected(marker);
+  assert.equal(denied.questions[0].answer_evidence.status,'unavailable');
+  assert.equal(denied.terms.current_basis[1].status,'unavailable');
+  assert(!JSON.stringify(denied).includes(origin[1].fingerprint));
+  const timeline=project(3);
+  const change=check(3).change.source==='M17'?check(3).change:
+    chronicleImpact(timeline,null,true,true).cases.find(c=>c.change.source==='M17').change;
+  const preview=inspected({...marker,preview:{original:{...change,sources:[{...change,source_ref:change.statement}]}}});
+  assert.equal(preview.questions[0].answer_evidence.status,'in_preview');
+  assert.equal(preview.terms.current_basis[1].status,'in_preview');
+  assert.equal(inspected(null).questions[0].answer_evidence.status,'not_checked');
 }

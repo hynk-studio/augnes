@@ -9,7 +9,7 @@ const chroniclePrefix='augnes.chronicle.v1|';
 // with its first revision seal identifies the statement, including on a save
 // with several decisions. No title, work locator or grant enters the note.
 const chronicleDecisionPrefix='augnes.chronicle.v2|';
-// v3 adds opt-in changes to a decision's questions. Old clients retain
+// v3 adds opt-in question and decision changes. Old clients retain
 // the entire selected note. No other work is located or opened by an ID.
 const chronicleUpdatePrefix='augnes.chronicle.v3|';
 const chronicleQuestionActions=['Continue','Await evidence','Defer','Partial answer','Resolve','Withdraw','Replace','Reword','Reopen'];
@@ -17,8 +17,28 @@ const chronicleEvidenceStages=['Requested','Received','Checked','Meets condition
 const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix);
 const chroniclePrompts=s=>s.open?[s.open,...(s.additional||[])]:[];
 const chronicleShortQuestion=id=>'Q'+(Number(id.at(-1))+1)+' · '+id.slice(7,15);
+// The default review has no effect on the declared basis. A writer can
+// adopt only the examined change. A scope describes their application.
+// It never acts as a machine rule about someone else's statement.
+const chronicleEffects={
+  Add:'Use both',Partial:'Replace part',Replace:'Replace this basis',
+  Narrow:'Change scope only',Retire:'Stop using this basis',
+  Restate:'Revise decision text only',Withdraw:'Withdraw this decision',
+  Reinstate:'Reinstate this decision',Confirm:'Confirm previous terms'
+};
+const chronicleTakes=mode=>['Add','Partial','Replace'].includes(mode);
+function chronicleEffectAllowed(outcome,mode){
+  if(mode==='Withdraw')return outcome==='Withdraw';
+  if(mode==='Restate')return outcome==='Revise in part';
+  return ['Keep','Revise conditions','Revise in part'].includes(outcome)&&Object.hasOwn(chronicleEffects,mode);
+}
+function chronicleEffectText(effect){
+  if(!effect)return '';
+  return [chronicleEffects[effect.mode],effect.role,effect.scope,effect.remaining&&'Still applies · '+effect.remaining,
+    effect.wording].filter(Boolean).join(' · ');
+}
 function chronicleDescriptions(s){
-  return [...chroniclePrompts(s).map(q=>'Question raised · '+q),
+  return [...(s.effect?[chronicleEffectText(s.effect)]:[]),...chroniclePrompts(s).map(q=>'Question raised · '+q),
     ...(s.updates||[]).map(u=>[u.action,chronicleShortQuestion(u.question),
       u.wording,u.evidence,u.cite&&'Evidence pinned'].filter(Boolean).join(' · '))];
 }
@@ -98,6 +118,19 @@ function chronicleDecision(note){
       }
     }
     if(follow&&basis[1]&&!value.updates?.some(u=>u.cite))return null;
+    if(data.effect!==undefined){
+      const {after,mode,role,scope,remaining,wording}=data.effect||{};
+      if(kind!=='Review'||!seal(after)||!chronicleEffectAllowed(data.outcome,mode))return null;
+      if(chronicleTakes(mode)){
+        if(!chronicleBasisRoles.includes(role)||role==='Context only'||
+           (mode==='Partial'||scope!==undefined)&&!words(scope,140))return null;
+      }else if(role!==undefined||scope!==undefined)return null;
+      if(['Partial','Narrow'].includes(mode)?!words(remaining,140):remaining!==undefined)return null;
+      if(mode==='Restate'||wording!==undefined){
+        if(data.outcome!=='Revise in part'||!words(wording,360))return null;
+      }
+      value.effect={after,mode,role,scope,remaining,wording};
+    }
   }
   if(JSON.stringify(value)!==note.bounded_summary)return null;
   if(modern)value.version=3;

@@ -246,11 +246,12 @@ function chronicleGroups(view,evidence){
     if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
       attribution:s.source,text:s.text,open_question:s.open,questions_raised:s.open?chroniclePrompts(s):undefined,
       question_actions:s.updates?.map(u=>({question:u.question,action:u.action,wording:u.wording,evidence:u.evidence,cited:u.cite})),
-      outcome:s.outcome,recorded_at:via.r.recorded_at,
+      outcome:s.outcome,declared_effect:s.effect&&chroniclePublicEffect(s.effect),recorded_at:via.r.recorded_at,
       available_at:via.available,retained:item.retained,basis:[]});
+    const use=chronicleClaim(view,via,view.evidence[index].link)?.use;
     groups.get(s).basis.push({evidence_index:index,role:item.evidence_role,scope:item.application,
       pin_scope:item.pin_scope,status:item.status,ref:item.reference?.ref,statement:item.reference?.note,
-      action:item.action,dependency:s.kind==='Decision'&&item.evidence_role!=='Context only'});
+      action:item.action,dependency:!!use,adopted_role:use?.role,adopted_scope:use?.scope});
   }
   return [...groups.values()];
 }

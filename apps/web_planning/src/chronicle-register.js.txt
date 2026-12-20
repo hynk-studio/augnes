@@ -10,12 +10,19 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     ' · '+report.through.replace('T',' ').replace('.000Z',' UTC'));
   box.replaceChildren(bar,summary);
   const agent=disclosure('Agent view for this page');
+  agent.classList.add('ch-page-agent');
   agent.append(el('pre','',JSON.stringify(report,null,2)));
+  // Pointer and touch activation do not always focus a native button.
+  // Save the precise return target before a trip to another revision.
+  function route(label,css,act){
+    const b=button(label,css,()=>{b.focus({preventScroll:true});return act();});
+    return b;
+  }
   function location(label,point){
     return [label,point.source||point.attribution,'Rev '+point.ref.revision,point.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
   }
   function record(parent,label,point){
-    const line=button(location(label,point),'ch-register-link',()=>actions.open(point));
+    const line=route(location(label,point),'ch-register-link',()=>actions.open(point));
     parent.append(line);
     const detail=disclosure('Exact record');
     field(detail,'Saved',point.recorded_at);
@@ -24,20 +31,60 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     parent.append(detail);
   }
   function change(file,q){
-    const act=button(q?'Update question…':'Ask a question…','ch-follow-question',()=>actions.update(act,file,q));
+    const act=route(q?'Update question…':'Ask a question…','ch-follow-question',()=>actions.update(act,file,q));
     return act;
   }
   function reference(parent,basis){
     const line=el('div','ch-register-source');
-    line.append(mono([basis.role,basis.scope].filter(Boolean).join(' · ')));
+    line.append(mono([basis.role,basis.origin==='review'?'Added in review':basis.origin==='original'?'Original':null,
+      'Rev '+basis.via.revision].filter(Boolean).join(' · ')));
+    field(line,'Applies to',basis.scope);
+    if(basis.narrowed)field(line,'Scope changed · Rev '+basis.narrowed.ref.revision,basis.narrowed.text);
+    if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
-      line.append(button('Inspect record →','',()=>actions.inspect(basis)));
+      line.append(route('Inspect record →','',()=>actions.inspect(basis)));
     }else{
       line.append(hint(basis.status==='unavailable'?'Cannot confirm here.':'Original not checked here.'));
-      line.append(button('Find source','ch-register-find',()=>actions.inspect(basis)));
+      line.append(route('Find source','ch-register-find',()=>actions.inspect(basis)));
     }
     parent.append(line);
+  }
+  function sources(title,list,css){
+    const panel=disclosure(title+' · '+list.length);
+    panel.classList.add(css);
+    for(const use of list)reference(panel,use);
+    box.append(panel);
+  }
+  function terms(file){
+    const {decision,terms:t}=file;
+    const current=el('div','ch-terms-state');
+    if(t.status==='withdrawn')current.append(el('strong','ch-needs','Decision withdrawn by author'));
+    if(t.status==='conflict'){
+      current.append(el('strong','ch-needs','Conflicting changes · showing last uncontested terms'));
+      for(const point of t.conflicts)field(current,point.source,point.text);
+    }
+    if(t.check_legacy_review)field(current,'Past review · check what changed',t.check_legacy_review.text);
+    if(t.version){
+      current.append(mono(location(chronicleEffects[t.version.effect.mode],t.version)));
+      field(current,'Reason',t.version.text);
+    }
+    if(current.childElementCount)box.append(current);
+    const last=t.status==='conflict'||t.status==='legacy_unconfirmed';
+    if(t.current_basis.length)sources(last?'Last clear basis':'Current basis',t.current_basis,'ch-current-basis');
+    if(t.inactive_basis.length)sources('No longer applied',t.inactive_basis,'ch-past-basis');
+    const trail=disclosure('Original decision and changes · '+(1+file.reviews.length));
+    field(trail,'Original wording',decision.text);
+    record(trail,'Original decision',decision);
+    for(const item of file.original_basis)reference(trail,item);
+    for(const point of file.reviews){
+      const edit=t.changes.find(r=>r.statement===point.statement);
+      field(trail,point.outcome,point.text);
+      if(edit)field(trail,edit.applied?'Recorded change':'Check this change',chronicleEffectText(edit.effect));
+      else trail.append(hint('No basis update recorded here.'));
+      record(trail,'Open review',point);
+    }
+    box.append(trail);
   }
   function question(file,q){
     const line=el('section','ch-question');
@@ -59,7 +106,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       const target=evidence.original;
       if(target)field(line,location('Answer evidence',target),target.text);
       else line.append(hint('Answer evidence is pinned. Its original has not been checked here.'));
-      line.append(button(target?'Read answer evidence':'Find answer evidence','',()=>actions.inspect(evidence)));
+      line.append(route(target?'Read answer evidence':'Find answer evidence','',()=>actions.inspect(evidence)));
     }
     if(q.alerts){
       line.append(hint('Check the answer again. Its evidence has a related change.'));
@@ -82,7 +129,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       if(pin){
         if(pin.original)field(part,location('Cited here',pin.original),pin.original.text);
         if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
-        part.append(button(pin.original?'Read evidence':'Find evidence','',()=>actions.inspect(pin)));
+        part.append(route(pin.original?'Read evidence':'Find evidence','',()=>actions.inspect(pin)));
       }
       record(part,'Open',step);trail.append(part);
     }
@@ -102,8 +149,10 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     for(const [i,file] of report.entries.entries()){
       const d=file.decision,n=file.question_counts;
       const buttonLine=button('','ch-decision-row',()=>actions.show({filter,page,index:page*6+i}));
-      buttonLine.append(mono(file.project+' · '+location('',d)),el('strong','',short(d.text)));
-      const labels=[n.active+' open',n.check&&n.check+' to check',file.issues.length&&'Check updates'].filter(Boolean);
+      buttonLine.append(mono(file.project+' · '+location('',d)),el('strong','',short(file.terms.text)));
+      const status={withdrawn:'Withdrawn',conflict:'Check changes',legacy_unconfirmed:'Check legacy terms'}[file.terms.status];
+      const labels=[n.active+' open',n.check&&n.check+' to check',status||
+        (file.terms.version&&'Amended · Rev '+file.terms.version.ref.revision)].filter(Boolean);
       buttonLine.append(el('span',n.active||n.check?'ch-needs':'ch-hint',labels.join(' · ')+' →'));
       box.append(buttonLine);
     }
@@ -112,19 +161,8 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     const file=report.entries[0];
     nav.append(button('← All decisions','ch-decisions-back',()=>actions.show({filter,page,focus:index-page*6})));
     const d=file.decision;
-    box.append(mono(file.project+' · '+location('',d)),el('h3','',d.text));
-    record(box,'Original decision',d);
-    const sources=disclosure('Original basis · '+file.original_basis.length);
-    for(const item of file.original_basis)reference(sources,item);
-    box.append(sources);
-    if(file.reviews.length){
-      const reviews=disclosure('Reviews of this decision · '+file.reviews.length);
-      for(const point of file.reviews){
-        field(reviews,point.outcome,point.text);
-        record(reviews,'Open review',point);
-      }
-      box.append(reviews);
-    }
+    box.append(mono(file.project+' · '+location('',d)),el('h3','',file.terms.text));
+    terms(file);
     if(file.issues.length)box.append(hint('Some updates could not be matched. Check the saved statements.'));
     const caption=el('div','ch-proof-head');
     caption.append(el('h3','','Questions · '+file.question_counts.active+' open'));
