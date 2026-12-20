@@ -136,6 +136,14 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       main?.observed_at?'Observed '+main.observed_at:main?.occurred_on?'Observation time unknown':null,
       'Saved '+o.recorded_at.slice(0,10)+' UTC'];
     origin.append(hint(timing.filter(Boolean).join(' · ')));
+    if(reverse&&reference.evidence_role){
+      field(origin,reference.evidence_role==='Context only'?'Reference only':'Recorded role',reference.evidence_role);
+      field(origin,'Applies to',reference.application);
+      if(reference.source_statement)field(origin,'Selected source',reference.source_statement.source);
+      if(reference.role==='Decision')origin.append(hint(view.canAdd?
+        'Inspect this decision on the timeline to check changes and recorded reviews.':
+        'Make room in the six selected works to inspect changes and reviews on this decision.'));
+    }
     if(role!=='owner')origin.append(mono('Shared work · Read only in Chronicle'));
     if(archived)origin.append(mono('Archived · Read only'));
     const warning=orderWarning(reference);
@@ -157,8 +165,10 @@ function chronicleEvidencePanel(view,finder,ui,actions){
         field(full,'Source revision',lookup.preview.based_on.fingerprint);
       }
       field(full,'Source statement',reference.note);
-      field(full,'Role in the decision',reference.evidence_role);
-      field(full,'Applies to',reference.application);
+      if(!reverse){
+        field(full,'Recorded role',reference.evidence_role);
+        field(full,'Applies to',reference.application);
+      }
     }else if(reference.basis==='declared_pin')field(full,'Pin scope',reverse?
       'This use cites the whole selected revision.':'The author pinned the whole revision. Individual notes and files were not singled out.');
     field(full,'Project',o.ref.project_id);
@@ -181,6 +191,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       field(full,'Review trigger',o.review_trigger?.at||o.review_trigger?.event);
     }
     field(full,reverse?'Decision on this save':'Decision',o.decision);
+    if(main?.outcome)field(origin,'Recorded outcome',main.outcome);
     field(full,'Context',o.conditions.context);
     for(const note of o.sources){
       field(full,note.kind+' · '+note.source,note.text);
@@ -209,6 +220,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const warning=orderWarning(update);
       if(warning)line.append(hint(warning));
       if(update.decision)field(line,'Recorded decision',update.decision);
+      if(update.outcome)field(line,'Recorded outcome',update.outcome);
       if(update.open_question)field(line,'Still to check',update.open_question);
       if(update.evidence_role)field(line,'Role',[update.evidence_role,update.application].filter(Boolean).join(' · '));
       if(update.declaration)field(detail,'Response statement',update.declaration);
@@ -270,15 +282,16 @@ function chronicleEvidencePanel(view,finder,ui,actions){
   }
   const entries=view.evidence;
   const groups=new Map();
-  for(const decision of chronicleDecisions(view,data)){
+  for(const decision of chronicleGroups(view,data)){
     const group=el('section','ch-claim'),header=el('div','ch-claim-title');
     group.tabIndex=-1;group.dataset.statement=decision.statement;
-    const label=[decision.kind,decision.attribution,decision.retained?'Kept from Rev '+decision.via.revision:null].filter(Boolean).join(' · ');
+    const label=[decision.kind,decision.outcome,decision.attribution,decision.retained?'Kept from Rev '+decision.via.revision:null].filter(Boolean).join(' · ');
     group.setAttribute('aria-label',label);
-    header.append(mono(label),el('h3','',decision.text));
+    header.append(mono(label));
+    if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
     if(decision.open_question)field(header,'Still to check',decision.open_question);
-    const details=disclosure('Decision record');
-    field(details,'Adopted on save',decision.recorded_at);
+    const details=disclosure(decision.kind+' record');
+    field(details,decision.kind==='Decision'?'Adopted on save':'Recorded on save',decision.recorded_at);
     field(details,'Revision fingerprint',decision.via.fingerprint);
     field(details,'Statement',decision.statement);
     header.append(details);

@@ -163,7 +163,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function reportsByKind(box,view,lens){
     const {reports}=chronicleReports(view,lens);
     const labels={Outlook:'Related outlooks',Observation:'Observations',Result:'Reported results',Reuse:'Reported reuse',
-      Recheck:'Rechecks',Correction:'Corrections',Objection:'Objections'};
+      Recheck:'Rechecks',Correction:'Corrections',Objection:'Objections',Verification:'Verifications',
+      Withdrawal:'Withdrawals','Condition change':'Changed conditions',Review:'Reviews'};
     for(const role of Object.keys(labels)){
       const indices=reports[role];
       if(!indices)continue;
@@ -185,6 +186,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const review=e.handoff?.next_review;
     field(box,e.comparison?'Next question':'Next action',e.next);
     field(box,'Review trigger',review?.at||review?.event);
+    for(const s of e.statements)field(box,'Question recorded · '+s.source,s.open);
     for(const s of e.statements.filter(s=>s.kind==='Outlook'))field(box,'Recorded outlook · '+s.source,s.text);
     notes(box,checks.filter(s=>s.bounded_summary!==e.next),e);
     const forecasts=e.statements.filter(s=>s.kind==='Outlook');
@@ -200,7 +202,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const {r,judgment:j}=e;
     field(box,'Reported check',j?.reported_check);
     field(box,'Limits',j?.limits);
-    for(const s of e.statements.filter(s=>['Reuse','Recheck','Result','Objection','Correction'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
+    for(const s of e.statements.filter(s=>['Reuse','Recheck','Result','Objection','Correction','Verification','Review'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
     if(j){
       field(box,'Recorded decision',j.decision);
       const source=r.return_use?.original.file||r.return_reassessment?.evidence.file;
@@ -397,7 +399,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     drawReading();
     section.scrollTop=0;
   }));
-  const desk=chronicleDecisionDesk(host,origin,()=>tracks,ui,showPanel,dismiss);
+  const desk=chronicleDecisionDesk(host,origin,()=>tracks,ui,showPanel,dismiss,()=>{if(state.agent)drawAgent(projection());});
   section.append(views,historyNav,route,heading,reading,desk.bar);
   timeline.append(overview,reports,plot,situation);
   stage.append(timeline,section);
@@ -418,11 +420,12 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     heading.focus({preventScroll:true});
     trackScroll();
   }
-  const projection=()=>model.read(state);
+  let reviewPage=0;
+  const projection=()=>({...model.read(state),reviewPage});
   let returnCheck=0,returnPosition;
   const finder=chronicleFinder(host,()=>tracks,projection,mode=>{
-    const item=finder.lookup;
-    if(mode==='retire'&&panel?.trigger?.classList.contains('ch-copy'))dismiss();
+    const item=finder.lookup;reviewPage=0;
+    if(mode==='retire'&&panel?.trigger?.matches('.ch-copy,.ch-record-review'))dismiss();
     if(mode==='start'){
       returnCheck=projection().evidence.findIndex(e=>e.via===item.via&&e.index===item.index);
       returnPosition={scroll:dialog.scrollTop,detail:section.scrollTop,lens:state.lens};
@@ -435,7 +438,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(mode!=='start')next.scrollIntoView({block:mode==='result'&&item?.preview?'start':'nearest'});
   });
   function closeEvidence(){
-    finder.clear();
+    finder.clear();reviewPage=0;
     drawReading();
     const target=reading.querySelector('[data-check="'+returnCheck+'"]')||heading;
     if(returnPosition?.lens===state.lens){
@@ -512,6 +515,48 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     stage.hidden=true;body.prepend(box);dialog.scrollTop=0;
     return box;
   }
+  function revealInReading(item){
+    const before=dialog.scrollTop;
+    item.scrollIntoView({block:'start'});
+    // The side reader scrolls independently on wide timelines.
+    if(wide()&&reading.contains(item))dialog.scrollTop=before;
+  }
+  function focusCase(box,key){
+    const item=[...box.querySelectorAll('.ch-case')].find(line=>line.dataset.case===key);
+    if(!item)return;
+    const group=item.closest('.ch-case-group');
+    if(group)group.open=true;
+    item.open=true;
+    item.querySelector('summary').focus({preventScroll:true});
+    revealInReading(item);
+  }
+  function showReviewQueue(previous){
+    dismiss();
+    const box=showPanel(jump,'ch-picker ch-case-queue');
+    if(!box)return;
+    const view=projection();
+    function show(page){
+      panel.queue={page};
+      const current=chronicleImpact(view,null,host.canDraft(),true,page);
+      const list=chronicleReviewPanel(view,current,ui,{page:show,
+        unchecked:()=>{
+          const saves=[...view.byId.values()].filter(e=>chronicleUnchecked(view,e));
+          dismiss();openSearch(saves,'Unchecked saves');
+        },
+        go:(e,role,statement)=>go(e,role,view,statement),
+        inspect:(decision,key)=>{
+          panel.queue.key=key;
+          const e=view.byId.get(decision.ref.fingerprint);
+          select(e,false,key);
+          focusCase(reading,key);
+        }});
+      box.replaceChildren(button('Close','',()=>dismiss(true)),list);
+      dialog.scrollTop=0;
+      list.querySelector('h3').focus({preventScroll:true});
+    }
+    show(previous?.page??0);
+    if(previous?.key)focusCase(box,previous.key);
+  }
   function openSearch(items,title,term='',trigger=jump){
     const view=projection();
     const box=showPanel(trigger,'ch-picker');
@@ -522,6 +567,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     find.placeholder='Find a date, event, source or revision';
     find.setAttribute('aria-label',find.placeholder);
     box.append(bar,find);
+    if(!items)box.append(button('Review changes','ch-review-queue',showReviewQueue));
     let unchecked=false;
     const pending=new Set(view.pending(finder.lookup));
     if(!items&&pending.size){
@@ -533,22 +579,26 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     box.append(results);
     const entries=items||view.search;
-    const search=entries.map(e=>({e,text:[code(e.n),e.label,e.title,e.r.recorded_at,e.next,
+    const words=s=>[s.source,s.text,s.outcome,s.open,...(s.basis||[]).flatMap(b=>[b.role,b.scope])].filter(Boolean).join(' ').toLowerCase();
+    const search=entries.map(e=>({e,text:[code(e.n),e.label,e.title,e.r.recorded_at,e.next,...e.statements.map(words),
       view.rows.find(row=>row.key===e.work)?.caption,e.r.definition.goal,...e.added.flatMap(s=>
         [chronicleSummary(s),chronicleProvenance(s),chronicleDeclaration(s)?.occurred_on])].filter(Boolean).join(' ').toLowerCase()})).reverse();
     function update(){
       if(!box.isConnected)return;
       const term=find.value.trim().toLowerCase().replace(/^(\d{1,2})\/(\d{1,2})$/,
         (_,m,d)=>'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
-      const matches=search.filter(item=>(!unchecked||pending.has(item.e))&&item.text.includes(term));
-      pageOf(results,matches,({e})=>{
+      const matches=search.filter(item=>(!unchecked||pending.has(item.e))&&item.text.includes(term)).flatMap(({e})=>{
+        const statements=term&&e.statements.length>1?e.statements.filter(s=>words(s).includes(term)):[];
+        return statements.length?statements.map(s=>({e,statement:s.source_ref})):[{e}];
+      });
+      pageOf(results,matches,({e,statement})=>{
         const days=[...new Set(e.statements.map(s=>s.occurred_on).filter(Boolean))];
         const when=e.r.recorded_at.slice(0,10);
         if(trigger.closest('.ch-episodes')){
           const link=view.uses.find(edge=>edge.to===e);
           return go(e,[link?.role||'Selected source',when].join(' · '),view,link?.declared);
         }
-        return go(e,days.length?'Occurred '+days.join(', ')+' · Saved '+when:when,view);
+        return go(e,days.length?'Occurred '+days.join(', ')+' · Saved '+when:when,view,statement);
       },'No matching events through this cutoff.');
     }
     let timer;
@@ -588,7 +638,16 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function compose(trigger,e){
     const box=showPanel(trigger,'ch-picker');
-    if(box)chronicleComposer(box,e,origin,ui,(note,problem)=>guard(()=>host.draft(note,problem),true),()=>dismiss(true));
+    if(!box)return;
+    const track=tracks.find(t=>t.model.key===e.work);
+    // A new v1 citation or correction can also point across works.
+    // Keep its read guard in memory, never in the stored attribution.
+    const choice=track?host.reader.pointer(track):finder.lookup?.choice;
+    chronicleComposer(box,e,origin,ui,(note,problem,pinned)=>guard(()=>{
+      if(!box.isConnected)return;
+      if(pinned&&!choice){problem.textContent='Check the source again before citing it.';return;}
+      host.draft(note,problem,pinned?[desk.pointer(choice)]:undefined);
+    },true),()=>dismiss(true));
   }
   dialog.onkeydown=e=>{
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
@@ -604,35 +663,36 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function capture(){
     const board=plot.querySelector('.ch-scroll');
     const source=returnTargets().indexOf(panel?.trigger||document.activeElement);
-    const open=persistentNodes('details').map(node=>node.open);
+    const open=finder.lookup?.preview?null:persistentNodes('details').map(node=>node.open);
     return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
-      source,open,responses:reading.querySelectorAll('.ch-rail .ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length};
+      source,open,queue:panel?.queue,casePage:open?reviewPage:0,responses:reading.querySelectorAll('.ch-rail .ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length};
   }
   host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
   function remember(){trail=[...trail.slice(-31),capture()];}
   function back(){restore(trail.pop());}
-  function restore({scroll,left,top,detail,source,open,responses,reports,reflow,...previous}){
+  function restore({scroll,left,top,detail,source,open,queue,casePage,responses,reports,reflow,...previous}){
     Object.assign(state,previous);
     if(reflow){draw();showEvent();return;}
-    draw({responses,reports});
-    persistentNodes('details').forEach((node,i)=>{node.open=open[i];});
+    draw({responses,reports,casePage});
+    if(open)persistentNodes('details').forEach((node,i)=>{node.open=open[i];});
     dialog.scrollTop=scroll;section.scrollTop=detail;
     const board=plot.querySelector('.ch-scroll');
     if(board&&left!=null){board.scrollLeft=left;board.scrollTop=top;}
-    (returnTargets()[source]||heading).focus({preventScroll:true});
+    (open&&returnTargets()[source]||heading).focus({preventScroll:true});
     trackScroll();
+    if(queue)showReviewQueue(queue);
   }
-  function select(e,mark=false){
-    if(e.id!==state.selected){
+  function select(e,mark=false,caseKey){
+    if(e.id!==state.selected||panel?.queue){
       remember();
       state.selected=e.id;
       state.baseline=null;
       state.offset=null;
       if(state.focus&&state.focus!==e.r.project_id)state.focus=null;
     }
-    dismiss();draw();section.scrollTop=0;
+    dismiss();draw({caseKey});section.scrollTop=0;
     heading.focus({preventScroll:true});
     if(!wide()&&(state.calendar||views.getBoundingClientRect().top<actions.getBoundingClientRect().bottom||
        heading.getBoundingClientRect().bottom>dialog.clientHeight-80))showEvent();
@@ -816,10 +876,15 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const step=el('div','ch-step');
       if(judgment&&last!==judgment){
         step.append(go(judgment,'Earlier decision',view));
-        if(row.challenge)step.append(hint(row.challenge.role+' in '+code(row.challenge.to.n)+' refers to this decision.'));
+        if(row.challenge){
+          const source=judgment.statements.find(s=>s.source_ref===row.challenge.note)?.source;
+          step.append(hint(row.challenge.role+' in '+code(row.challenge.to.n)+' refers to '+(source||'this decision')+'.'));
+        }
       }
+      const questions=last.statements.filter(s=>s.open);
+      for(const s of questions)field(step,'Question · '+s.source,s.open);
       if(last.next)field(step,'Next · '+code(last.n),last.next);
-      else step.append(hint('No next action recorded on this save.'));
+      else if(!questions.length)step.append(hint('No next action recorded on this save.'));
       entry.append(step);situation.append(entry);
     }
   }
@@ -993,8 +1058,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     showSource(rail,e,view);
   }
   function draw(restore={}){
-    finder.clear();
+    finder.clear();reviewPage=restore.casePage||0;
     const view=projection(),e=view.event;
+    if(restore.caseKey)view.reviewPage=reviewPage=chroniclePageOf(view,restore.caseKey);
     const name=view.active?.caption||'';
     dialog.querySelector('.ch-project').textContent=name;
     dialog.classList.toggle('ch-multi',state.calendar);
@@ -1038,7 +1104,32 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       heading.append(mono(caption),el('span','ch-headline',e.title));
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);
+      const impact=chronicleImpact(view,finder.lookup,host.canDraft(),false,reviewPage);
+      const reviewPanel=chronicleReviewPanel(view,impact,ui,{
+        go:(event,role,statement)=>go(event,role,view,statement),
+        record:(trigger,item)=>desk.review(trigger,item,finder.lookup),
+        returnToSource:()=>{
+          const title=checks.querySelector('h3');
+          title.focus({preventScroll:true});revealInReading(title);
+        },
+        uses:target=>{select(target);return finder.uses();},
+        page:page=>{
+          reviewPage=page;drawReading();
+          const heading=reading.querySelector('.ch-impact h3');
+          heading.focus({preventScroll:true});revealInReading(heading);
+        }});
+      if(reviewPanel&&!finder.lookup?.preview)reading.append(reviewPanel);
+      if(checks&&reviewPanel&&impact.includes_preview&&impact.cases.length){
+        const count=impact.cases.filter(item=>item.open).length;
+        const label=count?'Review changes · '+count+' open on this page ↓':'See related changes ↓';
+        const jump=button(label,'ch-jump-cases',()=>{
+          const heading=reviewPanel.querySelector('h3');
+          heading.focus({preventScroll:true});revealInReading(heading);
+        });
+        checks.querySelector('.ch-proof-head').append(jump);
+      }
       if(checks)reading.append(checks);
+      if(reviewPanel&&finder.lookup?.preview)reading.append(reviewPanel);
       if(finder.lookup?.preview){
         const label=mono('Selection · '+targetLabel(view));
         label.classList.add('ch-selection-label');
@@ -1081,7 +1172,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     inspect.setAttribute('aria-pressed',String(state.agent));
     reading.querySelector('.ch-agent')?.remove();
     if(state.agent){
-      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft());
+      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size);
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);

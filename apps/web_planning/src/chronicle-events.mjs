@@ -49,6 +49,10 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     for(const note of fresh)appeared.add(note.source_ref);
     if(!available||r.recorded_at>available)available=r.recorded_at;
     // Canonical sources are sorted by seal, not by the author's emphasis.
+    // A correction co-saved with an unrelated decision has its own
+    // subject. Describe decisions separately from the mixed save.
+    const decisions=statements.filter(s=>!s.detail&&(s.kind==='Decision'||s.kind==='Review'));
+    if(decisions.length)statements.sort((a,b)=>Number(decisions.includes(b))-Number(decisions.includes(a)));
     const main=statements[0];
     const subject=statements.filter(s=>!s.detail);
     const idea=fresh.find(s=>s.why_included==='New candidate');
@@ -59,8 +63,8 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
       main?.kind||(correction?'Correction':idea?'Working idea':i?'Revision':'Started');
     const title=judgment?.rationale||comparison?.rationale||exchange?.message||request?.brief||update?.report||
       introduced[0]?.question||subject.map(s=>s.text).join('\n')||main?.text||(correction&&summary(correction))||(idea&&summary(idea))||r.definition.goal;
-    const decisions=statements.filter(s=>s.kind==='Decision'&&s.basis);
-    const decisionText=decisions.map(s=>s.text).join('\n');
+    const decisionKind=decisions.length?(decisions.some(s=>s.kind!==decisions[0].kind)?'Decisions and reviews':decisions[0].kind):undefined;
+    const decisionText=decisions.map(s=>[s.outcome,s.text].filter(Boolean).join(' · ')).join('\n');
     const lane=judgment||comparison||handoff?.kind==='decision'||label==='Decision'||decisions.length?2:exchange||request||update?1:0;
     const links=[],carried=[],bindings=new Map();
     function link(role,ref,project=r,detail={}){
@@ -140,7 +144,7 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
       return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
     return {r,n:r.revision,id:r.fingerprint,work:chronicleWork(r),available,label,lane,title,links,next,judgment,comparison,
-      handoff,attribution,origin,added,statements,followUps,carried,decisionText};
+      handoff,attribution,origin,added,statements,followUps,carried,decisionKind,decisionText};
   });
 }
 
@@ -181,13 +185,13 @@ export function chronicleEdge(from,to,link){
 }
 
 export function chronicleReview(role){
-  return ['Correction','Objection','Recheck','Prior review','Initial use'].includes(role);
+  return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use'].includes(role);
 }
 
 export function chronicleReference(edge,event){
   const source=edge.declared&&edge.note&&edge.from.statements.find(s=>s.source_ref===edge.note);
   return {family:edge.family,role:edge.role,ref:chronicleRef(event.r),event:event.label,
-    recorded_at:event.r.recorded_at,source_recorded_later:edge.clockConflict||undefined,
+    recorded_at:event.r.recorded_at,available_at:event.available,source_recorded_later:edge.clockConflict||undefined,
     source_prefix_later:edge.prefixConflict||undefined,inter_work_order:edge.tied?'unknown_at_same_time':undefined,
     basis:edge.declared?'declared_pin':'saved_reference',note:edge.note,declaration:edge.declared,
     source_statement:source?{ref:chronicleRef(edge.from.r),statement:source.source_ref,
@@ -205,7 +209,7 @@ export function chronicleResponse(edge){
   const statement=to.statements.find(s=>s.source_ref===declared);
   const decision=['Initial use','Prior review','Returned work','Decision · handoff'].includes(role)?
     to.judgment?.decision??to.handoff?.outcome:null;
-  return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,open_question:statement?.open,
+  return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,open_question:statement?.open,outcome:statement?.outcome,
     attributed_to:statement?{work_author:to.r.author_ref,successor:to.attribution.successor}:undefined,
     decision:decision??null};
 }
@@ -258,8 +262,8 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
       context:e.judgment?.context,limits:e.judgment?.limits,reported_check:e.judgment?.reported_check},
     decision:e.judgment?.decision??e.handoff?.outcome??null,
     sources:r.sources.map(note=>({source_ref:note.source_ref,source:provenance(note),trust:note.trust_class,
-      introduced:e.statements.some(s=>s.source_ref===note.source_ref)||undefined,
-      kind:parse(note)?.kind||note.why_included,text:chronicleQuestion(e,note)?.question??summary(note),
+      introduced:e.statements.some(s=>s.source_ref===note.source_ref)||undefined,open:parse(note)?.open,
+      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,text:chronicleQuestion(e,note)?.question??summary(note),
       occurred_on:parse(note)?.occurred_on??null,observed_at:note.external_ref?.observed_at??null}))},
     through:entry(last),newer_revisions:last.n-e.n,
     ...chronicleChanges(e,last),
@@ -279,7 +283,8 @@ export function chronicleUsePreview(source,visible,parse,provenance,summary=summ
     }
   }
   if(!uses.length)return null;
-  uses.sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role))||b.to.n-a.to.n);
+  const rank=edge=>edge.role==='Decision'&&edge.link.basisRole?2:chronicleReview(edge.role)?1:0;
+  uses.sort((a,b)=>rank(b)-rank(a)||b.to.n-a.to.n);
   const first=uses[0];
   const preview=chroniclePreview(first,visible,parse,provenance,true,summary);
   const linked=new Set(uses.map(edge=>edge.to.id));

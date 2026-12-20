@@ -177,7 +177,7 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
     }
     const note=chronicleNote(kind.value,date.hidden?'':day.value,pin.checked?event.id:null,source.value.trim(),text.value,when||null,supporting.checked);
     if(note.source.length>256){problem.textContent='Shorten the attribution.';return;}
-    apply(note,problem);
+    apply(note,problem,pin.checked);
   };
   box.replaceChildren(form);
   kind.focus();
