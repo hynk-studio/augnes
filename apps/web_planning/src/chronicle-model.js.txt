@@ -221,6 +221,35 @@ function chronicleEvidence(view,lookup){
         status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
   });
 }
+// A reading group is a local view of existing edges. The same source
+// can belong to several episodes. Nothing is persisted or adopted here.
+function chronicleEpisodes(view){
+  const groups=new Map();
+  for(const [i,{to}] of view.uses.entries()){
+    if(!groups.has(to.work))groups.set(to.work,{row:view.rows.find(row=>row.key===to.work),members:new Set(),indices:[]});
+    const group=groups.get(to.work);
+    group.members.add(to);group.indices.push(i);
+  }
+  return [...groups.values()];
+}
+
+// These indices point into uses on this same projection. An Observation
+// can inform a forecast without being its predicted outcome. A Recheck
+// may uphold or challenge a claim. Never infer either verdict.
+function chronicleReports(view,lens){
+  const outlook=lens==='Outlook';
+  const roles=outlook?['Outlook','Observation','Result','Recheck','Correction','Objection']:
+    ['Reuse','Result','Recheck','Correction','Objection'];
+  const selected=view.event.statements.filter(s=>outlook?s.kind==='Outlook':roles.includes(s.kind));
+  const reports={};
+  for(const [index,edge] of view.uses.entries()){
+    if(!edge.declared||!roles.includes(edge.role))continue;
+    (reports[edge.role]??=[]).push(index);
+  }
+  return {recorded:selected.map(s=>s.source_ref),reports,
+    ...(outlook?{forecast:selected.length?'recorded':'not_recorded',outcome:'unverified'}:
+      {independent_reproduction:'unverified',successor_transfer:'unverified',lasting_change:'unverified'})};
+}
 function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
@@ -234,6 +263,11 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     unknown:['Personal awareness','Current applicability','Independent verification','Long-term capability']};
   if(!e)return {...result,selected:null,allowed_actions:[]};
   const {r,judgment:j,handoff:h}=e;
+  if(perspective==='Lineage'&&view.following.length>1){
+    result.episodes=chronicleEpisodes(view).map(({row,indices})=>({grouping:'automatic',project_id:row.project,
+      work_id:row.through.r.work_id,use_indices:indices}));
+  }
+  if(perspective==='Outlook'||perspective==='Capability')result.review=chronicleReports(view,perspective);
   const evidence=chronicleEvidence(view,lookup);
   const unpinned=chronicleUnpinned(e);
   if(unpinned.length)result.allowed_actions.push('search_selection');

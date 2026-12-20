@@ -160,6 +160,26 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       box.append(goals);
     }
   }
+  function reportsByKind(box,view,lens){
+    const {reports}=chronicleReports(view,lens);
+    const labels={Outlook:'Related outlooks',Observation:'Observations',Result:'Reported results',Reuse:'Reported reuse',
+      Recheck:'Rechecks',Correction:'Corrections',Objection:'Objections'};
+    for(const role of Object.keys(labels)){
+      const indices=reports[role];
+      if(!indices)continue;
+      box.append(el('h3','',labels[role]));
+      const list=el('div');
+      pageOf(list,indices.slice().reverse(),i=>{
+        const edge=view.uses[i];
+        const link=go(edge.to,role,view,edge.declared);
+        const warning=orderWarning(chronicleReference(edge,view.event));
+        if(warning)link.append(el('small','',warning));
+        return link;
+      },'',4);
+      box.append(list);
+    }
+    return Object.keys(reports).length;
+  }
   function outlook(box,e,view){
     const checks=e.r.sources.filter(s=>['Open question','Next check','Deferred item / revisit condition'].includes(s.why_included));
     const review=e.handoff?.next_review;
@@ -167,18 +187,20 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     field(box,'Review trigger',review?.at||review?.event);
     for(const s of e.statements.filter(s=>s.kind==='Outlook'))field(box,'Recorded outlook · '+s.source,s.text);
     notes(box,checks.filter(s=>s.bounded_summary!==e.next),e);
-    const follow=view.uses.filter(link=>['Observation','Recheck','Result'].includes(link.role));
-    if(follow.length){
-      box.append(el('h3','','Directly reported checks'));
-      for(const {role,to,declared} of follow)box.append(go(to,role,view,declared));
-    }else box.append(hint('No linked result confirmed in this selection.'));
-    if(!e.statements.some(s=>s.kind==='Outlook'))box.append(hint('No explicit forecast recorded here.'));
+    const forecasts=e.statements.filter(s=>s.kind==='Outlook');
+    if(forecasts.length){
+      for(const edge of view.sources.filter(link=>link.role==='Outlook'))box.append(go(edge.from,'Forecast input',view));
+      field(box,'Conditions at this save',e.r.definition.success_criteria.join('\n'));
+    }else box.append(hint('No explicit forecast recorded here.'));
+    const reports=reportsByKind(box,view,'Outlook');
+    if(!reports)box.append(hint('No linked result confirmed in this selection.'));
+    else if(forecasts.length)box.append(hint('Review the linked reports against the original conditions. The outcome is unverified.'));
   }
   function capability(box,e,view){
     const {r,judgment:j}=e;
     field(box,'Reported check',j?.reported_check);
     field(box,'Limits',j?.limits);
-    for(const s of e.statements.filter(s=>['Reuse','Recheck','Result'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
+    for(const s of e.statements.filter(s=>['Reuse','Recheck','Result','Objection','Correction'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
     if(j){
       field(box,'Recorded decision',j.decision);
       const source=r.return_use?.original.file||r.return_reassessment?.evidence.file;
@@ -189,7 +211,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       }
     }
     for(const {role,from} of view.sources)if(/^(Note |File |Reuse|Returned |Disclosed)/.test(role))box.append(go(from,role,view));
-    for(const {role,to,declared} of view.uses)if(/^(Note |File |Reuse|Result|Recheck)/.test(role))box.append(go(to,role+' in use',view,declared));
+    for(const {role,to} of view.uses)if(/^(Note |File )/.test(role))box.append(go(to,role+' in use',view));
+    reportsByKind(box,view,'Capability');
     if(!box.childElementCount)box.append(hint('No check or material reuse was recorded at this event.'));
     box.append(hint('Independent performance, reproduction by a successor and lasting improvement remain unverified.'));
   }
@@ -200,9 +223,25 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       check.role+' · Check applicability',view,check.declared),'',3);
     box.append(checks);
   }
+  function episodeLinks(box,view){
+    if(view.following.length<2)return;
+    const groups=chronicleEpisodes(view);
+    const episodes=disclosure('Episodes by work · '+groups.length);
+    episodes.classList.add('ch-episodes');
+    episodes.append(hint('Automatic groups of direct responses to this save. These are reading aids only.'));
+    for(const {row,members,indices} of groups){
+      const roles=[...new Set(indices.map(i=>view.uses[i].role))];
+      const group=button('','ch-go',()=>openSearch([...members,view.event],
+        row.caption+' · Responses to '+identify(view.event),'',group));
+      group.append(el('strong','',row.caption),mono(members.size+' '+(members.size===1?'save':'saves')+' · '+roles.join(' · ')));
+      episodes.append(group);
+    }
+    box.append(episodes);
+  }
   function lineage(box,e,view){
     decision(box,e);
     field(box,'Reason for branching',e.origin?.reason);
+    episodeLinks(box,view);
     if(!view.evidence.length&&!chronicleUnpinned(e).length)box.append(hint('No direct revision reference recorded here.'));
     for(const family of ['Evidence','Work','Contribution']){
       const links=view.sources.filter(link=>link.family===family);
@@ -456,9 +495,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     stage.hidden=true;body.prepend(box);dialog.scrollTop=0;
     return box;
   }
-  function openSearch(items,title,term=''){
+  function openSearch(items,title,term='',trigger=jump){
     const view=projection();
-    const box=showPanel(jump,'ch-picker');
+    const box=showPanel(trigger,'ch-picker');
     if(!box)return;
     const find=el('input'),results=el('div','ch-results'),bar=el('div','ch-panel-title');
     bar.append(el('h2','',title||'Quick nav'),button('Close','',()=>dismiss(true)));
@@ -488,6 +527,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       pageOf(results,matches,({e})=>{
         const days=[...new Set(e.statements.map(s=>s.occurred_on).filter(Boolean))];
         const when=e.r.recorded_at.slice(0,10);
+        if(trigger.closest('.ch-episodes')){
+          const link=view.uses.find(edge=>edge.to===e);
+          return go(e,[link?.role||'Selected source',when].join(' · '),view,link?.declared);
+        }
         return go(e,days.length?'Occurred '+days.join(', ')+' · Saved '+when:when,view);
       },'No matching events through this cutoff.');
     }
@@ -543,7 +586,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const returnTargets=()=>persistentNodes('.ch-go,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open');
   function capture(){
     const board=plot.querySelector('.ch-scroll');
-    const source=returnTargets().indexOf(document.activeElement);
+    const source=returnTargets().indexOf(panel?.trigger||document.activeElement);
     const open=persistentNodes('details').map(node=>node.open);
     return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,

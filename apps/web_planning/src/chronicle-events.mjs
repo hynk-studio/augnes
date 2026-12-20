@@ -186,6 +186,7 @@ export function chronicleResponse(edge){
   const decision=['Initial use','Prior review','Returned work','Decision · handoff'].includes(role)?
     to.judgment?.decision??to.handoff?.outcome:null;
   return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,
+    attributed_to:statement?{work_author:to.r.author_ref,successor:to.attribution.successor}:undefined,
     decision:decision??null};
 }
 

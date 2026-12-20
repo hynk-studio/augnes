@@ -206,9 +206,18 @@ view** previews the same selection locally. It sends nothing to a model.
 The local projection identifies saved links that need a check, distinguishes
 a retained link from a new use, and shows the same verified preview as the
 reader. A missing match in this selection says nothing about the existence
-of another project. The read-only view groups consecutive saves by goal for navigation. These
-groups never change the original records. **Back to selection** follows
-the local trail. Escape closes the open panel, then returns to Workspace.
+of another project.
+
+**Progress** groups consecutive saves by goal. **Lineage** offers **Episodes
+by work** for the selected source and its direct responses. These automatic
+reading groups are local to this view. They do not modify records or represent
+an adopted account of events. **Outlook** separates forecasts and later
+reports. **Capability** separates reports of reuse, results and rechecks.
+The corresponding Agent view lists indices into the same `uses` array. An
+attribution is a recorded claim. Neither an outcome nor an independent
+successor's ability can be inferred from a citation or the number of saves.
+
+**Back to selection** follows the local trail. Escape closes the open panel, then returns to Workspace.
 Leaving the tab clears the records. A fully loaded timeline keeps only work
 references, role labels and navigation state in memory. On return, Chronicle
 checks the selected versions and access before reloading their histories,

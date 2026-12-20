@@ -328,6 +328,57 @@ assert.equal(cutoff.sources.length,0);
 const odd=evidenceFor(skewed.read({selected:receipt[0].fingerprint})).references[0];
 assert(odd.source_prefix_later&&!odd.source_recorded_later);
 
+// Same saved conclusion, different origins. Withdrawing A prompts review
+// of exactly the consumers of A in the four assignments of two reports.
+// This is a controlled dependency test, not a claim of cognitive gain.
+const originA=chain(40,2),originB=chain(41,1);
+for(const source of [originA[0],originB[0]])source.sources=[note(100,'Result','Survey','The check passed.')];
+originA[1].recorded_at=at(10);
+originA[1].sources=[note(101,'Correction','Survey','Check withdrawn.',originA[0].fingerprint)];
+for(const assignment of ['AA','AB','BA','BB']){
+  const reports=[...assignment].map((which,i)=>{
+    const rows=chain(42+i,1,8),basis=which==='A'?originA:originB;
+    rows[0].sources=[note(110+i,'Decision','Desk','Proceed with an accessible route.',basis[0].fingerprint)];
+    return rows;
+  });
+  const all=chronicleCollection([originA,originB,...reports].map(track));
+  assert.equal(new Set(reports.map(rows=>all.read({selected:rows[0].fingerprint}).event.title)).size,1);
+  for(const [i,rows] of reports.entries()){
+    const selected=rows[0].fingerprint;
+    const then=evidenceFor(all.read({selected,at:at(8)}));
+    assert.equal(then.evidence[0].direct_checks.length,0);
+    const current=evidenceFor(all.read({selected}));
+    assert.equal(current.evidence[0].direct_checks.length,Number(assignment[i]==='A'));
+    assert.equal(current.evidence[0].applicability,'unverified');
+    assert.equal(current.decision,null);
+  }
+}
+const forecast=chain(44,1,7),receivers=chain(45,3,9);
+forecast[0].sources=[note(120,'Outlook','Morning shift','The south gate may remain open if staffed.',originB[0].fingerprint)];
+for(const [i,kind] of ['Reuse','Result','Recheck'].entries()){
+  receivers[i].recorded_at=at(i+9);
+  receivers[i].sources=[note(121+i,kind,'Relief shift','Report '+i,forecast[0].fingerprint)];
+}
+const reporting=chronicleCollection([originB,forecast,receivers].map(track));
+const observe=at=>reporting.read({selected:forecast[0].fingerprint,at});
+const earlierOutlook=chronicleAgent(observe('2026-10-08'),'Outlook');
+assert.equal(earlierOutlook.review.forecast,'recorded');
+assert.equal(earlierOutlook.review.outcome,'unverified');
+assert.equal(Object.keys(earlierOutlook.review.reports).length,0);
+assert.doesNotMatch(JSON.stringify(earlierOutlook),/Relief shift/);
+const laterOutlook=chronicleAgent(observe(at(10)),'Outlook');
+assert.equal(laterOutlook.review.outcome,'unverified');
+assert.equal(laterOutlook.uses[laterOutlook.review.reports.Result[0]].source,'Relief shift');
+assert.equal(laterOutlook.review.reports.Recheck,undefined);
+const practice=chronicleAgent(observe(),'Capability');
+assert.equal(practice.review.independent_reproduction,'unverified');
+assert.equal(practice.review.successor_transfer,'unverified');
+assert.equal(practice.review.lasting_change,'unverified');
+for(const kind of ['Reuse','Result','Recheck'])assert.equal(practice.uses[practice.review.reports[kind][0]].role,kind);
+assert.equal(chronicleAgent(observe(),'Lineage').episodes[0].use_indices.length,3);
+assert.equal(chronicleAgent(now,'Lineage').episodes[0].grouping,'automatic');
+assert.equal(chronicleAgent(early,'Outlook').review.forecast,'not_recorded');
+
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});
 assert.equal(tied.search.length,6144);

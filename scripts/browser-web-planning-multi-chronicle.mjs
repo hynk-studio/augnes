@@ -137,6 +137,18 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
     assert.equal((await snapshot()).perspective,lens);
     await selected('R09');
   }
+  await byText('.ch-views button','Lineage');
+  const groups=(await snapshot()).episodes;
+  assert.equal(groups.length,4);
+  assert(groups.every(group=>group.grouping==='automatic'));
+  assert.equal(groups.find(group=>group.work_id===projects.walk.head.work_id).use_indices.length,2);
+  await click('.ch-episodes summary');
+  await byText('.ch-episodes button','Trail map');
+  assert.equal(await c.eval(all('.ch-results .ch-go')+'.length'),3);
+  await byText('.ch-results .ch-go','Market to the south gate');
+  await selected('W10');await click('.ch-back');await selected('R09');
+  assert(await c.eval("!!document.activeElement.closest('.ch-episodes')"));
+  await byText('.ch-views button','Progress');
   await byText('.ch-tabs button','Direct links');
   assert.equal(await c.eval(all('.ch-calendar button.ch-cell')+'.length'),7);
   await byText('.ch-tabs button','Overview');
