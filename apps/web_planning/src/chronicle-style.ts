@@ -320,6 +320,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-basket > .ch-hint { width:100%; margin:0; }
 #work-chronicle .ch-pick { margin:.45rem 0; font-size:.88rem; border:1px solid var(--line); color:var(--link); overflow-wrap:anywhere; max-width:100%; }
 #work-chronicle .ch-pick[aria-pressed=true] { font-weight:650; color:var(--selected); background:var(--chosen); border-color:var(--selected); }
+.ch-unassigned { padding:.7rem 1rem; border-top:1px solid var(--line); overflow-wrap:anywhere; }
 .ch-claim+.ch-claim { border-top:2px solid var(--trace); }
 .ch-claim-title { padding:.85rem 1rem; background:var(--soft); }
 .ch-claim-title h3 { margin:.3rem 0; font-size:1.02rem; font-weight:600; white-space:pre-wrap; }

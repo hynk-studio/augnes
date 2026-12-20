@@ -253,6 +253,30 @@ function chronicleGroups(view,evidence){
   return [...groups.values()];
 }
 
+// Surface older decisions even in a save with several fully attributed
+// siblings. A legacy pin identifies a revision, never its role or any
+// supporting note saved beside it. Inherited notes keep their own origin.
+function chronicleUnassigned(view){
+  const {event,active}=view;
+  const selected=new Set();
+  for(const note of event.r.sources){
+    const s=chronicleDeclaration(note);
+    if(!s||s.basis||s.detail||!['Decision','Recheck'].includes(s.kind))continue;
+    const material=event.r.relations?.materials.find(m=>m.source_ref===note.source_ref);
+    if(!material||material.kind==='authored')selected.add(s.source_ref);
+  }
+  const items=[];
+  for(const via of active.visible){
+    if(!selected.size||via.n>event.n)break;
+    for(const s of via.statements)if(selected.delete(s.source_ref)){
+      items.push({via:chronicleRef(via.r),statement:s.source_ref,kind:s.kind,attribution:s.source,
+        text:s.text,retained:via!==event,recorded_at:via.r.recorded_at,
+        pin_scope:s.pin?'whole_revision':'none',evidence_roles:'not_recorded'});
+    }
+  }
+  return items;
+}
+
 // A reading group is a local view of existing edges. The same source
 // can belong to several episodes. Nothing is persisted or adopted here.
 function chronicleEpisodes(view){
@@ -326,6 +350,8 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const groups=chronicleGroups(view,evidence);
   const decisions=groups.filter(s=>s.kind==='Decision'),reviews=groups.filter(s=>s.kind==='Review');
   const changes=groups.filter(s=>s.kind!=='Decision'&&s.kind!=='Review');
+  const unassigned=chronicleUnassigned(view);
+  if(unassigned.length)result.decisions_without_roles=unassigned;
   if(decisions.length)result.decisions=decisions;
   if(reviews.length)result.recorded_reviews=reviews;
   if(changes.length)result.changes=changes;

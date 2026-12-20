@@ -292,6 +292,11 @@ function chronicleEvidencePanel(view,finder,ui,actions){
   }
   const entries=view.evidence;
   const groups=new Map();
+  function usesButton(decision){
+    const uses=button('Uses of this statement','ch-statement-jump',()=>actions.statementUses(decision));
+    uses.setAttribute('aria-label','Uses of this statement · '+decision.attribution);
+    return uses;
+  }
   for(const decision of chronicleGroups(view,data)){
     const group=el('section','ch-claim'),header=el('div','ch-claim-title');
     group.tabIndex=-1;group.dataset.statement=decision.statement;
@@ -305,12 +310,18 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     field(details,'Revision fingerprint',decision.via.fingerprint);
     field(details,'Statement',decision.statement);
     header.append(details);
-    if(chronicleCanFindUses(view,lookup)){
-      const uses=button('Uses of this statement','ch-statement-jump',()=>actions.statementUses(decision));
-      uses.setAttribute('aria-label','Uses of this statement · '+decision.attribution);
-      header.append(uses);
-    }
+    if(chronicleCanFindUses(view,lookup))header.append(usesButton(decision));
     group.append(header);groups.set(decision.statement,group);box.append(group);
+  }
+  if(actions.lens==='Lineage'||groups.size)for(const item of chronicleUnassigned(view)){
+    const note=el('section','ch-unassigned');
+    note.tabIndex=-1;note.dataset.statement=item.statement;
+    note.append(mono([item.kind,item.attribution,item.retained?'Kept from Rev '+item.via.revision:null].filter(Boolean).join(' · ')));
+    if(item.retained||item.text!==view.event.title)note.append(el('div','ch-value',short(item.text)));
+    note.append(hint(item.pin_scope==='none'?'No source pinned to this statement. Evidence roles unknown.':
+      'Whole revision pinned. No evidence roles assigned.'));
+    if(chronicleCanFindUses(view,lookup))note.append(usesButton(item));
+    box.append(note);
   }
   for(const [i,entry] of entries.entries()){
     const item=data[i],{declaration,edge,via}=entry;

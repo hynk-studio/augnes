@@ -331,9 +331,11 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(!JSON.stringify(d16).includes(m17));
   // A whole-revision citation need not name a decision. Only one sibling
   // has an explicit downstream pin. Exercise both in a cold reader.
-  const response=await save('crew','F19','Citation','Consult the full map.',result,'Ask about directions.',{
+  const response=await save('crew','Offsite','Decision','Keep guides at the south desk.',null,'Ask about directions.',{
     extra:['D12','Shift 2','Shift 3','Shift 4'].map((name,i)=>decision(name,'Keep guides at the south desk.',[
-      {role:'Prior decision',pin:result.fingerprint,note:direct.statement,scope:'Desk '+(i+1)}]))});
+      {role:'Prior decision',pin:result.fingerprint,note:direct.statement,scope:'Desk '+(i+1)}])).concat({
+        label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+        text:'Consult the full map.',source:'augnes.chronicle.v1|Citation|-|'+result.fingerprint+'|F19'})});
   await fresh(10);await open();
   const keptOnly=await c.eval("document.querySelector('.ch-kept-notes')?.textContent");
   assert(keptOnly.includes(reason));
@@ -389,6 +391,11 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(!await c.eval(at('.ch-check','Citation · D1')));
   await click('.ch-views button','Lineage');
   await waitFor(at('.ch-go','Whole revision · Used as citation'),'whole-revision lineage');
+  const unassigned=at('.ch-unassigned','Offsite');
+  assert((await c.eval(unassigned+'.innerText')).includes('No source pinned to this statement.'));
+  const responseView=await snapshot();
+  assert.equal(responseView.decisions.length,4);
+  assert.deepEqual(responseView.decisions_without_roles.map(item=>[item.attribution,item.pin_scope]),[['Offsite','none']]);
   assert.equal((await history()).length,10);
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));

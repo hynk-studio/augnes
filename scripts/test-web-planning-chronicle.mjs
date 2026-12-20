@@ -544,6 +544,21 @@ function changeScope(){
   // A revision pin, a same-text sibling and a retained note never
   // satisfy a reverse lookup on an individual statement.
   const lookupView=project([map],null,map[0]);
+  const old=chain(61,3);
+  const legacy=note(752,'Recheck','Evening','Hold.',source[0].fingerprint);
+  const free=note(753,'Decision','Side desk','Hold.');
+  const side=note(754,'Decision','Footnote','Hold.');
+  side.compatibility_source_ref.external_id+='|detail';
+  set(old[0],15,d10,legacy,free,side);
+  set(old[1],16,d10,legacy,free);
+  set(old[2],17,free);
+  const atLegacy=i=>evidenceFor(project([old,source],null,old[i]));
+  assert.equal(atLegacy(0).decisions.length,1);
+  assert.equal(atLegacy(0).decisions_without_roles.length,2);
+  assert.deepEqual(Array.from(atLegacy(1).decisions_without_roles,s=>[s.attribution,s.pin_scope,s.via.revision,s.retained]).sort(),
+    [['Evening','whole_revision',1,true],['Side desk','none',1,true]]);
+  assert.equal(atLegacy(2).decisions_without_roles.length,1);
+  assert.equal(atLegacy(2).decisions,undefined);
   const broad=chain(60,1);
   set(broad[0],16,note(751,'Citation','Archive','Keep this edition.',map[0].fingerprint));
   const broadView=project([broad],null,broad[0]);

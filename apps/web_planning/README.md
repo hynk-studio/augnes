@@ -263,6 +263,9 @@ the same preview. Open the selection count to inspect or remove choices.
 **Write decision** accepts up to five choices for one decision. Give each
 a role and, where needed, its local scope. **Context only** marks a
 reference that the decision does not rely on. Browsing adds nothing.
+**Lineage** identifies earlier decisions and rechecks without assigned
+roles. A pin on one of these notes names the whole revision. It does
+not identify which of several statements informed the decision.
 
 Check the destination and **Check fit** before adding the note to the
 Workspace draft. Repeat to write another decision with separate evidence.
