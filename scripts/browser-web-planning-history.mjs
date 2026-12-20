@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 
-export async function browserRetainedNotes({a,click,set,settled,saved,wait,navigate,checks}) {
+export async function browserRetainedNotes({a,click,set,settled,saved,wait,navigate,settleDraftCapacity,checks}) {
  const quote='Read the nine-line excerpt only with the translator credit. '+('Catalogue reference '+ 'A'.repeat(90)+'. ').repeat(4).trimEnd();
  const credit='Credit the translation to Mina Seo; print permission is still unknown.';
  const follow='Introduce the nine lines aloud with Mina Seo’s credit. Ask separately before printing.';
@@ -91,22 +91,47 @@ export async function browserRetainedNotes({a,click,set,settled,saved,wait,navig
  assert.equal(await a.eval('document.activeElement.id'),'main','the skip link moves keyboard focus into the workspace');
  const afterSkip=await a.eval('location.href');
  assert.equal(afterSkip,pinned,'skipping navigation keeps the complete citation');
- // Leaving the edited document requires a real choice. Retyping the old
- // value still leaves the draft dirty. Only discard this test's draft here.
- assert.equal(await a.eval("$('non-goals').value"),'This is a newer unsaved draft.');
- let discard;
- const onUnload=event=>{
-   if(event.method==='Page.javascriptDialogOpening' && event.params.type==='beforeunload' && !discard)
-     discard=a.send('Page.handleJavaScriptDialog',{accept:true});
- };
- a.handlers.push(onUnload);
- try {
-   await navigate(a,'about:blank');
-   assert(discard,'leaving the edited citation warns about unsaved work');
-   await discard;
- } finally {
-   a.handlers.splice(a.handlers.indexOf(onUnload),1);
+ // Cancel a real navigation first. Accepting beforeunload while Chrome
+ // refocuses the page can strand the Access read on a destroyed document.
+ // Verify the retained edits, then discard via the actual workspace control.
+ const edited='This is a newer unsaved draft.';
+ assert.equal(await a.eval("$('non-goals').value"),edited);
+ await settleDraftCapacity(a,'capacity before leaving the edited citation');
+ const loader=async()=>(await a.send('Page.getFrameTree')).frameTree.frame.loaderId;
+ const oldLoader=await loader();
+ async function choose(action,type,accept,reason){
+   let dialog,handled;
+   const observe=m=>{
+     if(m.method!=='Page.javascriptDialogOpening'||dialog)return;
+     dialog=m.params;
+     handled=a.send('Page.handleJavaScriptDialog',{accept:accept&&dialog.type===type});
+   };
+   a.handlers.push(observe);
+   try{
+     const response=await action();
+     assert(dialog,reason);
+     await handled;
+     assert.equal(dialog.type,type);
+     return {response,dialog};
+   } finally {
+     a.handlers.splice(a.handlers.indexOf(observe),1);
+   }
  }
+ const leave=await choose(()=>a.send('Page.navigate',{url:'about:blank'}),'beforeunload',false,
+   'leaving the edited citation warns about unsaved work');
+ assert.equal(leave.response.errorText,'net::ERR_ABORTED');
+ assert.equal(await loader(),oldLoader);
+ assert.equal(await a.eval('location.href'),afterSkip);
+ assert(await a.eval('dirty'));
+ assert.equal(await a.eval("$('non-goals').value"),edited);
+ assert.equal(await a.eval('saved.fingerprint'),after.fingerprint);
+ assert.deepEqual(await binding(),savedQuote);
+ await a.eval("if(!$('work-navigation').open)document.querySelector('#work-navigation > summary').click()");
+ const discard=await choose(()=>click(a,'new-work'),'confirm',true,'explicit discard requires confirmation');
+ assert.equal(discard.dialog.message,'Discard the unsaved edits in this tab?');
+ await settled(a);
+ assert(await a.eval("!dirty&&!work&&!saved&&!$('non-goals').value"));
+ await navigate(a,'about:blank');
  await navigate(a,afterSkip);await saved(a,4);
  assert.equal(await a.eval("$('non-goals').value"),after.definition.non_goals[0]);
  assert.equal(await a.eval('saved.fingerprint'),after.fingerprint);
