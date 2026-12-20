@@ -152,7 +152,7 @@ function chronicleCollection(tracks){
     const searchable=new Set(search);
     // Count first occurrences, not every save which kept the same binding.
     const unresolved=search.filter(e=>e.links.length!==(inputs.get(e.id)?.length??0));
-    const pending=lookup=>unresolved.filter(e=>!lookup?.preview||lookup.via!==e||
+    const pending=lookup=>unresolved.filter(e=>lookup?.index===null||!lookup?.preview||lookup.via!==e||
       e.links.length-(inputs.get(e.id)?.length??0)>1);
     const evidence=[];
     function include(via,link){
@@ -238,21 +238,25 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const unpinned=chronicleUnpinned(e);
   if(unpinned.length)result.allowed_actions.push('search_selection');
   if(view.latest&&canDraft)result.allowed_actions.push('stage_note_in_workspace');
+  const reverse=lookup?.index===null;
   const preview=lookup?.preview;
+  if(view.latest)result.allowed_actions.push('find_other_uses');
   if(preview&&view.latest&&preview.through.available_at>position.at){
     position.timeline_through=position.at;
     position.at=preview.through.available_at;
   }
   const references=view.sources.map(link=>chronicleReference(link,link.from));
-  if(preview&&!evidence.some(s=>s.status==='in_preview'&&s.retained))references.push(preview.reference);
+  if(preview&&!reverse&&!evidence.some(s=>s.status==='in_preview'&&s.retained))references.push(preview.reference);
   if(evidence.some(s=>s.action==='find_source'))result.allowed_actions.push('find_source');
-  if(lookup?.state==='more')result.allowed_actions.push('continue_search');
+  const more=lookup?.state==='more'||reverse&&(lookup.state==='interrupted'||!!lookup.after);
+  if(more)result.allowed_actions.push('continue_search');
   if(preview&&view.canAdd&&view.latest)result.allowed_actions.push('add_to_timeline');
   return {...result,reference_state:!evidence.length?'none_recorded':
       evidence.every(item=>item.reference)?'exact_revisions':'needs_check',
     evidence,unpinned_citations:unpinned.map(({source_ref,source})=>({source_ref,source,action:'search_selection'})),
-    source_preview:preview&&{...preview,also_in_selection:chronicleOtherResponses(view,lookup)
-      .map(item=>item.reference)},through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
+    other_uses:reverse?{status:lookup.state,preview,can_continue:more}:undefined,
+    source_preview:!reverse&&preview?{...preview,also_in_selection:chronicleOtherResponses(view,lookup)
+      .map(item=>item.reference)}:undefined,through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
     recorded_at:r.recorded_at,prefix_available_at:e.available,inter_work_order:view.tied?'unknown_at_same_time':undefined,
     event:e.label,summary:e.title,attribution:e.attribution,goal:r.definition.goal,
     conditions:{criteria:r.definition.success_criteria,exclusions:r.definition.non_goals,

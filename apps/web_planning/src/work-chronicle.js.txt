@@ -12,9 +12,14 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     node.textContent=text;
     return node;
   };
-  function button(text,css,click,label){
+  // Closing a preview or aborting a lookup must not wait for another read.
+  function closeButton(text,css,click){
     const b=el('button',css,text);
-    b.type='button';
+    b.type='button';b.onclick=click;
+    return b;
+  }
+  function button(text,css,click,label){
+    const b=closeButton(text,css,click);
     b.onclick=()=>guard(()=>{if(b.isConnected&&!b.disabled)return click();});
     if(label)b.setAttribute('aria-label',label);
     return b;
@@ -307,7 +312,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     if(!items.length)container.append(hint(empty));else more();
   }
-  const ui={el,button,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks};
+  const ui={el,button,closeButton,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks};
   const jump=button('Quick nav','ch-action',()=>openSearch());
   const projects=button('Projects','ch-action',()=>openProjects());
   const inspect=button('Agent view','ch-action',()=>{
@@ -397,7 +402,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(!finder.active(item))return;
       const next=[...tracks,track];
       const original=track.model.events[item.preview.original.ref.revision-1];
-      if(!chronicleEdge(original,item.via,item.via.links[item.index]))throw Error('refresh_required');
+      const edge=item.index===null?chronicleEdge(item.via,original,original.links[item.preview.link_index]):
+        chronicleEdge(original,item.via,item.via.links[item.index]);
+      if(!edge)throw Error('refresh_required');
       if(!await host.verify(next,()=>finder.active(item))||!finder.active(item))return;
       tracks=next;model=chronicleCollection(tracks);trail=[];
       Object.assign(state,{calendar:true,revision:null,at:null,offset:null,focus:null,direct:false,lookBack:false});
@@ -875,6 +882,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         return target;
       },'',4,count||4);
       rail.append(list);
+    }
+    if(view.latest&&finder.lookup?.index!==null){
+      const more=button('Find other uses','ch-find-uses',()=>finder.uses());
+      more.dataset.check='-1';
+      rail.append(more);
     }
     if(view.sources.length&&state.lens!=='Lineage'){
       rail.append(el('h3','','Based on'));

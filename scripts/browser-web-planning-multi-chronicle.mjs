@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
 import { forestFestival } from './web-planning-chronicle-fixture.mjs';
-import { projectOk } from './web-planning-project-checks.mjs';
+import { projectOk, projectSession } from './web-planning-project-checks.mjs';
 
 const endpoint='/api/project/chronicle';
 const pointer=(r,grant_id=null)=>({project_id:r.project_id,grant_id,
@@ -21,6 +21,8 @@ async function checkAdmission({owner,projects,records,other,grant_id}){
   assert.equal((await find(pointer(records.R09),999)).status,422);
   assert.equal((await find(pointer(records.R09),0,'2026-10-08')).status,422);
   assert.equal((await find(pointer(guest.head),0)).status,409);
+  assert.equal((await get('',{'x-chronicle-find':JSON.stringify({via:pointer(records.R09),
+    at:'2026-10-09',other_uses:[],after:null})})).status,422);
   const same=await find(pointer(other),0);
   assert.equal(same.data.preview.original.ref.fingerprint,records.R13.fingerprint);
   const past=await find(pointer(records.A09),0,'2026-10-09');
@@ -423,7 +425,8 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await wait(()=>c.eval("!$('work-chronicle').open&&!history.state?.augnesChronicle"),'citation draft');
   await c.eval("$('save').click()");await savedAt(access.revision+2);await settled(c);
   const citation=await c.eval('saved.fingerprint');
-  await fixture.create('twin','Joint route check','Check a different route','The shift is over.','Confirm.','Check.');
+  // Even a literal fingerprint in free text is not a declaration.
+  await fixture.create('twin','Joint route check','Check a different route','Text only '+records.R09.fingerprint,'Confirm.','Check.');
   const twin=await fixture.save('twin','R09','Observation','The north lift stopped. The step-free north route depended on it.',null,
     'Check.',{day:'2026-10-08'});
   await fixture.clock(14);
@@ -478,6 +481,28 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert(!(await text()).includes(twin.fingerprint));
   await click('.ch-follow');await wait(()=>c.eval(all('.ch-row-name')+'.length===2'),'add exact original');
   await selected('R09');
+  // No target names or locations are supplied. Only direct work outside
+  // the two timeline rows is eligible, including each distinct response.
+  await click('.ch-find-uses');
+  const responses=[];
+  for(let i=0;i<10;i++){
+    await wait(()=>c.eval("!!document.querySelector('.ch-preview,.ch-check .ch-next-use')||document.querySelector('.ch-check')?.textContent.includes('No further')"),'response check');
+    const result=await snapshot();
+    assert.equal(result.selected.fingerprint,records.R09.fingerprint);
+    assert.equal(result.source_preview,undefined);
+    assert(!result.references.some(item=>item.ref.fingerprint===citation));
+    const preview=result.other_uses.preview;
+    if(preview){
+      assert.equal(preview.based_on.fingerprint,records.R09.fingerprint);
+      responses.push(preview.original.ref.fingerprint,...preview.other_uses.map(use=>use.ref.fingerprint));
+      assert.notEqual(preview.original.ref.project_id,twin.project_id);
+    }
+    if(!result.other_uses.can_continue)break;
+    await click('.ch-next-use');
+  }
+  assert.deepEqual(responses.sort(),['F09','B09','W09','W10'].map(id=>records[id].fingerprint).sort());
+  await click('.ch-close-proof');
+  assert(await c.eval(one('.ch-find-uses')+'===document.activeElement'));
   await click('.ch-back');
   const returned=await snapshot();
   assert.equal(returned.selected.fingerprint,citation);
@@ -487,6 +512,43 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await click('#chronicle-close');
   assert.equal(await c.eval("$('goal').value"),input);
   assert.equal(await c.eval('saved.fingerprint'),citation);
-  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:1,authored_citation:true,
-    cold_reader:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));
+  // Two grants of the same work are not two uses. Give a second owner
+  // only a pinned quotation. They need no access to the original to make
+  // a declaration, and the declaration does not let them open it.
+  const reading=await fixture.save('guest','G14','Objection','Review the evening closure.',records.R09,'Verify.');
+  await fixture.create('relief','Another private title','Relief shift','Check the desk.','Review.','Call first.','B');
+  const relief=await fixture.save('relief','H14','Recheck','Inspect the southern desk.',records.R09,'Ask the guides.');
+  const ids=Array.from({length:3},()=>randomUUID()).sort();
+  const share=async(key,saved,i)=>{
+    const participant=await projectSession(local,'B',projects[key].project);
+    await projectOk(participant,'/api/work/'+saved.work_id+'/continuation/create',{
+      grant_id:ids[i],expected:headBinding(saved),recipient:local.env.OWNER_EMAIL,
+      obligation:'Check the posted directions.',expires:Date.UTC(2026,9,16,12),max_updates:i===1?1:0,
+      confirm:'share-this-work-history'});
+    return participant;
+  };
+  const participant=await share('guest',reading,0);
+  await share('guest',reading,1);
+  await share('relief',relief,2);
+  const query=(client,via,options)=>client.request(endpoint,undefined,{
+    'x-chronicle-editor':client.html.match(/name="editor-identity" content="([^"]+)"/)[1],
+    'x-chronicle-find':JSON.stringify({via,at:null,...options})});
+  const denied=await query(participant,pointer(reading),{index:0,after:null});
+  assert.equal(denied.status,200);
+  assert(!denied.data.preview&&!denied.raw.includes(work.project_id)&&!denied.raw.includes(records.R09.fingerprint));
+  let after={section:'shared',page:'',project:'',work:''};
+  for(const reply of [reading,relief]){
+    const hit=await query(fixture.owner,pointer(records.R09),{other_uses:[],after});
+    assert.equal(hit.status,200);
+    assert.equal(hit.data.preview.original.ref.fingerprint,reply.fingerprint);
+    assert.equal(hit.data.preview.role,'shared_reader');
+    assert.doesNotMatch(hit.raw,/Private operations log|Another private title/);
+    after=hit.data.next;
+  }
+  assert.equal(after,null);
+  await fixture.clock(17);
+  const expired=await query(fixture.owner,pointer(records.R09),{other_uses:[],after:{section:'shared',page:'',project:'',work:''}});
+  assert.deepEqual(expired.data,{next:null});
+  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:4,authored_citation:true,
+    cold_reader:true,other_uses:true,duplicate_grants:true,expiry:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));
 }

@@ -193,6 +193,14 @@ stay here** keeps the citation selected, and **Cite this revision** stages a
 note in the original editor. Returning to a past cutoff clears the preview.
 A new check at that cutoff can only show the prefix available then.
 
+On a selected event at **Latest**, **Find other uses** checks other readable
+works for direct responses, one matching work at a time. It does not expand
+the timeline automatically. The request identifies the selected occurrence
+and excludes the other loaded works. Each page considers up to four additional
+works. Only an exact saved link in a validated history can confirm a use.
+Use **Check next work** to continue. This is a bounded search under current
+access, not a count of all uses or an instruction to change any judgment.
+
 **Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
 view** previews the same selection locally. It sends nothing to a model.
 The local projection identifies saved links that need a check, distinguishes

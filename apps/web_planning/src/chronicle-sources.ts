@@ -2,7 +2,7 @@ import { authorizeSharedHome, projectEntryEnabled, sharedHomeEnabled, type Acces
 import { readAccountOverview } from './account-overview';
 import { workState } from './beta-lifecycle';
 import { chronicleDay, chronicleDeclaration, chronicleProvenance } from './chronicle-declarations.cjs';
-import { chronicleEdge, chronicleEvents, chroniclePreview, chronicleSame } from './chronicle-events.mjs';
+import { chronicleEdge, chronicleEvents, chroniclePreview, chronicleSame, chronicleUsePreview } from './chronicle-events.mjs';
 import { activeContinuation } from './continuation';
 import { exact, fail, HISTORY_READ_ROWS, reference, UUID, workRef, type Revision } from './contract';
 import { followUpOccurrences } from './follow-up-questions';
@@ -44,18 +44,20 @@ export async function chronicleChoices(request:Request,origin:Access,principal:P
 // Enumerate only the signed-in account's normal project or grant pages.
 // Seek over work IDs on the scoped revision primary key. An empty project
 // and a work with a thousand saves each cost a bounded number of seeks.
-async function choices(request:Request,origin:Access,principal:Principal,after:Cursor) {
+async function choices(request:Request,origin:Access,principal:Principal,after:Cursor,reverse:boolean) {
   const {section,page,project,work}=after;
   const account=()=>chronicleChoices(request,origin,principal,section,page);
   if(section==='shared'){
     if(!sharedHomeEnabled(origin.env))fail('invalid_selection');
     const {items,next}=await account();
     // A work may be shared more than once. Keep one ordinary grant per
-    // work, preferring read-only. Never combine their rights or expiry.
+    // work. Following a pin prefers read-only on this page. For reverse
+    // navigation use the first active grant in cursor order. Never combine
+    // grants, permissions or expiration times.
     const works=new Map<string,Choice>();
     for(const item of items){
       const key=item.project_id+'/'+item.ref!.work_id;
-      if(!works.has(key)||item.role==='shared_reader')works.set(key,
+      if(!works.has(key)||!reverse&&item.role==='shared_reader')works.set(key,
         {project_id:item.project_id!,grant_id:item.grant_id!,work_id:item.ref!.work_id});
     }
     const batch=[...works.values()];
@@ -122,47 +124,99 @@ async function read(select:Select,choice:Choice) {
   return {scope,chain,checked,role:!grant?'owner':grant.max_updates===0?'shared_reader':'shared_contributor'};
 }
 
+// Reverse discovery is a separate, explicit Latest action. Bound the
+// heavier envelope prefilter to four authorized works per page. At most
+// one candidate reaches readWork. A string hit is never a relationship.
+async function useCandidate(origin:Access,page:Awaited<ReturnType<typeof choices>>,after:Cursor,skip:Set<string>,pin:string) {
+  const eligible=page.batch.filter(item=>!skip.has(item.project_id+'/'+item.work_id));
+  const batch=eligible.slice(0,4);
+  if(!batch.length)return {next:page.next};
+  // A later grant of the same work may appear after the page boundary.
+  // Check only these candidates, using the work-scoped grant index.
+  const shared=after.section==='shared'&&!!after.page;
+  const earlier=shared?`NOT EXISTS (
+      SELECT 1 FROM web_planning_continuation g INDEXED BY web_planning_continuation_work
+      JOIN web_planning_workspace w ON w.workspace_id=g.workspace_id AND w.project_id=g.project_id
+        AND w.owner_login_hash=g.issuer_hash
+      WHERE g.workspace_id=? AND g.project_id=i.value ->> '$.project_id' AND g.work_id=i.value ->> '$.work_id'
+        AND g.grant_id<=? AND g.recipient_hash=? AND g.revoked_at IS NULL AND g.expires>?
+    ) AND`:'';
+  const args=shared?[origin.workspace_id,after.page,origin.principalHash,Date.now()]:[];
+  const candidate=await origin.DB.prepare(`SELECT i.key AS position FROM json_each(?) i
+    WHERE ${earlier} EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=?
+      AND r.project_id=i.value ->> '$.project_id' AND r.work_id=i.value ->> '$.work_id'
+      AND r.revision<=${HISTORY_READ_ROWS} AND instr(r.envelope,?)>0) ORDER BY i.key LIMIT 1`)
+    .bind(JSON.stringify(batch),...args,origin.workspace_id,pin).first<{position:number}>();
+  const index=candidate?.position??batch.length-1;
+  const item=batch[index];
+  const next=index+1===eligible.length?page.next:item.grant_id?{...after,page:item.grant_id}:
+    {...after,project:item.project_id,work:item.work_id};
+  return {next,found:candidate?item:undefined};
+}
+
 export async function findChronicleSource(request:Request,origin:Access,principal:Principal,raw:string,
   select:Select,confirm:Confirm) {
   if(raw.length>1200)fail('invalid_selection');
   let value:unknown;
   try{value=JSON.parse(raw);}catch{fail('invalid_selection');}
-  exact(value,'via,index,at,after');
+  const reverse=typeof value==='object'&&value!==null&&'other_uses' in value;
+  exact(value,reverse?'via,other_uses,at,after':'via,index,at,after');
   exact(value.via,'project_id,grant_id,ref');
   const {project_id,grant_id}=value.via,ref=workRef(value.via.ref);
   const at=chronicleCutoff(value.at),after=cursor(value.after);
   if(typeof project_id!=='string'||!UUID.test(project_id)||typeof ref.work_id!=='string'||typeof ref.fingerprint!=='string'||
-      grant_id!==null&&(typeof grant_id!=='string'||!UUID.test(grant_id))||
-      !Number.isSafeInteger(value.index)||value.index<0)fail('invalid_selection');
+      grant_id!==null&&(typeof grant_id!=='string'||!UUID.test(grant_id)))fail('invalid_selection');
+  const skip=new Set([project_id+'/'+ref.work_id]);
+  if(reverse){
+    // Exclusions can only narrow the search. No client-supplied identifier
+    // is used as a candidate or passed to the work reader.
+    if(at!==null||!Array.isArray(value.other_uses)||value.other_uses.length>5)fail('invalid_selection');
+    for(const item of value.other_uses){
+      if(typeof item!=='string'||item.split('/').length!==2||!item.split('/').every(id=>UUID.test(id)))fail('invalid_selection');
+      skip.add(item);
+    }
+  }else if(!Number.isSafeInteger(value.index)||value.index<0)fail('invalid_selection');
+
   const anchor=await read(select,{project_id,grant_id:grant_id??undefined,work_id:ref.work_id});
   const selected=events(visibleChain(anchor.chain,at))[ref.revision-1];
-  const link=selected?.links[value.index];
-  if(!link||!chronicleSame(ref,selected.r))fail('invalid_selection');
-  const {batch,next}=await choices(request,origin,principal,after);
-  // Native references already specify a work and revision. Intersect
-  // with the readable page before following that exact occurrence.
-  const native=!link.declared&&batch.find(item=>item.project_id===link.ref.project_id&&item.work_id===link.ref.work_id);
-  const found=link.declared?await match(origin,batch,link.ref.fingerprint):
-    native&&{...native,revision:link.ref.revision};
-  if(!found){
+  if(!selected||!chronicleSame(ref,selected.r))fail('invalid_selection');
+  const link=reverse?undefined:selected.links[value.index];
+  if(!reverse&&!link)fail('invalid_selection');
+  const page=await choices(request,origin,principal,after,reverse);
+  const none=async(next:Cursor|null)=>{
     await confirm(origin,[anchor.checked]);
     return {next};
-  }
-  const target=found.project_id===project_id&&found.work_id===ref.work_id?anchor:await read(select,found);
-  const chain=visibleChain(target.chain,at),list=events(chain);
-  const edge=chronicleEdge(list[found.revision-1],selected,link);
-  // Outside the time window or not an exact material binding. Continue
-  // the same authorized search as for an absent or inaccessible version.
-  if(!edge){
-    await confirm(origin,[anchor.checked]);
-    return {next};
+  };
+  let found:Choice,preview,next:Cursor|null=null;
+  let target,chain;
+  if(reverse){
+    const hit=await useCandidate(origin,page,after,skip,selected.id);
+    if(!hit.found)return none(hit.next);
+    found=hit.found;
+    next=hit.next;
+    target=await read(select,found);
+    chain=target.chain;
+    preview=chronicleUsePreview(selected,events(chain),chronicleDeclaration,chronicleProvenance);
+    if(!preview)return none(next);
+  }else{
+    // Native references already specify a work and revision. Intersect
+    // with the readable page before following that exact occurrence.
+    const native=!link.declared&&page.batch.find(item=>item.project_id===link.ref.project_id&&item.work_id===link.ref.work_id);
+    const hit=link.declared?await match(origin,page.batch,link.ref.fingerprint):
+      native&&{...native,revision:link.ref.revision};
+    if(!hit)return none(page.next);
+    found=hit;
+    target=found.project_id===project_id&&found.work_id===ref.work_id?anchor:await read(select,found);
+    chain=visibleChain(target.chain,at);
+    const list=events(chain),edge=chronicleEdge(list[hit.revision-1],selected,link);
+    if(!edge)return none(page.next);
+    preview=chroniclePreview(edge,list,chronicleDeclaration,chronicleProvenance);
   }
   const {scope,role}=target;
-  const preview=chroniclePreview(edge,list,chronicleDeclaration,chronicleProvenance);
   const archive=at===null&&!found.grant_id?await workState(scope,found.work_id):undefined;
   const choice={project_id:scope.project_id,grant_id:found.grant_id??null,ref:reference(chain.at(-1)!),role};
   const {expires_in_ms}=await confirm(origin,[anchor.checked,target.checked]);
-  return {next:null,choice,expires_in_ms,preview:{...preview,role,at,
+  return {next,choice,expires_in_ms,preview:{...preview,role,at,
     name:found.grant_id||at!==null?null:scope.projectName??'Private workspace',
     archived:archive?Boolean(archive.archived||archive.project_archived):undefined}};
 }

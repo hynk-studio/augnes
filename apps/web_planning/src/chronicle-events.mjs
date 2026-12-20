@@ -209,8 +209,8 @@ export function chronicleChanges(original,through){
 
 // Limit the transport to the cited save, its conditions, and a few direct
 // responses. Never replace an exact citation with the head of the work.
-export function chroniclePreview(edge,visible,parse,provenance){
-  const {from:e}=edge,{r}=e,last=visible.at(-1);
+export function chroniclePreview(edge,visible,parse,provenance,reverse=false){
+  const e=reverse?edge.to:edge.from,{r}=e,last=visible.at(-1);
   const replies=[];
   for(const candidate of visible.slice(e.n)){
     for(const link of candidate.links){
@@ -222,7 +222,7 @@ export function chroniclePreview(edge,visible,parse,provenance){
   replies.sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role))||b.to.n-a.to.n);
   const adjacent=[visible[e.n-2],visible[e.n],last].filter((event,index,all)=>
     event&&event!==e&&all.indexOf(event)===index&&!replies.some(reply=>reply.to===event));
-  const note=r.sources.find(s=>s.source_ref===edge.note),file=edge.selection?.file;
+  const note=r.sources.find(s=>s.source_ref===(reverse?edge.declared:edge.note)),file=!reverse&&edge.selection?.file;
   const subject=note?{source:provenance(note),summary:chronicleQuestion(e,note)?.question??note.bounded_summary,
     statement:note.source_ref}:file?{source:'File',summary:file.name}:{statement:e.statements[0]?.source_ref};
   return {reference:chronicleReference(edge,e),original:{...entry(e),...subject,author_ref:r.author_ref,
@@ -240,4 +240,26 @@ export function chroniclePreview(edge,visible,parse,provenance){
     nearby_saves:adjacent.map(entry),
     direct_responses:replies.slice(0,6).map(reply=>({...entry(reply.to),...chronicleResponse(reply)})),
     more_responses:replies.length>6,applicability:'unverified'};
+}
+
+// Walk only the links on each receiving occurrence. A mention, a proof
+// used by another proof, or a carried note cannot establish another use.
+export function chronicleUsePreview(source,visible,parse,provenance){
+  const uses=[];
+  for(const event of visible){
+    for(const link of event.links){
+      const edge=chronicleEdge(source,event,link);
+      if(edge)uses.push(edge);
+    }
+  }
+  if(!uses.length)return null;
+  uses.sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role))||b.to.n-a.to.n);
+  const first=uses[0];
+  const preview=chroniclePreview(first,visible,parse,provenance,true);
+  const linked=new Set(uses.map(edge=>edge.to.id));
+  return {...preview,direction:'response',
+    nearby_saves:preview.nearby_saves.filter(item=>!linked.has(item.ref.fingerprint)),
+    based_on:chronicleRef(source.r),link_index:first.to.links.indexOf(first.link),
+    other_uses:uses.slice(1,6).map(edge=>({...entry(edge.to),...chronicleResponse(edge)})),
+    more_uses:uses.length>6};
 }

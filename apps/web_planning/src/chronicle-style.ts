@@ -156,6 +156,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-unchecked[aria-pressed=true] { background: var(--chosen); color: var(--selected); }
 .ch-preview { padding: .9rem 1.1rem 1rem; border-inline-start-color: var(--success); }
 .ch-proof-head { border-bottom: 1px solid var(--line); padding-bottom: .4rem; margin-bottom: .85rem; }
+.ch-proof-head > .ch-hint { flex-basis: 100%; margin: 0 0 .3rem; }
 .ch-proof-head h3 { margin: 0; font-size: 1.12rem; display: flex; align-items: center; gap: .55rem; }
 .ch-proof-head h3::before { content:''; width: .7rem; height: .7rem; border: 2px solid var(--trace); background: var(--observation); }
 .ch-proof-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.5rem; }

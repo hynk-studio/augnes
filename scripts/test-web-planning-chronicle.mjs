@@ -7,8 +7,8 @@ const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.
   'chronicle-model.js.txt','chronicle-calendar.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
-    chronicleEdge,chroniclePreview,chronicleProvenance}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleProvenance})');
+    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance})');
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -261,6 +261,26 @@ assert.equal(overview.read({...related,direct:true}).evidence[0].reviews.length,
 const limited=chronicleCollection([track(quote),track(otherCorrection)]).read({...related,direct:true});
 assert.equal(evidenceFor(limited,previewFor(limited,track(history).model.events)).source_preview.also_in_selection.length,0);
 assert.equal(overview.read({selected:first.fingerprint}).uses.filter(u=>u.to.work===query.event.work).length,1);
+
+// Opposite direction, same two endpoints. Text, carried notes, and
+// transitive downstream citations do not establish further uses.
+const usesFor=(v,rows)=>chronicleUsePreview(v.event,track(rows).model.events,chronicleDeclaration,chronicleProvenance);
+const byWork=usesFor(now,b);
+assert.equal(byWork.direction,'response');
+assert.equal(byWork.original.ref.fingerprint,b[1].fingerprint);
+assert.equal(byWork.other_uses.length,1);
+assert.equal(byWork.nearby_saves.length,0);
+const client=evidenceFor(now,{via:now.event,index:null,state:'verified',preview:byWork});
+assert.equal(client.source_preview,undefined);
+assert.equal(client.other_uses.preview.based_on.fingerprint,a[1].fingerprint);
+assert(!client.references.some(item=>item.ref.fingerprint===b[1].fingerprint));
+assert.equal(usesFor(now,c),null);
+assert.equal(usesFor(now,noPin),null);
+assert(!evidenceFor(early).allowed_actions.includes('find_other_uses'));
+assert.equal(usesFor(knownBefore,c),null);
+const trail=overview.read({selected:first.fingerprint});
+assert.equal(usesFor(trail,quote).other_uses.length,0);
+assert.equal(usesFor(trail,history).original.summary,'Withdraw.');
 
 // Native note and file locators keep their occurrence through subsequent
 // saves. No new use is created by carrying the same material forward.
