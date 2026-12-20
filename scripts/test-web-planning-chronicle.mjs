@@ -189,6 +189,7 @@ assert(!chronicleAgent(carry,'Outlook',null,true).allowed_actions.includes('open
 const evidenceFor=(v,lookup)=>chronicleAgent(v,'Lineage',null,false,lookup);
 const cold=evidenceFor(unbound);
 assert.equal(cold.reference_state,'needs_check');
+assert.equal(cold.declared_pin_scope,'whole_revision');
 assert.equal(cold.evidence[0].status,'not_checked');
 assert(cold.allowed_actions.includes('find_source'));
 assert.equal(cold.evidence[0].attribution,'A09');
@@ -202,6 +203,7 @@ const noPin=chain(30,1);
 noPin[0].sources=[note(30,'Citation','A09','Withdraw recommendation')];
 const undecided=evidenceFor(chronicleCollection([track(noPin)]).read({}));
 assert.equal(undecided.reference_state,'none_recorded');
+assert.equal(undecided.declared_pin_scope,undefined);
 assert.equal(undecided.unpinned_citations.length,1);
 assert(!undecided.allowed_actions.includes('find_source'));
 

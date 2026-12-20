@@ -486,7 +486,10 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert.equal(found.selected.fingerprint,citation);
   assert.equal(found.references[0].ref.fingerprint,records.R09.fingerprint);
   assert.equal(found.references[0].basis,'declared_pin');
+  assert.equal(found.declared_pin_scope,'whole_revision');
   assert.equal(found.evidence[0].direct_checks[0].ref.fingerprint,fix.fingerprint);
+  await byText('.ch-changes summary','M14');
+  assert((await c.eval(one('.ch-changes .ch-response-ref[open]')+'.innerText')).includes(fix.fingerprint));
   assert.equal(found.evidence[0].applicability,'unverified');
   assert.equal(found.source_preview.newer_revisions,3);
   assert.equal(found.draft_target.fingerprint,records.R09.fingerprint);
@@ -513,6 +516,25 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
       assert.equal(preview.based_on.fingerprint,records.R09.fingerprint);
       responses.push(preview.original.ref.fingerprint,...preview.other_uses.map(use=>use.ref.fingerprint));
       assert.notEqual(preview.original.ref.project_id,twin.project_id);
+      if(preview.original.ref.fingerprint===records.W10.fingerprint){
+        const [decision]=preview.other_uses;
+        assert.equal(decision.source,'W09');
+        assert.equal(decision.ref.fingerprint,records.W09.fingerprint);
+        await byText('.ch-changes summary','Other uses');
+        await byText('.ch-response-ref summary','W09');
+        const detail=await c.eval(one('.ch-response-ref[open]')+'.parentElement.innerText');
+        assert(detail.includes(decision.ref.fingerprint)&&detail.includes(decision.statement));
+        assert.match(detail,/Same save time across works/);
+        await agent();
+        const proof=one('.ch-response-ref[open]');
+        await c.eval(proof+'.scrollIntoView({block:"center"})');
+        const position=await c.eval(proof+'.getBoundingClientRect().top');
+        await agent();
+        assert.equal((await snapshot()).other_uses.preview.other_uses[0].ref.fingerprint,decision.ref.fingerprint);
+        await agent();
+        assert(Math.abs(position-await c.eval(proof+'.getBoundingClientRect().top'))<2);
+        await agent();
+      }
     }
     if(!result.other_uses.can_continue)break;
     await click('.ch-next-use');

@@ -175,6 +175,9 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-changes .ch-value { font-size: inherit; }
 .ch-review,.ch-reply { padding: .6rem .75rem; background: var(--soft); border-inline-start: .18rem solid var(--observation); }
 .ch-review { border-color: var(--rose); }
+.ch-changes .ch-response-ref > summary { color: var(--trace); font: 500 .76rem/1.5 var(--mono); padding: .3rem 0; }
+.ch-response-ref[open] { margin-bottom: .55rem; }
+.ch-more > :is(.ch-review,.ch-reply) { margin-top: .45rem; }
 .ch-proof-actions { margin-top: .75rem; gap: .35rem; justify-content: start; }
 .ch-multi .ch-preview { padding: .65rem .75rem; }
 .ch-multi .ch-proof-grid { grid-template-columns: minmax(0,1fr); gap: .75rem; }

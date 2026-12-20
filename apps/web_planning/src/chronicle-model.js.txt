@@ -275,6 +275,10 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const unpinned=chronicleUnpinned(e);
   const reverse=lookup?.index===null;
   const preview=lookup?.preview;
+  // A statement identifies the displayed note. The author's pin binds
+  // the source revision as a whole, even when its first note is prominent.
+  if(evidence.some(item=>item.basis==='declared_pin')||view.uses.some(edge=>edge.declared)||
+      preview?.reference.basis==='declared_pin')result.declared_pin_scope='whole_revision';
   if(reverse||preview||lookup?.state==='checking')result.allowed_actions.push('close_check');
   if(!preview&&!reverse&&unpinned.length)result.allowed_actions.push('search_selection');
   if(view.latest&&canDraft){

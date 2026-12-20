@@ -151,6 +151,8 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     field(origin,'Reported check',o.conditions.reported_check);
     const full=disclosure('Exact record and fingerprint');
     field(full,'Revision fingerprint',o.ref.fingerprint);
+    if(reference.basis==='declared_pin')field(full,'Pin scope',reverse?
+      'This use cites the whole selected revision.':'The author pinned the whole revision. Individual notes and files were not singled out.');
     field(full,'Project',o.ref.project_id);
     field(full,'Work',o.ref.work_id);
     field(full,'Author',o.author_ref);
@@ -183,17 +185,28 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     const {through_conditions:current,nearby_saves:nearby}=lookup.preview;
     changes.append(el('h4','',newer?newer+' later '+(newer===1?'save':'saves')+' in this work':'No later save in this work'));
     if(!responses.length)changes.append(hint('No direct follow-up found in this work through the cutoff.'));
-    for(const update of responses){
+    // A second use in the same work can be a different decision. Keep its
+    // own source, ordering warning and exact revision available to the reader.
+    function response(update){
       const line=el('div',chronicleReview(update.role)?'ch-review':'ch-reply');
-      line.append(mono([update.role,update.source,'Rev '+update.ref.revision,update.recorded_at.slice(0,10)].filter(Boolean).join(' · ')),
-        el('div','ch-value',update.statement||update.summary));
+      const label=[update.role,update.source,'Rev '+update.ref.revision,update.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
+      const detail=el('details','ch-response-ref'),summary=el('summary','',label);
+      summary.setAttribute('aria-label',label+' · Revision details');
+      detail.append(summary);
+      field(detail,'Revision fingerprint',update.ref.fingerprint);
+      field(detail,'Saved at',update.recorded_at);
+      if(update.available_at!==update.recorded_at)field(detail,'Complete history available at',update.available_at);
+      line.append(detail,el('div','ch-value',update.statement||update.summary));
+      const warning=orderWarning(update);
+      if(warning)line.append(hint(warning));
       if(update.decision)field(line,'Recorded decision',update.decision);
-      changes.append(line);
+      return line;
     }
+    for(const update of responses)changes.append(response(update));
     if(lookup.preview.more_responses)changes.append(hint('More direct responses are available on the timeline.'));
     if(reverse&&lookup.preview.other_uses.length){
       const others=disclosure('Other uses of the selection in this work');
-      for(const item of lookup.preview.other_uses)field(others,item.role+' · Rev '+item.ref.revision,item.statement||item.summary);
+      for(const item of lookup.preview.other_uses)others.append(response(item));
       if(lookup.preview.more_uses)others.append(hint('More uses are available on the timeline.'));
       changes.append(others);
     }
@@ -231,7 +244,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after)));
     const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
-      reference.basis==='declared_pin'?'Author-pinned revision':'Saved reference',
+      reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
       reverse?'Check how this work used the selection.':view.latest&&view.canAdd?
         'Check conditions before reuse. Open in timeline to find other uses.':'Check the conditions before reuse.'].join(' · '));
     box.append(top,columns,note,bar);

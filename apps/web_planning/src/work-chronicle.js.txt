@@ -354,11 +354,19 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const ui={el,button,closeButton,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks};
   const jump=button('Quick nav','ch-action',()=>openSearch());
   const projects=button('Projects','ch-action',()=>openProjects());
+  let beforeAgent;
   const inspect=button('Agent view','ch-action',()=>{
     dismiss();
     state.agent=!state.agent;
-    drawReading();
+    if(state.agent)beforeAgent={scroll:dialog.scrollTop,detail:section.scrollTop};
+    drawAgent(projection());
     if(state.agent)reading.scrollIntoView({block:'start'});
+    else if(beforeAgent){
+      dialog.scrollTop=beforeAgent.scroll;
+      section.scrollTop=beforeAgent.detail;
+      beforeAgent=null;
+    }
+    trackScroll();
   });
   const flip=button('Event ↓','ch-flip',()=>{
     const toTimeline=flip.dataset.destination==='timeline';
@@ -975,11 +983,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   // position intact. Measure only after the complete article is mounted.
   function drawReading(view=projection(),count){
     const {lens}=state,{event:e}=view,name=view.active?.caption||'';
+    beforeAgent=null;
     dialog.dataset.perspective=lens;
-    section.hidden=!e&&!state.agent;
     heading.replaceChildren();reading.replaceChildren();route.replaceChildren();historyNav.replaceChildren();
     for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.textContent===lens));
-    inspect.setAttribute('aria-pressed',String(state.agent));
     route.hidden=lens!=='Lineage'||view.path.length<2;
     if(!route.hidden){
       for(const step of view.path){
@@ -1032,13 +1039,21 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(state.calendar&&lens==='Progress')reading.append(rail,article);
       else reading.append(article,rail);
     }
+    drawAgent(view);
+    trackScroll();
+  }
+  // A reader comparing a fingerprint with Agent view should keep open
+  // disclosures and paged results. Rebuild them only on a reading change.
+  function drawAgent(view){
+    section.hidden=!view.event&&!state.agent;
+    inspect.setAttribute('aria-pressed',String(state.agent));
+    reading.querySelector('.ch-agent')?.remove();
     if(state.agent){
-      const data=chronicleAgent(view,lens,state.baseline,host.offline,finder.lookup,host.canDraft());
+      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft());
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);
     }
-    trackScroll();
   }
   if(host.initial)Object.assign(state,host.initial);
   if(bookmark){
