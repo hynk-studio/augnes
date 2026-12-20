@@ -7,7 +7,8 @@ import { pathToFileURL } from 'node:url';
 const descendants=node=>node.children.flatMap(child=>[child,...descendants(child)]);
 
 export async function checkContinuationClient(){
-  const scripts=['../apps/web_planning/src/beta-usage.js.txt','../apps/web_planning/src/continuation-client.js.txt','../apps/web_planning/src/record-workspace.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
+  const scripts=['../apps/web_planning/src/beta-usage.js.txt','../apps/web_planning/src/continuation-client.js.txt',
+    '../apps/web_planning/src/chronicle-declarations.cjs','../apps/web_planning/src/record-workspace.js.txt','../apps/augnes_apps/scripts/exchange-image.cjs',
     '../apps/web_planning/src/original-image.js.txt'];
   const source=(await Promise.all(scripts.map(file=>readFile(new URL(file,import.meta.url),'utf8')))).join('\n');
   const head={revision:1,fingerprint:'sha256:'+'a'.repeat(64),definition:{goal:'Retain the venue conditions',success_criteria:['Confirm arrival']},sources:[],files:[]};

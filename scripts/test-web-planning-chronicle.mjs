@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
-const sources=await Promise.all(['record-workspace','chronicle-model','chronicle-calendar'].map(name=>
-  readFile(new URL('../apps/web_planning/src/'+name+'.js.txt',import.meta.url),'utf8')));
-const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods})');
+const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
+  'chronicle-model.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
+const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
+    chronicleEdge,chroniclePreview,chronicleProvenance}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleProvenance})');
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -181,6 +183,130 @@ assert.equal(carry.event.label,'Revision');
 assert.equal(carry.sources.length,0);
 assert.equal(chronicleAgent(carry,'Outlook').follow_up_questions[0].ref.revision,3);
 assert(!chronicleAgent(carry,'Outlook',null,true).allowed_actions.includes('open_in_workspace'));
+
+// Old declarations and current native links use the same location-free
+// discovery state. An unresolved reference is not an unrecorded one.
+const evidenceFor=(v,lookup)=>chronicleAgent(v,'Lineage',null,false,lookup);
+const cold=evidenceFor(unbound);
+assert.equal(cold.reference_state,'needs_check');
+assert.equal(cold.evidence[0].status,'not_checked');
+assert(cold.allowed_actions.includes('find_source'));
+assert.equal(cold.evidence[0].attribution,'A09');
+assert.equal(evidenceFor(early).reference_state,'none_recorded');
+for(const state of ['unavailable','interrupted','more','checking']){
+  const result=evidenceFor(unbound,{via:unbound.event,index:0,state});
+  assert.equal(result.evidence[0].status,state);
+  assert(!JSON.stringify(result).includes(a[1].fingerprint));
+}
+const noPin=chain(30,1);
+noPin[0].sources=[note(30,'Citation','A09','Withdraw recommendation')];
+const undecided=evidenceFor(chronicleCollection([track(noPin)]).read({}));
+assert.equal(undecided.reference_state,'none_recorded');
+assert.equal(undecided.unpinned_citations.length,1);
+assert(!undecided.allowed_actions.includes('find_source'));
+
+// A later unrelated save must not bury a correction. A declared "Decision"
+// in a supporting note is distinct from a system reassessment.
+const history=chain(31,7),quote=chain(32,2,6);
+const first=history[0];
+history[0].sources=[note(31,'Observation','First','Route opened.',null,'2026-10-05')];
+quote[0].sources=[note(32,'Citation','Late shift','Review this route.',first.fingerprint)];
+quote[1].sources=quote[0].sources;
+for(let i=1;i<6;i++){
+  history[i].recorded_at=at(6+i);
+  history[i].sources=[note(32+i,i===4?'Correction':i===5?'Decision':'Recheck',
+    'Inspector '+i,i===4?'Withdraw.':i===5?'Keep prior choice with limits.':'Repeat.',first.fingerprint,null,null,true),
+    note(40+i,'Observation','Other team','Unrelated report.')];
+}
+history[6].recorded_at=at(12);
+history[6].definition.success_criteria=['Revised limits'];
+const query=chronicleCollection([track(quote)]).read({});
+const replay=(items,at)=>chronicleCollection(items.map(track)).read({selected:quote[1].fingerprint,at});
+const known=replay([quote,history]);
+const retained=evidenceFor(known);
+assert.equal(retained.reference_state,'exact_revisions');
+assert.equal(retained.references.length,0);
+assert.equal(retained.evidence[0].retained,true);
+assert.equal(retained.evidence[0].via.revision,1);
+assert.equal(retained.evidence[0].newer_revisions,6);
+assert.equal(retained.evidence[0].direct_checks[0].statement,'Withdraw.');
+assert.equal(retained.evidence[0].linked_decisions[0].statement,'Keep prior choice with limits.');
+const previewFor=(v,items)=>{
+  const {via,index,link}=v.evidence[0],edge=chronicleEdge(items[0],via,link);
+  return {via,index,preview:chroniclePreview(edge,items,chronicleDeclaration,chronicleProvenance)};
+};
+const preview=previewFor(query,track(history).model.events);
+const checked=evidenceFor(query,preview);
+assert.equal(checked.evidence[0].status,'in_preview');
+assert.equal(query.pending().length,1);
+assert.equal(query.pending(preview).length,0);
+assert.equal(checked.evidence[0].reference.inter_work_order,'unknown_at_same_time');
+assert.equal(checked.evidence[0].direct_checks[0].source,'Inspector 4');
+assert.equal(checked.source_preview.conditions_changed,true);
+assert.equal(checked.source_preview.through.ref.revision,7);
+assert.equal(checked.position.at,at(12));
+assert.equal(checked.source_preview.direct_responses[0].statement,'Withdraw.');
+assert.equal(checked.source_preview.direct_responses[0].decision,null);
+assert.equal(checked.source_preview.nearby_saves.at(-1).ref.revision,7);
+assert.equal(checked.evidence[0].linked_decisions.length,1);
+const knownBefore=replay([quote,history],at(9));
+assert.doesNotMatch(agent(knownBefore),/Withdraw|Inspector 4|Keep prior choice|Revised limits/);
+assert.equal(knownBefore.evidence[0].reviews.length,3);
+const otherCorrection=chain(33,1,13);
+otherCorrection[0].sources=[note(50,'Correction','Report','Disagree.',first.fingerprint)];
+const overview=chronicleCollection([quote,history,otherCorrection].map(track));
+const related={selected:quote[1].fingerprint};
+assert.equal(overview.read(related).evidence[0].reviews.length,6);
+assert.equal(overview.read({...related,direct:true}).evidence[0].reviews.length,5);
+const limited=chronicleCollection([track(quote),track(otherCorrection)]).read({...related,direct:true});
+assert.equal(evidenceFor(limited,previewFor(limited,track(history).model.events)).source_preview.also_in_selection.length,0);
+assert.equal(overview.read({selected:first.fingerprint}).uses.filter(u=>u.to.work===query.event.work).length,1);
+
+// Native note and file locators keep their occurrence through subsequent
+// saves. No new use is created by carrying the same material forward.
+const source=chain(34,1),copy=chain(35,2,8);
+const needed=note(51,'Observation','Earlier','Test before use.');
+const target=note(52,'Observation','Witness','A different note.');
+source[0].sources=[needed,target];
+source[0].files=[artifact(0)];
+source[0].relations={materials:[{source_ref:target.source_ref,kind:'authored',dependencies:[needed.source_ref]}]};
+for(const item of copy){
+  Object.assign(item,{project_id:source[0].project_id,author_ref:source[0].author_ref});
+  item.sources=[target];
+  item.relations={materials:[{source_ref:target.source_ref,kind:'inherited',
+    from:{...ref(source[0]),source_ref:target.source_ref}}],file_materials:[{kind:'inherited',file:artifact(0),from:ref(source[0])}]};
+}
+const parents=chronicleCollection([source,copy].map(track));
+assert.equal(parents.read({selected:source[0].fingerprint}).uses.length,2);
+const inherited=parents.read({selected:copy[1].fingerprint});
+assert.equal(inherited.sources.length,0);
+assert.equal(inherited.evidence.length,2);
+const saved=evidenceFor(inherited).evidence;
+assert(saved.every(item=>item.retained&&item.status==='in_timeline'&&item.basis==='saved_reference'));
+assert.equal(saved[1].reference.material.file.name,'evidence-0.txt');
+const independent=chronicleCollection([track(copy)]).read({});
+assert.equal(independent.pending().length,1);
+const exact=previewFor(independent,track(source).model.events).preview;
+assert.equal(exact.reference.note,target.source_ref);
+assert.equal(exact.reference.required_notes[0],needed.source_ref);
+assert.equal(exact.original.summary,target.bounded_summary);
+assert.equal(exact.original.statement,target.source_ref);
+assert.equal(original.uses.find(x=>x.role==='Selected evidence').decision,null);
+
+// Local save order and the time a complete prefix could have been read
+// can disagree. Keep later reports separate, including at equal timestamps.
+const delayed=chain(36,2,9);
+delayed[1].recorded_at=at(7);
+delayed[1].sources=[note(53,'Observation','Delayed','Seen earlier.',null,'2026-10-07')];
+const receipt=chain(37,1,8);
+receipt[0].sources=[note(54,'Citation','Reader','Double check.',delayed[1].fingerprint)];
+const skewed=chronicleCollection([delayed,receipt].map(track));
+const cutoff=skewed.read({at:at(8),lookBack:true});
+assert.equal(cutoff.reports.length,1);
+assert.equal(cutoff.reports[0].available,at(9));
+assert.equal(cutoff.sources.length,0);
+const odd=evidenceFor(skewed.read({selected:receipt[0].fingerprint})).references[0];
+assert(odd.source_prefix_later&&!odd.source_recorded_later);
 
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});

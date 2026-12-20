@@ -3,15 +3,17 @@
 function chronicleReader(head,current,tools){
   const owner=head.project_id;
   const stop=new AbortController();
-  async function get(path,project=owner,heads=null){
+  async function get(path,project=owner,heads=null,through=null,find=null,signal){
     if(!current())throw Error('closed');
     const check=path.startsWith('/api/project/chronicle');
     const headers={'X-Web-Planning-Project':project,'X-Requested-With':'XMLHttpRequest'};
     if(check)headers['X-Chronicle-Editor']=editorIdentity;
     else headers['X-Chronicle-History']='1';
     if(heads)headers['X-Chronicle-Heads']=JSON.stringify(heads);
+    if(through)headers['X-Chronicle-Through']=through;
+    if(find)headers['X-Chronicle-Find']=JSON.stringify(find);
     const result=await fetch(path,{headers,credentials:'same-origin',cache:'no-store',redirect:'manual',
-      signal:AbortSignal.any([stop.signal,AbortSignal.timeout(15000)])});
+      signal:AbortSignal.any([stop.signal,AbortSignal.timeout(15000),...(signal?[signal]:[])])});
     if(!current())throw Error('closed');
     if([401,403].includes(result.status)||result.type==='opaqueredirect'||
        result.ok&&result.headers.get('X-Web-Planning-Response')!=='1'){
@@ -26,9 +28,9 @@ function chronicleReader(head,current,tools){
     const {project_id,work_id,revision,fingerprint}=track.model.head;
     return {project_id,grant_id:track.grant_id??null,ref:{work_id,revision,fingerprint}};
   };
-  async function confirm(heads){
+  async function confirm(heads,through=null){
     const start=performance.now();
-    const result=await get('/api/project/chronicle',owner,heads);
+    const result=await get('/api/project/chronicle',owner,heads,through);
     if(result.current!==true||olderConsumerHead(work,head)||superseded(head))throw Error('refresh_required');
     if(result.expires_in_ms===null)return null;
     const remaining=result.expires_in_ms-(performance.now()-start);
@@ -54,8 +56,16 @@ function chronicleReader(head,current,tools){
     }
     return page;
   }
-  return {page,load,pointer,confirm,check:tracks=>confirm(tracks.map(pointer)),
-    checkChoice:({project_id,grant_id,ref})=>confirm([pointer({model:{head}}),{project_id,grant_id,ref}]),
+  // Supply only the saved citing occurrence and its link number. The
+  // private reader derives the target and bounds the permitted work page.
+  async function find(track,via,index,at,after,signal){
+    const {project_id,grant_id}=pointer(track);
+    const {work_id,revision,fingerprint}=via.r;
+    const request={via:{project_id,grant_id,ref:{work_id,revision,fingerprint}},index,at,after};
+    return get('/api/project/chronicle',owner,null,null,request,signal);
+  }
+  return {page,load,pointer,confirm,find,check:tracks=>confirm(tracks.map(pointer)),
+    checkChoice:({project_id,grant_id,ref},at=null)=>confirm([pointer({model:{head}}),{project_id,grant_id,ref}],at),
     stop:()=>stop.abort(),multiple:!!$('change-project'),shared:$('work-chronicle').hasAttribute('data-shared')};
 }
 
@@ -165,7 +175,10 @@ function chronicleSessionFor(head,dialog,body){
     }
     if(!checking||conceal){
       const epoch=generation;
-      checking=verify(tracks).finally(()=>{
+      checking=verify(tracks).then(async ok=>{
+        if(!ok||epoch!==generation||!current())return false;
+        return (!session.checkPreview||await session.checkPreview())&&epoch===generation&&current();
+      }).finally(()=>{
         if(epoch!==generation)return;
         checking=null;
         if(current())dialog.removeAttribute('aria-busy');
@@ -176,7 +189,7 @@ function chronicleSessionFor(head,dialog,body){
   async function use(action,force=false){
     if(!current())return;
     try{
-      if(checking||force||tracks.some(t=>t.grant_id)||performance.now()-checkedAt>30000){
+      if(checking||force||session.sharedPreview?.()||tracks.some(t=>t.grant_id)||performance.now()-checkedAt>30000){
         if(!await recheck(false))return;
       }
       if(current())await action();
@@ -206,10 +219,12 @@ function chronicleSessionFor(head,dialog,body){
   return session;
 }
 
-$('open-chronicle').onclick=async()=>{
+$('open-chronicle').onclick=()=>openWorkChronicle();
+async function openWorkChronicle(findNote=null){
   const head=saved,dialog=$('work-chronicle'),body=$('chronicle-content');
   if(!head||head.work_id!==work||accessLost||dialog.open)return;
   const session=chronicleSession=chronicleSessionFor(head,dialog,body);
+  session.findNote=findNote;
   body.textContent='Reading saved history…';
   dialog.showModal();
   dialog.scrollTop=0;
@@ -227,4 +242,4 @@ $('open-chronicle').onclick=async()=>{
       name:document.querySelector('.project-line strong').textContent}];
     if(await session.verify(tracks))renderChronicle(tracks,body,$('chronicle-actions'),session,dirty||returnEdited||reassessmentBlocks());
   }catch(error){session.failed(error);}
-};
+}

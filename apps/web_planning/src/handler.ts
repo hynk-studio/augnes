@@ -6,7 +6,9 @@ import { CONTINUATION_EXPORT } from './continuation-contract';
 import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, saveFollowUpQuestion, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
-import recordWorkspaceClient from './record-workspace.js.txt?raw';
+import recordWorkspace from './record-workspace.js.txt?raw';
+import chronicleDeclarations from './chronicle-declarations.cjs?raw' with {type:'text'};
+import chronicleEvents from './chronicle-events.mjs?raw' with {type:'text'};
 import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest, sharedTextAdvice } from './public-requests';
 import { applicationPage, publicationPage, publicRequestResponse } from './public-request-page';
 import publicationClient from './publication-client.js.txt?raw';
@@ -92,14 +94,16 @@ import historyTools from "./history-client.js.txt?raw";
 import { chronicleRead } from "./chronicle-reader";
 import chronicleSession from "./chronicle-session.js.txt?raw";
 import chronicleModel from "./chronicle-model.js.txt?raw";
+import chronicleEvidence from "./chronicle-evidence.js.txt?raw";
 import chronicleProjects from "./chronicle-projects.js.txt?raw";
 import chronicleCalendar from "./chronicle-calendar.js.txt?raw";
 import workChronicle from "./work-chronicle.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
+const recordWorkspaceClient = chronicleDeclarations + "\n" + recordWorkspace;
 const historyClient = historyTools + "\n" + chronicleSession;
-const chronicleTools = [chronicleModel,chronicleProjects,chronicleCalendar,workChronicle,
+const chronicleTools = [chronicleEvents,chronicleModel,chronicleEvidence,chronicleProjects,chronicleCalendar,workChronicle,
   "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;

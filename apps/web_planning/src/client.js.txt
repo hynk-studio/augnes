@@ -323,6 +323,7 @@ async function showOwnerRecord(head,citation=null){
   // An unavailable citation can open the editor record later. Look up its
   // Resume data then, since a decision may have retired the old selection.
   const options={workingSource:showWorkingSource,openFile:openResumeFile,
+    findSource:note=>{if(head===saved)openWorkChronicle(note.source_ref);},
     get resume(){
       return head && openedResume?.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
     }

@@ -1,8 +1,8 @@
 import { authorize, editorIdentity, projectEntryEnabled, sharedHomeEnabled, type Access, type Principal } from './access';
-import { readAccountOverview } from './account-overview';
 import { activeContinuation } from './continuation';
 import { exact, fail, Refusal, UUID, workRef } from './contract';
-import { listWorkIds } from './store';
+import { listWorkIds, readWork } from './store';
+import { chronicleChoices, chronicleCutoff, findChronicleSource, visibleChain } from './chronicle-sources';
 
 // Discovery is a page of pointers. No pointer admits history: the ordinary
 // owner / continuation readers validate every selected chain independently.
@@ -26,7 +26,6 @@ async function workChoices(s:Access, cursor:string) {
   });
   return {items,next:page.length>10?ids[9]:null};
 }
-
 
 type CheckedHead={project_id:string;work_id:string;revision:number;fingerprint:string;grant_id:string|null;author_ref:string};
 // Authorize each scope through its normal entry. Then observe all heads,
@@ -76,11 +75,18 @@ export async function chronicleRead(request:Request, origin:Access, principal:Pr
   }
   try {
     const check=request.headers.get('x-chronicle-heads');
+    const find=request.headers.get('x-chronicle-find');
+    const at=chronicleCutoff(request.headers.get('x-chronicle-through'));
+    if(find!==null){
+      if(params.size||check!==null||at!==null)fail('invalid_selection');
+      return await findChronicleSource(request,origin,principal,find,select,confirmHeads);
+    }
+    if(at!==null&&check===null)fail('invalid_selection');
     if(check!==null){
       if(params.size || check.length>2048)fail('invalid_selection');
       let rows:unknown;
       try { rows=JSON.parse(check); } catch { fail('invalid_selection'); }
-      if(!Array.isArray(rows)||!rows.length||rows.length>6)fail('invalid_selection');
+      if(!Array.isArray(rows)||!rows.length||rows.length>6||at!==null&&rows.length!==2)fail('invalid_selection');
       const seen=new Set<string>();
       const heads:CheckedHead[]=[];
       for(const row of rows){
@@ -97,7 +103,15 @@ export async function chronicleRead(request:Request, origin:Access, principal:Pr
           const grant=await activeContinuation(s);
           if(grant.work_id!==ref.work_id)fail('refresh_required',409);
         }
-        heads.push({...ref,project_id,grant_id,author_ref:s.author_ref});
+        // A historical preview supplies its visible prefix only. Verify
+        // that boundary without returning a later head to the browser.
+        if(at!==null&&heads.length===1){
+          const chain=await readWork(s,ref.work_id),last=visibleChain(chain,at).at(-1);
+          if(!last||last.revision!==ref.revision||last.fingerprint!==ref.fingerprint)fail('refresh_required',409);
+          const current=chain.at(-1)!;
+          heads.push({work_id:ref.work_id,revision:current.revision,fingerprint:current.fingerprint,
+            project_id,grant_id,author_ref:s.author_ref});
+        }else heads.push({...ref,project_id,grant_id,author_ref:s.author_ref});
       }
       return await confirmHeads(origin,heads);
     }
@@ -107,10 +121,7 @@ export async function chronicleRead(request:Request, origin:Access, principal:Pr
     if(project && UUID.test(project))return await workChoices(await select(project),cursor??'');
     const section=params.get('section');
     if(section!=='owned' && section!=='shared')fail('invalid_selection');
-    const headers=new Headers(request.headers);
-    headers.delete('x-web-planning-project');
-    const account=await readAccountOverview(new Request(request.url,{headers}),env,principal,section,cursor,'heads');
-    const page=account.sections[section]!;
+    const page=await chronicleChoices(request,origin,principal,section,cursor);
     const deadline=Math.min(...page.items.map(item=>item.expires??Infinity));
     const now=Date.now();
     if(deadline<=now)fail('refresh_required',409);

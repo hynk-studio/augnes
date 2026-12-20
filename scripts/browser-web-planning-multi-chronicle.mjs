@@ -15,6 +15,19 @@ async function checkAdmission({owner,projects,records,other,grant_id}){
   const check=rows=>get('',{'x-chronicle-heads':JSON.stringify(rows)});
   const {route,access,crew,walk,bus,guest}=projects;
   const own=pointer(route.head),shared=pointer(guest.head,grant_id);
+  // Only a specific saved link on a readable occurrence is a lookup.
+  const find=(via,index,at=null,after=null)=>get('',{'x-chronicle-find':JSON.stringify({via,index,at,after})});
+  assert.equal((await get('',{'x-chronicle-find':records.R09.fingerprint})).status,422);
+  assert.equal((await find(pointer(records.R09),999)).status,422);
+  assert.equal((await find(pointer(records.R09),0,'2026-10-08')).status,422);
+  assert.equal((await find(pointer(guest.head),0)).status,409);
+  const same=await find(pointer(other),0);
+  assert.equal(same.data.preview.original.ref.fingerprint,records.R13.fingerprint);
+  const past=await find(pointer(records.A09),0,'2026-10-09');
+  assert.equal(past.data.preview.original.ref.fingerprint,records.R09.fingerprint);
+  assert.equal(past.data.choice.ref.revision,4);
+  assert(!past.raw.includes(records.R13.fingerprint));
+  assert.doesNotMatch(past.raw,/Maintain the verified south route|Joint route check/);
   const {data}=await get('?section=owned');
   assert(!JSON.stringify(data).includes(guest.project.project_id));
   assert.equal(data.items.filter(item=>item.ref).length,5);
@@ -284,7 +297,42 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   })()`);
   await byText('.ch-views button','Outlook');
   await wait(()=>c.eval("typeof window.releaseCheck==='function'"),'successful check in flight');
+  // A preview is independent of the six-row cap. Keep five other rows
+  // and the editor while reading a shared original. The note remains
+  // after revocation, but the newly checked details and Agent data go.
+  const previous=c;
+  const cited=await fixture.save('walk','Staff','Citation','Check staffing separately.',projects.guest.head,'Check again.');
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,local.origin+'/?project='+cited.project_id);
+  await wait(()=>c.eval("document.getElementById('saved-label')?.textContent.startsWith('Saved revision "+cited.revision+" ')"),'staffing note');
+  await open();await choose();
+  for(const p of ['route','access','bus','crew'])await byText('.ch-option label',projects[p].project.name);
+  await click('.ch-option button[aria-label="Browse work in Joint route check"]');
+  await byText('.ch-option label','Rehearse the south detour');
+  await apply(6);await agent();
+  await click('.ch-find');await exists('.ch-preview');
+  const peek=await snapshot();
+  assert.equal(peek.scope.length,6);
+  assert.equal(peek.source_preview.role,'shared_reader');
+  assert.equal(peek.source_preview.original.ref.fingerprint,projects.guest.head.fingerprint);
+  assert(!peek.allowed_actions.includes('add_to_timeline'));
+  assert.doesNotMatch(await text(),/Private operations log|ch-include|ch-follow/);
   await revoke();await verifyRevoked();
+  await c.eval("window.dispatchEvent(new Event('focus'))");
+  await wait(()=>c.eval("!!document.querySelector('.ch-agent pre')&&!document.querySelector('.ch-preview')"),'revoke source preview');
+  const cleared=await snapshot();
+  assert.equal(cleared.evidence[0].status,'unavailable');
+  assert.equal(cleared.reference_state,'needs_check');
+  assert.equal(cleared.scope.length,6);
+  assert.equal(cleared.selected.fingerprint,cited.fingerprint);
+  assert.match(await text(),/Check staffing separately/);
+  for(const forbidden of ['Shared shift report','Private operations log',projects.guest.head.fingerprint,projects.guest.head.project_id,fixture.grant_id])
+    assert(!(await text()).includes(forbidden));
+  await click('.ch-find');
+  await wait(()=>c.eval("document.querySelector('.ch-check').textContent.includes('Cannot confirm')"),'recheck revoked source');
+  assert.equal((await snapshot()).source_preview,undefined);
+  await click('#chronicle-close');
+  c=previous;
   await visibility(away,false);
   await wait(()=>away.eval("$('chronicle-content').textContent.includes('access changed')"),'revoked while away');
   await c.eval("window.dispatchEvent(new Event('focus'))");
@@ -363,6 +411,82 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   assert.equal(report.occurred_on,'2026-10-10');
   assert.equal(Date.parse(report.observed_at),Date.parse('2026-10-10T14:07:00Z'));
   assert.equal(authored.recorded_at.slice(0,10),'2026-10-13');
+  // Save the default Citation, then start an entirely new browser context.
+  // The reader receives only the current project. A duplicate name, note
+  // and attribution must not resolve to a different revision.
+  await agent();await byText('.ch-views button','Lineage');
+  await byText('.ch-article .ch-go','R09');await byText('.ch-rail button','Add to draft');
+  assert.equal(await c.eval(one('.ch-compose select')+'.value'),'Citation');
+  await change('.ch-compose input[required]','Night shift');
+  await change('.ch-compose textarea','Check the interruption before planning this shift.');
+  await click('.ch-compose button[type=submit]');
+  await wait(()=>c.eval("!$('work-chronicle').open&&!history.state?.augnesChronicle"),'citation draft');
+  await c.eval("$('save').click()");await savedAt(access.revision+2);await settled(c);
+  const citation=await c.eval('saved.fingerprint');
+  await fixture.create('twin','Joint route check','Check a different route','The shift is over.','Confirm.','Check.');
+  const twin=await fixture.save('twin','R09','Observation','The north lift stopped. The step-free north route depended on it.',null,
+    'Check.',{day:'2026-10-08'});
+  await fixture.clock(14);
+  const fix=await fixture.save('route','M14','Correction','Require a witnessed trip before reopening.',records.R09,
+    'Check the lift.',{criteria:['Witness a full trip']});
+  await fixture.save('route','V14','Decision','Collect spare vests.',null,'Count vests.');
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,url);await savedAt(access.revision+2);await settled(c);
+  await set(c,'goal',input);
+  await open();await byText('.ch-views button','Lineage');await agent();
+  const beforeFind=await snapshot();
+  assert.equal(beforeFind.reference_state,'needs_check');
+  assert.equal(beforeFind.evidence[0].role,'Citation');
+  assert.equal(beforeFind.evidence[0].attribution,'Night shift');
+  assert.equal(beforeFind.references.length,0);
+  assert.equal(beforeFind.selected.fingerprint,citation);
+  assert(!(await text()).includes(records.R09.fingerprint));
+  // A delayed result cannot be carried across navigation to another save.
+  await c.eval(`(()=>{
+    const original=window.fetch;
+    window.fetch=async(...args)=>{
+      const response=await original(...args);
+      if(args[1]?.headers?.['X-Chronicle-Find']){
+        window.fetch=original;
+        await new Promise(resolve=>{window.releaseSource=resolve});
+      }
+      return response;
+    };
+  })()`);
+  await click('.ch-find');
+  await wait(()=>c.eval("typeof window.releaseSource==='function'"),'source in transit');
+  await click('[data-tick="1"]');await c.eval('window.releaseSource()');
+  assert.equal((await snapshot()).reference_state,'none_recorded');
+  await change('.ch-time input[type=range]',access.revision+2,'input');
+  assert.equal((await snapshot()).position.latest,false);
+  await click('.ch-find');await exists('.ch-preview');
+  assert.equal((await snapshot()).source_preview.through.ref.fingerprint,records.R13.fingerprint);
+  assert.doesNotMatch(await text(),/witnessed trip|M14|Collect spare vests|Joint route check/);
+  await click('.ch-close-proof');
+  assert(await c.eval(one('.ch-find')+'===document.activeElement'));
+  await byText('.ch-time button','Latest');
+  await click('.ch-find');await exists('.ch-preview');
+  const found=await snapshot();
+  assert.equal(found.scope.length,1);
+  assert.equal(found.selected.fingerprint,citation);
+  assert.equal(found.references[0].ref.fingerprint,records.R09.fingerprint);
+  assert.equal(found.references[0].basis,'declared_pin');
+  assert.equal(found.evidence[0].direct_checks[0].ref.fingerprint,fix.fingerprint);
+  assert.equal(found.evidence[0].applicability,'unverified');
+  assert.equal(found.source_preview.newer_revisions,3);
+  assert.equal(found.source_preview.conditions_changed,true);
+  assert(!(await text()).includes(twin.fingerprint));
+  await click('.ch-follow');await wait(()=>c.eval(all('.ch-row-name')+'.length===2'),'add exact original');
+  await selected('R09');
+  await click('.ch-back');
+  const returned=await snapshot();
+  assert.equal(returned.selected.fingerprint,citation);
+  assert.equal(returned.evidence[0].status,'in_timeline');
+  assert.equal(returned.evidence[0].direct_checks[0].ref.fingerprint,fix.fingerprint);
+  assert.equal(returned.evidence[1].retained,true);
   await click('#chronicle-close');
-  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:1,authored_citation:true,storage:'local D1',hosted_adoption:false}));
+  assert.equal(await c.eval("$('goal').value"),input);
+  assert.equal(await c.eval('saved.fingerprint'),citation);
+  console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:1,authored_citation:true,
+    cold_reader:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));
 }

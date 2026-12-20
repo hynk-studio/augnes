@@ -175,13 +175,30 @@ Workspace. This adds a regular selected note. The optional source profile
 uses a single `-` for either absent value. Only an Observation can specify
 an occurrence day. Observation time uses the note’s existing `observed_at`.
 The optional fingerprint identifies the selected revision. Anyone who can
-read this note can read the attribution, text and fingerprint. The reference
-does not grant access and cannot trigger a lookup of another work. Older
+read this note can read the attribution, text and fingerprint. A reference
+grants no access. Opening a work never follows a pin automatically. Older
 clients can read and export the note. No schema migration is required.
+
+**Find source** checks a saved link without requiring the original project
+name. This works with existing pins and saved work, note and file references.
+A note with no pin can be searched as text within the selection. Text alone
+cannot establish an exact connection. An inaccessible or unconfirmed source
+stays unresolved. The user’s own attribution and quotation remain on the note.
+
+Read the pinned version, its conditions and direct responses in a temporary
+preview, even with all six rows occupied. Nearby saves are shown separately.
+A later save may require review. It does not invalidate downstream decisions.
+At **Latest**, **Open in timeline** follows the verified version, **Add and
+stay here** keeps the citation selected, and **Cite this revision** stages a
+note in the original editor. Returning to a past cutoff clears the preview.
+A new check at that cutoff can only show the prefix available then.
 
 **Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
 view** previews the same selection locally. It sends nothing to a model.
-The read-only view groups consecutive saves by goal for navigation. These
+The local projection identifies saved links that need a check, distinguishes
+a retained link from a new use, and shows the same verified preview as the
+reader. A missing match in this selection says nothing about the existence
+of another project. The read-only view groups consecutive saves by goal for navigation. These
 groups never change the original records. **Back to selection** follows
 the local trail. Escape closes the open panel, then returns to Workspace.
 Leaving the tab clears the records. A fully loaded timeline keeps only work
@@ -198,7 +215,20 @@ validated readers and existing per-work limits. A final check of all selected
 heads, erasures and grants precedes display. The browser rechecks on focus,
 before shared interactions, and at expiry or 30 seconds for an open shared
 view. Revocation is observed on a check. A failed peer check clears the whole
-selection. Loss of editor access also clears the private workspace.
+selection. Loss of the temporary preview alone removes its details without
+discarding the timeline. Loss of editor access clears the private workspace.
+
+A source check uses the same private route and editor identity. The
+`X-Chronicle-Find` header carries the citing occurrence, link index, cutoff
+and page cursor. The Worker re-derives the link from validated history. It
+does not accept a bare target fingerprint. One page checks at most 20 owned
+work IDs or active work grants, bounded by 1,024 revision keys per work.
+After three pages the reader asks before continuing. Only the citing and
+matching histories are validated for a preview. The server sends a summary
+of the exact version, up to six direct responses from the source work and
+nearby context. A second check covers access and head changes before
+display. The preview stays out of URLs, bookmarks, persistent storage,
+search indexes, public pages, CLI and MCP permissions.
 
 ### Account overview
 
