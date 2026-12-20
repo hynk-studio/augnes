@@ -13,8 +13,8 @@ import { publicRequestResponse } from './public-request-page';
 import { publicExplore, publicExplorePage } from './public-explore';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
-import { presentRequest, projectDiscovery, readPublicProject } from './public-project';
-import { publicProjectPage } from './public-project-page';
+import { presentRequest, projectDiscovery, readPublicProject, readQuestionEvidence } from './public-project';
+import { publicProjectPage, questionEvidencePage } from './public-project-page';
 import { readPublicRequest } from './public-requests';
 import { featuredResearchExample, publicResearchExamples, publicResearchPages } from './public-research';
 import { boundedDatabase } from './store';
@@ -223,7 +223,7 @@ export async function directoryResponse(
   const path=url.pathname;
   const list=path==='/public-projects' || path==='/public-projects.json';
   const css=path==='/public-projects/style.css';
-  const project=path.match(/^\/public-projects\/([a-f0-9-]{36})(\.json)?$/);
+  const project=path.match(/^\/public-projects\/([a-f0-9-]{36})(?:\/v\/([1-9][0-9]{0,15})\/review\/([a-f0-9-]{36}))?(\.json)?$/);
   const brief=recipient && path.match(/^\/public-requests\/([a-f0-9-]{36})(\.json)?$/);
   const emailBrief=!!brief && emailApplicantMode(env);
   if(!directoryEnabled(env) && !emailBrief) return;
@@ -238,9 +238,17 @@ export async function directoryResponse(
     const responseOrigin=recipient ? requestOrigin(env) : env.APP_ORIGIN;
     const settings=responseOrigin ? env : {...env,REQUEST_APPLICATION_MODE:undefined};
     if(project) {
-      const json=!!project[2];
-      if(!UUID.test(project[1]) || (json?url.search:publicHtmlQuery(url.searchParams).size))fail('not_found',404);
-      const value=await readPublicProject(env,project[1],!!recipient);
+      const [,id,revision,requestId,json]=project;
+      if(!UUID.test(id) || (json || revision ? url.search : publicHtmlQuery(url.searchParams).size))fail('not_found',404);
+      if(revision) {
+        if(!UUID.test(requestId))fail('not_found',404);
+        const value=await readQuestionEvidence(env,id,revision,requestId,!!recipient);
+        if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
+        const page=readResponse(request,questionEvidencePage(value,env,!!recipient),'text/html; charset=utf-8');
+        page.headers.set('Link',`<${value.json_url}>; rel="alternate"; type="application/json"`);
+        return page;
+      }
+      const value=await readPublicProject(env,id,!!recipient);
       if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
       const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,true);
       page.headers.set('Link',`<${value.project_json_url}>; rel="alternate"; type="application/json"`);
@@ -272,7 +280,7 @@ export async function directoryResponse(
     const status=e instanceof Refusal ? e.status : 503;
     if(path==='/public-projects' && status===503)
       return readResponse(request,directoryPage(null,publicHtmlQuery(url.searchParams),false,env,!!recipient),'text/html; charset=utf-8',status);
-    if ((path === '/public-projects' || (project && !project[2]) || (brief && !brief[2])) && status !== 403 && isDocumentRequest(request))
+    if ((path === '/public-projects' || (project && !project[4]) || (brief && !brief[2])) && status !== 403 && isDocumentRequest(request))
       return readResponse(request, publicErrorPage(status, !!recipient), 'text/html; charset=utf-8', status);
     return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
       {status,headers:{...headers,'Content-Type':'application/json'}});

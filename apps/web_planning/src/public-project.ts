@@ -34,6 +34,13 @@ function selectedProject(listing:Listing,requestId:string|null) {
   return {id,project_url,project_json_url,listed_at,updated_at,revision,...contents(listing,requestId,project_url)};
 }
 
+// The display position refers only to this sorted, public listing. A revision
+// link must never resolve against a different listing or a replacement brief.
+function reviewLinks(project:ReturnType<typeof selectedProject>,requestId:string) {
+  const url=project.project_url+'/v/'+project.revision+'/review/'+requestId;
+  return {url,json_url:url+'.json'};
+}
+
 type Intake = NonNullable<Extract<PublicRequestView,{available:true}>['intake']>;
 
 export const applicantReturnSteps='Save the “My participation application” page. Reopen it with the same account and choose “Check my application”. After approval, choose “Open my recipient grant” when available, then “Send return” if enabled.';
@@ -90,6 +97,7 @@ export async function readPublicProject(env:Environment,id:string,recipient:bool
   const assistant_connections=guide(recipient);
   const next_actions=[
     ...(selected.related_history ? [{action:'review_history_entry',url:selected.related_history.url}] : []),
+    ...(selected.related_history && requestId ? [{action:'read_question_evidence',...reviewLinks(selected,requestId)}] : []),
     ...(selected.result_url ? [{action:'open_result',url:selected.result_url}] : []),
     ...selected.resources.filter(r=>r.url!==selected.result_url).map(r=>({action:'inspect_resource',resource:r.id,url:r.url})),
     ...(open_request ? [{action:'check_request_and_return_terms',url:open_request.request_json_url}] : []),
@@ -123,9 +131,28 @@ export async function previewProject(access:Access,listing:ListingMaterial) {
 export type PublicProject = Awaited<ReturnType<typeof readPublicProject>>;
 export type ProjectPreview = Awaited<ReturnType<typeof previewProject>>;
 
+// This is a conditional read of a current association, never an archive.
+// Reuse all project / request checks and only the sources still visible here.
+export async function readQuestionEvidence(env:Environment,id:string,revision:string,requestId:string,recipient:boolean) {
+  const project=await readPublicProject(env,id,recipient);
+  const {open_request:request,related_history:link,project_url,project_json_url,name,observed_at,boundary}=project;
+  if(!request || !link || request.request_url!=='/public-requests/'+requestId || String(project.revision)!==revision)
+    fail('not_found',404);
+  const {title,need,evidence,expected_return,checking_use,request_url,request_json_url,publication_fingerprint,expires}=request;
+  const entry=project.history[link.position-1];
+  return {schema:'augnes.question-evidence.v1',access:'public_read',...reviewLinks(project,requestId),observed_at,
+    project:{name,project_url,project_json_url,revision:project.revision,related_history:link},
+    request:{title,need,evidence,expected_return,checking_use,request_url,request_json_url,publication_fingerprint,expires},
+    entry,resources:entry.resources.map(id=>project.resources.find(r=>r.id===id)!),boundary};
+}
+export type QuestionEvidence = Awaited<ReturnType<typeof readQuestionEvidence>>;
+
 function briefProject(listing:Listing,intake:Intake,requestId:string) {
-  const {project_url,project_json_url,name,purpose,result_url,revision,goal,resources,related_history}=selectedProject(listing,requestId);
-  return {name,purpose,goal,project_url,project_json_url,revision,result_url,resources,...(related_history?{related_history}:{}),return_routes:returnRoutes(intake),
+  const project=selectedProject(listing,requestId);
+  const {project_url,project_json_url,name,purpose,result_url,revision,goal,resources,related_history}=project;
+  return {name,purpose,goal,project_url,project_json_url,revision,result_url,resources,
+    ...(related_history?{related_history,review:{...reviewLinks(project,requestId),entry:project.history[related_history.position-1]}}:{}),
+    return_routes:returnRoutes(intake),
     boundary:'Current owner-selected project links. These can change independently of the published request.'};
 }
 export type PresentedRequest = PublicRequestView & {project?:ReturnType<typeof briefProject>};

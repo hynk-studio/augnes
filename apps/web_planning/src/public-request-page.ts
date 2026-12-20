@@ -1,7 +1,7 @@
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
-import { projectResources, reviewLink, sharedPageMeta } from './public-project-page';
+import { projectResources, reviewReading, sharedPageMeta } from './public-project-page';
 import { navigationPolicy, staticNavigation } from './public-navigation';
 import { escape } from './page';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
@@ -47,8 +47,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     ${project?`<a href="${project.project_url}">${escape(project.name)} · Project overview</a>`:''}</nav>` : ''}
   ${details && project?.name!==details.summary.project?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
   <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
-  ${reviewLink(project?.related_history)}
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
+    ${project?.review ? '<a href="#selected-entry">Selected work</a>' : ''}
     ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
     ${details ? '<a href="#request-terms">Return terms</a>' : ''}
     ${details?.intake ? '<a href="#request-apply">How to apply</a>' : ''}
@@ -56,6 +56,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${!details?.intake && canExplore ? `<div class="public-actions">
     <a href="/explore?open=1">Find another question</a>
     ${recipient?'<a href="/connect#resume/research">Check my research activity</a>':''}</div>` : ''}
+  ${project?.review && project.related_history ? reviewReading({revision:project.revision,related_history:project.related_history},project.review,project.resources) : ''}
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>

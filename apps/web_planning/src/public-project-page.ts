@@ -2,7 +2,7 @@ import type { Environment } from './access';
 import { escape } from './page';
 import { findingKinds, resourceKinds, type ProjectMilestone, type ProjectResource } from './project-overview';
 import { staticNavigation } from './public-navigation';
-import type { PublicProject, ProjectPreview } from './public-project';
+import type { PublicProject, ProjectPreview, QuestionEvidence } from './public-project';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
 import { publicOrigin } from './recipient-origins';
 
@@ -51,6 +51,71 @@ export function reviewLink(entry:PublicProject['related_history']) {
   return entry?`<p class="project-review"><a href="${escape(entry.url)}">Review history ${String(entry.position).padStart(2,'0')} · ${escape(entry.title)}</a></p>`:'';
 }
 
+// Keep the finding, the owner's decision and the limits separate. Unlinked
+// project resources (including the main result) are never step citations.
+export function reviewReading(project:Pick<QuestionEvidence['project'],'revision'|'related_history'>,
+  review:Pick<QuestionEvidence,'entry'|'url'>,resources:ProjectResource[],pinned=false) {
+  const {entry}=review;
+  const sources=entry.resources.map(id=>resources.find(r=>r.id===id)!);
+  const finding=entry.finding?findingKinds[entry.finding]:'Observation';
+  const note=(label:string,body:string)=>body?`<h3>${label}</h3><p class="note-text">${escape(body)}</p>`:'';
+  return `<section id="selected-entry" class="question-reading" aria-labelledby="entry-title" tabindex="-1">
+    <div class="reading-heading">
+      <p class="record-context">Selected by the project owner · Listing revision ${project.revision}${entry.date?' · '+dateLabel(entry.date):''}</p>
+      <h2 id="entry-title">${escape(entry.title)}</h2>
+    </div>
+    <div class="reading-notes">
+      <div>${note(finding,entry.observation || 'No observation supplied.')}
+        ${note('Decision',entry.decision)}</div>
+      <div>${note('Limits',entry.limits || 'The owner did not specify limits.')}
+        ${note('Next question',entry.next_question)}</div>
+    </div>
+    ${entry.question || entry.work?`<details><summary>Question and work</summary>
+      ${note('Question',entry.question)}${note('Work',entry.work)}</details>`:''}
+    ${sources.length?`<div class="step-sources"><strong>Sources for this entry</strong>
+      ${sources.map(r=>`<a href="#resource-${r.id}">${escape(r.label)}</a>`).join('')}</div>`:
+      `<p class="hint">${entry.finding==='owner_checked'?'The source link is no longer available here.':'No public sources are linked to this entry.'}</p>`}
+    <div class="reading-links"><a href="${escape(project.related_history.url)}">View current project history</a>
+      ${pinned?'':`<a href="${escape(review.url)}">Open this revision</a>`}</div>
+  </section>`;
+}
+
+export function questionEvidencePage(value:QuestionEvidence,env:Environment,recipient:boolean) {
+  const {project,request,resources}=value;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    ${publicMeta}<title>${escape(request.title)} · Evidence · Augnes</title>
+    <link rel="alternate" type="application/json" href="${escape(value.json_url)}">
+    <link rel="stylesheet" href="/public-projects/style.css">
+    </head><body class="public-page">${publicHeader({env,recipient})}
+    <main id="main" tabindex="-1" class="public-record public-request">
+      <nav class="project-path" aria-label="Evidence navigation">
+        <a href="${escape(project.project_url)}">${escape(project.name)}</a>
+        <a href="${escape(request.request_url)}">Current request</a>
+        <a type="application/json" href="${escape(value.json_url)}">Evidence JSON</a>
+      </nav>
+      <h1>${escape(request.title)}</h1>
+      <p class="note-text">${escape(request.need)}</p>
+      ${reviewReading(project,value,resources,true)}
+      ${resources.length?`<section class="project-section"><div><h2>Entry sources</h2>
+        <p class="hint">Check each source for its version and reuse terms.</p></div>${projectResources(resources,null)}</section>`:''}
+      <section class="record-handoff"><h2>Evidence in the published request</h2>
+        <p class="note-text">${escape(request.evidence)}</p>
+        <h3>What to return</h3><p class="note-text">${escape(request.expected_return)}</p>
+        <h3>Who decides</h3><p class="note-text">${escape(request.checking_use)}</p>
+        <div class="public-actions"><a class="action-link" href="${escape(request.request_url)}#request-terms">Check current return terms</a>
+          <a href="${escape(request.request_json_url)}" type="application/json">Request JSON</a></div>
+      </section>
+      <p class="hint">This link works only while the request is open and this listing revision is current. External sources can change.</p>
+      <details><summary>Publication and listing</summary>
+        <p>Publication fingerprint <code>${escape(request.publication_fingerprint)}</code></p>
+        <p>Checked <time>${escape(value.observed_at)}</time> · Publication ends <time>${escape(new Date(request.expires).toISOString())}</time></p>
+        <a href="${escape(project.project_json_url)}" type="application/json">Current project JSON</a>
+      </details>
+      <p class="hint">${escape(value.boundary)}</p>
+    </main>${publicFooter()}</body></html>`;
+}
+
 function historyItem(item:ProjectMilestone,index:number,resources:ProjectResource[],last:boolean,focusId?:string) {
   const notes=[
     ['Question',item.question],['Work',item.work],[item.finding?findingKinds[item.finding]:'Observation',item.observation],
@@ -86,6 +151,7 @@ function projectBody(p:PublicProject|ProjectPreview) {
     ['From the open request',!p.highlight && !p.uncertainty ? request?.evidence??'':'']].filter(([,value])=>value);
   const links=p.assistant_connections;
   const share='project_json_url' in p;
+  const review=share && p.next_actions.find(action=>action.action==='read_question_evidence');
   const title=share?'h1':'h2';
   const namedResult=primary?.kind==='app'?'Try the app':'Open public result';
   return `<div class="project-home">
@@ -106,6 +172,7 @@ function projectBody(p:PublicProject|ProjectPreview) {
       <h2 id="question-title">${escape(request.title)}</h2>
       <p class="request-reason">${escape(shortText(request.reason,200))}</p>
       ${reviewLink(p.related_history)}
+      ${review?`<p><a href="${escape(review.url)}">Read evidence for this revision</a></p>`:''}
       <div class="public-actions"><a class="action-link" href="${escape(request.request_url)}">Read request and terms</a>
       <a href="#participate">How to take part</a></div>
     </section>`:p.request_status==='check_public_site'?`<aside class="project-availability" data-request-status="check_public_site">

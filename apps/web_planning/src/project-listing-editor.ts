@@ -150,7 +150,7 @@ function editFields(fields:ListingMaterial|null, selectedRequest:string|undefine
         <option value="">No specific entry</option>
         ${history.map((item,i)=>`<option value="${i+1}"${i===focus?' selected':''}>${i+1} · ${escape(item.title)}</option>`).join('')}
       </select>
-      <p id="history-hint" class="hint">While the request is open, its link takes visitors to this entry and its sources. Changing the request clears the selection.</p>
+      <p id="history-hint" class="hint">While the request is open, it also shows this public entry and its sources. Its revision link stops working when you edit the listing. Changing the request clears the selection.</p>
       <noscript><p>Preview after changing the request or adding history, then choose the entry.</p></noscript>
     </details>`:'<input type="hidden" name="publication_id" value="">'}`;
 }

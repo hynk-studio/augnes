@@ -452,6 +452,18 @@ the returned `cursor`. The HTML list uses the same ordering and limit of
    title, one-based display position, visible resource IDs and URL.
    Use that URL for the expanded entry. Its fragment follows the request
    across reordering. The latest entry can answer a different question.
+   The request also includes the selected public entry in `project.review.entry`.
+   Follow `project.review.url` for its reading page or `project.review.json_url`
+   for `augnes.question-evidence.v1`. The project's `read_question_evidence`
+   action supplies the same two links. These read-only links bind the public
+   listing ID, listing revision and publication ID. Save the returned
+   `request.publication_fingerprint` and external source versions with a citation.
+   The reading includes only that entry's visible sources. Empty observations
+   or limits mean the owner supplied none. A check label is the owner's claim.
+   A listing edit, unlisting, closed intake or changed selection makes the
+   old link unavailable. It never serves an archived or replacement entry.
+   Even at the same revision, a source can become unavailable, or its
+   external contents can change. Reopen the current request for live terms.
 2. Check `request_status` (`open`, `none_listed` or `unavailable`).
    When open, follow `open_request.request_json_url` for the latest terms.
    Cards retain `open_question` (the full work requested) and add the shorter
