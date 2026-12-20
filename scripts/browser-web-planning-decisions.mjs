@@ -540,6 +540,11 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(!JSON.stringify(resumed).includes(shared.fingerprint));
   console.log(JSON.stringify({chronicle_questions:'pass',inherited:2,resolved:1,active:1,storage:'local D1'}));
   assert.equal(savedFile.original_basis.length,2);
+  assert.equal(await c.eval('document.querySelectorAll(".ch-question-step").length'),0);
+  await click('.ch-jump-questions');
+  await waitFor(at('.ch-register h3:focus','Questions'),'jump to unresolved work');
+  await click('.ch-question .ch-register-history','Question history · 2','summary');
+  await waitFor(at('.ch-question-step','The desk received a report.'),'read the exact answer');
   const bases=savedFile.terms.current_basis;
   assert.equal(bases.length,3);
   assert.equal(bases.find(b=>b.origin==='review').scope,'Signed night test');
@@ -560,6 +565,7 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(check.open);
   await click('.ch-close-proof');await click('.ch-back');
   await waitFor(at('.ch-register .ch-decisions-back'),'back to decision');
+  await waitFor(at('.ch-register-history[open] .ch-question-step','The desk received a report.'),'restore question history');
   await waitFor(at('.ch-current-basis[open] .ch-register-find:focus'),'focus inside restored terms');
   await click('#chronicle-actions button','Agent view');
   await waitFor(at('.ch-register .ch-page-agent[open]'),'same decision Agent view');

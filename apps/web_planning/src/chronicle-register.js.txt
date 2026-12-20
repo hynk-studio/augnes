@@ -24,6 +24,15 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
   function location(label,point){
     return [label,point.source||point.attribution,'Rev '+point.ref.revision,point.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
   }
+  function history(title,render){
+    const trail=disclosure(title);
+    trail.classList.add('ch-register-history');
+    trail.populate=()=>{
+      if(trail.childElementCount===1)render(trail);
+    };
+    trail.ontoggle=()=>{if(trail.open)trail.populate();};
+    return trail;
+  }
   function record(parent,label,point){
     const line=route(location(label,point),'ch-register-link',()=>actions.open(point));
     parent.append(line);
@@ -102,17 +111,19 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(t.current_basis.length)sources(last?'Last clear basis':report.latest?'Current basis':'Basis at this cutoff',t.current_basis,'ch-current-basis',file);
     if(t.current_basis.some(b=>!b.original))box.append(hint('Open the basis and find its source to check for later changes.'));
     if(t.inactive_basis.length)sources('No longer applied',t.inactive_basis,'ch-past-basis');
-    const trail=disclosure('Original decision and changes · '+(1+file.reviews.length));
-    field(trail,'Original wording',decision.text);
-    record(trail,'Original decision',decision);
-    for(const item of file.original_basis)reference(trail,item);
-    for(const point of file.reviews){
-      const edit=t.changes.find(r=>r.statement===point.statement);
-      field(trail,point.outcome,point.text);
-      if(edit)field(trail,edit.applied?'Recorded change':'Check this change',chronicleEffectText(edit.effect));
-      else trail.append(hint('No basis update recorded here.'));
-      record(trail,'Open review',point);
-    }
+    const trail=history('Original decision and changes · '+(1+file.reviews.length),trail=>{
+      const amendments=new Map(t.changes.map(entry=>[entry.statement,entry]));
+      field(trail,'Original wording',decision.text);
+      record(trail,'Original decision',decision);
+      for(const item of file.original_basis)reference(trail,item);
+      for(const point of file.reviews){
+        const edit=amendments.get(point.statement);
+        field(trail,point.outcome,point.text);
+        if(edit)field(trail,edit.applied?'Recorded change':'Check this change',chronicleEffectText(edit.effect));
+        else trail.append(hint('No basis update recorded here.'));
+        record(trail,'Open review',point);
+      }
+    });
     box.append(trail);
   }
   function question(file,q){
@@ -158,27 +169,28 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       if(q.more_alerts)line.append(hint('Inspect the evidence for further recorded changes.'));
     }
     if(file.can_follow_up&&q.state!=='replaced')line.append(change(file,q));
-    const trail=disclosure('Question history · '+q.steps);
-    field(trail,'Question identifier',q.id);
-    for(const step of q.history){
-      const part=el('div','ch-question-step');
-      part.append(mono(location(step.action,step)));
-      field(part,step.conflict?'Conflicting update':'Wording',step.wording);
-      field(part,'Reason',step.reason);
-      field(part,'Evidence report',step.evidence);
-      if(step.answer_change){
-        const source=step.answer_change.original;
-        if(source)field(part,location('Change examined',source),source.text);
-        part.append(route(source?'Read examined change':'Find examined change','',()=>actions.inspect(step.answer_change)));
+    const trail=history('Question history · '+q.steps,trail=>{
+      field(trail,'Question identifier',q.id);
+      for(const step of q.history){
+        const part=el('div','ch-question-step');
+        part.append(mono(location(step.action,step)));
+        field(part,step.conflict?'Conflicting update':'Wording',step.wording);
+        field(part,'Reason',step.reason);
+        field(part,'Evidence report',step.evidence);
+        if(step.answer_change){
+          const source=step.answer_change.original;
+          if(source)field(part,location('Change examined',source),source.text);
+          part.append(route(source?'Read examined change':'Find examined change','',()=>actions.inspect(step.answer_change)));
+        }
+        const pin=step.evidence_reference;
+        if(pin){
+          if(pin.original)field(part,location('Cited here',pin.original),pin.original.text);
+          if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
+          part.append(route(pin.original?'Read evidence':'Find evidence','',()=>actions.inspect(pin)));
+        }
+        record(part,'Open',step);trail.append(part);
       }
-      const pin=step.evidence_reference;
-      if(pin){
-        if(pin.original)field(part,location('Cited here',pin.original),pin.original.text);
-        if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
-        part.append(route(pin.original?'Read evidence':'Find evidence','',()=>actions.inspect(pin)));
-      }
-      record(part,'Open',step);trail.append(part);
-    }
+    });
     line.append(trail);box.append(line);
   }
   const nav=el('div','ch-proof-actions');
@@ -214,7 +226,12 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     terms(file);
     if(file.issues.length)box.append(hint('Some updates could not be matched. Check the saved statements.'));
     const caption=el('div','ch-proof-head');
-    caption.append(el('h3','','Questions · '+file.question_counts.active+' open'));
+    const prompts=el('h3','','Questions · '+file.question_counts.active+' open');
+    prompts.tabIndex=-1;
+    if(file.question_counts.total)nav.append(button('Questions · '+file.question_counts.active+' open ↓','ch-jump-questions',()=>{
+      prompts.focus({preventScroll:true});prompts.scrollIntoView({block:'start'});
+    }));
+    caption.append(prompts);
     if(file.can_follow_up)caption.append(change(file));
     box.append(caption);
     if(!file.questions.length)box.append(hint('No questions recorded here.'));

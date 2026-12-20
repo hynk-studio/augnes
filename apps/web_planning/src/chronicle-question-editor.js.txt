@@ -3,7 +3,7 @@
 function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measure,checking}){
   const {el,button,hint,mono,field}=ui;
   const all=file?[...file.questions.values()]:[];
-  const shown=focus?[focus]:review?all.filter(q=>chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)):[];
+  const eligible=focus?[focus]:review?all.filter(q=>chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)):[];
   const updates=formData.updates??=new Map();
   const controls=[];
   function select(box,label,first,options,owner,key){
@@ -15,10 +15,12 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
     wrap.append(list);box.append(wrap);
     return list;
   }
-  if(shown.length){
+  const shown=[];
+  if(eligible.length){
     const box=el('section','ch-question-list');
     box.append(el('h3','','Questions on this decision'),hint('Leave unchanged to carry a question forward. A review alone never closes it.'));
-    for(const q of shown){
+    function append(q){
+      shown.push(q);
       if(!updates.has(q.id))updates.set(q.id,{});
       const draft=updates.get(q.id),line=el('div','ch-question-edit');
       const first=q.history[0],last=q.history.at(-1);
@@ -53,6 +55,23 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
         evidence.required=cite.checked&&!!state.value;
       });
     }
+    // One disposition can address at most five questions. Keep earlier
+    // unsent choices visible without mounting hundreds of unused fields.
+    const amount=5;
+    const more=button('','ch-more-prompts',()=>{
+      const first=shown.length;
+      extend(first+amount);
+      measure();
+      box.querySelectorAll('.ch-question-edit')[first]?.querySelector('select').focus();
+    });
+    function extend(end){
+      for(const q of eligible.slice(shown.length,end))append(q);
+      more.hidden=shown.length===eligible.length;
+      more.textContent='Show more questions · '+(eligible.length-shown.length)+' remaining';
+      box.append(more);
+    }
+    if(eligible.length>amount)box.append(hint('Up to five updates per note. All untouched questions carry forward.'));
+    extend(Math.max(amount,1+eligible.findLastIndex(q=>updates.get(q.id)?.action)));
     form.append(box);
   }
   const extras=formData.additional??=[];
@@ -86,7 +105,7 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
     const questions=[formData.open,...extras].map(s=>s?.trim()).filter(Boolean);
     const key=review&&chronicleCaseKey(chronicleReviewPins(review));
     const matches=text=>!!key&&all.some(q=>q.group===key&&chronicleQuestionOpen(q)&&q.text===text&&
-      !updates.get(q.id)?.action);
+      !['Resolve','Withdraw','Replace','Reword'].includes(updates.get(q.id)?.action));
     duplicate.hidden=!questions.some(matches);
     // A redundant re-entry of an already listed question has no effect.
     // An explicit duplicate always receives its own slot. Existing IDs

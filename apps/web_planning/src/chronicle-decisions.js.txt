@@ -316,7 +316,11 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     async function prepare(inspect){
       if(!form.reportValidity())return;
       const {source,text,included,excluded}=build();
-      if(follow&&!JSON.parse(text).updates&&!JSON.parse(text).open){
+      const entry=JSON.parse(text);
+      if(entry.updates?.length>5){
+        warning.textContent='Choose up to five questions to update in one note. Keep the rest unchanged.';return;
+      }
+      if(follow&&!entry.updates&&!entry.open){
         warning.textContent='Choose a question action or add a new question.';return;
       }
       if(!attribution.value.trim()||attribution.value.includes('|')||!words.value.trim()){
