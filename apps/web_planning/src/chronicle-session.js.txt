@@ -58,10 +58,11 @@ function chronicleReader(head,current,tools){
   }
   // Supply only the saved citing occurrence and its link number. The
   // private reader derives the target and bounds the permitted work page.
-  async function find(track,via,index,at,after,signal,skip){
+  async function find(track,via,index,at,after,signal,skip,statement){
     const {project_id,grant_id}=pointer(track);
     const {work_id,revision,fingerprint}=via.r;
     const link=index===null?{other_uses:skip}:{index};
+    if(index===null&&statement)link.statement_index=via.r.sources.findIndex(n=>n.source_ref===statement);
     const request={via:{project_id,grant_id,ref:{work_id,revision,fingerprint}},...link,at,after};
     return get('/api/project/chronicle',owner,null,null,request,signal);
   }

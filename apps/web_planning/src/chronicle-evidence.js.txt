@@ -12,7 +12,7 @@ function chronicleFinder(host,tracks,project,redraw){
   function hide(item,state){
     if(!active(item))return;
     clear();
-    lookup={via:item.via,index:item.index,state,abort:new AbortController()};
+    lookup={via:item.via,index:item.index,statement:item.statement,state,abort:new AbortController()};
     if(item.index===null){
       // Retry from the preceding page, without retaining the lost work,
       // grant, title or the continuation that identified this result.
@@ -42,25 +42,26 @@ function chronicleFinder(host,tracks,project,redraw){
   };
   async function find(entry,after=null){
     const view=project();
-    const {via,index}=entry;
+    const {via,index,statement}=entry;
     const reverse=index===null;
     if(reverse?(!view.latest||view.event!==via):!view.evidence.some(e=>e.via===via&&e.index===index&&!e.edge))return;
     const skip=tracks().map(t=>t.model.key).filter(key=>key!==via.work);
     const track=tracks().find(t=>t.model.key===via.work);
     const at=view.latest?null:view.cutoff;
     clear();
-    const item=lookup={via,index,at,state:'checking',abort:new AbortController()};
+    const item=lookup={via,index,statement,at,state:'checking',abort:new AbortController()};
     redraw('start');
     try{
       // Stop after three account pages. Continuation takes another explicit
       // action. Page positions grant nothing and are never part of Agent view.
       for(let page=0;page<3;page++){
         if(reverse)item.resume=after;
-        const found=await host.reader.find(track,via,index,at,after,item.abort.signal,skip);
+        const found=await host.reader.find(track,via,index,at,after,item.abort.signal,skip,statement);
         if(!active(item))return;
         if(found.preview){
           const {preview,choice}=found,{ref}=preview.original;
-          const bound=reverse?preview.direction==='response'&&chronicleSame(preview.based_on,via.r):
+          const bound=reverse?preview.direction==='response'&&chronicleSame(preview.based_on,via.r)&&
+            (!statement||[preview.reference,...preview.other_uses].every(r=>r.basis==='declared_pin'&&r.note===statement)):
             !preview.direction&&ref.fingerprint===entry.link.ref.fingerprint;
           if(!bound||preview.reference.ref.fingerprint!==ref.fingerprint||
              preview.at!==at||ref.workspace_id!==via.r.workspace_id||choice.project_id!==ref.project_id||
@@ -92,7 +93,7 @@ function chronicleFinder(host,tracks,project,redraw){
       }
     }
   }
-  return {find,clear,active,uses:after=>find({via:project().event,index:null},after),get lookup(){return lookup;},
+  return {find,clear,active,uses:(after,statement)=>find({via:project().event,index:null,statement},after),get lookup(){return lookup;},
     interrupt(){if(lookup?.state==='checking')hide(lookup,'interrupted');}};
 }
 
@@ -108,8 +109,9 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       more:'More work remains to check.',unavailable:'No further direct uses confirmed with current access.'};
     const row=el('div','ch-check'),copy=hint(actions.target+' · '+text[lookup.state]);
     copy.setAttribute('role','status');row.append(copy);
-    if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>finder.uses(lookup.after)));
-    if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>finder.uses(lookup.resume)));
+    if(lookup.statement)copy.append(' Only exact pins on this statement in other work. Use Find other uses for the whole revision.');
+    if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>finder.uses(lookup.after,lookup.statement)));
+    if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>finder.uses(lookup.resume,lookup.statement)));
     const close=ui.closeButton(lookup.state==='checking'?'Cancel':'Close check','ch-close-proof',actions.close);
     close.dataset.check='-1';row.append(close);
     box.append(row);return box;
@@ -123,7 +125,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     const close=ui.closeButton('Close preview','ch-close-proof',actions.close);
     top.append(title,close);
     const via=lookup.via;
-    if(reverse)top.append(hint('Directly references '+actions.target));
+    if(reverse)top.append(hint((lookup.statement?'Pinned statement · ':'Checked revision · ')+actions.target));
     else if(view.evidence.length>1){
       const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
       top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
@@ -136,10 +138,16 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       main?.observed_at?'Observed '+main.observed_at:main?.occurred_on?'Observation time unknown':null,
       'Saved '+o.recorded_at.slice(0,10)+' UTC'];
     origin.append(hint(timing.filter(Boolean).join(' · ')));
+    function pinLabel(use){
+      if(use.source_statement)return [use.source_statement.source,short(use.source_statement.text)].join(' · ');
+      if(use.pin_scope==='whole_revision')return 'Whole revision';
+      return 'Saved reference';
+    }
+    if(reverse&&!lookup.statement)field(origin,'Uses',pinLabel(reference));
     if(reverse&&reference.evidence_role){
       field(origin,reference.evidence_role==='Context only'?'Reference only':'Recorded role',reference.evidence_role);
       field(origin,'Applies to',reference.application);
-      if(reference.source_statement)field(origin,'Selected source',reference.source_statement.source);
+      if(lookup.statement&&reference.source_statement)field(origin,'Selected source',reference.source_statement.source);
       if(reference.role==='Decision')origin.append(hint(view.canAdd?
         'Inspect this decision on the timeline to check changes and recorded reviews.':
         'Make room in the six selected works to inspect changes and reviews on this decision.'));
@@ -207,7 +215,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(!responses.length)changes.append(hint('No direct follow-up found in this work through the cutoff.'));
     // A second use in the same work can be a different decision. Keep its
     // own source, ordering warning and exact revision available to the reader.
-    function response(update){
+    function response(update,otherUse=false){
       const line=el('div',chronicleReview(update.role)?'ch-review':'ch-reply');
       const label=[update.role,update.source,'Rev '+update.ref.revision,update.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
       const detail=el('details','ch-response-ref'),summary=el('summary','',label);
@@ -219,6 +227,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       line.append(detail,el('div','ch-value',update.statement||update.summary));
       const warning=orderWarning(update);
       if(warning)line.append(hint(warning));
+      if(otherUse&&!lookup.statement)field(line,'Uses',pinLabel(update));
       if(update.decision)field(line,'Recorded decision',update.decision);
       if(update.outcome)field(line,'Recorded outcome',update.outcome);
       if(update.open_question)field(line,'Still to check',update.open_question);
@@ -236,7 +245,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(lookup.preview.more_responses)changes.append(hint('More direct responses are available on the timeline.'));
     if(reverse&&lookup.preview.other_uses.length){
       const others=disclosure('Other uses of the selection in this work');
-      for(const item of lookup.preview.other_uses)others.append(response(item));
+      for(const item of lookup.preview.other_uses)others.append(response(item,true));
       if(lookup.preview.more_uses)others.append(hint('More uses are available on the timeline.'));
       changes.append(others);
     }
@@ -272,7 +281,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const b=button('Cite this revision…','ch-copy',()=>actions.draft(b,o));
       bar.append(b);
     }
-    if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after)));
+    if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after,lookup.statement)));
     const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
       reference.pin_scope==='statement'?'Exact statement pinned':reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
       reverse?'Check how this work used the selection.':view.latest&&view.canAdd?
@@ -295,6 +304,11 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     field(details,'Revision fingerprint',decision.via.fingerprint);
     field(details,'Statement',decision.statement);
     header.append(details);
+    if(chronicleCanFindUses(view,lookup)){
+      const uses=button('Uses of this statement','ch-statement-jump',()=>actions.statementUses(decision));
+      uses.setAttribute('aria-label','Uses of this statement · '+decision.attribution);
+      header.append(uses);
+    }
     group.append(header);groups.set(decision.statement,group);box.append(group);
   }
   for(const [i,entry] of entries.entries()){

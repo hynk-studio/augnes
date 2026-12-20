@@ -18,6 +18,11 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
     'Request a witness.',{criteria:['A full ride is required']});
   await save('route','V14','Decision','Collect spare vests.',null,'Count vests.');
 
+  const decision=(name,text,basis)=>({label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    text:JSON.stringify({text,basis}),source:'augnes.chronicle.v2|Decision|'+name});
+  const mixed=await save('bus','Log','Observation','A map update is due.',null,'Check the report.',{
+    extra:[decision('Transfer','Wait for confirmation.',[
+      {role:'Observation',pin:records.R09.fingerprint},{role:'Support',pin:shared.fingerprint}])]});
   let c;
   const waitFor=(condition,label)=>wait(()=>c.eval('!!('+condition+')'),label);
   const at=(selector,text='')=>'[...document.querySelectorAll('+JSON.stringify(selector)+')].find(e=>e.textContent.includes('+JSON.stringify(text)+'))';
@@ -190,6 +195,20 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert.equal((await preview('Condition')).original.ref.fingerprint,records.M14.fingerprint);
   console.log(JSON.stringify({chronicle_decisions:'pass',decisions_per_save:2,revision:result.revision,retained:9,
     legacy_citation:7,shared_read_only:true,revoked_before_save:true,storage:'local D1'}));
+  // Two dependencies, one no longer available. Reading the first is
+  // still possible. Neither its status nor the second names a withdrawal.
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,local.origin+'/?project='+mixed.project_id);
+  await restored(mixed.revision);await open();
+  await click('.ch-claim .ch-check','Support','.ch-find');
+  await waitFor(at('.ch-check','Cannot confirm'),'unavailable dependency');
+  const partial=await snapshot();
+  assert.equal(partial.decisions[0].basis[1].status,'unavailable');
+  assert.equal(partial.decisions[0].basis[1].dependency,true);
+  assert(!JSON.stringify(partial).includes(shared.fingerprint));
+  assert(!JSON.stringify(partial).includes(shared.project_id));
+  assert(!JSON.stringify(partial).includes('Shared shift report'));
+  assert.equal((await preview('Observation')).original.ref.fingerprint,records.R09.fingerprint);
   // Create the change through the same picker the next reviewer will use.
   // Each fresh read starts with just the deciding work, in its own context.
   const form='.ch-decision-editor ';
@@ -296,6 +315,8 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
     const state=await snapshot();
     assert.equal(state.position.at,'2026-10-'+day);
     assert(!state.allowed_actions.includes('stage_review_in_workspace'));
+    assert(!state.allowed_actions.includes('find_statement_uses'));
+    assert.equal(await c.eval('document.querySelectorAll(".ch-find-pins").length'),0);
     assert(!await c.eval('document.querySelector(".ch-pick")!==null'));
     const displayed=await c.eval("document.querySelector('#work-chronicle').innerText");
     assert(!displayed.includes('M19')&&!JSON.stringify(state).includes(m19));
@@ -308,6 +329,58 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(!JSON.stringify(d17).includes(review));
   const d16=await cutoff(16);
   assert(!JSON.stringify(d16).includes(m17));
+  // A whole-revision citation need not name a decision. Only one sibling
+  // has an explicit downstream pin. Exercise both in a cold reader.
+  const response=await save('crew','F19','Citation','Consult the full map.',result,'Ask about directions.',{
+    extra:['D12','Shift 2','Shift 3','Shift 4'].map((name,i)=>decision(name,'Keep guides at the south desk.',[
+      {role:'Prior decision',pin:result.fingerprint,note:direct.statement,scope:'Desk '+(i+1)}]))});
+  await fresh(10);await open();
+  const keptOnly=await c.eval("document.querySelector('.ch-kept-notes')?.textContent");
+  assert(keptOnly.includes(reason));
+  assert(!await c.eval("document.querySelector('.ch-diff')?.innerText.includes("+JSON.stringify(reason)+")"));
+  await click('.ch-claim','D11','.ch-statement-jump');
+  await waitFor("document.activeElement?.matches('.ch-find-pins')",'retained decision selected');
+  const sibling=cold.decisions.find(d=>d.attribution==='D11').statement;
+  assert.equal(await c.eval('document.activeElement.dataset.pin'),sibling);
+  assert.equal((await snapshot()).selected.fingerprint,result.fingerprint);
+  assert((await snapshot()).allowed_actions.includes('find_statement_uses'));
+  await click('.ch-pin-uses','D11','.ch-find-pins');
+  await waitFor(at('.ch-check','No further direct uses'),'sibling not used');
+  const missed=(await snapshot()).other_uses;
+  assert.equal(missed.statement,sibling);
+  assert.equal(missed.preview,undefined);
+  await click('.ch-close-proof');
+  assert.equal(await c.eval('document.activeElement.dataset.pin'),sibling);
+  await click('.ch-pin-uses','D10','.ch-find-pins');
+  await waitFor(at('.ch-preview','Pinned statement'),'narrow use');
+  const match=(await snapshot()).other_uses;
+  assert.equal(match.statement,direct.statement);
+  assert.equal(match.preview.reference.note,direct.statement);
+  assert.equal(match.preview.original.ref.fingerprint,response.fingerprint);
+  assert.equal(match.preview.other_uses.length,3);
+  assert([match.preview.original,...match.preview.other_uses].some(r=>r.source==='D12'));
+  assert(match.preview.other_uses.every(r=>r.note===direct.statement));
+  await click('.ch-include');
+  await waitFor("document.querySelectorAll('.ch-row-name').length===2",'add response');
+  const rows=await snapshot();
+  const indices=statement=>rows.statements.find(s=>s.source_ref===statement).pinned_use_indices;
+  assert.equal(indices(sibling).length,0);
+  assert(indices(direct.statement).some(i=>rows.uses[i].source==='D12'));
+  assert(rows.uses.some(u=>u.pin_scope==='whole_revision'));
+  await click('.ch-claim','D10','.ch-statement-jump');
+  const links=at('.ch-pin-uses','D10');
+  await waitFor(links+"?.querySelectorAll('.ch-go').length===3",'first page');
+  await c.eval(links+"?.querySelector('.ch-uses > button:last-child').click()");
+  const fourth=links+".querySelectorAll('.ch-go')[3]";
+  await waitFor(fourth,'fourth response');
+  const key=await c.eval(fourth+'.dataset.pinUse');
+  assert(key.startsWith(direct.statement+'/'));
+  assert((await c.eval(fourth+'.innerText')).includes('Desk '));
+  await c.eval(fourth+'.focus()');
+  await c.eval(fourth+'.click()');
+  await waitFor(at('.ch-claim','D12'),'response decision');
+  await click('.ch-back');
+  await waitFor('document.activeElement?.dataset.pinUse==='+JSON.stringify(key),'return to fourth response');
   assert.equal((await history()).length,10);
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));

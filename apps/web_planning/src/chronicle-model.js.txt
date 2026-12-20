@@ -282,6 +282,11 @@ function chronicleReports(view,lens){
     ...(outlook?{forecast:selected.length?'recorded':'not_recorded',outcome:'unverified'}:
       {independent_reproduction:'unverified',successor_transfer:'unverified',lasting_change:'unverified'})};
 }
+// Match only explicit pins on this occurrence. A use of the entire
+// revision cannot identify a particular statement inside it.
+function chronicleStatementUses(view,statement){
+  return view.uses.flatMap((edge,i)=>edge.declared&&edge.note===statement?[i]:[]);
+}
 function chronicleCanFindUses(view,lookup){
   return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
 }
@@ -299,6 +304,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     later_reports:view.reports,allowed_actions:['inspect',...(e?.n>1?['compare']:[]),...(offline?[]:[active?.role?.startsWith('shared_')?'open_shared_work':'open_in_workspace'])],
     unknown:['Personal awareness','Current applicability','Independent verification','Long-term capability']};
   if(!e)return {...result,selected:null,allowed_actions:[]};
+  if(view.project)result.use_scope='focused_project_and_selected_work';
   const {r,judgment:j,handoff:h}=e;
   if(perspective==='Lineage'&&view.following.length>1){
     result.episodes=chronicleEpisodes(view).map(({row,indices})=>({grouping:'automatic',project_id:row.project,
@@ -341,7 +347,10 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     result.draft_target=preview?.original.ref??chronicleRef(r);
     result.workspace_destination=chronicleRef(view.rows[0].through.r);
   }
-  if(chronicleCanFindUses(view,lookup))result.allowed_actions.push('find_other_uses');
+  if(chronicleCanFindUses(view,lookup)){
+    result.allowed_actions.push('find_other_uses');
+    if(e.statements.length)result.allowed_actions.push('find_statement_uses');
+  }
   if(preview&&view.latest&&preview.through.available_at>position.at){
     position.timeline_through=position.at;
     position.at=preview.through.available_at;
@@ -355,7 +364,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   return {...result,reference_state:!evidence.length?'none_recorded':
       evidence.every(item=>item.reference)?'exact_revisions':'needs_check',
     evidence,unpinned_citations:unpinned.map(({source_ref,source})=>({source_ref,source,action:'search_selection'})),
-    other_uses:reverse?{status:lookup.state,preview,can_continue:more,
+    other_uses:reverse?{status:lookup.state,statement:lookup.statement,preview,can_continue:more,
       impact:preview?'inspect_in_timeline':undefined}:undefined,
     source_preview:!reverse&&preview?{...preview,also_in_selection:chronicleOtherResponses(view,lookup)
       .map(item=>item.reference)}:undefined,through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
@@ -366,7 +375,8 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     sources:r.sources.map(s=>({source_ref:s.source_ref,source:chronicleProvenance(s),text:chronicleQuestion(e,s)?.question??chronicleSummary(s),
       kind:s.why_included,trust:s.trust_class,observed_at:s.external_ref?.observed_at??null,
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
-    statements:e.statements.map(({kind,source_ref,detail})=>({kind,source_ref,detail})),
+    statements:e.statements.map(({kind,source_ref,detail})=>({kind,source_ref,detail,
+      pinned_use_indices:chronicleStatementUses(view,source_ref)})),
     follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
     handoff:chronicleHandoff(h),
     handoff_as_of:h?.as_of,first_available_at:h?.first_available_at,review_trigger:h?.next_review,

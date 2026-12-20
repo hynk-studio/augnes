@@ -33,7 +33,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const date=r=>r.recorded_at.slice(0,19).replace('T',' ')+' UTC';
   const code=n=>(state.calendar?'Rev ':'R')+n;
   const short=str=>str.length>78?str.slice(0,77)+'…':str;
-  const identify=e=>[code(e.n),e.statements[0]?.source,e.label,short(e.title)].filter(Boolean).join(' · ');
+  const statementLabel=e=>e.statements.length>1?e.statements.length+' statements':e.statements[0]?.source;
+  const identify=e=>[code(e.n),statementLabel(e),e.label,short(e.title)].filter(Boolean).join(' · ');
   const mono=text=>el('span','ch-code',text);
   const hint=text=>el('p','ch-hint',text);
   function field(box,label,text){
@@ -55,7 +56,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function questionText(q){
     return [q.question,...Object.entries(q.conditions).map(([k,v])=>recordQuestionLabels[k]+' · '+(v??'Unknown'))].join('\n');
   }
-  function notes(box,rows,event){
+  function notes(box,rows,event,comparison=false){
     for(const note of rows){
       const entry=el('div','ch-note');entry.dataset.statement=note.source_ref;entry.dataset.revision=event.id;entry.tabIndex=-1;
       const declared=chronicleDeclaration(note);
@@ -69,10 +70,21 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         box.append(entry);
         continue;
       }
-      field(entry,declared?.kind||noteTypeLabel(note.why_included),chronicleSummary(note));
+      const label=declared?[declared.kind,declared.outcome].filter(Boolean).join(' · '):noteTypeLabel(note.why_included);
+      field(entry,label,chronicleSummary(note));
       const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
       entry.append(hint(provenance+(declared?.occurred_on?' · Occurred '+declared.occurred_on:'')+(observed?' · Reported observation '+observed:'')));
+      if(comparison){
+        if(declared?.basis){
+          entry.append(hint(declared.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')).join(' / ')));
+          field(entry,'Still to check',declared.open);
+        }
+        const info=disclosure('Local note · '+note.source_ref.slice(7,15));
+        field(info,'Note reference',note.source_ref);
+        field(info,'Observation time',observed||'Unknown');
+        entry.append(info);
+      }
       box.append(entry);
     }
   }
@@ -319,14 +331,13 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     box.append(row);
     const before=view.active.visible[from-1].r,after=e.r;
     const diff=el('div','ch-diff');
+    // A carried note can be long. Put the actual differences first
+    // without equating two identical sentences with different pins.
+    const kept=before.sources.filter(a=>after.sources.some(b=>a.source_ref===b.source_ref));
+    const unique=r=>r.sources.filter(s=>!kept.some(k=>k.source_ref===s.source_ref));
     for(const [label,extract] of [
       ['Goal',r=>[r.definition.goal]],['Criteria',r=>r.definition.success_criteria],
       ['Out of scope',r=>r.definition.non_goals],
-      ['Notes',r=>r.sources.map(s=>{
-        const q=chronicleQuestion(view.active.visible[r.revision-1],s);
-        return q?questionText(q):[s.why_included,chronicleComparison(s),chronicleProvenance(s),
-          s.trust_class,chronicleDeclaration(s)?.occurred_on,s.external_ref?.observed_at||'Observation time unknown'].filter(Boolean).join(' · ');
-      })],
       ['Work files',r=>(r.files??[]).map(f=>f.name+' · '+f.role+' · '+f.digest)],
     ]){
       const a=extract(before),b=extract(after);
@@ -336,7 +347,24 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       field(pair,code(e.n)+' · '+label,b.join('\n')||'None');
       diff.append(pair);
     }
+    if(unique(before).length||unique(after).length){
+      const pair=el('div','ch-pair');
+      for(const r of [before,after]){
+        const side=el('div','ch-field'),rows=unique(r);
+        side.append(el('strong','',code(r.revision)+' · Notes only here'));
+        if(rows.length)notes(side,rows,view.active.visible[r.revision-1],true);
+        else side.append(hint('None'));
+        pair.append(side);
+      }
+      diff.append(pair);
+    }
     if(!diff.childElementCount)diff.append(hint('The displayed goal, criteria, exclusions, note text and work files match.'));
+    if(kept.length){
+      const same=disclosure('Notes on both revisions · '+kept.length);
+      same.classList.add('ch-kept-notes');
+      notes(same,kept,e,true);
+      diff.append(same);
+    }
     box.append(diff);
   }
 
@@ -427,8 +455,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const item=finder.lookup;reviewPage=0;
     if(mode==='retire'&&panel?.trigger?.matches('.ch-copy,.ch-record-review'))dismiss();
     if(mode==='start'){
-      returnCheck=projection().evidence.findIndex(e=>e.via===item.via&&e.index===item.index);
-      returnPosition={scroll:dialog.scrollTop,detail:section.scrollTop,lens:state.lens};
+      if(!item.statement||item.statement!==returnPosition?.statement||returnPosition?.event!==item.via.id){
+        returnCheck=projection().evidence.findIndex(e=>e.via===item.via&&e.index===item.index);
+        returnPosition={scroll:dialog.scrollTop,detail:section.scrollTop,lens:state.lens,
+          statement:item.statement,event:item.via.id,responses:shownResponses()};
+      }
     }
     const keepFocus=mode==='start'||mode==='close'||reading.contains(document.activeElement);
     drawReading();
@@ -439,14 +470,17 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   });
   function closeEvidence(){
     finder.clear();reviewPage=0;
-    drawReading();
-    const target=reading.querySelector('[data-check="'+returnCheck+'"]')||heading;
+    drawReading(projection(),returnPosition?.responses);
+    const pin=returnPosition?.statement&&statementButton(returnPosition.statement);
+    const target=pin||reading.querySelector('[data-check="'+returnCheck+'"]')||heading;
+    if(pin)pin.closest('details').open=true;
     if(returnPosition?.lens===state.lens){
       dialog.scrollTop=returnPosition.scroll;
       section.scrollTop=returnPosition.detail;
     }
     target.focus({preventScroll:true});
     target.scrollIntoView({block:'nearest'});
+    returnPosition=null;
   }
   async function addSource(item,follow){
     if(!finder.active(item)||tracks.length>=6||!projection().latest||item.loading)return;
@@ -471,11 +505,27 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(finder.active(item))host.failed(error);
     }finally{item.loading=false;}
   }
-  function targetLabel({active,event}){
-    return [short(active.caption),event.statements[0]?.source,'Rev '+event.n].filter(Boolean).join(' · ');
+  function statementButton(statement){
+    return [...reading.querySelectorAll('.ch-find-pins')].find(b=>b.dataset.pin===statement);
+  }
+  function targetLabel({active,event},statement){
+    const s=statement&&event.statements.find(item=>item.source_ref===statement);
+    const scope=s?[s.source,short(s.text)].join(' · '):event.statements.length>1?
+      'Whole revision · '+event.statements.length+' statements':event.statements[0]?.source;
+    return [short(active.caption),scope,'Rev '+event.n].filter(Boolean).join(' · ');
   }
   function sourceChecks(view){
-    return chronicleEvidencePanel(view,finder,ui,{choose:desk.previewChoices,close:closeEvidence,add:addSource,lens:state.lens,target:targetLabel(view),
+    const {lookup}=finder;
+    const statement=lookup?.statement;
+    return chronicleEvidencePanel(view,finder,ui,{choose:desk.previewChoices,close:closeEvidence,add:addSource,lens:state.lens,target:targetLabel(view,statement),
+      statementUses:decision=>{
+        if(decision.retained)select(view.byId.get(decision.via.fingerprint));
+        const pin=statementButton(decision.statement);
+        if(!pin)return;
+        pin.closest('details').open=true;
+        pin.focus({preventScroll:true});revealInReading(pin.closest('.ch-pin-uses'));
+        pin.scrollIntoView({block:'nearest'});
+      },
       search:source=>openSearch(null,'Search selected work',source),
       draft:host.canDraft()?(trigger,o)=>compose(trigger,{work:chronicleWork(o.ref),title:o.summary,
         n:o.ref.revision,id:o.ref.fingerprint}):null,
@@ -659,20 +709,28 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
   };
   const persistentNodes=selector=>[...stage.querySelectorAll(selector)].filter(node=>!node.closest('.ch-preview'));
-  const returnTargets=()=>persistentNodes('.ch-go,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open');
+  const returnTargets=()=>persistentNodes('.ch-go,.ch-statement-jump,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open');
+  function shownResponses(){
+    // A single responding revision can have many pins. Restore both
+    // page sizes by the units used by each list, not all link buttons.
+    return {groups:reading.querySelectorAll('.ch-responses > :is(.ch-go,.ch-uses)').length,
+      pins:[...reading.querySelectorAll('.ch-pin-uses')].map(item=>item.querySelectorAll('.ch-go').length)};
+  }
   function capture(){
     const board=plot.querySelector('.ch-scroll');
-    const source=returnTargets().indexOf(panel?.trigger||document.activeElement);
+    const trigger=panel?.trigger||document.activeElement;
+    const source=returnTargets().indexOf(trigger),pinUse=trigger?.dataset?.pinUse;
     const open=finder.lookup?.preview?null:persistentNodes('details').map(node=>node.open);
     return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
-      source,open,queue:panel?.queue,casePage:open?reviewPage:0,responses:reading.querySelectorAll('.ch-rail .ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length};
+      source,pinUse,open,queue:panel?.queue,casePage:open?reviewPage:0,
+      responses:shownResponses(),reports:reports.querySelectorAll('.ch-report').length};
   }
   host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
   function remember(){trail=[...trail.slice(-31),capture()];}
   function back(){restore(trail.pop());}
-  function restore({scroll,left,top,detail,source,open,queue,casePage,responses,reports,reflow,...previous}){
+  function restore({scroll,left,top,detail,source,pinUse,open,queue,casePage,responses,reports,reflow,...previous}){
     Object.assign(state,previous);
     if(reflow){draw();showEvent();return;}
     draw({responses,reports,casePage});
@@ -680,7 +738,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     dialog.scrollTop=scroll;section.scrollTop=detail;
     const board=plot.querySelector('.ch-scroll');
     if(board&&left!=null){board.scrollLeft=left;board.scrollTop=top;}
-    (open&&returnTargets()[source]||heading).focus({preventScroll:true});
+    const target=pinUse?returnTargets().find(node=>node.dataset.pinUse===pinUse):returnTargets()[source];
+    (open&&target||heading).focus({preventScroll:true});
     trackScroll();
     if(queue)showReviewQueue(queue);
   }
@@ -715,7 +774,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     b.dataset.event=e.n;
     const row=view.rows.find(row=>row.key===e.work);
     const detail=declared&&e.statements.find(s=>s.source_ref===declared);
-    const label=[state.calendar?row.caption:'',role,code(e.n),detail?.source||e.statements[0]?.source].filter(Boolean);
+    const label=[state.calendar?row.caption:'',role,code(e.n),detail?.source||statementLabel(e)].filter(Boolean);
     b.append(mono(label.join(' · ')),el('span','',short(detail?.text||e.title)));
     return b;
   }
@@ -1000,10 +1059,20 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     rail.append(record);
   }
+  function responseLink(edge,view,showSource){
+    const source=showSource&&view.event.statements.find(s=>s.source_ref===edge.note);
+    const subject=source?.source||(showSource&&edge.declared&&!edge.note?'Whole revision':null);
+    const role=[subject,edge.role,edge.link.basisRole!==edge.role&&edge.link.basisRole].filter(Boolean).join(' · ');
+    const target=go(edge.to,role,view,edge.declared);
+    const warning=orderWarning(chronicleReference(edge,view.event));
+    if(warning)target.append(el('small','',warning));
+    if(edge.link.scope)target.append(el('small','',edge.link.scope));
+    return target;
+  }
   function related(rail,view,count){
     const {event:e,following,active}=view;
     if(trail.length)historyNav.append(button('← Back to selection','ch-back',back));
-    if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source kept in view · '+active.caption));
+    if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source and its own responses kept in view · '+active.caption));
     if(following.length){
       rail.append(el('h3','','Direct responses · '+following.length));
       const list=el('div','ch-responses');
@@ -1011,15 +1080,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         const uses=view.uses.filter(s=>s.to===other);
         if(uses.some(edge=>edge.link.basisRole)){
           const box=el('div','ch-uses');
-          for(const edge of uses){
-            const source=e.statements.find(s=>s.source_ref===edge.note);
-            const role=[source?.source,edge.role,edge.link.basisRole!==edge.role&&edge.link.basisRole].filter(Boolean).join(' · ');
-            const target=go(other,role,view,edge.declared);
-            const warning=orderWarning(chronicleReference(edge,e));
-            if(warning)target.append(el('small','',warning));
-            if(edge.link.scope)target.append(el('small','',edge.link.scope));
-            box.append(target);
-          }
+          for(const edge of uses)box.append(responseLink(edge,view,true));
           return box;
         }
         const roles=[...new Set(uses.map(s=>s.role))];
@@ -1031,7 +1092,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           if(statement&&statement.text!==other.title)target.append(el('small','',statement.source+' · '+short(statement.text)));
         }
         return target;
-      },'',4,count||4);
+      },'',4,count?.groups||4);
       rail.append(list);
     }
     if(chronicleCanFindUses(view,finder.lookup)){
@@ -1041,6 +1102,38 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       target.id='ch-uses-target';
       more.setAttribute('aria-describedby',target.id);
       rail.append(target,more);
+    }
+    if(e.statements.length&&!finder.lookup?.preview&&finder.lookup?.index!==null){
+      const pins=disclosure('Uses by statement · '+e.statements.length);
+      pins.append(hint('Exact pins in this view. Whole-revision uses stay separate.'+
+        (view.project?' Clear project focus to include other selected rows.':'')));
+      for(const [i,s] of e.statements.entries()){
+        const matches=chronicleStatementUses(view,s.source_ref);
+        const item=el('div','ch-pin-uses');
+        const label=[i+1,s.source,s.kind].join(' · ');
+        const text=el('div','ch-value',short(s.text));
+        text.id='ch-pin-'+i;
+        item.append(mono(label),text);
+        if(matches.length){
+          const rows=el('div','ch-uses');
+          pageOf(rows,matches,index=>{
+            const edge=view.uses[index];
+            const target=responseLink(edge,view,false);
+            target.dataset.pinUse=[edge.note,edge.to.id,edge.declared].join('/');
+            return target;
+          },'',3,count?.pins[i]||3);
+          item.append(rows);
+        }else item.append(hint('No exact pins in this view.'));
+        if(chronicleCanFindUses(view,finder.lookup)){
+          const check=button('Find exact pins in other work','ch-find-pins',()=>finder.uses(null,s.source_ref),
+            'Find exact pins in other work · '+label);
+          check.dataset.pin=s.source_ref;
+          check.setAttribute('aria-describedby',text.id);
+          item.append(check);
+        }
+        pins.append(item);
+      }
+      rail.append(pins);
     }
     const bases=view.sources.filter(edge=>edge.role!=='Context only');
     if(bases.length&&state.lens!=='Lineage'){
@@ -1058,7 +1151,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     showSource(rail,e,view);
   }
   function draw(restore={}){
-    finder.clear();reviewPage=restore.casePage||0;
+    finder.clear();returnPosition=null;reviewPage=restore.casePage||0;
     const view=projection(),e=view.event;
     if(restore.caseKey)view.reviewPage=reviewPage=chroniclePageOf(view,restore.caseKey);
     const name=view.active?.caption||'';
@@ -1100,7 +1193,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     if(e){
       const {r}=e;
-      const caption=[state.calendar?name:'',e.statements[0]?.source,code(e.n),e.label,date(r)].filter(Boolean).join(' · ');
+      const source=statementLabel(e);
+      const caption=[state.calendar?name:'',source,code(e.n),e.label,date(r)].filter(Boolean).join(' · ');
       heading.append(mono(caption),el('span','ch-headline',e.title));
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);

@@ -161,6 +161,11 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-unchecked[aria-pressed=true] { background: var(--chosen); color: var(--selected); }
 .ch-selection-label { grid-column: 1 / -1; margin-top: .6rem; color: var(--selected); }
 #ch-uses-target { margin-top: .55rem; }
+.ch-pin-uses { display:grid; gap:.4rem; padding:.7rem 0; border-top:1px solid var(--line); }
+.ch-pin-uses:focus-within { border-color:var(--trace); }
+.ch-pin-uses .ch-value { font:inherit; }
+.ch-statement-jump { margin-top:.5rem; }
+.ch-find-pins,.ch-statement-jump { white-space:normal; max-width:100%; }
 .ch-preview { padding: .9rem 1.1rem 1rem; border-inline-start-color: var(--success); }
 .ch-proof-head { border-bottom: 1px solid var(--line); padding-bottom: .4rem; margin-bottom: .85rem; }
 .ch-proof-head > .ch-hint { flex-basis: 100%; margin: 0 0 .3rem; }

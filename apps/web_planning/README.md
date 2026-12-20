@@ -152,8 +152,9 @@ other plans. If sharing is enabled, **Shared with me** lists only active grants.
 Opening a shared row never opens the rest of its project. The chooser uses
 current titles, so selecting new work requires returning to the latest view.
 Use the focus menu to narrow an existing selection at a historical cutoff.
-Focusing a project filters the timeline and its responses. A decision still
-shows its sources from the other selected works at the same cutoff.
+Focusing a project filters the timeline and its responses. A source kept
+in view still shows responses in its own work. A decision keeps its
+sources from the other selected works at the same cutoff.
 
 Choose a UTC date or a time heading to move the cutoff. Choose a mark to
 inspect a save. A numbered mark opens its separate records. A single work
@@ -201,6 +202,13 @@ works. Only an exact saved link in a validated history can confirm a use.
 Use **Check next work** to continue. This is a bounded search under current
 access, not a count of all uses or an instruction to change any judgment.
 
+**Uses by statement** lists direct pins in this view. **Find exact pins
+in other work** narrows the same search to one statement introduced on
+the selected revision. It cannot turn a whole-revision citation into a
+claim about any particular statement. From a retained decision, **Uses
+of this statement** takes you back to its original save. In Agent view
+each statement's `pinned_use_indices` point into `uses` in this view.
+
 **Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
 view** previews the same selection locally. It sends nothing to a model.
 The local projection identifies saved links that need a check, distinguishes
@@ -246,6 +254,57 @@ of the exact version, up to six direct responses from the source work and
 nearby context. A second check covers access and head changes before
 display. The preview stays out of URLs, bookmarks, persistent storage,
 search indexes, public pages, CLI and MCP permissions.
+
+#### Decisions and review
+
+At **Latest**, choose a whole revision or a particular statement. Use
+**Find source** to read a cited version and choose a direct response from
+the same preview. Open the selection count to inspect or remove choices.
+**Write decision** accepts up to five choices for one decision. Give each
+a role and, where needed, its local scope. **Context only** marks a
+reference that the decision does not rely on. Browsing adds nothing.
+
+Check the destination and **Check fit** before adding the note to the
+Workspace draft. Repeat to write another decision with separate evidence.
+Save in Workspace. Each note uses one of the eight available source slots.
+The complete note, including pins, must fit in 2,000 characters. The
+selected context has a separate byte budget. Return to the
+editor and save before leaving the tab. Temporary selections and unsubmitted
+Chronicle forms are local to the open reader.
+
+With one source selected, **Record change** can describe a correction,
+withdrawal, condition change, objection, observation or verification.
+**Quick nav → Review changes** checks the selected histories, six cases
+per page. An unchecked link may have a source outside these histories.
+Inspect that save and use **Find source**. A preview can check that one
+link without adding a timeline row. For a wider comparison add the work,
+or follow **Find other uses** on the target to examine another response.
+There is no complete reverse index. A later save by itself cannot
+establish a correction. Access loss does not withdraw a statement.
+
+Each case compares one decision, one adopted basis and one change.
+A revision-wide pin overlapping a single statement calls for a scope
+check. Another decision that uses this decision is a possible indirect
+use. Check its own conditions separately. Personal awareness and current
+validity remain unknown. Inspect the case from the deciding work to
+**Record review**. A change, an opinion in another work or a review of
+a different basis cannot close this check. **Defer** and **Request
+evidence** keep it open. Other outcomes leave the earlier judgment
+intact, including any unanswered questions. A further change has its
+own case. Conflicting outcomes on one save have no implied order.
+
+The optional `augnes.chronicle.v2|kind|attribution` user declaration
+holds a short JSON note. Its `basis` entries store role, revision fingerprint,
+optional statement reference and optional local scope. A review binds
+the decision, basis and change in that order. Its occurrence marker
+distinguishes deliberately repeated reviews with identical reasons.
+A carried note still belongs to its first authored revision. Existing
+citations or supporting details on the same save do not establish
+adoption. Readers of this work can see the saved note, including the
+pins and anything typed into it. No grant or private source body is
+copied by choosing a role. A fresh choice is rechecked in the editor
+before the initial save request. A stored declaration cannot authorize
+a read. Earlier clients can retain the note as text.
 
 ### Account overview
 

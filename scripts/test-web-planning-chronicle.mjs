@@ -541,6 +541,34 @@ function changeScope(){
   const read=(day,event)=>project([map,source,staff,other],day,event);
   const impact=v=>evidenceFor(v).impact;
   const find=(day,name,event)=>impact(read(day,event)).cases.find(c=>c.change.source===name&&c.decision.source==='D10');
+  // A revision pin, a same-text sibling and a retained note never
+  // satisfy a reverse lookup on an individual statement.
+  const lookupView=project([map],null,map[0]);
+  const narrow=(n,rows=staff)=>chronicleUsePreview(lookupView.event,track(rows).model.events,
+    chronicleDeclaration,chronicleProvenance,undefined,n.source_ref);
+  const specific=narrow(d10);
+  assert.equal(specific.reference.note,d10.source_ref);
+  assert.equal(specific.original.source,'D12');
+  assert.equal(narrow(d11),null);
+  const manyUses=chain(59,10);
+  set(manyUses[0],16,d12);
+  for(const [i,r] of manyUses.slice(1).entries())set(r,17,d12,
+    write(770+i,'Sibling '+i,'Decision',[ref(map[0],d11,'Prior decision')],'Move.'),
+    note(780+i,'Citation','Whole '+i,'Move.',map[0].fingerprint));
+  const exact=narrow(d10,manyUses);
+  assert.equal(exact.original.source,'D12');
+  assert.equal(exact.more_uses,false);
+  assert.equal(exact.other_uses.length,0);
+  const siblings=narrow(d11,manyUses);
+  assert.equal(siblings.more_uses,true);
+  assert(siblings.other_uses.every(r=>r.note===d11.source_ref));
+  const checkedUse=evidenceFor(lookupView,{index:null,statement:d10.source_ref,via:lookupView.event,preview:specific});
+  assert.equal(checkedUse.other_uses.statement,d10.source_ref);
+  const scoped=evidenceFor(read(16));
+  assert(!scoped.allowed_actions.includes('find_statement_uses'));
+  assert.equal(scoped.statements.find(s=>s.source_ref===d11.source_ref).pinned_use_indices.length,0);
+  const [useIndex]=scoped.statements.find(s=>s.source_ref===d10.source_ref).pinned_use_indices;
+  assert.equal(scoped.uses[useIndex].source,'D12');
   assert(!agent(read(16)).includes('M17'));
   assert.equal(find(16,'M14').state,'already_linked');
   assert.equal(find(16,'M14').open,false);

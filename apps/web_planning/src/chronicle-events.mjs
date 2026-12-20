@@ -274,10 +274,13 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
 
 // Walk only the links on each receiving occurrence. A mention, a proof
 // used by another proof, or a carried note cannot establish another use.
-export function chronicleUsePreview(source,visible,parse,provenance,summary=summaryFor(parse)){
+export function chronicleUsePreview(source,visible,parse,provenance,summary=summaryFor(parse),statement){
   const uses=[];
   for(const event of visible){
     for(const link of event.links){
+      // An individual statement is narrower than its revision. Filter
+      // before ranking and truncating so sibling uses cannot crowd it out.
+      if(statement&&(!link.declared||link.note!==statement))continue;
       const edge=chronicleEdge(source,event,link);
       if(edge)uses.push(edge);
     }
