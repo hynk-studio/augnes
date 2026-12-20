@@ -45,7 +45,7 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=f
   const when=use.narrowed||use.adopted||decision;
   const active=use.active&&!file.withdrawn;
   const item={decision,basis,role:use.role,application:use.scope,change,match,
-    original_application:use.narrowed?use.before:use.scope,adoption:use.adopted,scope_update:use.narrowed,
+    original_application:use.initial,previous_application:use.before,adoption:use.adopted,scope_update:use.narrowed,
     in_use:active,retired:use.retired,decision_status:chronicleTermStatus(file),
     current_text:file.wording,current_version:file.versions.at(-1)?.entry,conflicting_edits:file.conflict,
     order:chronicleOrder(change,when),compared_to:use.narrowed?'scope_update':use.adopted?'adoption':'decision',awareness:'unknown',applicability:'unverified',

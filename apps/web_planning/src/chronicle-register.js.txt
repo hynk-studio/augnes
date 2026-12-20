@@ -59,14 +59,20 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     line.append(mono([basis.role,basis.origin==='review'?'Added in review':basis.origin==='original'?'Original':null,
       'Rev '+basis.via.revision].filter(Boolean).join(' · ')));
     field(line,'Applies to',basis.scope);
-    if(basis.narrowed)field(line,'Scope changed · Rev '+basis.narrowed.ref.revision,basis.narrowed.text);
+    if(basis.narrowed){
+      if(basis.original_scope!==basis.previous_scope)field(line,'At adoption',basis.original_scope||'Unspecified');
+      field(line,'Before scope change',basis.previous_scope||'Unspecified');
+      field(line,'Scope changed · Rev '+basis.narrowed.ref.revision,basis.narrowed.text);
+    }
     if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
       line.append(route('Inspect record →','',()=>actions.inspect(basis)));
     }else{
-      line.append(hint(basis.status==='unavailable'?'Cannot confirm here.':'Original not checked here.'));
-      line.append(route('Find source','ch-register-find',()=>actions.inspect(basis)));
+      line.append(hint(basis.status==='unavailable'?'Cannot confirm here. Reason unknown.':'Original not checked here.'));
+      const find=route('Find source','ch-register-find',()=>actions.inspect(basis));
+      find.setAttribute('aria-description',[basis.role,basis.scope,'Rev '+basis.via.revision].filter(Boolean).join(' · '));
+      line.append(find);
     }
     for(const check of basis.checks||[])checkpoint(line,file,basis,check);
     if(basis.more_checks)line.append(hint('Further checks may be needed. Open the source on the timeline.'));
@@ -105,6 +111,11 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(t.version){
       current.append(mono(location(chronicleEffects[t.version.effect.mode],t.version)));
       field(current,'Reason',t.version.text);
+    }
+    const suggestion=t.current_basis[t.suggested_check_index];
+    if(suggestion&&!pending.length){
+      const label='Check for changes · '+short(suggestion.scope||suggestion.role)+' →';
+      current.append(route(label,'ch-check-addition',()=>actions.inspect(suggestion)));
     }
     if(current.childElementCount)box.append(current);
     const last=t.status==='conflict'||t.status==='legacy_unconfirmed';

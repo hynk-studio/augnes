@@ -189,6 +189,8 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(terms(2).current_basis[1].adopted_at,at(18));
   assert.equal(terms(2).current_basis[1].original.statement,m17.source_ref);
   assert.equal(terms(2,null,[]).current_basis[1].status,'not_checked');
+  assert.equal(terms(2,null,[]).suggested_check_index,1);
+  assert.equal(terms(2).suggested_check_index,undefined);
   assert(!JSON.stringify(terms(2,null,[])).includes(origin[1].fingerprint));
   assert.deepEqual(targets(2,'M19b','2026-10-18'),[]);
   assert.deepEqual(targets(2,'M19b'),['Night']);
@@ -269,6 +271,16 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(selectCase(3,'M19b').state,'reviewed');
   const viaChange=cases(shared(3,null,work[2]),false);
   assert(viaChange.some(c=>c.decision.source==='D12'&&c.change.source==='Narrow'));
+  const adjust=write(3131,'Review','Revised scope',again,{outcome:'Revise conditions',
+    effect:{after:narrow.source_ref,mode:'Narrow',remaining:'Day only · staff entrance'}});
+  save(work[3],21,adjust);
+  const latestUse=terms(4).current_basis[1],caseUse=selectCase(4,'M19b');
+  assert.equal(latestUse.original_scope,'Night load test');
+  assert.equal(latestUse.previous_scope,'Day only');
+  assert.equal(caseUse.original_application,latestUse.original_scope);
+  assert.equal(caseUse.previous_application,latestUse.previous_scope);
+  assert.equal(caseUse.application,'Day only · staff entrance');
+  assert.equal(terms(4,'2026-10-20').current_basis[1].scope,'Day only');
   const retirement=write(3121,'Review','Retire',again,{outcome:'Revise conditions',
     effect:{after:narrow.source_ref,mode:'Retire'}});
   save(work[3],21,retirement);

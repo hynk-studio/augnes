@@ -6,7 +6,7 @@ function chronicleTerms(event,s){
   for(const b of s.basis){
     if(b.role==='Context only')continue;
     const link=chronicleTermLink(event,s,b);
-    const use={event,link,original:true,role:b.role,scope:b.scope,active:true};
+    const use={event,link,original:true,role:b.role,scope:b.scope,initial:b.scope,active:true};
     uses.set(chronicleUseKey(b),use);
     byLink.set(link,use);
   }
@@ -72,7 +72,7 @@ function chronicleUpdateTerms(file,batch,versions){
     const link=chronicleTermLink(event,s,s.basis[2]);
     const past=file.uses.get(changeKey);
     if(past)file.past.push(past);
-    const adopted={event,link,original:false,role,scope,active:true,adopted:entry};
+    const adopted={event,link,original:false,role,scope,initial:scope,active:true,adopted:entry};
     file.uses.set(changeKey,adopted);
     file.byLink.set(link,adopted);
   }
@@ -98,7 +98,7 @@ function chronicleTermInfo(view,file,lookup,history){
   for(const use of [...file.uses.values(),...file.past]){
     const {event,link,scope,role,original,adopted,narrowed,retired}=use;
     const item={role,scope,origin:original?'original':'review',adopted_at:adopted?.recorded_at||file.event.r.recorded_at,
-      narrowed,previous_scope:use.before,retired,...chronicleUseInfo(view,event,link,lookup)};
+      narrowed,original_scope:use.initial,previous_scope:use.before,retired,...chronicleUseInfo(view,event,link,lookup)};
     if(use.active&&!file.withdrawn){
       if(history)Object.assign(item,chronicleTermChecks(view,use,lookup));
       terms.push(item);
@@ -106,8 +106,15 @@ function chronicleTermInfo(view,file,lookup,history){
   }
   const status=chronicleTermStatus(file);
   const limit=history?Infinity:5;
+  // A shortcut to the most recent unchecked adoption in this decision.
+  // Only use the local review revision, never request a source on display.
+  let checkIndex;
+  if(status==='declared')for(const [i,t] of terms.entries()){
+    if(i>=limit||t.origin!=='review'||t.status!=='not_checked')continue;
+    if(checkIndex===undefined||terms[checkIndex].via.revision<t.via.revision)checkIndex=i;
+  }
   return {status,version:file.versions.at(-1)?.entry,
-    text:file.wording,current_basis:terms.slice(0,limit),inactive_basis:inactive.slice(0,limit),
+    text:file.wording,current_basis:terms.slice(0,limit),suggested_check_index:checkIndex,inactive_basis:inactive.slice(0,limit),
     more_bases:terms.length>limit||inactive.length>limit,changes:history?file.attempts:file.attempts.slice(-3),
     earlier_changes:!history&&file.attempts.length>3,check_legacy_review:file.legacy,conflicts:file.conflict,
     interpretation:status==='conflict'?'last_uncontested_terms':'as_declared'};

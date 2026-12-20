@@ -365,7 +365,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     const text={checking:'Checking readable work…',not_checked:'Reference saved · Original not checked here.',
       more:'More readable work remains to check.',interrupted:'Check interrupted. No source confirmed.',
-      unavailable:'Cannot confirm this source with current access and time limits.'};
+      unavailable:'Cannot confirm this source within the current scope. The reason is unknown. This does not establish withdrawal or loss of access.'};
     const current=hint(text[item.status]);
     current.setAttribute('role','status');copy.append(current);
     const check=item.status==='checking'?ui.closeButton('Cancel','',actions.close):

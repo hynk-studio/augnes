@@ -551,6 +551,12 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert(bases.some(b=>b.origin==='original'&&b.scope==='Witnessed ride'));
   assert(!JSON.stringify(savedFile).includes(m17));
   assert(!JSON.stringify(resumed).includes(m19b.fingerprint));
+  assert.equal(bases[savedFile.terms.suggested_check_index].scope,'Signed night test');
+  await click('.ch-check-addition','Signed night test');
+  await waitFor(at('.ch-preview','M17'),'check the newly applied condition first');
+  assert((await snapshot()).impact.cases.some(item=>item.open&&item.change.ref.fingerprint===m19b.fingerprint));
+  await click('.ch-close-proof');await click('.ch-back');
+  await waitFor(at('.ch-register .ch-check-addition:focus'),'return to the adopted condition');
   await click('.ch-current-basis','Current basis','summary');
   await click('.ch-current-basis .ch-register-source','Signed night test','.ch-register-find');
   await waitFor(at('.ch-preview','M17'),'recover new source without choosing its project');

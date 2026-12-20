@@ -104,7 +104,11 @@ function chronicleReviewPanel(view,impact,ui,actions){
     if(item.current_text!==decision.text)field(content,'Last recorded wording',item.current_text);
     if(item.adoption)point(content,'Adopted here',item.adoption);
     point(content,item.role,basis);
-    if(item.scope_update)field(content,'Before scope change',item.original_application||'Unspecified');
+    if(item.scope_update){
+      if(item.original_application!==item.previous_application)
+        field(content,'At adoption',item.original_application||'Unspecified');
+      field(content,'Before scope change',item.previous_application||'Unspecified');
+    }
     field(content,item.in_use?'Applies to':'Previously applied to',item.application||'No narrower scope recorded.');
     if(item.scope_update)point(content,'Scope revised here',item.scope_update);
     if(item.retired)point(content,'Stopped here',item.retired);

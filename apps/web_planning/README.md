@@ -368,6 +368,12 @@ A later reply to a retired basis stays historical. A scope description
 is for the reader to compare. Chronicle does not interpret natural
 language to rule out a possible impact.
 
+For an unchecked addition, **Check for changes** goes straight to the
+source of the most recently adopted basis that still needs a lookup.
+The shortcut performs no search until you select it. A lookup that
+cannot confirm a source leaves the reason unknown. Check the other
+bases separately or add their works to the timeline.
+
 A prior-decision pin can refer to the original or a particular recorded
 amendment. Include that work to check the intervening editions. A
 whole-revision overlap requires a scope check. Each decision remains
