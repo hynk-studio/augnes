@@ -452,4 +452,61 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await waitFor(at('.ch-review-all:focus'),'return after repeated jumps');
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));
+
+  // The next writer did not collect the report. Even an affirmative
+  // review result cannot answer a question by leaving an input blank.
+  const prompt='Request the signed test report.';
+  await fresh(10);await open();await preview('Condition');
+  await click('.ch-case','M17','summary');
+  await click('.ch-case[open] .ch-record-review','Review again');
+  await waitFor(at('.ch-question-edit',prompt),'inherited question');
+  assert.equal(await c.eval(at('.ch-question-edit',prompt)+'.querySelector("select").value'),'');
+  await enter(form+'select','Keep');
+  await enter(form+'form > label input','Next shift');
+  await enter(form+'textarea','Keep waiting for the report.');
+  // This fixture would overfill the selection. Excluding a saved
+  // declaration for this draft must never erase its original use.
+  await click(form+'button','Check fit');
+  await waitFor(at(form+'[role=status]','Selected context exceeds'),'preserve budget');
+  await waitFor(at('.ch-omit[open]'),'optional selection');
+  const beforeNotes=await c.eval("$('notes').children.length");
+  for(const text of ['D10','Evening handover'])await click('.ch-omit label',text,'input');
+  assert.equal(await c.eval("$('notes').children.length"),beforeNotes);
+  await submit('review',11);
+  assert.equal(await c.eval("$('notes').children.length"),beforeNotes-1);
+  const second=(await history()).at(-1).sources.find(n=>n.compatibility_source_ref.external_id.endsWith('|Next shift'));
+  assert.match(second.compatibility_source_ref.external_id,/^augnes\.chronicle\.v3\|Review\|/);
+  assert(!second.bounded_summary.includes(prompt));
+  await fresh(11);await open();
+  const register=async()=>{
+    await click('.ch-register-open');
+    await click('.ch-decision-row','D10');
+    await waitFor(at('.ch-register .ch-decisions-back'),'decision file');
+    return c.eval('JSON.parse(document.querySelector(".ch-register pre").textContent).entries[0]');
+  };
+  const current=await register();
+  assert.deepEqual(current.question_counts,{active:2,check:0,total:2});
+  const question=current.questions.find(q=>q.text===prompt);
+  assert.equal(question.raised.ref.fingerprint,review);
+  assert.equal(question.state,'open');
+  await click('.ch-register .ch-question',prompt,'.ch-follow-question');
+  await waitFor(at('.ch-question-edit',prompt),'update one question');
+  await enter('.ch-question-edit select','Resolve');
+  await enter('.ch-question-edit select','Received',1);
+  await enter(form+'form > label input','Reception');
+  await enter(form+'textarea','The desk received a report. Its result is unchecked.');
+  await submit('follow-up',12);
+  await fresh(12);await open();
+  const resumed=await snapshot();
+  const savedFile=await register();
+  assert.deepEqual(savedFile.question_counts,{active:1,check:0,total:2});
+  assert.deepEqual(resumed.decision_register.entries.find(f=>f.decision.statement===direct.statement)
+    .question_counts,savedFile.question_counts);
+  const answer=savedFile.questions.find(q=>q.id===question.id);
+  assert.equal(answer.evidence,'Received');
+  assert.equal(answer.state,'resolved');
+  assert.equal(answer.history.length,2);
+  assert.equal(savedFile.independent_verification,'unknown');
+  assert(!JSON.stringify(resumed).includes(shared.fingerprint));
+  console.log(JSON.stringify({chronicle_questions:'pass',inherited:2,resolved:1,active:1,storage:'local D1'}));
 }

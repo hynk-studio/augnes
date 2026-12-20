@@ -244,7 +244,9 @@ function chronicleGroups(view,evidence){
     const {via,declaration:s}=view.evidence[index];
     if(!s?.basis)continue;
     if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
-      attribution:s.source,text:s.text,open_question:s.open,outcome:s.outcome,recorded_at:via.r.recorded_at,
+      attribution:s.source,text:s.text,open_question:s.open,questions_raised:s.open?chroniclePrompts(s):undefined,
+      question_actions:s.updates?.map(u=>({question:u.question,action:u.action,wording:u.wording,evidence:u.evidence,cited:u.cite})),
+      outcome:s.outcome,recorded_at:via.r.recorded_at,
       available_at:via.available,retained:item.retained,basis:[]});
     groups.get(s).basis.push({evidence_index:index,role:item.evidence_role,scope:item.application,
       pin_scope:item.pin_scope,status:item.status,ref:item.reference?.ref,statement:item.reference?.note,
@@ -321,13 +323,19 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     scope:view.scoped.map(row=>({project_id:row.project,work_id:row.last.r.work_id,name:row.name,
       role:row.role,through:chronicleRef(row.through.r),last_shown:chronicleRef(row.last.r),
       summary:row.last.title,next_action:row.last.next||null,
-      questions_on_last_save:row.last.statements.filter(s=>s.open).map(s=>({statement:s.source_ref,question:s.open})),
+      questions_on_last_save:row.last.statements.flatMap(s=>chroniclePrompts(s).map(question=>({statement:s.source_ref,question}))),
       last_judgment:row.judgment?{ref:chronicleRef(row.judgment.r),kind:row.judgment.decisionKind||row.judgment.label,
         summary:row.judgment.decisionText||row.judgment.title,
         direct_review:row.challenge&&{ref:chronicleRef(row.challenge.to.r),role:row.challenge.role,statement:row.challenge.note}}:null})),
     later_reports:view.reports,allowed_actions:['inspect',...(e?.n>1?['compare']:[]),...(offline?[]:[active?.role?.startsWith('shared_')?'open_shared_work':'open_in_workspace'])],
     unknown:['Personal awareness','Current applicability','Independent verification','Long-term capability']};
   if(!e)return {...result,selected:null,allowed_actions:[]};
+  const records=chronicleRegister(view,canDraft,lookup);
+  if(records.total){
+    result.decision_register=records;
+    result.allowed_actions.push('inspect_decisions_and_questions');
+    if(records.entries.some(file=>file.can_follow_up))result.allowed_actions.push('stage_question_update_in_workspace');
+  }
   result.allowed_actions.push('review_selected_histories');
   result.review_scope={selected_works:view.rows.length,through:view.cutoff,includes_preview:false};
   if(view.project)result.use_scope='focused_project_and_selected_work';
@@ -351,7 +359,9 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   }
   const groups=chronicleGroups(view,evidence);
   const decisions=groups.filter(s=>s.kind==='Decision'),reviews=groups.filter(s=>s.kind==='Review');
-  const changes=groups.filter(s=>s.kind!=='Decision'&&s.kind!=='Review');
+  const updates=groups.filter(s=>s.kind==='Follow-up');
+  if(updates.length)result.question_updates=updates;
+  const changes=groups.filter(s=>!['Decision','Review','Follow-up'].includes(s.kind));
   const unassigned=chronicleUnassigned(view);
   if(unassigned.length)result.decisions_without_roles=unassigned;
   if(decisions.length)result.decisions=decisions;

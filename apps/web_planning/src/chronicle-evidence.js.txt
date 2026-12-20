@@ -231,7 +231,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       if(otherUse&&!lookup.statement)field(line,'Uses',pinLabel(update));
       if(update.decision)field(line,'Recorded decision',update.decision);
       if(update.outcome)field(line,'Recorded outcome',update.outcome);
-      if(update.open_question)field(line,'Still to check',update.open_question);
+      if(update.open_question)field(line,'Asked on that save',update.open_question);
       if(update.evidence_role)field(line,'Role',[update.evidence_role,update.application].filter(Boolean).join(' · '));
       if(update.declaration)field(detail,'Response statement',update.declaration);
       if(update.note)field(detail,'Source statement',update.note);
@@ -304,7 +304,9 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     group.setAttribute('aria-label',label);
     header.append(mono(label));
     if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
-    if(decision.open_question)field(header,'Still to check',decision.open_question);
+    for(const question of decision.questions_raised||[])field(header,'Asked on this save',question);
+    for(const u of decision.question_actions||[])field(header,chronicleShortQuestion(u.question),
+      [u.action,u.wording,u.evidence,u.cited&&'Evidence pinned'].filter(Boolean).join(' · '));
     const details=disclosure(decision.kind+' record');
     field(details,decision.kind==='Decision'?'Adopted on save':'Recorded on save',decision.recorded_at);
     field(details,'Revision fingerprint',decision.via.fingerprint);

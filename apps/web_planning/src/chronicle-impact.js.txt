@@ -34,20 +34,6 @@ function chronicleOrder(change,decision){
   return change.recorded_at<decision.recorded_at?'recorded_before':'recorded_after';
 }
 
-// Review notes are assertions by the current work. A different work can
-// report an opinion, but can never close the deciding work's review.
-function chronicleReviews(view){
-  const byCase=new Map();
-  for(const row of view.rows)for(const event of row.visible)for(const s of event.statements){
-    if(s.kind!=='Review'||!s.basis)continue;
-    const decision=view.byId.get(s.basis[0].pin);
-    if(!decision||decision.work!==event.work||decision.n>=event.n)continue;
-    const key=chronicleCaseKey(s.basis);
-    if(!byCase.has(key))byCase.set(key,[]);
-    byCase.get(key).push(chroniclePoint(event,s));
-  }
-  return byCase;
-}
 function chronicleCase(view,reviews,claim,basis,change,canDraft){
   const {via,link,declaration:s}=claim;
   const decision=chroniclePoint(via,s);
@@ -59,7 +45,10 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft){
   const item={decision,basis,role:link.basisRole,application:link.scope,change,match,
     order:chronicleOrder(change,decision),awareness:'unknown',applicability:'unverified',
     change_already_linked_as:included?.role};
-  const history=reviews.get(chronicleCaseKey(chronicleReviewPins(item)))||[];
+  const key=chronicleCaseKey(chronicleReviewPins(item));
+  const history=reviews.get(key)||[];
+  const file=chronicleContinuity(view).owners.get(s);
+  const questions=file?[...file.questions.values()].filter(q=>q.group===key):[];
   const latest=history.at(-1),current=latest?history.filter(r=>r.ref.revision===latest.ref.revision):[];
   // Two independent clocks can disagree even after the histories are
   // complete. Record the claim, but never settle the case by that order.
@@ -85,7 +74,9 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft){
   }
   const recent=history.slice(-Math.max(current.length,3));
   return {...item,state,open:['needs_review','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state),
-    timing_conflicts:timing,outstanding_questions:current.flatMap(r=>r.open_question?[r.open_question]:[]),
+    timing_conflicts:timing,outstanding_questions:questions.filter(chronicleQuestionOpen).map(q=>q.text),
+    questions_to_check:questions.filter(chronicleQuestionNeedsCheck).map(q=>q.text),
+    questions:questions.map(q=>chronicleQuestionInfo(q)),
     reviews:recent,earlier_reviews:history.length>recent.length,
     indirect:downstream.slice(0,3),more_indirect:downstream.length>3,
     can_record:Boolean(canDraft&&view.latest&&via.work===view.rows[0].key)};
@@ -234,13 +225,13 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=fa
       // outcome and an unresolved factual question can coexist.
       scan.skipped_cases+=cases.length;
       scan.scope_or_timing_checks+=cases.filter(c=>c.state==='check_scope'||c.state==='earlier_change').length;
-      const questions=cases.filter(c=>c.outstanding_questions.length).length;
+      const questions=cases.filter(c=>c.outstanding_questions.length||c.questions_to_check.length).length;
       scan.with_open_questions+=questions;
       if(questions)scan.question_pages.push(page);
       cases.length=0;
     }
     if(scan&&!cases.length)page++;
-    reviews??=chronicleReviews(view);
+    reviews??=chronicleContinuity(view).reviews;
     const item=chronicleCase(view,reviews,claim,basis,change,canDraft);
     if(item)cases.push(item);
   }

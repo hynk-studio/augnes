@@ -87,7 +87,8 @@ function chronicleReviewPanel(view,impact,ui,actions){
     line.dataset.case=chronicleCaseKey(chronicleReviewPins(item));
     const project=view.rows.find(row=>row.key===chronicleWork(decision.ref))?.caption;
     const description=[change.kind,change.source,'→',queue&&project,decision.source||'Decision','·',item.role].filter(Boolean);
-    const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'');
+    const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'')+
+      (item.questions_to_check.length?' · Check question status':'');
     summary.append(el('strong','',labels[state]+outcome),' ',mono(description.join(' ')),
       el('span','ch-snippet',short(change.text)));
     line.append(summary);
@@ -104,9 +105,12 @@ function chronicleReviewPanel(view,impact,ui,actions){
     if(item.change_already_linked_as)content.append(hint('The original decision explicitly cites this change as '+item.change_already_linked_as+'.'));
     field(content,'Open at the decision',decision.open_question);
     field(content,'Open at the change',change.open_question);
+    for(const q of item.questions){
+      if(q.active||q.check_status)field(content,chronicleQuestionLabels[q.state],q.text);
+    }
     for(const review of reviews){
       point(content,'Review · '+review.outcome,review);
-      field(content,'Still to check',review.open_question);
+      field(content,'Asked then',review.open_question);
     }
     if(item.earlier_reviews)content.append(hint('Earlier reviews are available on the timeline.'));
     if(state==='conflicting_reviews')content.append(hint('Multiple reviews on one save. Check each outcome before continuing.'));
@@ -141,7 +145,8 @@ function chronicleReviewPanel(view,impact,ui,actions){
   // An answered review can still leave a factual question. Keep that
   // question in sight even on a page with other reviews still pending.
   const settled=page.filter(item=>item.state==='reviewed'||item.state==='already_linked');
-  for(const item of settled)if(item.outstanding_questions.length)box.append(row(item));
+  const remaining=c=>c.outstanding_questions.length||c.questions_to_check.length;
+  for(const item of settled)if(remaining(item))box.append(row(item));
   function otherCases(items,label,note){
     if(!items.length)return;
     const fold=disclosure(label+' · '+items.length);
@@ -152,7 +157,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
     box.append(fold);
   }
   otherCases(uncertain,'Earlier changes or uncertain scope','Check which conditions applied. No later impact is assumed.');
-  otherCases(settled.filter(item=>!item.outstanding_questions.length),'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
+  otherCases(settled.filter(item=>!remaining(item)),'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
   if(!queue&&view.latest){
     for(const target of new Set(targets.map(e=>e.edge.from))){
       const label=target.statements.length===1?target.statements[0].source:'Rev '+target.n;

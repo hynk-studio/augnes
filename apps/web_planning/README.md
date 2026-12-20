@@ -309,6 +309,38 @@ copied by choosing a role. A fresh choice is rechecked in the editor
 before the initial save request. A stored declaration cannot authorize
 a read. Earlier clients can retain the note as text.
 
+**Decisions & questions** follows one authored decision through the
+selected histories at the current cutoff. **Needs attention** also
+finds questions on a completed review. Open an entry for its exact
+statements, history and the Agent view of the same page. Closing a review,
+leaving a field blank and omitting a note from a later selection never
+resolve a question. A later legacy review without a disposition leaves an
+earlier question for confirmation. Equal words on other cases remain
+distinct. On the same case use the separate-question checkbox to ask a
+second question with identical wording.
+
+Use **Update question** to record what happened and why, including a
+replacement or a reopening. You can choose one source before opening the
+form and explicitly pin it to your report. Each report keeps its own
+evidence. Receipt, checking the result, declaring an answer, independent
+verification and authority to act have different meanings. Recheck a
+changed source before relying on the answer. Only changes visible in these
+histories can raise a warning. **Adjust selected context** can leave
+previously saved, independent declarations out of your next draft. Changes
+to that selection take effect when you add the new note. Review the
+selection again in Workspace before saving.
+
+The optional `augnes.chronicle.v3|kind|attribution` declaration uses the
+same whole-note, history and export limits. The first question and up to
+four additional prompts belong to one statement. Each question has a
+local ID made from that statement's source reference and slot. A Review
+or a Follow-up in the deciding work can update up to five questions,
+identifying the expected previous step. Replacements get their own slots.
+Stale and concurrent dispositions need confirmation. The reader rebuilds
+this register from the authorized prefix of the chain. A selected snapshot
+alone cannot restore it. Earlier readers can keep the note as text. Use
+the complete work export to preserve authorship and the chain.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.

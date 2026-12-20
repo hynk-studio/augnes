@@ -354,7 +354,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 @media(max-width:25rem) {
   #work-chronicle .ch-case-pages button { padding-inline:.3rem; font-size:.8rem; }
 }
-.ch-case-queue pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.82rem; }
+.ch-case-queue pre, .ch-register pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:.82rem; }
 .ch-case-group .ch-case { margin:.35rem 0; }
 .ch-case-group .ch-case > summary { color:var(--ink); font-family:inherit; font-weight:500; }
 .ch-review-queue { margin:.5rem .55rem .3rem 0; }
@@ -377,4 +377,24 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
   .ch-circle, .ch-square, .ch-diamond, .ch-decision { border: 2px solid ButtonText; }
   .ch-views button[aria-pressed=true] { border-bottom: 3px solid Highlight; }
 }
+
+#work-chronicle .ch-register-open { font-size:.84rem; background:var(--soft); color:var(--trace); }
+#work-chronicle .ch-register :is(button,summary), #work-chronicle .ch-question-edit select { min-height:44px; }
+.ch-register h3,.ch-register h4,.ch-question-edit p { margin-block:.45rem; }
+#work-chronicle .ch-register .ch-decision-row {
+  width:100%; text-align:left; display:grid; gap:.35rem; border-top:1px solid var(--line); padding:1rem .4rem;
+}
+.ch-register .ch-decision-row strong { color:var(--ink); font-size:1rem; }
+.ch-register .ch-needs { color:var(--selected); font-weight:650; }
+#work-chronicle .ch-register-link { padding-inline:0; text-align:left; }
+.ch-register :is(.ch-more,.ch-question-step,.ch-register-source) { margin-block:.65rem; }
+.ch-register .ch-question, .ch-question-edit { padding:.9rem 1rem; margin:.6rem 0; background:var(--soft); border-left:3px solid var(--observation); }
+.ch-question :is(.ch-field,.ch-question-step),.ch-question-edit .ch-field { margin:.6rem 0; }
+.ch-register .ch-question-step { border-top:1px solid var(--line); padding-block:.5rem; }
+.ch-filter-questions[aria-pressed=true] { box-shadow:inset 0 -3px var(--observation); }
+.ch-question-list { margin:1rem 0; }
+.ch-question-list h3 { font-size:1rem; }
+.ch-omit .ch-pin .ch-value { display:block; }
+.ch-omit .ch-pin:has(input:checked), .ch-question-list .ch-pin:has(input:checked) { background:var(--chosen); }
+.ch-decision-editor [hidden] { display:none !important; }
 `;
