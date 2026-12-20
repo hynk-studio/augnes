@@ -37,7 +37,8 @@ export async function checkWorkChronicle(c,wait,requests){
 
   // Model-only fixtures. Identical clocks do not merge saves. A comparison
   // retained by a later edit or request must not become another decision.
-  const outcome=await c.eval(`(()=>{
+  const outcome=await c.eval(`(async()=>{
+    const {chronicleModel}=await import('/work-chronicle.mjs');
     const rows=Array.from({length:128},(_,i)=>({work_id:'one',revision:i+1,fingerprint:'f'+(i+1),
       predecessor:i?'f'+i:null,recorded_at:'2026-10-01T12:00:00.000Z',definition:{goal:'Edit'},sources:[]}));
     const ref=n=>({work_id:'one',revision:n,fingerprint:'f'+n});

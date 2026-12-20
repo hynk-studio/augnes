@@ -81,7 +81,7 @@ function activitySummary(serialized:string|null|undefined) {
   return {latest_activity:{ref,goal,recorded_at:String(recorded_at),...(activity.archived!=null?{archived:!!activity.archived}:{})}};
 }
 
-async function projectRows(s:Access,cursor:string,withSummary:boolean,state:ArchiveFilter='',query=''){
+async function projectRows(s:Access,cursor:string,projection:'list'|'heads'|'overview',state:ArchiveFilter='',query=''){
   if(!s.projectEntry)fail('scope_denied',403);
   if(cursor&&!UUID.test(cursor))fail('invalid_cursor');
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
@@ -89,17 +89,18 @@ async function projectRows(s:Access,cursor:string,withSummary:boolean,state:Arch
   const latestActivity=modern?`CASE WHEN p.project_id IS NULL THEN ${latestProjectActivity} ELSE ${latestBetaActivity} END`:latestProjectActivity;
   const unErased = `NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=w.workspace_id
     AND e.project_id=w.project_id AND e.work_id=w.continuation_work_id)`;
-  // The ordinary chooser reads only existence. The account overview reads the
-  // continuing plan and the newest visible work head in that same owner scope.
-  const columns = withSummary
-    ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal,
+  // A timeline picker needs a pointer to the continuing plan. Only the
+  // account overview needs to rank activity across every work in a project.
+  const overview = projection==='overview' ? `,
        COALESCE(r.envelope ->> '$.return_reassessment.next_action',r.envelope ->> '$.return_use.next_action') AS owner_action,
        r.envelope ->> '$.continuation.next_action' AS recipient_action, r.envelope ->> '$.exchange.kind' AS exchange_kind,
        r.envelope ->> '$.exchange.next_action' AS exchange_action, ${newNextCheck} AS next_check,
-       ${latestActivity} AS activity`
+       ${latestActivity} AS activity` : '';
+  const columns = projection!=='list'
+    ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal${overview}`
     : `(EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
         AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id) AND ${unErased}) AS continuation_available`;
-  const latest = withSummary ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
+  const latest = projection!=='list' ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
     AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id AND ${unErased}
     AND r.revision=(SELECT MAX(v.revision) FROM web_planning_revision v WHERE v.workspace_id=w.workspace_id
       AND v.project_id=w.project_id AND v.work_id=w.continuation_work_id)` : '';
@@ -114,7 +115,7 @@ async function projectRows(s:Access,cursor:string,withSummary:boolean,state:Arch
 }
 
 export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',query=''){
-  const {rows,next,bindings}=await projectRows(s,cursor,false,state,query);
+  const {rows,next,bindings}=await projectRows(s,cursor,'list',state,query);
   if(bindings==='web_planning_beta_projects'){
     const usage=await memberUsage(s);
     return {projects:rows.map(row=>view(s,row)),next,usage,
@@ -126,9 +127,9 @@ export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',que
     ...(member ? {can_create_project:member.status==='enrolled' && (!member.projectId || !!member.secondProjectAvailable)} : {})};
 }
 
-export async function projectSummaries(s:Access,cursor:string) {
-  const {rows,next,bindings}=await projectRows(s,cursor,true);
-  const usage=bindings==='web_planning_beta_projects'||s.betaPortfolio?await memberUsage(s):undefined;
+export async function projectSummaries(s:Access,cursor:string,projection:'heads'|'overview'='overview') {
+  const {rows,next,bindings}=await projectRows(s,cursor,projection);
+  const usage=projection==='overview' && (bindings==='web_planning_beta_projects'||s.betaPortfolio)?await memberUsage(s):undefined;
   return {usage,items:rows.map(row=>{
     const ref=row.continuation_work_id && row.revision && row.fingerprint
       ? workRef({work_id:row.continuation_work_id,revision:row.revision,fingerprint:row.fingerprint}) : undefined;

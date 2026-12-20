@@ -144,6 +144,56 @@ choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.m
 The new local file contains identifiers for the existing scoped continuation
 reader. Every open and update checks the current grant on the server.
 
+### Chronicle across saved work
+
+From a saved work, open **Chronicle** and use **Projects** to include up to five
+other works. The current editor stays pinned. **Browse work** reaches a project’s
+other plans. If sharing is enabled, **Shared with me** lists only active grants.
+Opening a shared row never opens the rest of its project. The chooser uses
+current titles, so selecting new work requires returning to the latest view.
+Use the focus menu to narrow an existing selection at a historical cutoff.
+
+Choose a UTC date or a time heading to move the cutoff. Choose a mark to
+inspect a save. A numbered mark opens its separate records. A single work
+can also be read in **Save order**. The calendar uses the first time the
+whole predecessor chain through each revision had been recorded. When saved
+times disagree, the original timestamp remains visible. Equal timestamps
+across works establish no order. **As recorded** shows what the selected
+records contained, without claiming when a person learned something.
+**Look back** separately shows later observations with a reported occurrence
+date through the selected day. It keeps later decisions out of the original
+timeline. **Go to receipt** changes the cutoff explicitly.
+
+**Direct links** uses exact references among selected works. A citation
+declared by a participant is labeled separately from a stored branch,
+return, review, handoff or material reference. To record an interpretation,
+choose **Add to draft** at latest, review the attribution and save in
+Workspace. This adds a regular selected note. The optional source profile
+`augnes.chronicle.v1|kind|day-or--|fingerprint-or--|attribution[|detail]`
+uses a single `-` for either absent value. Only an Observation can specify
+an occurrence day. Observation time uses the note’s existing `observed_at`.
+The optional fingerprint identifies the selected revision. Anyone who can
+read this note can read the attribution, text and fingerprint. The reference
+does not grant access and cannot trigger a lookup of another work. Older
+clients can read and export the note. No schema migration is required.
+
+**Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
+view** previews the same selection locally. It sends nothing to a model.
+The read-only view groups consecutive saves by goal for navigation. These
+groups never change the original records. **Back to selection** follows
+the local trail. Escape closes the open panel, then returns to Workspace.
+Leaving the tab clears the view. Unsaved editor changes stay in the tab.
+
+The editor loads the Chronicle module on demand. The private
+`GET /api/project/chronicle` picker pages 20 projects or grants, or 10 work
+heads inside a project. It reuses account and work admission. Only explicitly
+selected histories are fetched, at most two at once, using the normal
+validated readers and existing per-work limits. A final check of all selected
+heads, erasures and grants precedes display. The browser rechecks on focus,
+before shared interactions, and at expiry or 30 seconds for an open shared
+view. Revocation is observed on a check. A failed peer check clears the whole
+selection. Loss of editor access also clears the private workspace.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.

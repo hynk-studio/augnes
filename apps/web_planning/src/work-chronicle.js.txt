@@ -1,140 +1,10 @@
-// The private editor owns access and the draft. Only the loaded chain belongs
-// to this view. Replacing or closing the view releases all event handlers.
-let chronicleEpoch=0,chronicleResize=null;
-function clearChronicle(){
-  chronicleEpoch++;
-  chronicleResize?.disconnect();
-  chronicleResize=null;
-  const dialog=$('work-chronicle');
-  if(dialog)dialog.onkeydown=null;
-  $('chronicle-actions')?.replaceChildren();
-  $('chronicle-content')?.replaceChildren();
-}
-function closeChronicle(){
-  const dialog=$('work-chronicle');
-  if(dialog?.open)dialog.close();
-  clearChronicle();
-}
-$('chronicle-close').onclick=closeChronicle;
-$('work-chronicle').onclose=function(){if(!this.open)clearChronicle();};
-window.addEventListener('pagehide',closeChronicle);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)closeChronicle();});
-window.addEventListener('focus',async()=>{
-  if(!$('work-chronicle')?.open||!saved)return;
-  const token=chronicleEpoch,head=saved;
-  try{
-    const result=await api('/api/work/'+head.work_id);
-    if(token===chronicleEpoch&&result.saved?.fingerprint!==head.fingerprint)closeChronicle();
-  }catch{
-    if(token===chronicleEpoch)closeChronicle();
-  }
-});
-
-$('open-chronicle').onclick=async()=>{
-  const head=saved,dialog=$('work-chronicle'),body=$('chronicle-content');
-  if(!head||head.work_id!==work||accessLost||dialog.open)return;
-  const token=++chronicleEpoch;
-  const current=()=>token===chronicleEpoch&&dialog.open&&saved===head&&work===head.work_id&&!accessLost;
-  body.textContent='Reading saved history…';
-  dialog.showModal();
-  dialog.scrollTop=0;
-  try{
-    const {revisions}=await api('/api/work/'+head.work_id+'/history');
-    if(!current())return;
-    if(olderConsumerHead(work,head)||superseded(head))throw Error('refresh_required');
-    const model=chronicleModel(head,revisions);
-    renderChronicle(model,body,$('chronicle-actions'),dirty||returnEdited||reassessmentBlocks());
-  }catch(error){
-    if(!current())return;
-    clearChronicle();
-    body.textContent=error.message==='refresh_required'
-      ?'Saved work has changed. Return to the workspace and refresh after preserving your draft.'
-      :'This history could not be read. Return to the workspace to check the saved work.';
-  }
-};
-
-// Revision order breaks ties even when several saves share a timestamp.
-// Only an exact, earlier binding in this chain can be navigated. A disclosure
-// or a reference to another work never authorizes a read of that work.
-function chronicleModel(head,chain){
-  const same=(ref,r)=>ref&&r&&ref.work_id===r.work_id&&ref.revision===r.revision&&ref.fingerprint===r.fingerprint;
-  if(!Array.isArray(chain)||!same(head,chain.at(-1))||!chain.every((r,i)=>
-    r.workspace_id===head.workspace_id&&r.project_id===head.project_id&&r.author_ref===head.author_ref&&
-    r.work_id===head.work_id&&r.revision===i+1&&r.predecessor===(chain[i-1]?.fingerprint??null)))
-    throw Error('refresh_required');
-
-  const events=chain.map((r,i)=>{
-    const exchange=r.exchange,use=r.return_use,review=r.return_reassessment;
-    const judgment=review||use,update=r.continuation;
-    // Relations are carried through ordinary edits. Only the save that
-    // actually compared its predecessor owns a new comparison judgment.
-    const comparison=same(r.relations?.review?.target,chain[i-1])?r.relations.review:null;
-    const origin=i===0?r.relations?.origin:null;
-    const handoff=update?.handoff,request=r.contribution_request;
-    const label=review?'Reassessment':use?'Return decision':comparison?'Comparison':
-      exchange?.kind==='return'?'Return':exchange?'Request':request?'Contribution brief':
-      handoff?'Handoff':update?'Continuation':!i&&r.relations?.origin?'Branch':i?'Revision':'Started';
-    const title=judgment?.rationale||comparison?.rationale||exchange?.message||request?.brief||update?.report||r.definition.goal;
-    const lane=judgment||comparison||handoff?.kind==='decision'?2:exchange||request||update?1:0;
-    const links=[];
-    function link(role,ref,local=true){
-      if(!ref)return;
-      const target=local&&ref.revision<r.revision&&same(ref,chain[ref.revision-1])?ref.revision:null;
-      links.push({role,ref:{work_id:ref.work_id,revision:ref.revision,fingerprint:ref.fingerprint},target});
-    }
-    if(exchange?.kind==='request')link('Request basis',chain[i-1]);
-    link('Original request',exchange?.basis);
-    link('Returned work',use?.returned);
-    link('Original request',use?.request);
-    link('Request basis',use?.request_basis);
-    link('Source at review',use?.source_head);
-    link('Initial use',review?.use);
-    link('Prior review',review?.previous);
-    link('Selected evidence',review?.evidence.ref);
-    link('Evidence at review',review?.evidence.source_head);
-    link('Compared source',comparison?.source);
-    link('Compared target',comparison?.target);
-    link('Branch origin',origin?.source);
-    for(const m of r.relations?.materials??[]){
-      if(!m.from||chain[i-1]?.relations?.materials.some(p=>p.source_ref===m.source_ref&&
-        p.from?.source_ref===m.from.source_ref&&same(p.from,m.from)))continue;
-      link('Note '+m.kind,m.from);
-    }
-    link('Disclosed request',request?.request,false);
-    link('Candidate',handoff?.candidate);
-    link('Acceptance',handoff?.acceptance);
-    link('Decision',handoff?.decision);
-    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||update?.next_action;
-    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
-      return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
-    return {r,n:r.revision,label,lane,title,links,next,judgment,comparison,handoff,attribution,origin};
-  });
-
-  // A single cut feeds the plot, navigation, related events and agent view.
-  function read(cut,selected){
-    if(!Number.isInteger(cut)||cut<1||cut>events.length)throw Error('invalid_cut');
-    const visible=events.slice(0,cut);
-    const event=visible[selected-1];
-    if(!event)throw Error('outside_cut');
-    const following=visible.filter(e=>e.links.some(link=>link.target===selected));
-    // Walk a single recorded path. Earlier-only links make cycles impossible.
-    // Show additional evidence as separate inputs, never as inferred steps.
-    const path=[event];
-    let basis;
-    while(path.length<6){
-      const input=path[0].links.find(s=>s.target);
-      if(!input)break;
-      path.unshift(visible[input.target-1]);
-      // A request pins the previous snapshot. Its own event may belong to
-      // an unrelated thread, so stop at the snapshot and label its role.
-      if(input.role==='Request basis'){basis=input.target;break;}
-    }
-    return {visible,event,following,path,basis,baseline:basis||event.links.find(s=>s.target)?.target||selected-1};
-  }
-  return {read,count:events.length};
-}
-
-function renderChronicle(model,body,actions,hasDraft=false){
+function renderChronicle(tracks,body,actions,host,hasDraft=false){
+  let model=chronicleCollection(tracks);
+  const origin=tracks[0].model;
+  const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
+    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false};
+  let trail=[],panel=null;
+  const guard=(fn,force=false)=>host.use(fn,force);
   const dialog=body.closest('dialog');
   const el=(tag,css='',text='')=>{
     const node=document.createElement(tag);
@@ -145,7 +15,7 @@ function renderChronicle(model,body,actions,hasDraft=false){
   function button(text,css,click,label){
     const b=el('button',css,text);
     b.type='button';
-    b.onclick=click;
+    b.onclick=()=>guard(()=>{if(b.isConnected&&!b.disabled)return click();});
     if(label)b.setAttribute('aria-label',label);
     return b;
   }
@@ -156,9 +26,9 @@ function renderChronicle(model,body,actions,hasDraft=false){
     return box;
   }
   const date=r=>r.recorded_at.slice(0,19).replace('T',' ')+' UTC';
-  const code=n=>'R'+n;
+  const code=n=>(state.calendar?'Rev ':'R')+n;
   const short=str=>str.length>78?str.slice(0,77)+'…':str;
-  const identify=e=>code(e.n)+' · '+e.label+' · '+short(e.title);
+  const identify=e=>[code(e.n),e.statements[0]?.source,e.label,short(e.title)].filter(Boolean).join(' · ');
   const mono=text=>el('span','ch-code',text);
   const hint=text=>el('p','ch-hint',text);
   function field(box,label,text){
@@ -172,15 +42,38 @@ function renderChronicle(model,body,actions,hasDraft=false){
     block.append(el('summary','',label));
     return block;
   }
-  function notes(box,rows){
+  function questionText(q){
+    return [q.question,...Object.entries(q.conditions).map(([k,v])=>recordQuestionLabels[k]+' · '+(v??'Unknown'))].join('\n');
+  }
+  function notes(box,rows,event){
     for(const note of rows){
       const entry=el('div','ch-note');
-      field(entry,note.why_included,note.bounded_summary);
-      const provenance=note.compatibility_source_ref?.external_id+' · '+note.trust_class.replaceAll('_',' ');
+      const declared=chronicleDeclaration(note);
+      const question=chronicleQuestion(event,note);
+      if(question){
+        field(entry,'Question from '+code(question.ref.revision),questionText(question));
+        if(event.n!==question.ref.revision){
+          const original=tracks.find(t=>t.model.key===event.work).model.events[question.ref.revision-1];
+          entry.append(button('See original question →','',()=>select(original)));
+        }
+        box.append(entry);
+        continue;
+      }
+      field(entry,declared?.kind||noteTypeLabel(note.why_included),note.bounded_summary);
+      const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
-      entry.append(hint(provenance+(observed?' · Reported observation '+observed:'')));
+      entry.append(hint(provenance+(declared?.occurred_on?' · Occurred '+declared.occurred_on:'')+(observed?' · Reported observation '+observed:'')));
       box.append(entry);
     }
+  }
+  function noteLink(event,source_ref){
+    if(host.offline||!source_ref||tracks.find(t=>t.model.key===event.work)?.grant_id)return;
+    const index=event.r.sources.findIndex(note=>note.source_ref===source_ref);
+    if(index<0)return;
+    const source=el('a','ch-open','Open original note '+(index+1)+' · '+code(event.n)+' ↗');
+    source.href='/?project='+event.r.project_id+recordNoteHash({...chronicleRef(event.r),source_ref});
+    source.target='_blank';source.rel='noopener noreferrer';
+    return source;
   }
   function manifest(box,files){
     for(const f of files??[]){
@@ -212,34 +105,70 @@ function renderChronicle(model,body,actions,hasDraft=false){
       field(box,'Delivered to',h.delivered_to);
     }
   }
-  function progress(box,e){
+  function progress(box,e,view){
     const {r}=e;
     decision(box,e);
     field(box,'Obligation',r.continuation?.obligation);
-    field(box,'Next action',e.next);
-    field(box,'Goal',r.definition.goal);
-    field(box,'Success criteria',r.definition.success_criteria.join('\n'));
-    field(box,'Out of scope',r.definition.non_goals.join('\n'));
-    notes(box,r.sources);
+    if(!state.calendar)field(box,'Next action',e.next);
+    const changed=e.n>1&&view.active.visible[e.n-2].r.definition.goal!==r.definition.goal;
+    const goal=state.calendar?disclosure(changed?'Changed goal and conditions':'Goal and conditions'):box;
+    field(goal,changed?'Changed goal':'Goal',r.definition.goal);
+    field(goal,'Success criteria',r.definition.success_criteria.join('\n'));
+    field(goal,'Out of scope',r.definition.non_goals.join('\n'));
+    const open=r.sources.filter(s=>s.why_included==='Open question');
+    if(open.length&&!state.calendar)notes(box,open,e);
+    if(goal!==box)box.append(goal);
     if(r.exchange)manifest(box,r.exchange.artifacts.map(a=>a.file));
     if(r.files?.length){
       const files=disclosure('Work files · '+r.files.length);
       manifest(files,r.files);
       box.append(files);
     }
+    const interval=disclosure('Changes through this cutoff');
+    const from=el('input'),list=el('div');
+    from.type='date';from.setAttribute('aria-label','Changes since');
+    const update=()=>guard(()=>{
+      const items=view.search.filter(s=>s.r.recorded_at.slice(0,10)>=from.value).reverse();
+      pageOf(list,items,s=>go(s,s.label,view),'No saves in this period.');
+    });
+    from.onchange=update;
+    interval.append(el('span','ch-help','Since · UTC'),from,list);
+    interval.ontoggle=()=>{if(interval.open)update();};
+    box.append(interval);
+    const periods=chroniclePeriods(view.active.visible);
+    if(periods.length>1){
+      const goals=disclosure('Explore changes of goal · '+periods.length);
+      const list=el('div');
+      goals.append(hint('Grouped here by consecutive saves with the same goal. No records are changed.'),list);
+      pageOf(list,periods.reverse(),period=>{
+        const items=period.events;
+        const caption=code(items[0].n)+(items.length>1?'–'+code(items.at(-1).n):'');
+        const b=button('','ch-go',()=>openSearch(items,caption+' · '+period.goal));
+        b.append(mono(caption),el('span','',short(period.goal)));
+        return b;
+      });
+      box.append(goals);
+    }
   }
-  function outlook(box,e){
+  function outlook(box,e,view){
     const checks=e.r.sources.filter(s=>['Open question','Next check','Deferred item / revisit condition'].includes(s.why_included));
     const review=e.handoff?.next_review;
     field(box,e.comparison?'Next question':'Next action',e.next);
     field(box,'Review trigger',review?.at||review?.event);
-    notes(box,checks);
-    if(!box.childElementCount)box.append(hint('No next action, question or review condition was saved here.'));
+    for(const s of e.statements.filter(s=>s.kind==='Outlook'))field(box,'Recorded outlook · '+s.source,s.text);
+    notes(box,checks.filter(s=>s.bounded_summary!==e.next),e);
+    const follow=view.uses.filter(link=>['Observation','Recheck','Result'].includes(link.role));
+    if(follow.length){
+      box.append(el('h3','','Directly reported checks'));
+      for(const {role,to} of follow)box.append(go(to,role,view));
+    }else box.append(hint('No linked result confirmed in this selection.'));
+    if(!e.statements.some(s=>s.kind==='Outlook'))box.append(hint('No explicit forecast recorded here.'));
   }
-  function capability(box,e){
+  function capability(box,e,view){
     const {r,judgment:j}=e;
     field(box,'Reported check',j?.reported_check);
     field(box,'Limits',j?.limits);
+    for(const s of e.statements.filter(s=>['Reuse','Recheck','Result'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
     if(j){
       field(box,'Recorded decision',j.decision);
       const source=r.return_use?.original.file||r.return_reassessment?.evidence.file;
@@ -249,115 +178,76 @@ function renderChronicle(model,body,actions,hasDraft=false){
         manifest(box,[j.output]);
       }
     }
-    for(const item of r.relations?.materials??[]){
-      if(item.from)field(box,item.kind+' · '+item.source_ref,item.from.source_ref+' · '+code(item.from.revision)+' · '+item.from.fingerprint);
-    }
-    for(const item of r.relations?.file_materials??[]){
-      if(item.from)field(box,item.kind+' · '+item.file.name,code(item.from.revision)+' · '+item.from.fingerprint);
-    }
+    for(const {role,from} of view.sources)if(/^(Note |File |Reuse|Returned |Disclosed)/.test(role))box.append(go(from,role,view));
+    for(const {role,to} of view.uses)if(/^(Note |File |Reuse|Result|Recheck)/.test(role))box.append(go(to,role+' in use',view));
     if(!box.childElementCount)box.append(hint('No check or material reuse was recorded at this event.'));
-    box.append(hint('These are saved reports. No independent test or capability score is implied.'));
-  }
-
-  let cut=model.count,selected=cut,lens='Progress',baseline=null,agent=false,trail=[];
-  const jump=button('Quick nav','ch-action',()=>togglePicker());
-  const inspect=button('Agent view','ch-action',()=>{
-    agent=!agent;
-    draw();
-    if(agent)reading.scrollIntoView({block:'start'});
-  });
-  actions.replaceChildren(jump,inspect);
-  const picker=el('div','ch-picker');
-  const find=el('input');
-  find.type='search';
-  find.placeholder='Find a visible event or revision';
-  find.setAttribute('aria-label',find.placeholder);
-  const results=el('div','ch-results');
-  picker.append(find,results);
-  function togglePicker(open=picker.hidden){
-    picker.hidden=!open;
-    jump.setAttribute('aria-expanded',String(open));
-    if(open){
-      find.value='';
-      find.oninput();
-      find.focus();
-    }
-  }
-  const overview=el('div','ch-overview'),plot=el('div','ch-plot');
-  const section=el('div','ch-section'),reading=el('div','ch-reading');
-  const heading=el('h2','ch-selected');
-  heading.tabIndex=-1;
-  heading.setAttribute('aria-live','polite');
-  const views=group('Perspectives','ch-views');
-  const route=group('Recorded path to this event','ch-route');
-  const lenses={Progress:progress,Lineage:lineage,Outlook:outlook,Capability:capability};
-  for(const name of Object.keys(lenses)){
-    views.append(button(name,'',()=>{lens=name;draw();}));
-  }
-  section.append(views,route,heading,reading);
-  body.replaceChildren(picker,overview,plot,section);
-  dialog.onkeydown=e=>{
-    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
-      e.preventDefault();
-      togglePicker();
-    }else if(e.key==='Escape'&&!picker.hidden){
-      e.preventDefault();
-      togglePicker(false);
-      jump.focus();
-    }
-  };
-  function select(n,remember=true){
-    if(n!==selected){
-      if(remember)trail=[...trail.slice(-31),selected];
-      selected=n;
-      baseline=null;
-    }
-    draw();
-    heading.focus({preventScroll:true});
-    if(views.getBoundingClientRect().top<actions.getBoundingClientRect().bottom||
-       heading.getBoundingClientRect().bottom>dialog.clientHeight-80)
-      views.scrollIntoView({block:'start'});
-  }
-  function go(e,role){
-    const b=button('','ch-go',()=>select(e.n));
-    b.dataset.event=e.n;
-    b.append(mono(role+' · '+code(e.n)),el('span','',short(e.title)));
-    return b;
+    box.append(hint('Independent performance, reproduction by a successor and lasting improvement remain unverified.'));
   }
   function lineage(box,e,view){
     decision(box,e);
     field(box,'Reason for branching',e.origin?.reason);
-    for(const link of e.links){
-      if(link.target)box.append(go(view.visible[link.target-1],link.role));
-      else{
-        const ref=disclosure(link.role+' · Reference only');
-        field(ref,'Source outside this verified path',link.ref.work_id+' · '+code(link.ref.revision)+' · '+link.ref.fingerprint);
-        box.append(ref);
+    if(!view.sources.length)box.append(hint('No direct source confirmed in this selection.'));
+    for(const family of ['Evidence','Work','Contribution']){
+      const links=view.sources.filter(link=>link.family===family);
+      if(!links.length)continue;
+      box.append(el('h3','',family+' links'));
+      for(const edge of links){
+        const label=edge.declared?edge.from.label+' · Used as '+edge.role.toLowerCase():edge.role+' · Saved reference';
+        box.append(go(edge.from,label,view));
+        if(edge.clockConflict)box.append(hint('The source has a later save time. The order of these records is uncertain.'));
+        if(edge.note){
+          const note=edge.from.r.sources.find(n=>n.source_ref===edge.note);
+          if(note)notes(box,[note],edge.from);
+          const source=noteLink(edge.from,edge.note);
+          if(source)box.append(source);
+        }
+        if(edge.selection){
+          field(box,edge.selection.kind+' · File '+(edge.selection.index+1),edge.selection.file.name);
+          manifest(box,[edge.selection.file]);
+          if(edge.output)field(box,'Recorded as',edge.output.name);
+        }
+        const statement=e.statements.find(s=>s.source_ref===edge.declared);
+        if(statement&&statement.text!==e.title)field(box,statement.source,statement.text);
       }
     }
-    if(!e.links.length)box.append(hint('No explicit source link on this event.'));
+    const people=disclosure('People and attribution');
+    field(people,'Work author',e.attribution.author_ref);
+    field(people,'Successor',e.attribution.successor);
+    field(people,'Return contributor',e.attribution.return_contributor);
+    field(people,'Material contributor',e.attribution.material_contributor);
+    field(people,'Decision authority as reported',e.handoff?.decision_authority);
+    people.append(hint('Account references do not establish who performed a task or independently verified it.'));
+    box.append(people);
     if(e.n>1)compare(box,e,view);
   }
   function compare(box,e,view){
     const row=el('label','ch-compare','Compare saved conditions with');
     const choice=el('select');
-    const from=baseline??view.baseline;
-    for(const earlier of view.visible.slice(0,e.n-1)){
+    const from=state.baseline??view.baseline;
+    for(const earlier of view.active.visible.slice(0,e.n-1)){
       const option=el('option','',identify(earlier));
       option.value=earlier.n;
       option.selected=earlier.n===from;
       choice.append(option);
     }
-    choice.onchange=()=>{baseline=Number(choice.value);draw();reading.querySelector('select').focus({preventScroll:true});};
+    choice.onchange=()=>guard(()=>{
+      if(!choice.isConnected)return;
+      state.baseline=Number(choice.value);
+      drawReading();
+      reading.querySelector('.ch-compare select').focus({preventScroll:true});
+    });
     row.append(choice);
     box.append(row);
-    const before=view.visible[from-1].r,after=e.r;
+    const before=view.active.visible[from-1].r,after=e.r;
     const diff=el('div','ch-diff');
     for(const [label,extract] of [
       ['Goal',r=>[r.definition.goal]],['Criteria',r=>r.definition.success_criteria],
       ['Out of scope',r=>r.definition.non_goals],
-      ['Notes',r=>r.sources.map(s=>[s.why_included,s.bounded_summary,s.compatibility_source_ref?.external_id,
-        s.trust_class,s.external_ref?.observed_at||'Observation time unknown'].join(' · '))],
+      ['Notes',r=>r.sources.map(s=>{
+        const q=chronicleQuestion(view.active.visible[r.revision-1],s);
+        return q?questionText(q):[s.why_included,s.bounded_summary,chronicleProvenance(s),
+          s.trust_class,chronicleDeclaration(s)?.occurred_on,s.external_ref?.observed_at||'Observation time unknown'].filter(Boolean).join(' · ');
+      })],
       ['Work files',r=>(r.files??[]).map(f=>f.name+' · '+f.role+' · '+f.digest)],
     ]){
       const a=extract(before),b=extract(after);
@@ -371,30 +261,388 @@ function renderChronicle(model,body,actions,hasDraft=false){
     box.append(diff);
   }
 
-  const back=button('‹','',()=>move(cut-1),'Earlier cutoff');
-  const forward=button('›','',()=>move(cut+1),'Later cutoff');
-  const latest=button('Latest','',()=>move(model.count,true),'Go to latest save');
-  const cursor=el('input');
-  cursor.type='range';
-  cursor.min=1;
-  cursor.max=model.count;
-  cursor.disabled=model.count===1;
-  cursor.setAttribute('aria-label','History cutoff');
-  cursor.oninput=()=>move(Number(cursor.value));
-  const controls=group('Move through saved time','ch-time');
-  controls.append(back,cursor,forward,latest);
-  const title=el('div','ch-title');
-  overview.append(title,controls);
-  function move(n,follow=selected===cut||selected>n){
-    cut=n;
-    if(follow){
-      selected=n;
-      baseline=null;
+  function pageOf(container,items,render,empty,size=24,initial=size){
+    container.replaceChildren();
+    let index=0;
+    function more(){
+      const start=index;
+      for(const item of items.slice(start,start+(start?size:initial))){
+        container.append(render(item));index++;
+      }
+      if(index<items.length){
+        const next=button('Show more · '+(items.length-index),'',()=>{next.remove();more();});
+        container.append(next);
+      }
+      if(start)container.children[start]?.focus();
     }
-    trail=trail.filter(k=>k<=cut&&k!==selected);
-    draw();
+    if(!items.length)container.append(hint(empty));else more();
   }
-  function board(visible){
+  const ui={el,button,group,mono,hint,identify};
+  const jump=button('Quick nav','ch-action',()=>openSearch());
+  const projects=button('Projects','ch-action',()=>openProjects());
+  const inspect=button('Agent view','ch-action',()=>{
+    dismiss();
+    state.agent=!state.agent;
+    drawReading();
+    if(state.agent)reading.scrollIntoView({block:'start'});
+  });
+  const flip=button('Event ↓','ch-flip',()=>{
+    const toTimeline=flip.dataset.destination==='timeline';
+    if(panel)dismiss();
+    if(toTimeline){
+      dialog.scrollTop=0;
+      cursor.focus({preventScroll:true});
+    }else showEvent();
+    trackScroll();
+  });
+  actions.replaceChildren(jump,projects,flip,inspect);
+  const stage=el('div','ch-stage'),timeline=el('div','ch-timeline'),overview=el('div','ch-overview'),plot=el('div','ch-plot');
+  const section=el('div','ch-section'),reading=el('div','ch-reading'),reports=el('div','ch-reports');
+  const historyNav=el('div','ch-history'),situation=disclosure('Across work at this cutoff');
+  const wide=()=>state.calendar&&matchMedia('(min-width: 68rem)').matches;
+  situation.classList.add('ch-situation');
+  situation.open=matchMedia('(min-width: 68rem)').matches;
+  const heading=el('h2','ch-selected');
+  heading.tabIndex=-1;
+  heading.setAttribute('aria-live','polite');
+  const views=group('Perspectives','ch-views'),route=group('Recorded path to this event','ch-route');
+  const lenses={Progress:progress,Lineage:lineage,Outlook:outlook,Capability:capability};
+  for(const name of Object.keys(lenses))views.append(button(name,'',()=>{
+    state.lens=name;
+    drawReading();
+    section.scrollTop=0;
+  }));
+  section.append(views,historyNav,route,heading,reading);
+  timeline.append(overview,reports,plot,situation);
+  stage.append(timeline,section);
+  body.replaceChildren(stage);
+  function atEvent(){return !section.hidden&&views.getBoundingClientRect().top<=dialog.clientHeight*.44;}
+  function trackScroll(){
+    if(panel)return;
+    const destination=atEvent()?'timeline':'event';
+    if(flip.dataset.destination!==destination){
+      flip.dataset.destination=destination;
+      flip.textContent=destination==='timeline'?'Timeline ↑':'Event ↓';
+    }
+  }
+  dialog.onscroll=trackScroll;
+  function showEvent(){
+    section.scrollTop=0;
+    if(!wide())views.scrollIntoView({block:'start'});
+    heading.focus({preventScroll:true});
+    trackScroll();
+  }
+  const projection=()=>model.read(state);
+  const resize=new ResizeObserver(center);
+  host.onClear=()=>{resize.disconnect();panel?.cleanup?.();};
+  host.onRecheck=()=>{if(panel?.trigger===projects)dismiss(true);};
+  dialog.onclick=event=>{
+    const summary=event.target.closest('summary');
+    if(!summary||summary.parentNode.open||!tracks.some(t=>t.grant_id))return;
+    event.preventDefault();
+    guard(()=>{if(summary.isConnected)summary.parentNode.open=true;});
+  };
+  function dismiss(restore=false){
+    if(!panel)return;
+    const before=panel;
+    panel=null;
+    before.cleanup?.();
+    before.box.remove();stage.hidden=false;
+    before.trigger?.setAttribute('aria-expanded','false');
+    dialog.scrollTop=before.scroll;
+    section.scrollTop=before.detail;
+    trackScroll();
+    if(restore)before.trigger?.focus({preventScroll:true});
+  }
+  function showPanel(trigger,css){
+    if(panel?.trigger===trigger){dismiss(true);return;}
+    dismiss();
+    const box=el('div',css);
+    panel={trigger,box,scroll:dialog.scrollTop,detail:section.scrollTop};
+    trigger.setAttribute('aria-expanded','true');
+    stage.hidden=true;body.prepend(box);dialog.scrollTop=0;
+    return box;
+  }
+  function openSearch(items,title){
+    const view=projection();
+    const box=showPanel(jump,'ch-picker');
+    if(!box)return;
+    const find=el('input'),results=el('div','ch-results'),bar=el('div','ch-panel-title');
+    bar.append(el('h2','',title||'Quick nav'),button('Close','',()=>dismiss(true)));
+    find.type='search';find.autocomplete='off';
+    find.placeholder='Find a date, event, source or revision';
+    find.setAttribute('aria-label',find.placeholder);
+    box.append(bar,find,results);
+    const entries=items||view.search;
+    const search=entries.map(e=>({e,text:[code(e.n),e.label,e.title,e.r.recorded_at,e.next,
+      view.rows.find(row=>row.key===e.work)?.name,e.r.definition.goal,...e.added.flatMap(s=>
+        [s.bounded_summary,chronicleProvenance(s),chronicleDeclaration(s)?.occurred_on])].filter(Boolean).join(' ').toLowerCase()})).reverse();
+    function update(){
+      if(!box.isConnected)return;
+      const term=find.value.trim().toLowerCase().replace(/^(\d{1,2})\/(\d{1,2})$/,
+        (_,m,d)=>'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));
+      const matches=search.filter(item=>item.text.includes(term));
+      pageOf(results,matches,({e})=>{
+        const days=[...new Set(e.statements.map(s=>s.occurred_on).filter(Boolean))];
+        const when=e.r.recorded_at.slice(0,10);
+        return go(e,days.length?'Occurred '+days.join(', ')+' · Saved '+when:when,view);
+      },'No matching events through this cutoff.');
+    }
+    let timer;
+    panel.cleanup=()=>clearTimeout(timer);
+    find.oninput=()=>{
+      if(!tracks.some(t=>t.grant_id))return guard(update);
+      results.replaceChildren();
+      clearTimeout(timer);
+      timer=setTimeout(()=>guard(update),160);
+    };
+    find.onkeydown=event=>{
+      if(event.key==='Enter'&&!event.isComposing){
+        event.preventDefault();
+        if(results.childElementCount===1)results.querySelector('.ch-go')?.click();
+      }
+    };
+    update();find.focus();
+  }
+  function openProjects(){
+    const box=showPanel(projects,'ch-picker');
+    if(!box)return;
+    if(state.at||state.revision!==null&&state.revision!==origin.count){
+      box.append(el('h2','','Project selection uses current titles'),
+        hint('Use the focus menu to explore the works already visible at this cutoff.'),
+        button('Return to latest and choose work','primary',()=>{latest();openProjects();}),
+        button('Cancel','',()=>dismiss(true)));
+      box.querySelector('button').focus();return;
+    }
+    panel.cleanup=chronicleChooser(box,tracks,host.reader,ui,async next=>{
+      if(!box.isConnected||!await host.verify(next,()=>box.isConnected)||!box.isConnected)return;
+      tracks=next;model=chronicleCollection(tracks);
+      trail=[];
+      Object.assign(state,{calendar:true,at:null,revision:null,offset:null,focus:null,direct:false,lookBack:false,baseline:null});
+      if(!tracks.some(t=>t.model.events.some(e=>e.id===state.selected)))state.selected=origin.head.fingerprint;
+      dismiss();draw();dialog.scrollTop=section.scrollTop=0;projects.focus({preventScroll:true});
+    },()=>dismiss(true),host.failed);
+  }
+  function compose(trigger,e){
+    const box=showPanel(trigger,'ch-picker');
+    if(box)chronicleComposer(box,e,origin,ui,(note,problem)=>guard(()=>host.draft(note,problem),true),()=>dismiss(true));
+  }
+  dialog.onkeydown=e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+      e.preventDefault();guard(()=>openSearch());
+    }else if(e.key==='Escape'&&panel){
+      e.preventDefault();dismiss(true);
+    }
+  };
+  const returnTargets=()=>stage.querySelectorAll('.ch-go,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button');
+  function remember(){
+    const board=plot.querySelector('.ch-scroll');
+    const source=[...returnTargets()].indexOf(document.activeElement);
+    const open=[...stage.querySelectorAll('details')].map(node=>node.open);
+    trail=[...trail.slice(-31),{selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
+      at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
+      lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
+      source,open,responses:reading.querySelectorAll('.ch-responses .ch-go').length,reports:reports.querySelectorAll('.ch-report').length}];
+  }
+  function back(){
+    const {scroll,left,top,detail,source,open,responses,reports,...previous}=trail.pop();
+    Object.assign(state,previous);
+    draw({responses,reports});
+    stage.querySelectorAll('details').forEach((node,i)=>{node.open=open[i];});
+    dialog.scrollTop=scroll;section.scrollTop=detail;
+    const board=plot.querySelector('.ch-scroll');
+    if(board&&left!=null){board.scrollLeft=left;board.scrollTop=top;}
+    (returnTargets()[source]||heading).focus({preventScroll:true});
+    trackScroll();
+  }
+  function select(e,mark=false){
+    if(e.id!==state.selected){
+      remember();
+      state.selected=e.id;
+      state.baseline=null;
+      state.offset=null;
+      if(state.focus&&state.focus!==e.r.project_id)state.focus=null;
+    }
+    dismiss();draw();section.scrollTop=0;
+    heading.focus({preventScroll:true});
+    if(!wide()&&(state.calendar||views.getBoundingClientRect().top<actions.getBoundingClientRect().bottom||
+       heading.getBoundingClientRect().bottom>dialog.clientHeight-80))showEvent();
+    if(mark&&(wide()||!state.calendar&&heading.getBoundingClientRect().bottom<dialog.clientHeight))
+      plot.querySelector('[aria-pressed=true].ch-cell')?.focus({preventScroll:true});
+  }
+  function go(e,role,view){
+    const b=button('','ch-go',()=>select(e));
+    b.dataset.event=e.n;
+    const row=view.rows.find(row=>row.key===e.work);
+    const label=[state.calendar?row.name:'',role,code(e.n),e.statements[0]?.source].filter(Boolean);
+    b.append(mono(label.join(' · ')),el('span','',short(e.title)));
+    return b;
+  }
+  function move(at,revision=null,follow=false){
+    const before=projection();
+    const keep=!follow&&before.event&&before.event!==before.active.last;
+    Object.assign(state,{at,revision,selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
+    if(at===null)state.lookBack=false;
+    trail=[];
+    dismiss();
+    const view=projection();
+    state.focus=view.project;
+    state.selected=view.event?.id??null;
+    if(view.event&&state.focus&&!view.scoped.length)state.focus=null;
+    draw();section.scrollTop=0;
+  }
+  function latest(){
+    move(null,state.calendar?null:origin.count,true);
+  }
+  function focus(project,direct){
+    remember();
+    state.focus=project;state.direct=direct;state.offset=null;
+    const view=projection();
+    if(project&&view.event&&view.event.r.project_id!==project&&
+       !view.sources.some(s=>s.from.r.project_id===project)&&!view.uses.some(s=>s.to.r.project_id===project)){
+      state.selected=view.search.findLast(e=>e.r.project_id===project)?.id??view.event.id;
+      state.baseline=null;
+    }
+    draw();section.scrollTop=0;
+    plot.querySelector('.ch-tabs select')?.focus({preventScroll:true});
+  }
+  function refreshAxis(key,value,selector){
+    state[key]=value;
+    if(key==='zoom')state.offset=null;
+    draw();plot.querySelector(selector)?.focus({preventScroll:true});
+  }
+  const calendarActions={
+    focus:(project,direct)=>guard(()=>focus(project,direct)),
+    zoom:value=>guard(()=>refreshAxis('zoom',value,'.ch-periods select')),
+    page:value=>refreshAxis('offset',value,'.ch-scroll'),
+    move:value=>{
+      move(value,null,true);
+      (plot.querySelector('.ch-tick[aria-current=true]')||when).focus({preventScroll:true});
+    },list:openSearch,select:e=>select(e,true),
+  };
+  // Keep native controls mounted. Replacing a range input during input
+  // loses pointer capture, and replacing a date field interrupts typing.
+  const controls=group('Move through saved time','ch-time'),cursor=el('input');
+  const modes=group('Time interpretation','ch-modes'),when=el('input');
+  const clock=el('div','ch-clock'),title=el('div','ch-title');
+  const earlier=button('‹','',()=>step(Number(earlier.dataset.to)),'Earlier cutoff');
+  const later=button('›','',()=>step(Number(later.dataset.to)),'Later cutoff');
+  const end=button('Latest','',latest,'Go to latest save');
+  const known=button('As recorded','',()=>{state.lookBack=false;draw();});
+  const hindsight=button('Look back','',()=>{
+    if(!state.at)state.at=when.value;
+    state.lookBack=true;draw();
+    if(!wide())modes.scrollIntoView({block:'nearest'});
+  });
+  cursor.type='range';cursor.min=1;cursor.setAttribute('aria-label','History cutoff');
+  let movement=0;
+  cursor.oninput=()=>{
+    const n=Number(cursor.value),token=++movement;
+    guard(()=>{if(token===movement)step(n);});
+  };
+  when.type='date';when.setAttribute('aria-label','Through date in UTC');
+  when.onchange=()=>guard(()=>{
+    if(!when.value)return latest();
+    if(chronicleDay(when.value))move(when.value);
+  });
+  controls.append(earlier,cursor,later,end);
+  modes.append(when,known,hindsight);
+  clock.append(controls,modes);
+  overview.append(title,clock);
+  function step(n){
+    if(state.calendar)move(model.instants[n-1],null,true);else move(null,n,true);
+    if(document.activeElement!==cursor)cursor.focus({preventScroll:true});
+  }
+  function timeControls(view){
+    const {calendar,at,revision}=state,instants=model.instants;
+    const length=calendar?instants.length:origin.count;
+    const index=calendar?(at===null?length:instants.filter(t=>t.slice(0,at.length)<=at).length):revision;
+    const before=index-(!at||instants[index-1]===at?1:0);
+    cursor.max=length;cursor.value=Math.max(1,index);
+    cursor.disabled=length===1;
+    earlier.disabled=before<1;later.disabled=index>=length;
+    earlier.dataset.to=before;later.dataset.to=index+1;
+    end.disabled=!at&&view.event===view.active?.last&&index===length;
+    cursor.setAttribute('aria-valuetext',calendar?(at||instants.at(-1)):code(index)+' · '+date(origin.events[index-1].r));
+    modes.hidden=!calendar;
+    if(calendar)when.value=(at||instants.at(-1)).slice(0,10);
+    known.setAttribute('aria-pressed',String(!state.lookBack));
+    hindsight.setAttribute('aria-pressed',String(state.lookBack));
+  }
+  function titleBlock(view){
+    const {event:e}=view;
+    title.replaceChildren();
+    const when=view.cutoff;
+    const cutoff=state.lookBack?'Looking back at':'Saved through';
+    if(state.calendar){
+      const count=view.scoped.length;
+      title.append(mono(cutoff.toUpperCase()+' · UTC'),
+        el('div','ch-goal',when.replace('T',' · ').replace(/(\.000)?Z$/,'')),
+        el('span','ch-help',e?count+' work'+(count===1?'':'s')+' · '+view.scoped.reduce((n,row)=>n+row.visible.length,0)+' saves':'No saves by this cutoff'));
+      if(state.revision!==null)title.append(el('span','ch-help','Through '+code(state.revision)+' in save order'));
+    }else{
+      title.append(mono('SAVED THROUGH '+code(state.revision)+' · '+date(origin.events[state.revision-1].r)),
+        el('div','ch-goal',e.r.definition.goal));
+    }
+    if(hasDraft)title.append(el('span','ch-help','Unsaved edits stay in Workspace.'));
+    if(tracks.length===1){
+      const toggle=button(state.calendar?'Save order':'Calendar','ch-switch',()=>{
+        const last=view.active.last;
+        const calendar=!state.calendar,limited=calendar&&last.n<origin.count;
+        Object.assign(state,{calendar,at:limited?last.available:null,revision:calendar&&!limited?null:last.n,
+          direct:false,focus:null,lookBack:false,offset:null});
+        trail=[];
+        draw();
+        title.querySelector('.ch-switch').focus({preventScroll:true});
+      });
+      toggle.disabled=!e;
+      title.append(toggle);
+    }
+  }
+  function reportPanel(view,count){
+    reports.hidden=!view.lookBack;reports.replaceChildren();
+    if(!view.lookBack)return;
+    const header=el('h3','','Later reports · outside the original cutoff');
+    const list=el('div');
+    reports.append(header,list);
+    pageOf(list,view.reports,s=>{
+      const row=el('div','ch-report');
+      row.append(mono(s.source+' · Occurred '+s.occurred_on+' · Received '+date(s)),el('div','ch-value',s.text));
+      if(s.observed_at)row.append(hint('Reported observation '+s.observed_at));
+      if(s.within_day_unknown)row.append(hint('Order within the day is unknown.'));
+      row.append(button('Go to receipt →','',()=>{
+        remember();
+        Object.assign(state,{at:s.available,revision:null,selected:s.ref.fingerprint,lookBack:false,focus:null,
+          direct:false,baseline:null,offset:null});
+        draw();showEvent();
+      }));
+      return row;
+    },'No later observations with a reported occurrence by this date.',24,count||24);
+    reports.append(hint('The timeline and judgments still use only records available by the cutoff.'+
+      (state.direct?' Later observations are shown across the selected works.':'')));
+  }
+  function snapshot(view){
+    situation.hidden=!state.calendar||!view.scoped.length||state.direct;
+    situation.replaceChildren(situation.firstChild);
+    if(situation.hidden)return;
+    situation.append(hint('Last save in each work. A record cannot establish when a person saw it.'));
+    for(const row of view.scoped){
+      const entry=el('div','ch-snapshot'),{last,judgment}=row;
+      const recent=go(last,last.r.recorded_at.slice(0,10),view);
+      if(last===view.event)recent.setAttribute('aria-current','true');
+      entry.append(recent);
+      const step=el('div','ch-step');
+      if(judgment&&last!==judgment){
+        step.append(go(judgment,'Earlier decision',view));
+        if(row.challenge)step.append(hint(row.challenge.role+' in '+code(row.challenge.to.n)+' refers to this decision.'));
+      }
+      if(last.next)field(step,'Next · '+code(last.n),last.next);
+      else step.append(hint('No next action recorded on this save.'));
+      entry.append(step);situation.append(entry);
+    }
+  }
+  function board(view){
+    const selected=view.event.n,cut=state.revision,visible=view.active.visible;
     // Bound the number of interactive marks on long histories. The range
     // control and Quick nav still reach every revision, including same-day ties.
     const start=Math.max(0,Math.min(selected-8,visible.length-16));
@@ -403,15 +651,16 @@ function renderChronicle(model,body,actions,hasDraft=false){
     scroll.tabIndex=0;
     scroll.setAttribute('role','region');
     scroll.setAttribute('aria-label','Timeline in save order. Choose a revision number to rewind or a mark to inspect.');
-    const ticks=el('div','ch-row');
+    const strip=el('div','ch-strip'),ticks=el('div','ch-row');
+    scroll.append(strip);
     ticks.append(mono('REVISION'));
     for(const e of slice){
-      const b=button(code(e.n),'ch-tick',()=>{move(e.n,true);focusMark(e.n);},'Set cutoff at '+code(e.n));
+      const b=button(code(e.n),'ch-tick',()=>{move(null,e.n,true);focusMark(e.n);},'Set cutoff at '+code(e.n));
       b.dataset.tick=e.n;
       if(e.n===cut)b.setAttribute('aria-current','true');
       ticks.append(b);
     }
-    scroll.append(ticks);
+    strip.append(ticks);
     for(const [lane,label] of ['Saved','Exchange','Decision'].entries()){
       const row=el('div','ch-row');
       row.append(el('span','ch-lane',label));
@@ -419,14 +668,14 @@ function renderChronicle(model,body,actions,hasDraft=false){
         const hot=e.n===selected;
         const css='ch-cell'+(hot?' ch-column':'')+(e.n===cut?' ch-cut':'');
         if(lane!==e.lane){row.append(el('span',css));continue;}
-        const b=button('',css,()=>{select(e.n);focusMark(e.n);},identify(e));
+        const b=button('',css,()=>{select(e,true);},identify(e));
         b.title=identify(e)+' · '+date(e.r);
         b.dataset.mark=e.n;
         b.setAttribute('aria-pressed',String(hot));
-        b.append(el('i',hot?'ch-diamond':e.links.length?'ch-square':'ch-circle'));
+        b.append(el('i',hot?'ch-diamond':view.linked.has(e.id)?'ch-square':'ch-circle'));
         row.append(b);
       }
-      scroll.append(row);
+      strip.append(row);
     }
     const legend=el('div','ch-legend');
     for(const [shape,name] of [['circle','Local'],['square','Linked'],['diamond','Selected']]){
@@ -438,45 +687,134 @@ function renderChronicle(model,body,actions,hasDraft=false){
     footer.append(legend,el('span','ch-help','Choose a revision to set the cutoff or a mark to inspect.'),
       mono(code(start+1)+'–'+code(slice.at(-1).n)+' of '+cut));
     plot.replaceChildren(scroll,footer);
-    center();
   }
   function center(){
     const scroll=plot.querySelector('.ch-scroll');
     if(!scroll)return;
-    const point=scroll.querySelector('[aria-pressed=true]');
-    scroll.scrollLeft=point.offsetLeft-(scroll.clientWidth+scroll.querySelector('.ch-lane').offsetWidth-point.offsetWidth)/2;
+    const point=scroll.querySelector('.ch-cell[aria-pressed=true]')||scroll.querySelector('.ch-related')||
+      scroll.querySelector('[aria-current=true].ch-tick');
+    const lane=scroll.querySelector('.ch-lane,.ch-row-name');
+    if(point&&lane)scroll.scrollLeft=point.offsetLeft-(scroll.clientWidth+lane.offsetWidth-point.offsetWidth)/2;
   }
+  // Browser tab navigation can leave a partly visible button behind a
+  // sticky label. Reveal it inside this scroller without moving the dialog.
+  plot.addEventListener('focusin',({target})=>{
+    if(!target.matches('.ch-cell,.ch-tick,.ch-row-name'))return;
+    const scroller=target.closest('.ch-scroll');
+    const frame=scroller.getBoundingClientRect(),mark=target.getBoundingClientRect();
+    if(!target.matches('.ch-row-name')){
+      const left=target.parentElement.firstElementChild.getBoundingClientRect().right;
+      if(mark.left<left)scroller.scrollLeft-=Math.ceil(left-mark.left);
+      else if(mark.right>frame.right)scroller.scrollLeft+=Math.ceil(mark.right-frame.right);
+    }
+    if(scroller.matches('.ch-calendar')&&!target.matches('.ch-tick')){
+      const top=scroller.querySelector('.ch-ticks').getBoundingClientRect().bottom;
+      if(mark.top<top)scroller.scrollTop-=Math.ceil(top-mark.top);
+      else if(mark.bottom>frame.bottom)scroller.scrollTop+=Math.ceil(mark.bottom-frame.bottom);
+    }
+  });
   function focusMark(n){
     plot.querySelector('[data-mark="'+n+'"]')?.focus({preventScroll:true});
   }
-  function draw(){
-    const view=model.read(cut,selected),e=view.event;
+  function showSource(rail,e,view){
     const {r}=e;
-    title.replaceChildren(mono('SAVED THROUGH '+code(cut)+' · '+date(view.visible.at(-1).r)),el('div','ch-goal',r.definition.goal));
-    if(hasDraft)title.append(el('span','ch-help','Unsaved edits stay in Workspace.'));
-    cursor.value=cut;
-    cursor.setAttribute('aria-valuetext',code(cut)+' · '+date(view.visible.at(-1).r));
-    back.disabled=cut===1;
-    forward.disabled=cut===model.count;
-    latest.disabled=selected===model.count;
-    board(view.visible);
-    togglePicker(false);
-    results.replaceChildren();
-    find.value='';
-    find.oninput=()=>{
-      const term=find.value.trim().toLowerCase();
-      const hits=view.visible.filter(item=>
-        (code(item.n)+' '+item.label+' '+item.title+' '+date(item.r)).toLowerCase().includes(term)).reverse();
-      results.replaceChildren(...hits.map(item=>go(item,item.label)));
-      if(!hits.length)results.append(hint('No matching events through '+code(cut)+'.'));
-    };
+    const record=disclosure('Source record · '+code(e.n));
+    field(record,'Project',r.project_id);
+    field(record,'Work',r.work_id);
+    field(record,'Work author',e.attribution.author_ref);
+    field(record,'Successor',e.attribution.successor);
+    field(record,'Return contributor',e.attribution.return_contributor);
+    field(record,'Contributor of the reviewed material',e.attribution.material_contributor);
+    field(record,'Recorded at',r.recorded_at);
+    field(record,'Revision fingerprint',r.fingerprint);
+    field(record,'Goal',r.definition.goal);
+    field(record,'Success criteria',r.definition.success_criteria.join('\n'));
+    field(record,'Out of scope',r.definition.non_goals.join('\n'));
+    for(const note of r.sources){
+      notes(record,[note],e);
+      const link=noteLink(e,note.source_ref);
+      if(link)record.append(link);
+    }
+    manifest(record,r.files);
+    if(r.exchange)manifest(record,r.exchange.artifacts.map(a=>a.file));
+    decision(record,e);
+    const track=tracks.find(t=>t.model.key===e.work);
+    if(!host.offline){
+      const url=track.grant_id?'/continue/'+track.grant_id:'/?project='+r.project_id;
+      const open=el('a','ch-open',track.grant_id?'Open shared work ↗':'Open current work ↗');
+      open.href=track.grant_id?url:url+'#work='+r.work_id;
+      open.target='_blank';open.rel='noopener noreferrer';
+      rail.append(open);
+      if(host.canDraft()&&!state.at&&(state.revision===null||state.revision===origin.count)){
+        const add=button('Add to draft…','',()=>compose(add,e));
+        rail.append(add);
+      }
+    }
+    rail.append(record);
+  }
+  function related(rail,view,count){
+    const {event:e,following,active}=view;
+    if(trail.length)historyNav.append(button('← Back to selection','ch-back',back));
+    if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source kept in view · '+active.name));
+    if(following.length){
+      rail.append(el('h3','','Direct responses · '+following.length));
+      const list=el('div','ch-responses');
+      pageOf(list,following,other=>{
+        const uses=view.uses.filter(s=>s.to===other);
+        const roles=[...new Set(uses.map(s=>s.role))];
+        const target=go(other,roles.join(' · '),view);
+        if(uses.some(link=>link.clockConflict))target.append(el('small','','Save times conflict · order uncertain'));
+        for(const link of uses){
+          const statement=other.statements.find(s=>s.source_ref===link.declared);
+          if(statement&&statement.text!==other.title)target.append(el('small','',statement.source+' · '+short(statement.text)));
+        }
+        return target;
+      },'',4,count||4);
+      rail.append(list);
+    }
+    if(view.sources.length&&state.lens!=='Lineage'){
+      rail.append(el('h3','','Based on'));
+      for(const link of view.sources.slice(0,3))rail.append(go(link.from,link.declared?link.from.label+' · Cited':link.role,view));
+      rail.append(button('Trace lineage →','primary',()=>{state.lens='Lineage';draw();showEvent();}));
+    }
+    if(e!==active.last)rail.append(go(active.last,'At cutoff',view));
+    const order=disclosure('Save order in this work');
+    if(e.n>1)order.append(go(active.visible[e.n-2],'Previous',view));
+    if(e.n<active.visible.length)order.append(go(active.visible[e.n],'Next',view));
+    if(active.visible.length===1)order.append(hint('First saved event.'));
+    rail.append(order);
+    showSource(rail,e,view);
+  }
+  function draw(restore={}){
+    const view=projection(),e=view.event;
+    const name=view.active?.name||'';
+    dialog.querySelector('.ch-project').textContent=name;
+    dialog.classList.toggle('ch-multi',state.calendar);
+    titleBlock(view);timeControls(view);
+    plot.hidden=!e;
+    flip.hidden=!e;
+    plot.replaceChildren();
+    if(e){
+      if(state.calendar)plot.replaceChildren(...chronicleCalendar(view,ui,state,calendarActions));
+      else board(view);
+    }
+    reportPanel(view,restore.reports);snapshot(view);
+    drawReading(view,restore.responses);
+    center();
+  }
+  // Changing the lens or baseline leaves the timeline and its scroll
+  // position intact. Measure only after the complete article is mounted.
+  function drawReading(view=projection(),count){
+    const {lens}=state,{event:e}=view,name=view.active?.name||'';
+    dialog.dataset.perspective=lens;
+    section.hidden=!e&&!state.agent;
+    heading.replaceChildren();reading.replaceChildren();route.replaceChildren();historyNav.replaceChildren();
     for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.textContent===lens));
-    inspect.setAttribute('aria-pressed',String(agent));
-    route.replaceChildren();
+    inspect.setAttribute('aria-pressed',String(state.agent));
     route.hidden=lens!=='Lineage'||view.path.length<2;
     if(!route.hidden){
       for(const step of view.path){
-        const node=button(code(step.n)+' '+(view.basis===step.n?'Basis':step.label),'',()=>select(step.n));
+        const node=button(code(step.n)+' '+(view.basis===step.n?'Basis':step.label),'',()=>select(step));
         node.dataset.step=step.n;
         node.title=step.title;
         if(step===e)node.setAttribute('aria-current','step');
@@ -486,47 +824,47 @@ function renderChronicle(model,body,actions,hasDraft=false){
         route.append(part);
       }
     }
-    heading.replaceChildren(mono(code(e.n)+' · '+e.label+' · '+date(r)),el('span','ch-headline',e.title));
-    const article=el('div','ch-article'),rail=el('div','ch-rail');
-    lenses[lens](article,e,view);
-    if(trail.length)rail.append(button('← Back to '+code(trail.at(-1)),'ch-back',()=>select(trail.pop(),false)));
-    if(e.n!==cut)rail.append(go(view.visible.at(-1),'At cutoff'));
-    if(view.following.length){
-      rail.append(el('h3','','Later links through '+code(cut)));
-      for(const event of view.following)rail.append(go(event,event.label));
+    if(e){
+      const {r}=e;
+      const caption=[state.calendar?name:'',e.statements[0]?.source,code(e.n),e.label,date(r)].filter(Boolean).join(' · ');
+      heading.append(mono(caption),el('span','ch-headline',e.title));
+      const article=el('div','ch-article'),rail=el('div','ch-rail');
+      const primary=e.statements[0];
+      if(primary?.occurred_on||primary?.observed_at){
+        const timing=el('div','ch-timing');
+        field(timing,'Occurred',primary.occurred_on||'Unknown');
+        field(timing,'Observed',primary.observed_at||'Unknown');
+        field(timing,'Recorded',date(r));
+        reading.append(timing);
+      }
+      if(e.available!==r.recorded_at)article.append(hint('Save times and revision order differ. The complete prefix is available through '+e.available+'.'));
+      if(state.calendar&&lens==='Progress'){
+        if(e.next)field(reading,'Next action',e.next);
+        for(const note of r.sources.filter(s=>s.why_included==='Open question')){
+          const q=chronicleQuestion(e,note);
+          if(q)notes(reading,[note],e);
+          else field(reading,'Open question',note.bounded_summary);
+        }
+      }
+      lenses[lens](article,e,view);
+      if(r.sources.length){
+        const evidence=disclosure('Selected evidence · '+r.sources.length);
+        notes(evidence,r.sources,e);
+        article.append(evidence);
+      }
+      related(rail,view,count);
+      if(state.calendar&&lens==='Progress')reading.append(rail,article);
+      else reading.append(article,rail);
     }
-    if(e.links.length&&lens!=='Lineage'){
-      const trace=button('Trace lineage →','primary',()=>{lens='Lineage';draw();heading.focus();});
-      rail.append(trace);
-    }
-    rail.append(el('h3','','Save order'));
-    if(e.n>1)rail.append(go(view.visible[e.n-2],'Previous'));
-    if(e.n<cut)rail.append(go(view.visible[e.n],'Next'));
-    if(cut===1)rail.append(hint('First saved event.'));
-    const record=disclosure('Source reference');
-    field(record,'Work',r.work_id);
-    field(record,'Work author',e.attribution.author_ref);
-    field(record,'Successor',e.attribution.successor);
-    field(record,'Return contributor',e.attribution.return_contributor);
-    field(record,'Contributor of the reviewed material',e.attribution.material_contributor);
-    field(record,'Recorded at',r.recorded_at);
-    field(record,'Revision fingerprint',r.fingerprint);
-    rail.append(record);
-    reading.replaceChildren(article,rail);
-    if(agent){
-      const ref=t=>({work_id:t.work_id,revision:t.revision,fingerprint:t.fingerprint});
-      const data={view:'chronicle',read_only:true,through:ref(view.visible.at(-1).r),perspective:lens,
-        selected:ref(r),recorded_at:r.recorded_at,event:e.label,summary:e.title,attribution:e.attribution,
-        handoff_as_of:e.handoff?.as_of,first_available_at:e.handoff?.first_available_at,
-        decision:e.judgment?.decision??e.handoff?.outcome??null,rationale:e.judgment?.rationale??e.comparison?.rationale??null,
-        next_action:e.next||null,references:e.links,referenced_by:view.following.map(other=>ref(other.r))};
-      if(lens==='Lineage'&&e.n>1)data.compare_with=ref(view.visible[(baseline??view.baseline)-1].r);
+    if(state.agent){
+      const data=chronicleAgent(view,lens,state.baseline,host.offline);
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);
     }
+    trackScroll();
   }
+  if(host.initial)Object.assign(state,host.initial);
   draw();
-  chronicleResize=new ResizeObserver(center);
-  chronicleResize.observe(plot);
+  resize.observe(plot);
 }

@@ -1,0 +1,134 @@
+// Calendar columns are periods, not inferred episodes. Sparse long spans
+// use occupied periods. The day view also keeps short gaps selectable.
+function chroniclePeriod(time,zoom){
+  if(zoom==='Year')return time.slice(0,4);
+  if(zoom==='Quarter')return time.slice(0,4)+' Q'+Math.ceil(Number(time.slice(5,7))/3);
+  if(zoom==='Month')return time.slice(0,7);
+  if(zoom==='Day')return time.slice(0,10);
+  return time;
+}
+function chronicleColumns(view,zoom){
+  const periods=new Map();
+  function column(key){
+    if(!periods.has(key))periods.set(key,{key,marks:new Map()});
+    return periods.get(key);
+  }
+  for(const row of view.scoped)for(const e of row.visible){
+    const item=column(chroniclePeriod(e.available,zoom));
+    if(!item.marks.has(row.key))item.marks.set(row.key,[]);
+    item.marks.get(row.key).push(e);
+    if(!item.last||item.last<e.available)item.last=e.available;
+  }
+  if(zoom==='Day'){
+    column(view.cutoff.slice(0,10));
+    const keys=[...periods.keys()].sort(),first=Date.parse(keys[0]),end=Date.parse(keys.at(-1));
+    if(end-first<62*86400000)for(let d=first;d<=end;d+=86400000)column(new Date(d).toISOString().slice(0,10));
+  }
+  return [...periods.values()].sort((a,b)=>a.key.localeCompare(b.key));
+}
+function chronicleCalendar(view,ui,state,actions){
+  const {el,button,group,mono,identify}=ui;
+  const {zoom,offset}=state;
+  const tools=el('div','ch-axis-tools'),scope=group('Visible work','ch-tabs');
+  const plain=button('Overview','',()=>actions.focus(null,false));
+  const direct=button('Direct links','',()=>actions.focus(null,true));
+  plain.setAttribute('aria-pressed',String(!view.project&&!state.direct));
+  direct.setAttribute('aria-pressed',String(state.direct));
+  const focus=el('select');
+  focus.setAttribute('aria-label','Focus on a project');
+  const all=el('option','','Focus on a project');
+  all.value='';
+  focus.append(all);
+  const projects=new Set();
+  for(const row of view.rows)if(!projects.has(row.project)){
+    const option=el('option','',row.name);
+    option.value=row.project;
+    option.selected=view.project===row.project;
+    focus.append(option);
+    projects.add(row.project);
+  }
+  focus.onchange=()=>actions.focus(focus.value||null,false);
+  scope.append(plain,direct,focus);
+  const zoomer=el('select');
+  zoomer.setAttribute('aria-label','Timeline scale');
+  for(const name of ['Year','Quarter','Month','Day','Event']){
+    const option=el('option','',name);
+    option.selected=name===zoom;
+    zoomer.append(option);
+  }
+  zoomer.onchange=()=>actions.zoom(zoomer.value);
+  const columns=chronicleColumns(view,zoom);
+  const active=chroniclePeriod(view.event.available,zoom);
+  const index=columns.findIndex(c=>c.key===active);
+  const width=zoom==='Event'?9:14;
+  const start=Math.max(0,Math.min(offset??(index<0?columns.length:index-Math.floor(width/2)),columns.length-width));
+  const slice=columns.slice(start,start+width);
+  const paging=group('Time periods','ch-periods');
+  const prior=button('‹','',()=>actions.page(start-width),'Earlier periods');
+  const next=button('›','',()=>actions.page(start+width),'Later periods');
+  prior.disabled=!start;next.disabled=start+width>=columns.length;
+  paging.append(zoomer,prior,mono((start+1)+'–'+(start+slice.length)+' / '+columns.length),next);
+  if(columns.length<=width){prior.hidden=true;next.hidden=true;}
+  tools.append(scope,paging);
+  const scroll=el('div','ch-scroll ch-calendar'+(zoom==='Event'?' ch-precise':''));
+  scroll.setAttribute('role','region');
+  scroll.setAttribute('aria-label','Common timeline by '+zoom.toLowerCase()+' in UTC');
+  scroll.tabIndex=0;
+  const strip=el('div','ch-strip'),ticks=el('div','ch-row ch-ticks');
+  scroll.append(strip);
+  ticks.append(mono('WORK  /  UTC'));
+  const cutoff=chroniclePeriod(view.cutoff,zoom);
+  const linkIds=new Set([...view.sources.map(edge=>edge.from.id),...view.uses.map(edge=>edge.to.id)]);
+  for(const col of slice){
+    const key=col.key;
+    const short=zoom==='Event'?key.slice(5,10)+'\n'+key.slice(11,23):
+      zoom==='Day'?new Date(key).toLocaleDateString('en-US',{timeZone:'UTC',month:'short',day:'numeric'}):key;
+    const through=zoom==='Day'?key:col.last;
+    const tick=button(short,'ch-tick',()=>actions.move(through),'Set cutoff at '+through);
+    tick.dataset.period=key;
+    tick.title=through+' UTC';
+    if(cutoff===key)tick.setAttribute('aria-current','true');
+    ticks.append(tick);
+  }
+  strip.append(ticks);
+  const repeating=new Set(view.rows.filter((r,i,list)=>list.some(other=>other!==r&&other.name===r.name)).map(r=>r.name));
+  for(const row of view.scoped){
+    const line=el('div','ch-row');
+    const name=button('','ch-row-name',()=>actions.focus(row.project,false),'Focus on '+row.name+' · '+row.goal);
+    name.append(el('span','',row.name));
+    if(repeating.has(row.name))name.append(el('small','',row.goal));
+    name.title=row.name+' · '+row.goal;
+    if(row.key===view.event.work)name.setAttribute('aria-current','true');
+    line.append(name);
+    for(const col of slice){
+      const items=col.marks.get(row.key);
+      const css='ch-cell'+(col.key===active?' ch-column':'')+(col.key===cutoff?' ch-cut':'');
+      if(!items){line.append(el('span',css));continue;}
+      const hot=items.find(e=>e===view.event);
+      const linked=items.find(e=>linkIds.has(e.id));
+      const event=hot||linked||items.at(-1);
+      const caption=(items.length>1?items.length+' records · ':'')+identify(event);
+      const b=button('',css+(linked?' ch-related':''),()=>{
+        if(items.length>1)actions.list(items,row.name+' · '+col.key);
+        else actions.select(event);
+      },row.name+' · '+col.key+' · '+caption);
+      b.title=caption;
+      b.dataset.mark=String(event.n);
+      b.setAttribute('aria-pressed',String(!!hot));
+      const icon=hot?'diamond':linked?'square':event.lane===2?'decision':'circle';
+      b.append(el('i','ch-'+icon));
+      if(items.length>1)b.append(el('span','ch-count',String(items.length)));
+      line.append(b);
+    }
+    strip.append(line);
+  }
+  const footer=el('div','ch-foot'),legend=el('div','ch-legend');
+  for(const [shape,label] of [['circle','Save'],['decision','Decision'],['square','Direct link'],['diamond','Selected']]){
+    const item=el('span');
+    item.append(el('i','ch-'+shape),label);
+    legend.append(item);
+  }
+  footer.append(legend,el('span','ch-help',view.tied?'Same time in different works · order unknown':
+    zoom==='Day'?'Choose a date to rewind or a mark to inspect.':'Periods with records · choose a mark to inspect.'));
+  return [tools,scroll,footer];
+}
