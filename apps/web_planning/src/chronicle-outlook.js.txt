@@ -342,6 +342,25 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
       order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
+  // The forecast may have been assessed while a report still quotes a
+  // contested statement. Pair one exact change with that report, without
+  // assigning it to a sibling or treating the change as a report check.
+  const changedSources=new Map();
+  for(const row of unique)if(row.relation==='Change to evidence'&&row.note&&
+      ['Correction','Objection','Withdrawal','Condition change'].includes(row.s.kind)){
+    const key=chroniclePointKey(row.from.id,row.note);
+    if(!changedSources.has(key))changedSources.set(key,row);
+  }
+  function citedChange(item){
+    if(item.relation!=='Result'||!changedSources.size)return;
+    for(const pin of item.evidence){
+      if(pin.role!=='Grounds'||!pin.point?.statement)continue;
+      const change=changedSources.get(chroniclePointKey(pin.point.ref.fingerprint,pin.point.statement));
+      if(!change)continue;
+      const point=chronicleOutlookPoint(change.e,change.s);
+      return {link_index:pin.link_index,point,order:chronicleOrder(point,chroniclePoint(item.e))};
+    }
+  }
   // Decisions can predate every result on the first page. Keep a separate
   // cursor so that a visit to the dependent work never loses that page.
   const decisionsOnly=position.decisionsOnly===true&&file.decisions.length>0;
@@ -357,10 +376,10 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     original_criteria:file.e.r.definition.success_criteria,original_exclusions:file.e.r.definition.non_goals,
     basis:file.basis,offset,related_count:unique.length,more:matches.length>offset+size,
     response_filter:decisionsOnly?'decisions':'all',filtered_count:matches.length,
-    responses:matches.slice(offset,offset+size).map(item=>chronicleOutlookEntry(item,view)),
+    responses:matches.slice(offset,offset+size).map(item=>({...chronicleOutlookEntry(item,view),cited_change:citedChange(item)})),
     unexamined_change:example?chronicleOutlookEntry(example,view):undefined,
-    recent_reports:file.recent.map(({e,s,evidence})=>({...chronicleOutlookPoint(e,s),
-      grounds:evidence.filter(b=>b.role==='Grounds'&&b.point)})),
+    recent_reports:file.recent.map(item=>({...chronicleOutlookPoint(item.e,item.s),
+      grounds:item.evidence.filter(b=>b.role==='Grounds'&&b.point),cited_change:citedChange(item)})),
     recent_check:file.currentChecks.length?chronicleOutlookEntry([...file.currentChecks].sort(chronicleOutlookOrder)[0],view):undefined,
     updated_by:file.versions.length===1?chronicleOutlookEntry(file.versions[0],view):undefined,
     positions:file.current.slice(0,2).map(({e,s})=>chronicleOutlookPoint(e,s)),

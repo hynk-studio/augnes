@@ -266,7 +266,8 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   const f=await series('Tied forecast','Forecast','Ready at four',[],11);
   const pair=[{role:'Forecast addressed',pin:f.fingerprint,note:statement(f,'Forecast','Tied forecast').source_ref}];
   const firstReport=await series('Tied observation','Observation','Initial signal',pair,12);
-  const secondReport=await series('Tied result','Result','Later signal',pair,13);
+  const cited={role:'Grounds',pin:firstReport.fingerprint,note:statement(firstReport,'Observation','Tied observation').source_ref};
+  const secondReport=await series('Tied result','Result','Later signal',[...pair,cited],13);
   assert.equal(firstReport.recorded_at,secondReport.recorded_at);
   await save('crew','Tied citation','Citation','Another account',null,'Read the archive.',
     {extra:[put('Observation','Another shift','Another signal',pair,14)]});
@@ -340,7 +341,32 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   await click('#chronicle-close');
   assert.equal(await c.eval("$('goal').value"),goal);
   assert.equal((await history()).length,16);
+  // Correct the source of the report, leaving the report and forecast intact.
+  await clock(23);
+  const correction=await save('access','Erratum','Citation','Check the receiver.',null,'Review the report.',{
+    extra:[{label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+      source:'augnes.chronicle.v2|Correction|Log reader',
+      text:JSON.stringify({text:'Measured the other signal.',basis:[{...cited,role:'Change target'}]})}]});
+  await fresh(17,true);await set(c,'goal',goal);await open();await select('Tied forecast');
+  const changeLink='.ch-finding .ch-report-change';
+  await expect(at(changeLink,'Measured the other signal'),'correction by its report');
+  const compared=(await inspect()).outlook.selected;
+  const report=compared.recent_reports.find(r=>r.kind==='Result');
+  assert.equal(report.cited_change.point.ref.fingerprint,correction.fingerprint);
+  assert.equal(report.grounds[0].point.statement,cited.note);
+  assert.equal(compared.check_count,0);
+  await enter(changeLink);
+  await expect(at('.ch-selected','Measured the other signal'),'read source correction');
+  await click('.ch-back');
+  await expect(at(changeLink+':focus'),'return to report');
+  assert.deepEqual((await inspect()).outlook.selected,compared);
+  await click('.ch-forecast-freeze');
+  assert.equal(await c.eval("document.querySelectorAll('.ch-report-change').length"),0);
+  assert.doesNotMatch(JSON.stringify(await inspect()),/Measured the other signal/);
+  await click('#chronicle-close');
+  assert.equal(await c.eval("$('goal').value"),goal);
+  assert.equal((await history()).length,17);
   console.log(JSON.stringify({chronicle_forecast_browser:'pass',versions:2,restored_tied_step:true,shared_observation:true,
-    scoped_decisions:true,returned_to_page:true,
+    scoped_decisions:true,returned_to_page:true,exact_report_source:true,
     cross_project_objection:true,keyboard_cutoff:true,touch_advance:true,storage:'local D1'}));
 }

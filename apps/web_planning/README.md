@@ -431,8 +431,11 @@ granularity. Check the actual window yourself.
   lists start folded. **Decisions** jumps to judgments citing this exact
   forecast, including their scope and a first set of downstream uses.
   **All linked records** restores the previous page. The comparison can
-  show a cited source for a report and an example of a change still to
-  review, even when you have filtered the list to decisions. Search for
+  show an example of a change still to review, even when you have filtered
+  the list to decisions. A report can link directly to a correction,
+  objection, withdrawal or condition change on one of its exact sources.
+  Compare the report separately. The link does not change the finding
+  or establish which author knew of the change. Search for
   further uses of an exact statement at Latest. The timeline still shows
   the whole save. A participant can revise or withdraw their own forecast
   in its original work. Equal attribution labels within that work are

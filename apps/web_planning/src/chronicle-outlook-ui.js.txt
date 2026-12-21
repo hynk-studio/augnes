@@ -189,9 +189,11 @@ function chronicleOutlookPanel(view,report,ui,actions){
     field(now,item.kind+' · '+item.source+' · '+item.recorded_at.slice(0,10),short(item.text));
     if(item.conditions)now.append(hint('Conditions · '+short(item.conditions)));
     if(item.grounds.length){
-      const first=item.grounds[0];
-      const label=first.pin_scope==='whole_revision'?'Cites whole revision':'Cites';
-      now.append(link(first.point,item.grounds.length>1?label+' · 1 of '+item.grounds.length:label));
+      const i=Math.max(0,item.grounds.findIndex(b=>b.link_index===item.cited_change?.link_index));
+      const ground=item.grounds[i];
+      const label=ground.pin_scope==='whole_revision'?'Cites whole revision':'Cites';
+      now.append(link(ground.point,item.grounds.length>1?label+' · '+(i+1)+' of '+item.grounds.length:label));
+      if(item.cited_change)now.append(reportLink(item.cited_change));
     }
   }
   if(!f.report_count)field(now,'Observations and results','None linked to this statement yet');
@@ -210,7 +212,8 @@ function chronicleOutlookPanel(view,report,ui,actions){
     'An earlier change to the evidence predates this forecast. Check its scope.':
     'A change still needs review. Check its scope before relying on this forecast.'));
   const pending=f.unexamined_change;
-  if(pending)field(now,pending.kind+' concerning '+(pending.target.source||'a whole revision'),short(pending.text));
+  if(pending&&!f.recent_reports.some(r=>same(r.cited_change?.point,pending)))
+    field(now,pending.kind+' concerning '+(pending.target.source||'a whole revision'),short(pending.text));
   if(f.newer_report)now.append(hint('Compare evidence outside the earlier assessment.'));
   if(f.conflicting)now.append(hint('Accounts differ. No automatic resolution.'));
   if(f.inconclusive_check&&f.recent_check?.outcome!=='Inconclusive')now.append(hint('A check remains inconclusive.'));
@@ -255,6 +258,13 @@ function chronicleOutlookPanel(view,report,ui,actions){
   function link(item,role){
     const b=button('','ch-go',()=>actions.visit(item));
     b.append(mono([role,item.source,identity(item)].filter(Boolean).join(' · ')),el('span','',short(item.text)));
+    return b;
+  }
+  function reportLink({point,order}){
+    const action=['later_in_work','recorded_after'].includes(order)?'Recheck this report':
+      ['earlier_in_work','recorded_before'].includes(order)?'Compare with earlier record':'Compare report · Order uncertain';
+    const b=link(point,action+' · '+point.kind+' on cited evidence');
+    b.classList.add('ch-report-change');
     return b;
   }
   if(f.basis.length){
@@ -330,6 +340,7 @@ function chronicleOutlookPanel(view,report,ui,actions){
     }
     item.append(el('div','ch-value',entry.text));
     field(item,'Conditions',entry.conditions);
+    if(entry.cited_change)item.append(reportLink(entry.cited_change));
     if(chronicleIsForecast(entry)){
       field(item,'Review',[entry.due,entry.horizon].filter(Boolean).join(' · '));
       field(item,'Test',entry.criterion);

@@ -345,6 +345,48 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(dependent.check_count,0);
   assert.equal(dependent.status,'Recheck evidence');
   assert.equal(dependent.responses.find(r=>r.kind==='Result check').relation,'Change to evidence');
+  // A forecast warning alone cannot identify which account to review.
+  // The affected source may be second. Neither an adjacent statement nor
+  // a whole-save link establishes that a particular report used it.
+  {
+    const tab=chain(68,3,11),record=chain(69,2,10),audit=chain(70,2,13);
+    record[0].sources=[note(980,'Observation','Clock','Same reading'),note(981,'Observation','Clock','Same reading')];
+    record[1].sources=[note(982,'Observation','Clock','Different instrument')];
+    tab[0].sources=[bare];
+    const report=(source,ground)=>entry('Result',source,{text:'Failed',basis:[
+      pin(tab[0]),pin(record[1],0,'Grounds'),ground]});
+    tab[1].sources=[report('Desk',pin(record[0],1,'Grounds')),report('Peer',pin(record[0],0,'Grounds')),
+      report('Other',{role:'Grounds',pin:record[0].fingerprint})];
+    tab[2].recorded_at=at(12);
+    tab[2].sources=[report('Last desk',pin(record[0],1,'Grounds'))];
+    audit[0].sources=[entry('Correction','Cal',{text:'Measured version two',
+      basis:[pin(record[0],1,'Change target')]},2)];
+    audit[1].recorded_at=at(14);
+    audit[1].sources=[entry('Objection','Cal',{text:'Check entire log',
+      basis:[{role:'Change target',pin:record[0].fingerprint}]},2)];
+    const histories=[tab,record,audit],full=project(histories,tab[0]);
+    const result=exact(full,tab[0]);
+    const example=result.recent_reports[0].cited_change;
+    assert.equal(example?.point.statement,audit[0].sources[0].source_ref);
+    assert.equal(example.order,'recorded_after');
+    assert.equal(result.recent_reports[0].grounds[1].link_index,example.link_index);
+    const atTime=day=>exact(project([tab,record,[{...audit[0],recorded_at:at(day)}]],tab[0]),tab[0]).recent_reports[0].cited_change;
+    assert.equal(atTime(12).order,'tied_across_work');
+    assert.equal(atTime(11).order,'recorded_before');
+    const linked=name=>result.responses.find(i=>i.source===name);
+    assert.equal(linked('Desk').cited_change.point.text,'Measured version two');
+    assert.equal(linked('Peer').cited_change,undefined);
+    assert.equal(linked('Other').cited_change,undefined);
+    assert.equal(result.report_count,4);
+    assert.equal(result.check_count,0);
+    assert.equal(result.reported_assessment,undefined);
+    assert.equal(chronicleAgent(full,'Outlook').outlook.selected.recent_reports[0].cited_change.point.statement,example.point.statement);
+    for(const limited of [project(histories,tab[0],{at:at(12)}),project([tab,record],tab[0]),project([tab,audit],tab[0])]){
+      const visible=chronicleAgent(limited,'Outlook').outlook;
+      assert(!visible.selected.recent_reports.some(r=>r.cited_change));
+      assert.doesNotMatch(JSON.stringify(visible),/Measured version two|Check entire log/);
+    }
+  }
   // The preview of a decision's exact input must carry the same
   // assessment finding as the fully included, authorized source.
   const desk=chain(56,2,10),proof=chain(57,4);
