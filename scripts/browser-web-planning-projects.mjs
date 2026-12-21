@@ -51,7 +51,11 @@ try{
   const a=await page(local.env.LOCAL_SESSION),b=await page(local.env.LOCAL_PARTICIPANT_SESSION);
   const A=await create(a,'A private'),B=await create(b,'B private');assert.notEqual(A.project,B.project);assert.notEqual(A.author,B.author);
   await navigate(b,local.origin+'/projects');await wait(()=>b.eval("document.getElementById('projects')?.children.length===1"),'B project list');
-  assert.equal(await b.eval("document.getElementById('projects').innerText"),'B private project');
+  // Check principal isolation and the project target independently of
+  // additional resume and preview controls inside each list item.
+  assert.deepEqual(await b.eval("[...document.querySelectorAll('#projects > li > a:first-child')].map(a=>[a.textContent,a.getAttribute('href')])"),
+    [['B private project','/?project='+B.project]]);
+  assert.doesNotMatch(await b.eval("document.getElementById('projects').textContent"),/A private/);
   const fresh=await page(local.env.LOCAL_PARTICIPANT_SESSION);
   await navigate(fresh,local.origin+'/?project='+B.project);
   await wait(()=>fresh.eval("document.getElementById('saved-label')?.textContent.startsWith('Saved revision 1 ')"),'fresh B continuation');await settled(fresh);
@@ -74,6 +78,14 @@ try{
   assert(!(await denied.eval('document.body.innerText')).includes(A.purpose));
   assert.deepEqual(exceptions,[]);
   console.log(JSON.stringify({browser_project_checks:['two ordinary form creations','private project selection','fresh-session purpose/judgment/open-work/next-action recovery','ordinary later save and reload','stable author and independent A','wrong-project refusal'],authentication:'controlled local fixture identities',hosted_adoption:false,deciding_evidence:false}));
+  if(process.argv.includes('--chronicle')){
+    await local.close();local=null;
+    const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');
+    const {checkFestivalChronicle}=await import('./browser-web-planning-multi-chronicle.mjs');
+    local=await startLocal({root:path.join(root,'festival'),bindings:festivalBindings()});
+    await checkFestivalChronicle({local,page,navigate,wait,settled,set});
+    assert.deepEqual(exceptions,[]);
+  }
 }finally{
   for(const c of clients.reverse())await c.close();
   if(browser)await browser.close();

@@ -40,7 +40,7 @@ import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
 import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
 import { readWorkResume } from './work-resume';
-import { followUpView } from './follow-up-questions';
+import { followUpOccurrences, followUpView } from './follow-up-questions';
 import newsWatchClient from './news-watch-client.js.txt?raw';
 import newsSentenceReviewClient from './news-watch-sentence-review-client.js.txt?raw';
 import { directoryEnabled, ownerListing, ownerListingDetails, previewListing, projectLinks, saveListing } from './project-directory';
@@ -90,11 +90,18 @@ import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { t
 import palmerReviewBasis from "./palmer-review-basis.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
 import historyTools from "./history-client.js.txt?raw";
+import { chronicleRead } from "./chronicle-reader";
+import chronicleSession from "./chronicle-session.js.txt?raw";
+import chronicleModel from "./chronicle-model.js.txt?raw";
+import chronicleProjects from "./chronicle-projects.js.txt?raw";
+import chronicleCalendar from "./chronicle-calendar.js.txt?raw";
 import workChronicle from "./work-chronicle.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
-const historyClient = historyTools + "\n" + workChronicle;
+const historyClient = historyTools + "\n" + chronicleSession;
+const chronicleTools = [chronicleModel,chronicleProjects,chronicleCalendar,workChronicle,
+  "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
@@ -303,6 +310,11 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(successor[1]==='continue'&&!suffix&&request.method==='GET'){
         const csrf=csrfToken(access,request);result=html(continuationPage(access,csrf,successor[2],context.g.max_updates===0?'read-only':'continue',workspaceNavigation(env,principal)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(successor[1]!=='api/continuation')fail('scope_denied',403);
+      else if(request.method==='GET'&&!suffix&&request.headers.get('x-chronicle-history')==='1'){
+        const {g,chain}=context;
+        result=json({project_id:access.project_id,grant_id:g.grant_id,work_id:g.work_id,
+          history:chain,...followUpOccurrences(chain)});
+      }
       else if(request.method==='GET'&&!suffix){
         const view=continuationView(access,context);
         result=json({...view,resume:await readWorkResume(access,context.chain,view)});
@@ -435,6 +447,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const author=await authorize(request,env,principal,undefined,true);
       return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
+    if(path==='/work-chronicle.mjs'&&request.method==='GET'&&!url.search){
+      await authorize(request,env,principal,undefined,projectEntryEnabled(env));
+      return new Response(chronicleTools,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
+    }
     const projectArchive=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/archive$/);
     const accountEntry=projectEntryEnabled(env)&&(!!projectArchive||path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
       path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/return-views.mjs','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
@@ -536,6 +552,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/palmer-review-basis.mjs" && !url.search) return new Response(palmerReviewBasis,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
+      if(path==='/api/project/chronicle')return json(await chronicleRead(request,access,principal));
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});
       if(path===droughtComparisonPath) return json(readDroughtComparison(url.searchParams));
@@ -608,6 +625,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
           if(match[2]==="reading-export")return new Response(readableExport(chain,"files" in value?value.files:[]),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=authored-work.html","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
+        if(match[2]==="history"&&request.headers.get('x-chronicle-history')==='1')
+          return json({revisions:chain,project_name:access.projectName||"Private planning workspace",...followUpOccurrences(chain)});
         if(match[2]==="history")return json({revisions:chain,...followUpView(chain),...await workState(access,match[1])});
         return json({saved:chain.at(-1),...await ownerResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }

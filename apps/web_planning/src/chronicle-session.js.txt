@@ -1,0 +1,230 @@
+// All reads are same-origin. A peer route cannot be passed through api():
+// a peer refusal must retire this projection without discarding the editor.
+function chronicleReader(head,current,tools){
+  const owner=head.project_id;
+  const stop=new AbortController();
+  async function get(path,project=owner,heads=null){
+    if(!current())throw Error('closed');
+    const check=path.startsWith('/api/project/chronicle');
+    const headers={'X-Web-Planning-Project':project,'X-Requested-With':'XMLHttpRequest'};
+    if(check)headers['X-Chronicle-Editor']=editorIdentity;
+    else headers['X-Chronicle-History']='1';
+    if(heads)headers['X-Chronicle-Heads']=JSON.stringify(heads);
+    const result=await fetch(path,{headers,credentials:'same-origin',cache:'no-store',redirect:'manual',
+      signal:AbortSignal.any([stop.signal,AbortSignal.timeout(15000)])});
+    if(!current())throw Error('closed');
+    if([401,403].includes(result.status)||result.type==='opaqueredirect'||
+       result.ok&&result.headers.get('X-Web-Planning-Response')!=='1'){
+      if(check)deny();
+      else await api('/api/project');
+      throw Error('access_denied');
+    }
+    if(!result.ok)throw Error('refresh_required');
+    return readPrivate(result,'json');
+  }
+  const pointer=track=>{
+    const {project_id,work_id,revision,fingerprint}=track.model.head;
+    return {project_id,grant_id:track.grant_id??null,ref:{work_id,revision,fingerprint}};
+  };
+  async function confirm(heads){
+    const start=performance.now();
+    const result=await get('/api/project/chronicle',owner,heads);
+    if(result.current!==true||olderConsumerHead(work,head)||superseded(head))throw Error('refresh_required');
+    if(result.expires_in_ms===null)return null;
+    const remaining=result.expires_in_ms-(performance.now()-start);
+    if(!(remaining>0))throw Error('refresh_required');
+    return remaining;
+  }
+  async function load(choice){
+    const {project_id,grant_id,ref,role}=choice;
+    const {chronicleModel}=await tools;
+    const data=await get(grant_id?'/api/continuation/'+grant_id:'/api/work/'+ref.work_id+'/history',project_id);
+    const chain=grant_id?data.history:data.revisions,last=chain?.at(-1);
+    if(!last||last.project_id!==project_id||last.workspace_id!==head.workspace_id||last.work_id!==ref.work_id||
+       last.revision!==ref.revision||last.fingerprint!==ref.fingerprint||
+       grant_id&&(data.grant_id!==grant_id||data.work_id!==ref.work_id||data.project_id!==project_id))throw Error('refresh_required');
+    return {model:chronicleModel(last,chain,data.follow_up_occurrences),name:grant_id?null:data.project_name,role,grant_id};
+  }
+  async function page(params){
+    const start=performance.now();
+    const page=await get('/api/project/chronicle?'+new URLSearchParams(params));
+    if(page.expires_in_ms!=null){
+      page.expires_in_ms-=performance.now()-start;
+      if(!(page.expires_in_ms>0))throw Error('refresh_required');
+    }
+    return page;
+  }
+  return {page,load,pointer,confirm,check:tracks=>confirm(tracks.map(pointer)),
+    checkChoice:({project_id,grant_id,ref})=>confirm([pointer({model:{head}}),{project_id,grant_id,ref}]),
+    stop:()=>stop.abort(),multiple:!!$('change-project'),shared:$('work-chronicle').hasAttribute('data-shared')};
+}
+
+// The editor owns the draft. This modal owns a short-lived, read-only
+// collection. Drop callbacks and late responses along with the projection.
+let chronicleEpoch=0,chronicleSession=null,chronicleReturn=null;
+function clearChronicle(){
+  chronicleEpoch++;
+  chronicleReturn=null;
+  chronicleSession?.dispose();
+  chronicleSession=null;
+  const dialog=$('work-chronicle');
+  if(dialog){
+    dialog.onkeydown=null;
+    dialog.onscroll=null;
+    dialog.onclick=null;
+    dialog.classList.remove('ch-multi');
+    delete dialog.dataset.perspective;
+    dialog.querySelector('.ch-project').textContent='';
+    dialog.removeAttribute('aria-busy');
+  }
+  $('chronicle-actions')?.replaceChildren();
+  $('chronicle-content')?.replaceChildren();
+}
+function closeChronicle(fromHistory=false){
+  const dialog=$('work-chronicle'),open=dialog?.open;
+  if(open)dialog.close();
+  clearChronicle();
+  if(open&&!fromHistory&&history.state?.augnesChronicle)history.back();
+}
+$('chronicle-close').onclick=()=>closeChronicle();
+$('work-chronicle').oncancel=event=>{event.preventDefault();closeChronicle();};
+$('work-chronicle').onclose=function(){if(!this.open)clearChronicle();};
+window.addEventListener('popstate',()=>{if($('work-chronicle')?.open)closeChronicle(true);});
+window.addEventListener('pagehide',()=>closeChronicle(true));
+document.addEventListener('visibilitychange',async()=>{
+  const dialog=$('work-chronicle'),body=$('chronicle-content');
+  if(!dialog?.open)return;
+  if(document.hidden){
+    // Release the histories, titles, chooser and agent text. Keep only
+    // opaque work references and navigation coordinates in this tab.
+    const bookmark=chronicleSession?.bookmark();
+    if(!bookmark){closeChronicle();return;}
+    clearChronicle();
+    chronicleReturn=bookmark;
+    body.textContent='Checking access and saved versions…';
+    return;
+  }
+  const bookmark=chronicleReturn;
+  if(!bookmark)return;
+  chronicleReturn=null;
+  const head=saved;
+  if(accessLost||!head||work!==head.work_id||head.fingerprint!==bookmark.heads[0].ref.fingerprint){
+    closeChronicle();return;
+  }
+  const session=chronicleSession=chronicleSessionFor(head,dialog,body);
+  try{
+    // A grant, editor, or saved head may have changed in the other tab.
+    // Check before loading anything and again after the last read.
+    const [{chronicleTracks,renderChronicle}]=await Promise.all([session.tools,session.reader.confirm(bookmark.heads)]);
+    const choices=bookmark.heads.map((p,i)=>({...p,role:bookmark.roles[i]}));
+    const tracks=await chronicleTracks(session.reader,choices,session.current);
+    if(await session.verify(tracks))
+      renderChronicle(tracks,body,$('chronicle-actions'),session,dirty||returnEdited||reassessmentBlocks(),bookmark.position);
+  }catch(error){session.failed(error);}
+});
+window.addEventListener('focus',()=>chronicleSession?.recheck());
+
+function chronicleSessionFor(head,dialog,body){
+  const token=++chronicleEpoch;
+  const current=()=>token===chronicleEpoch&&dialog.open&&saved===head&&work===head.work_id&&!accessLost;
+  const tools=import('/work-chronicle.mjs');
+  const reader=chronicleReader(head,current,tools);
+  let tracks=[],timer,checkedAt=0,checking=null,generation=0;
+  function failed(error){
+    if(!current())return;
+    clearChronicle();
+    body.textContent=error.message==='refresh_required'
+      ?'A saved version or access changed. Close and reopen Chronicle to check current work. Your draft stays in Workspace.'
+      :'Could not verify this selection. Return to Workspace and reopen Chronicle.';
+  }
+  function dispose(){clearTimeout(timer);reader.stop();session.onClear?.();}
+  // A cancelled chooser must never replace the authorization set of the
+  // board behind it. A focus check only applies to the set it started with.
+  async function verify(next,valid=()=>true){
+    const prior=tracks,epoch=generation;
+    try{
+      const expiry=await reader.check(next);
+      if(!current()||!valid()||prior!==tracks||generation!==epoch)return false;
+      tracks=next;
+      checkedAt=performance.now();
+      clearTimeout(timer);
+      if(expiry!==null)timer=setTimeout(recheck,Math.min(expiry,30000));
+      return true;
+    }catch(error){
+      if(valid()&&prior===tracks&&generation===epoch)failed(error);
+      return false;
+    }
+  }
+  function recheck(conceal=true){
+    if(!current()||!tracks.length)return;
+    if(conceal){
+      // Never satisfy a focus or expiry boundary with an earlier answer.
+      generation++;
+      dialog.setAttribute('aria-busy','true');
+      session.onRecheck?.();
+    }
+    if(!checking||conceal){
+      const epoch=generation;
+      checking=verify(tracks).finally(()=>{
+        if(epoch!==generation)return;
+        checking=null;
+        if(current())dialog.removeAttribute('aria-busy');
+      });
+    }
+    return checking;
+  }
+  async function use(action,force=false){
+    if(!current())return;
+    try{
+      if(checking||force||tracks.some(t=>t.grant_id)||performance.now()-checkedAt>30000){
+        if(!await recheck(false))return;
+      }
+      if(current())await action();
+    }catch(error){failed(error);}
+  }
+  const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&!relationPending&&!sceneReviewPending;
+  function draft(note,problem){
+    if(!canDraft()){
+      problem.textContent='The Workspace draft is not available for editing.';return;
+    }
+    if($('notes').children.length>=8){
+      problem.textContent='The draft already contains eight notes. Review your selection in Workspace first.';return;
+    }
+    closeChronicle();
+    const row=noteRow(note);
+    syncDependencies();changed();
+    for(let parent=row.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
+    row.querySelector('[data-field=text]').focus();
+    status('Note added to this draft. Review the source and save to record it.');
+  }
+  function bookmark(){
+    if(!current()||!tracks.length)return;
+    const position=session.position?.();
+    if(position)return {heads:tracks.map(reader.pointer),roles:tracks.map(track=>track.role),position};
+  }
+  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft,bookmark};
+  return session;
+}
+
+$('open-chronicle').onclick=async()=>{
+  const head=saved,dialog=$('work-chronicle'),body=$('chronicle-content');
+  if(!head||head.work_id!==work||accessLost||dialog.open)return;
+  const session=chronicleSession=chronicleSessionFor(head,dialog,body);
+  body.textContent='Reading saved history…';
+  dialog.showModal();
+  dialog.scrollTop=0;
+  // Only a modal boundary enters browser history. No selection or private
+  // title in a URL, session storage, history state or the browser tab title.
+  try{
+    if(!history.state?.augnesChronicle)history.pushState({augnesChronicle:true},'',location.href);
+  }catch{} // Workspace and Escape still close the panel if pushState is unavailable.
+  try{
+    const [{revisions,follow_up_occurrences},{chronicleModel,renderChronicle}]=await Promise.all([
+      api('/api/work/'+head.work_id+'/history',undefined,'chronicle'),session.tools,
+    ]);
+    if(!session.current())return;
+    const tracks=[{model:chronicleModel(head,revisions,follow_up_occurrences),role:'owner',
+      name:document.querySelector('.project-line strong').textContent}];
+    if(await session.verify(tracks))renderChronicle(tracks,body,$('chronicle-actions'),session,dirty||returnEdited||reassessmentBlocks());
+  }catch(error){session.failed(error);}
+};

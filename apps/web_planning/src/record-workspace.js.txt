@@ -1,3 +1,31 @@
+// A Web revision is the event. An optional declaration is still an ordinary
+// selected note, under the existing attribution, history and export budgets.
+// A pin stores only a seal. The sealed revision includes workspace, project,
+// author, work and revision. Never query by seal, or infer a link from prose.
+const chronicleKinds=['Observation','Citation','Decision','Correction','Objection','Recheck','Reuse','Handoff','Joint task','Outlook','Result'];
+const chroniclePrefix='augnes.chronicle.v1|';
+function chronicleDay(day){
+  return /^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day+'T');
+}
+function chronicleDeclaration(note){
+  const value=note.compatibility_source_ref?.external_id;
+  if(!value?.startsWith(chroniclePrefix)||note.trust_class!=='user_declaration')return null;
+  const parts=value.split('|');
+  const [,kind,day,pin,source,context]=parts;
+  if(!(parts.length===5||parts.length===6&&context==='detail')||!chronicleKinds.includes(kind)||!source.trim()||
+      day!=='-'&&(kind!=='Observation'||!chronicleDay(day))||
+      pin!=='-'&&!/^sha256:[0-9a-f]{64}$/.test(pin))return null;
+  return {kind,source,detail:!!context,occurred_on:day==='-'?null:day,observed_at:note.external_ref?.observed_at??null,
+    pin:pin==='-'?null:pin,text:note.bounded_summary,source_ref:note.source_ref};
+}
+function chronicleProvenance(note){
+  const source=note.compatibility_source_ref?.external_id;
+  // A pin may no longer resolve in the selected, currently authorized scope.
+  return source?.startsWith(chroniclePrefix)?chronicleDeclaration(note)?.source||'Unverified note':source;
+}
+
+const recordQuestionLabels={edition:'Source edition',period:'Period',as_of:'As of',region:'Region',unit:'Unit',
+  denominator:'Denominator',correction:'Correction'};
 // Both private clients project a revision they have already been allowed to read.
 // A note's content hash can recur across work and revisions. Pin the occurrence.
 function recordNoteHash(ref) {
@@ -62,8 +90,7 @@ function resumeSection(view,openFile) {
     group.append(recordElement('h3',labels[step.kind]+' · revision '+step.basis.revision),recordElement('p',step.text));
     if(step.follow_up) {
       const q=step.follow_up,details=recordElement('dl');
-      const labels={edition:'Source edition',period:'Period',as_of:'As of',region:'Region',unit:'Unit',denominator:'Denominator',correction:'Correction'};
-      for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(labels[key],value??'Unknown'));
+      for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(recordQuestionLabels[key],value??'Unknown'));
       group.append(details);
       group.append(recordNoteLink('Reopen saved question · revision '+q.ref.revision,q.ref));
       if(q.previous)group.append(recordNoteLink('Read previous question · revision '+q.previous.revision,q.previous));
@@ -184,7 +211,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
     const buttons=sources.map((note,index)=>{
       const item=recordElement('li'), pick=recordElement('button',null,'record-pick');
       pick.type='button';
-      const label=noteTypeLabel(note.why_included);
+      const statement=chronicleDeclaration(note);
+      const label=statement?statement.kind+' · '+statement.source:noteTypeLabel(note.why_included);
       pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',note.bounded_summary,'note-text'));
       pick.onclick=()=>select(index);
       item.append(pick);rows.append(item);
@@ -199,7 +227,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
         origin.fingerprint===review.source.fingerprint ? review.dispositions.find(d=>d.source_ref===origin.source_ref) : null;
       aside.replaceChildren(recordElement('h3','Source annotation · note '+(index+1)));
       const details=recordElement('dl');
-      const attribution=note.compatibility_source_ref?.external_id;
+      const statement=chronicleDeclaration(note),attribution=chronicleProvenance(note);
+      if(statement?.occurred_on)details.append(recordPair('Reported occurrence',statement.occurred_on));
       if(attribution)details.append(recordPair('Attributed source',attribution===revision.author_ref?'Project author':attribution));
       if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
       if(material)details.append(recordPair('Saved selection',material.kind));
@@ -240,7 +269,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
     // Show the basis of a single working idea first. Never rank alternatives
     // or replace the note specified by a citation.
     const ideas=sources.filter(n=>n.why_included==='New candidate');
-    const initial=selectedRef??(ideas.length===1?ideas[0].source_ref:null);
+    const statements=sources.map(chronicleDeclaration).filter(s=>s&&!s.detail);
+    const initial=selectedRef??(ideas.length===1?ideas[0].source_ref:statements.length===1?statements[0].source_ref:null);
     select(Math.max(0,sources.findIndex(n=>n.source_ref===initial)));
   }else box.append(recordElement('p','This revision has no selected source notes.'));
   // The editor already shows the save time and next steps for an ordinary

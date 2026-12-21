@@ -1,6 +1,6 @@
 import { appearanceButton, appearanceHead } from './web-appearance';
 import { canonical, type Payload, type Revision, type WorkRef } from "./contract";
-import { editorIdentity, type Access } from "./access";
+import { editorIdentity, sharedHomeEnabled, type Access } from "./access";
 import { LEGACY_HISTORY_FILES } from "./files";
 import { directoryEnabled } from "./project-directory";
 import { localSetup, localTransfer } from './public-shell';
@@ -75,6 +75,15 @@ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
   </nav>
   ${appearanceButton}<a id="signout" href="${escape(a.signout)}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner · Sites authentication is unverified</p>':""}
+<dialog id="work-chronicle" aria-labelledby="chronicle-title"${sharedHomeEnabled(a.env)?' data-shared':''}>
+  <div class="ch-bar">
+    <button id="chronicle-close" type="button" autofocus>← Workspace</button>
+    <strong id="chronicle-title">Chronicle</strong>
+    <span class="ch-project">${escape(a.projectName || "Private workspace")}</span>
+    <span id="chronicle-actions"></span>
+  </div>
+  <div id="chronicle-content"></div>
+</dialog>
 <div class="layout" id="private-view"><nav aria-label="Saved work"><details id="work-navigation" open><summary>Browse saved work</summary><div class="nav-heading"><h2 id="project-work-heading" tabindex="-1">Your work</h2><button id="new-work">New work</button></div>
 <button id="new-story">Story &amp; Worldbuilding</button><details id="work-search-tools"><summary>Find work by a phrase</summary><form id="work-search"><label for="work-search-query">Find work by a remembered phrase</label><input id="work-search-query" type="search" required maxlength="256" aria-describedby="search-help"><p id="search-help" class="hint">Exact text, including case, in saved goals and current selected notes. Earlier notes, files and drafts are not searched.</p><button type="submit">Find work</button></form><p id="search-state" role="status"></p><ul id="search-results"></ul><button id="search-more" hidden>Continue search</button></details>${managed?`<label id="work-state-label" hidden>Show work
 <select id="work-state" aria-controls="work-list"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select></label>`:''}<p id="list-state" role="status">Reading saved work…</p><button id="refresh-list">Refresh work list</button><ul id="work-list"></ul><button id="more-work" hidden>More work</button></details></nav>
@@ -89,15 +98,6 @@ ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner
 ${managed?`<div id="work-usage" hidden></div>
 <p class="archive-label" id="project-archived" hidden>Archived project · Reactivate it in <a href="/projects" target="_blank" rel="noopener">Your projects (opens a new tab)</a>, then refresh the work list.</p>`:''}
 <h1 class="intro">Project workspace</h1>
-<dialog id="work-chronicle" aria-labelledby="chronicle-title">
-  <div class="ch-bar">
-    <button id="chronicle-close" type="button" autofocus>← Workspace</button>
-    <strong id="chronicle-title">Chronicle</strong>
-    <span class="ch-project">${escape(a.projectName || "Private workspace")}</span>
-    <span id="chronicle-actions"></span>
-  </div>
-  <div id="chronicle-content"></div>
-</dialog>
 <p id="status" role="status" aria-live="polite" tabindex="-1">Select saved work or start a new draft.</p><section id="erase-recovery" class="callout" hidden aria-label="Erasure reconciliation"><p id="erase-outcome" role="status"></p><button type="button" id="erase-reconcile">Read exact work state</button></section><section id="search-view" hidden aria-label="Matched saved basis" tabindex="-1"></section><section id="editor" hidden aria-labelledby="editor-title"><div class="editor-heading"><div><h1 id="editor-title" tabindex="-1">New work</h1><span id="saved-label">Not saved</span></div></div>
 <nav id="work-sections" aria-label="This work">
   <button type="button" id="open-chronicle" hidden aria-controls="work-chronicle" aria-haspopup="dialog">Chronicle</button>

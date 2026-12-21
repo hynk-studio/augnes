@@ -1,0 +1,184 @@
+// No persistent cache and no traversal by reference. A pinned work remains
+// on the board until the owner explicitly changes the selection or closes it.
+// A fresh selection and a return from a source tab use the same read limit.
+async function chronicleTracks(reader,list,current){
+  const next=[];
+  for(let i=0;i<list.length;i+=2){
+    if(!current())throw Error('closed');
+    next.push(...await Promise.all(list.slice(i,i+2).map(item=>item.track||reader.load(item))));
+  }
+  return next;
+}
+
+function chronicleChooser(box,tracks,reader,ui,apply,cancel,failed){
+  const {el,button,hint}=ui;
+  let sequence=0,timer,deadline=Infinity;
+  const chosen=new Map(tracks.map(track=>[track.model.key,{track,grant_id:track.grant_id}]));
+  const pending=new Map();
+  const origin=tracks[0].model,header=el('div','ch-panel-title'),title=el('h2','','Choose work');
+  const count=el('span','ch-code'),applyButton=button('Show timeline','primary',submit);
+  count.setAttribute('role','status');
+  const selected=el('div','ch-chosen'),tabs=el('div','ch-tabs'),options=el('div','ch-options');
+  const done=button('Cancel','',cancel);
+  header.append(title,count,done,applyButton);
+  title.tabIndex=-1;
+  box.replaceChildren(header,selected,tabs,options);
+  const current={project:origin.head.project_id};
+  const sources=[['This project',current]];
+  if(reader.multiple)sources.push(['My projects',{section:'owned'}]);
+  if(reader.shared)sources.push(['Shared with me',{section:'shared'}]);
+  function retireAfter(ms){
+    const until=performance.now()+Math.min(30000,ms);
+    if(until>=deadline)return;
+    deadline=until;
+    clearTimeout(timer);
+    timer=setTimeout(()=>{if(box.isConnected)cancel();},Math.max(0,deadline-performance.now()));
+  }
+  function update(){
+    count.textContent=chosen.size+' of 6 works'+(pending.size?' · Checking access…':'');
+    applyButton.disabled=pending.size>0;
+    selected.replaceChildren();
+    const titleOf=item=>item.track?.name||item.track?.model.head.definition.goal||item.title;
+    for(const [id,item] of chosen){
+      const name=titleOf(item),duplicate=[...chosen.values()].some(other=>other!==item&&titleOf(other)===name);
+      const label=duplicate?name+' · Work '+(item.track?.model.head||item.ref).work_id.slice(0,6):name;
+      if(id===origin.key)selected.append(el('span','ch-fixed',label+' · Workspace'));
+      else selected.append(button(label+' ×','',()=>{chosen.delete(id);update();title.focus();},'Remove '+label));
+    }
+    for(const input of options.querySelectorAll('input')){
+      const current=chosen.get(input.value)||pending.get(input.value);
+      input.checked=!!current&&(current.grant_id??null)===input.grant;
+      input.disabled=input.value===origin.key||pending.has(input.value)||
+        !input.checked&&(!!current||chosen.size+pending.size>=6);
+    }
+  }
+  async function open(query,append=false){
+    const nonce=++sequence;
+    if(query.section==='shared')retireAfter(30000);
+    if(!append)options.replaceChildren();
+    const loading=hint('Reading work…');
+    options.append(loading);
+    for(const tab of tabs.children)tab.setAttribute('aria-pressed',String(tab.dataset.group===(query.section||query.project)));
+    try{
+      const page=await reader.page(query);
+      if(!box.isConnected||sequence!==nonce)return;
+      if(page.expires_in_ms!=null)retireAfter(page.expires_in_ms);
+      loading.remove();
+      if(!page.items.length)options.append(hint('No work available on this page.'));
+      const start=options.children.length;
+      for(const item of page.items){
+        const row=el('div','ch-option'),label=el('label'),name=el('span');
+        if(item.ref){
+          const id=item.project_id+'/'+item.ref.work_id,input=el('input');
+          input.type='checkbox';input.value=id;input.grant=item.grant_id??null;
+          input.onchange=async()=>{
+            const add=input.checked;
+            if(add&&item.grant_id){
+              pending.set(id,item);update();
+              try{
+                await reader.checkChoice(item);
+                if(!box.isConnected)return;
+              }catch(error){if(box.isConnected)failed(error);return;}
+              finally{pending.delete(id);}
+            }
+            if(add&&chosen.size<6)chosen.set(id,item);
+            else chosen.delete(id);
+            update();
+          };
+          label.append(input);
+        }
+        name.append(el('strong','',query.project?item.goal:item.title));
+        if(item.ref)name.append(el('small','',[
+          item.grant_id?(item.role==='shared_reader'?'Shared · Read only':'Shared · Contributor'):query.project?'':'Continuing plan',
+          'R'+item.ref.revision,query.project?'Work '+item.ref.work_id.slice(0,6):item.goal].filter(Boolean).join(' · ')));
+        else name.append(el('small','','Choose a saved work in this project.'));
+        label.append(name);row.append(label);
+        if(query.section==='owned')row.append(button('Browse work','',()=>open({project:item.project_id}),'Browse work in '+item.title));
+        options.append(row);
+      }
+      if(page.next){
+        const more=button('More…','',()=>{more.remove();open({...query,cursor:page.next},true);});
+        options.append(more);
+      }
+      update();
+      if(append||query.project&&query.project!==current.project)options.children[start]?.querySelector('input:enabled,button')?.focus();
+    }catch(error){if(box.isConnected&&nonce===sequence)failed(error);}
+  }
+  async function submit(){
+    const nonce=++sequence;
+    box.replaceChildren(hint('Checking access and saved versions…'),done);
+    try{
+      const next=await chronicleTracks(reader,[...chosen.values()],()=>box.isConnected&&nonce===sequence);
+      if(box.isConnected&&nonce===sequence)await apply(next);
+    }catch(error){if(box.isConnected&&nonce===sequence)failed(error);}
+  }
+  for(const [name,query] of sources){
+    const tab=button(name,'',()=>open(query));
+    tab.dataset.group=query.section||query.project;
+    tabs.append(tab);
+  }
+  update();
+  title.focus();
+  open(reader.multiple?{section:'owned'}:current);
+  return ()=>{sequence++;clearTimeout(timer);};
+}
+
+function chronicleComposer(box,event,origin,ui,apply,cancel){
+  const {button,el,hint}=ui;
+  const form=el('form','ch-compose'),kind=el('select'),source=el('input'),day=el('input'),
+    observed=el('input'),text=el('textarea'),pin=el('input'),problem=hint('');
+  problem.setAttribute('role','alert');
+  const label=(title,control)=>{
+    const row=el('label','',title);
+    row.append(control);form.append(row);return row;
+  };
+  for(const value of chronicleKinds)kind.append(el('option','',value));
+  const cite=event.work!==origin.key||event.id!==origin.head.fingerprint;
+  kind.value=cite?'Citation':'Observation';
+  const intro=el('h2','','Add to the Workspace draft');
+  form.append(intro,hint(origin.head.definition.goal));
+  pin.type='checkbox';pin.checked=cite;
+  const ref=el('label','ch-pin');
+  ref.append(pin,'Pin the selected revision · Rev '+event.n+' · '+event.title.slice(0,100));
+  form.append(ref,hint('Only its fingerprint is included. A saved note and its attribution are visible to readers of your work. No access is granted.'));
+  label('Record as',kind);
+  const supporting=el('input');
+  supporting.type='checkbox';
+  const additional=el('label','ch-pin');
+  additional.append(supporting,'Supporting detail for another note on this save');
+  form.append(additional);
+  source.required=true;source.maxLength=125;
+  source.oninput=()=>source.setCustomValidity(source.value.includes('|')?'Use a source without the | separator.':'');
+  label('Source or attribution',source);
+  day.type='date';
+  const date=label('Occurred on · if reported',day);
+  observed.placeholder='ISO time with time zone, if known';
+  label('Observed at',observed);
+  kind.onchange=()=>{date.hidden=kind.value!=='Observation';};
+  kind.onchange();
+  text.rows=4;text.maxLength=2000;text.required=true;
+  label('Evidence, interpretation and limits',text);
+  const footer=el('div','ch-panel-title'),add=el('button','primary','Add note to draft');
+  add.type='submit';
+  footer.append(button('Cancel','',cancel),add);
+  form.append(problem,footer);
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const when=observed.value.trim();
+    if(!text.value.trim()||!source.value.trim()||source.value.includes('|')){
+      problem.textContent='Enter evidence and a source without the | separator.';return;
+    }
+    if(!date.hidden&&day.value&&!chronicleDay(day.value)){
+      problem.textContent='Check the reported date.';return;
+    }
+    if(when&&(!chronicleDay(when.slice(0,10))||!/T\d\d:\d\d:\d\d(\.\d{1,3})?(Z|[+-]\d\d:\d\d)$/.test(when)||
+        when.slice(11,13)>'23'||!Number.isFinite(Date.parse(when)))){
+      problem.textContent='Use a time with seconds and a zone, such as 2026-10-09T14:00:00Z, or leave it blank.';return;
+    }
+    const note=chronicleNote(kind.value,date.hidden?'':day.value,pin.checked?event.id:null,source.value.trim(),text.value,when||null,supporting.checked);
+    if(note.source.length>256){problem.textContent='Shorten the attribution.';return;}
+    apply(note,problem);
+  };
+  box.replaceChildren(form);
+  kind.focus();
+}

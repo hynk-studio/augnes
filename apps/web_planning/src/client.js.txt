@@ -34,6 +34,7 @@ function deny(){
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
   closeChronicle();
+  $('work-chronicle')?.remove();
   openedResume=null;
   newsSentenceReview.reset();
   clearNewsWatchAccess();
@@ -53,11 +54,13 @@ async function recheckEditor(){
   }
   csrfField.content=replacement;
 }
-async function request(path,body){
+async function request(path,body,historyView){
   if(accessLost)throw new Error('access_denied');
   const csrf=csrfField.content;
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',
-    headers:{'X-Requested-With':'XMLHttpRequest','X-Web-Planning-Project':scope.project_id,...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},body:body===undefined?undefined:JSON.stringify({...scope,...body}),signal:AbortSignal.timeout(15000)});
+    headers:{'X-Requested-With':'XMLHttpRequest','X-Web-Planning-Project':scope.project_id,
+      ...(historyView==='chronicle'?{'X-Chronicle-History':'1'}:{}),
+      ...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},body:body===undefined?undefined:JSON.stringify({...scope,...body}),signal:AbortSignal.timeout(15000)});
   if(!accessLost && body!==undefined && response.status===403 &&
     response.headers.get('X-Web-Planning-Response')==='1' &&
     (await response.json().catch(()=>null))?.error==='csrf_required' && !accessLost){
@@ -92,8 +95,8 @@ async function request(path,body){
   return response;
 }
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
-async function api(path,body){
-  const data=await readPrivate(await request(path,body),'json');
+async function api(path,body,historyView){
+  const data=await readPrivate(await request(path,body,historyView),'json');
   // A read may establish a newer version even if the editor must keep
   // its old base. List and search results carry a head for each work.
   if(work&&body===undefined){
@@ -131,7 +134,19 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     fillEditorField(e,value);wrap.append(l,e);return wrap;}
   row.append(field('text','Note',note.text));
   const source=field('source','Source / attribution',note.source);
-  if(original && note.source===saved?.author_ref){
+  if(note.source?.startsWith(chroniclePrefix)){
+    const details=document.createElement('details'),caption=document.createElement('summary');
+    details.append(caption,source);row.append(details);
+    function describe(){
+      const value=source.querySelector('[data-field=source]').value;
+      const statement=chronicleDeclaration({trust_class:row.querySelector('[data-field=provenance]')?.value||note.provenance,
+        compatibility_source_ref:{external_id:value}});
+      caption.textContent=statement?[statement.kind,statement.source,statement.occurred_on,'Source details'].filter(Boolean).join(' · '):
+        'Source details · no Chronicle declaration';
+    }
+    describe();
+    row.addEventListener('input',describe);
+  }else if(original && note.source===saved?.author_ref){
     const identity=document.createElement('details'),caption=document.createElement('summary');
     caption.textContent='Project author · source ID';
     identity.append(caption,source);row.append(identity);
