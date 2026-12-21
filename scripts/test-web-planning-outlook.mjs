@@ -235,6 +235,28 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert(state(14).inconclusive_check&&state(14).open);
   nested[14].sources=[check('Disputes report')];
   assert.equal(state(15).status,'Conflicting evidence');
+  assert.equal(state(15).recent_check.outcome,'Disputes report');
+  // An unacknowledged older objection is worth checking without
+  // claiming it arrived after the forecast. Preserve the distinction.
+  const prior=chain(52,7);
+  prior[0].sources=[bare];
+  const objection=i=>entry('Objection','Inspector '+i,{text:'Missing serial '+i,
+    basis:[pin(prior[0],0,'Change target')]},2);
+  prior[1].sources=[objection(1)];
+  prior[2].sources=[entry('Forecast','Team',{text:'Based on a prior estimate',basis:[pin(prior[0],0,'Grounds')]})];
+  const checkPrior=()=>exact(project([prior],prior[2]),prior[2]);
+  assert.equal(checkPrior().status,'Check prior change');
+  assert(checkPrior().prior_changes_only);
+  assert.equal(checkPrior().responses[0].order,'earlier_in_work');
+  prior[3].sources=[objection(2)];
+  assert.equal(checkPrior().status,'Recheck evidence');
+  assert(!checkPrior().prior_changes_only);
+  for(let i=4;i<=6;i++)prior[i].sources=[entry(i===4?'Observation':'Result','Report '+i,
+    {text:'Record '+i,basis:[pin(prior[2])]})];
+  const pair=checkPrior();
+  assert.equal(pair.report_count,3);
+  assert.equal(pair.recent_reports[0].text,'Record 6');
+  assert.equal(pair.recent_reports[1].text,'Record 4');
   const actions=chain(51,3);
   actions[0].sources=[bare];
   actions[1].sources=[entry('Action','Staff',{text:'Diverted passengers',basis:[pin(actions[0])],intervention:true})];

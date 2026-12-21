@@ -177,7 +177,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
   }
   // The same basket, exact authorized heads and Workspace preflight
   // protect both kinds of draft. A forecast never edits the source work.
-  function outlook(trigger,action,forecast,report){
+  function outlook(trigger,action,forecast,report,reports){
     if(!visible)return;
     const anchors=[];
     function anchor(point,role){
@@ -193,7 +193,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       ['Revises','Alternative to'].includes(action)?action:'Forecast addressed');
     if(report)anchor(report,action==='Result check'?'Report checked':'Evidence examined');
     const optional=action==='Retraction'?[]:[...chosen.values()].filter(i=>!anchors.some(a=>key(a)===key(i)));
-    compose(trigger,'outlook',null,[...anchors,...optional],null,null,{action,anchors,forecast,version});
+    compose(trigger,'outlook',null,[...anchors,...optional],null,null,{action,anchors,forecast,version,reports});
   }
   function compose(trigger,mode='decision',subject,evidence,file,focus,outlook){
     const decision=mode==='decision',amend=mode==='change',follow=mode==='follow-up';

@@ -134,6 +134,11 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert(!statement(v9,'Forecast','Service'));
   await clock(18);
   await fresh(9);await open();await select('Service');
+  await click('.ch-forecast-linked');
+  await expect(at('.ch-forecast-updates h4:focus'),'jump to evidence');
+  await click('.ch-forecast-respond');
+  await expect(at('.ch-forecast-menu[open] summary:focus'),'jump to recording');
+  await click('.ch-forecast-menu summary');
   await draft('Revises',{text:'Wait for the witnessed ride.',horizon:'Before reopening'});
   const v10=await persist(10),revision=statement(v10,'Forecast','Service');
   assert.equal(data(revision).basis[0].note,service.source_ref);
@@ -176,6 +181,8 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert.equal(now.outlook.selected.status,'Recheck evidence');
   assert.equal(now.outlook.selected.reported_assessment,'Partial match');
   assert.equal(now.outlook.selected.check_count,1);
+  assert.equal(now.outlook.selected.recent_check.outcome,'Supports report');
+  assert.equal(now.outlook.selected.updated_by.statement,revision.source_ref);
   assert.equal(now.outlook.selected.response_counts.actions,1);
   assert(now.outlook.selected.responses.some(e=>e.source==='Shift 2'));
   assert(!now.outlook.selected.responses.some(e=>e.source==='Shift 1'));

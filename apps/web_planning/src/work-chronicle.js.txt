@@ -203,7 +203,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const target=reading.querySelector(selector);
       if(!target)return;
       target.focus({preventScroll:true});
-      target.scrollIntoView({block:'nearest'});
+      target.scrollIntoView({block:selector==='.ch-forecast-detail'?'start':'nearest'});
     }
     function visit(item,freeze){
       const event=view.byId.get(item.ref.fingerprint);
@@ -253,7 +253,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         const entry=current.evidence.find(row=>row.via===current.event&&row.index===index);
         if(entry&&!entry.edge)return finder.find(entry);
       },
-      write:desk.outlook
+      write:(trigger,action,forecast,entry)=>{
+        const id=forecast&&chroniclePointKey(forecast.ref.fingerprint,forecast.statement);
+        desk.outlook(trigger,action,forecast,entry,chronicleOutlookIndex(view).files.get(id)?.reports);
+      }
     });
     box.append(panel);
     const checks=e.r.sources.filter(s=>['Open question','Next check','Deferred item / revisit condition'].includes(s.why_included));

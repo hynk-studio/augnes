@@ -185,7 +185,11 @@ function chronicleOutlookIndex(view){
     file.newer=file.current.some(a=>[...latest.values()].some(r=>
       !['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(r),chroniclePoint(a.e)))));
     const observed=file.entries.filter(item=>file.reports.has(chronicleForecastKey(item.e,item.s)));
-    file.recent=observed.sort(chronicleOutlookOrder);
+    const recent=observed.sort(chronicleOutlookOrder);
+    // Keep a result account from displacing all direct observations in
+    // the comparison, or vice versa. The complete list retains save order.
+    const other=recent.find(item=>item.s.kind!==recent[0].s.kind);
+    file.recent=other?[recent[0],other]:recent.slice(0,2);
     file.observations=observed.filter(x=>x.s.kind==='Observation').length;
   }
   return index;
@@ -214,10 +218,18 @@ function chronicleForecastSummary(index,file,today){
   const groups=chronicleOutlookChanges(index,file);
   // No implicit acknowledgement: a later assessment has to name the
   // particular correction. Rereading the original or the date will not do.
-  const recheck=[...groups].some(g=>{
-    for(const change of g)if(!file.examined(chronicleForecastKey(change.e,change.s)))return true;
+  const reference=chroniclePoint(e);
+  let prior=false;
+  const laterOrUncertain=[...groups].some(g=>{
+    for(const change of g){
+      if(file.examined(chronicleForecastKey(change.e,change.s)))continue;
+      const order=chronicleOrder(chroniclePoint(change.e),reference);
+      if(!['earlier_in_work','recorded_before'].includes(order))return true;
+      prior=true;
+    }
     return false;
   });
+  const recheck=prior||laterOrUncertain;
   const conflicting=outcomes.size>1||file.currentChecks.some(c=>c.s.outcome==='Disputes report')||
     outcomes.has('Conflicting evidence');
   const inconclusive=file.currentChecks.some(c=>c.s.outcome==='Inconclusive');
@@ -227,7 +239,8 @@ function chronicleForecastSummary(index,file,today){
   const outcome=outcomes.size===1?[...outcomes][0]:undefined;
   const revised=versions.length===1,retired=revised&&versions[0].s.kind==='Retraction';
   const newerReport=file.newer;
-  const status=versions.length>1?'Competing updates':retired?'Withdrawn':recheck?'Recheck evidence':
+  const status=versions.length>1?'Competing updates':retired?'Withdrawn':laterOrUncertain?'Recheck evidence':
+    prior?'Check prior change':
     conflicting?'Conflicting evidence':issues.size?'Check references':pendingAction?'Intervention reported':
     inconclusive?'Inconclusive check':newerReport?'New evidence':revised?'Revised':outcome?'Assessment recorded':
     file.reports.size?'Review evidence':due?'Review due':'Awaiting observation';
@@ -236,7 +249,7 @@ function chronicleForecastSummary(index,file,today){
   return {ref:chronicleRef(e.r),statement:s.source_ref,source:s.source,text:s.text,recorded_at:e.r.recorded_at,
     available_at:e.available,due:s.due,horizon:s.horizon,review_due:due,status,open,
     reported_assessment:outcome,assessment_count:file.assessments.length,report_count:file.reports.size,
-    check_count:file.checks.length,decision_count:file.decisions.length,recheck,conflicting,
+    check_count:file.checks.length,decision_count:file.decisions.length,recheck,prior_changes_only:prior&&!laterOrUncertain,conflicting,
     warnings:[...issues],intervention,intervention_unexamined:pendingAction,inconclusive_check:inconclusive,
     newer_report:newerReport,legacy:s.version!==4,
     update_count:versions.length,withdrawn:retired};
@@ -281,7 +294,8 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   const local=editable&&file.e.work===view.rows[0].key&&!file.versions.length;
   const responses=[...file.entries,...file.decisions,...file.ambiguous];
   for(const group of chronicleOutlookChanges(index,file))for(const item of group)
-    responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s))});
+    responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
+      order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
   const offset=Math.max(0,Math.min(position.offset||0,Math.max(0,Math.ceil(unique.length/size)-1)*size));
   const summaryItem=summary(file);
@@ -289,7 +303,9 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     original_criteria:file.e.r.definition.success_criteria,original_exclusions:file.e.r.definition.non_goals,
     basis:file.basis,offset,related_count:unique.length,more:unique.length>offset+size,
     responses:unique.slice(offset,offset+size).map(item=>chronicleOutlookEntry(item,view)),
-    recent_reports:file.recent.slice(0,2).map(({e,s})=>chronicleOutlookPoint(e,s)),
+    recent_reports:file.recent.map(({e,s})=>chronicleOutlookPoint(e,s)),
+    recent_check:file.currentChecks.length?chronicleOutlookEntry([...file.currentChecks].sort(chronicleOutlookOrder)[0],view):undefined,
+    updated_by:file.versions.length===1?chronicleOutlookEntry(file.versions[0],view):undefined,
     positions:file.current.slice(0,2).map(({e,s})=>chronicleOutlookPoint(e,s)),
     current_count:file.current.length,
     response_counts:{observations:file.observations,
