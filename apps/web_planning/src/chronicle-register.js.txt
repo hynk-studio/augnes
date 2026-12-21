@@ -166,8 +166,9 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     }
     if(q.alerts)line.append(el('strong','ch-needs','Check the answer again · evidence changed'));
     if(q.check_timing)line.append(hint('Check dates. The recorded history of the evidence appears later than its use.'));
-    if(q.steps>1&&q.latest)field(line,'Latest entry · '+q.latest.attribution,q.latest.reason);
-    for(const step of q.conflicts||[])field(line,'Check '+step.action+' · '+step.attribution,step.reason);
+    const retired=q.state==='replaced'&&q.conflicts?.length;
+    if(q.steps>1&&q.latest)field(line,(retired?'Last applied · ':'Latest entry · ')+q.latest.attribution,q.latest.reason);
+    for(const step of q.conflicts||[])field(line,(retired?'Not applied · ':'Check ')+step.action+' · '+step.attribution,step.reason);
     if(q.replacement||q.replaces){
       const id=q.replacement||q.replaces;
       line.append(hint((q.replacement?'Replaced by ':'Replaces ')+chronicleShortQuestion(id)));
@@ -201,6 +202,8 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       for(const step of q.history){
         const part=el('div','ch-question-step');
         part.append(mono(location(step.action,step)));
+        if(step.conflict&&q.replacement&&step.ref.revision>q.latest.ref.revision)
+          part.append(hint('Not applied. This question had already been replaced.'));
         field(part,step.conflict?'Conflicting update':'Wording',step.wording);
         field(part,'Reason',step.reason);
         field(part,'Evidence report',step.evidence);
