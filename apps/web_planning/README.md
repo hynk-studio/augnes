@@ -395,6 +395,68 @@ Run `node scripts/test-web-planning-chronicle.mjs` for model checks and
 with the local browser test environment for the isolated save and
 fresh-session flow.
 
+### Forecasts and outcomes
+
+Open **Chronicle → Outlook** in a saved work. At Latest, use **New
+forecast** to record a participant and a statement. Choose input
+statements first if needed. Add just the details worth recovering. A
+condition, a UTC review day, an event or window, a test, a reason and
+a reason to reconsider are optional. Express confidence in words or as
+a probability from 0 to 100. Only the date drives the reminder, at day
+granularity. Check the actual window yourself.
+
+* **This record** uses explicit links, including different claims on one
+  save. **To review** covers the selected histories, even outside a focused
+  row. Reach it from **Quick nav** too.
+* **At forecast time** stops at the authored revision and excludes tied
+  saves in other work. If a required predecessor arrived later, only the
+  first complete history is available. **Reveal next save** steps in
+  revision order in one work or to the next available instant across
+  works. Ties across works have no implied order. During replay, labels
+  use saved goals and access remains current. **Look back** explicitly
+  discloses later observations outside the cutoff.
+* **Respond** adds to your Workspace draft. A forecast can have multiple
+  observations, actions and reported results. To share an observation,
+  choose another forecast and assign **Forecast addressed**. Event date,
+  reported observation time and receipt are separate. Flag actions that
+  could have changed the outcome. The alternative remains unobserved.
+* **Check report** records a finding on one report. **Assess with this**
+  compares evidence with a particular forecast. A judgment of full,
+  partial or failed agreement needs an observation or result addressing
+  that forecast. Record insufficient evidence, changed conditions,
+  conflicts or an unassessable outcome when appropriate. Recorded checks
+  and findings do not establish independence.
+* **Linked records** separates alternatives, revisions, changes to
+  evidence, dependent decisions and possible downstream uses. Search for
+  further uses of an exact statement at Latest. The timeline still shows
+  the whole save. A participant can revise or withdraw their own forecast
+  in its original work. Equal attribution labels within that work are
+  treated as one source. They cannot authenticate a person's identity.
+  Compare conflicting accounts, including positions on the same revision.
+
+The optional `augnes.chronicle.v4|kind|attribution` user declaration reuses
+the note and selection contract. Its canonical JSON holds the text, an
+occurrence marker, optional fields and up to five role-bearing pins.
+Addressing a forecast, checking a report or examining a statement requires
+its authored revision fingerprint and statement reference. Carrying a note
+forward preserves its first occurrence. A reviewer can examine several
+changes across successive saves. Each reviewer's examinations stay
+separate. Earlier outlooks receive no inferred fields. A revision-wide
+reference alone cannot assign a result to an individual claim.
+
+The same limits apply to the whole draft, including eight selected
+materials, 2,000 characters per note and 12,000 bytes of selected context.
+**Check fit** accounts for explicit omissions. Readers of the destination
+can read the saved words and pins. A pin confers no access. Earlier
+clients can carry an unclassified note unchanged. No migration or separate
+store is required. The reader rebuilds links at the selected cutoff.
+Agent view shares the same pages, warnings and draft options. The original
+`review.outcome` remains `unverified`.
+
+Run `node --import tsx scripts/browser-web-planning-projects.mjs --outlook`
+in the same isolated browser environment for a fresh save, recovery,
+cross-work recheck, keyboard, touch and replay exercise.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.
