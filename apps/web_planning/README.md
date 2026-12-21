@@ -296,6 +296,15 @@ evidence** keep it open. Other outcomes leave the earlier judgment
 intact, including any unanswered questions. A further change has its
 own case. Conflicting outcomes on one save have no implied order.
 
+Open a case to see possible indirect uses in the selected histories.
+**Show more uses** continues that list one page at a time. At Latest,
+**Find uses** checks other readable work for pins on the exact decision.
+**Check uses of an update** searches for a particular amendment separately.
+These searches start only on request. Each result is a reference whose
+role and current scope still need checking. Closing the result returns to
+the case, rechecking any source preview before showing it again. No match
+in the selection tells you nothing about work outside it.
+
 The optional `augnes.chronicle.v2|kind|attribution` user declaration
 holds a short JSON note. Its `basis` entries store role, revision fingerprint,
 optional statement reference and optional local scope. A review binds

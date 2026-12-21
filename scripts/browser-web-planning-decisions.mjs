@@ -342,6 +342,8 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
     assert.equal(state.position.at,'2026-10-'+day);
     assert(!state.allowed_actions.includes('stage_review_in_workspace'));
     assert(!state.allowed_actions.includes('find_statement_uses'));
+    assert(!state.allowed_actions.includes('find_decision_pins_in_other_work'));
+    assert.equal(await c.eval('document.querySelectorAll(".ch-use-check,.ch-update-check").length'),0);
     assert.equal(await c.eval('document.querySelectorAll(".ch-find-pins").length'),0);
     assert(!await c.eval('document.querySelector(".ch-pick")!==null'));
     const displayed=await c.eval("document.querySelector('#work-chronicle').innerText");
@@ -569,6 +571,33 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   assert.equal(check.basis.statement,details.basis[2].note);
   assert.equal(check.change.ref.fingerprint,m19b.fingerprint);
   assert(check.open);
+  // From the pinned M17 preview, no knowledge of the responding work.
+  // The reverse lookup must target D10, not M17, D11 or the whole edition.
+  assert.equal(changed.impact.other_work,'unchecked');
+  assert.equal(check.indirect.length,0);
+  assert(!JSON.stringify(changed).includes(response.fingerprint));
+  const withdrawal=at('.ch-case','M19b');
+  await click('.ch-case','M19b','summary');
+  assert(await c.eval(withdrawal+'.innerText.includes("Find uses of D10")'));
+  await click('.ch-case','M19b','.ch-use-check');
+  await waitFor(at('.ch-preview','Pinned statement'),'exact uses from a withdrawal');
+  const expected=['D12','Shift 2','Shift 3','Shift 4'];
+  const verifyUses=async()=>{
+    const uses=(await snapshot()).other_uses;
+    assert.equal(uses.statement,direct.statement);
+    const replies=[uses.preview.reference,...uses.preview.other_uses];
+    assert(replies.every(r=>r.note===direct.statement&&r.ref.fingerprint===response.fingerprint));
+    assert.deepEqual([uses.preview.original,...uses.preview.other_uses].map(r=>r.source).sort(),expected);
+    await click('.ch-preview .ch-jump-replies');
+    await waitFor(at('.ch-preview details[open] > summary:focus','Other uses'),'related statements');
+    const visible=await c.eval('[...document.querySelectorAll(".ch-preview .ch-original,.ch-preview .ch-reply")].map(e=>e.innerText).join(" ")');
+    assert(expected.every(label=>visible.includes(label)));
+  };
+  await verifyUses();
+  await click('.ch-close-proof');
+  await waitFor(at('.ch-case[open] .ch-use-check:focus','D10'),'restore checked withdrawal');
+  assert.equal((await snapshot()).source_preview.original.ref.fingerprint,m17);
+  assert(await c.eval(withdrawal+'.open'));
   await click('.ch-close-proof');await click('.ch-back');
   await waitFor(at('.ch-register .ch-decisions-back'),'back to decision');
   await waitFor(at('.ch-register-history[open] .ch-question-step','The desk received a report.'),'restore question history');
@@ -578,4 +607,68 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('#chronicle-actions button','Agent view');
   assert.equal(await c.eval('JSON.parse(document.querySelector(".ch-register pre").textContent).entries[0].decision.statement'),direct.statement);
   console.log(JSON.stringify({chronicle_terms:'pass',kept:'M14',applied:'M17',pending:'M19b',storage:'local D1'}));
+
+  await fresh(12);await set(c,'goal',goal);
+  await c.send('Emulation.setDeviceMetricsOverride',{width:320,height:700,deviceScaleFactor:1,mobile:true});
+  await open();
+  async function include(key,count){
+    await click('#chronicle-actions button','Projects');
+    await click('.ch-option label',projects[key].project.name,'input');
+    await waitFor(at('.ch-panel-title button.primary:enabled'),'work available');
+    await click('.ch-panel-title button','Show timeline');
+    await waitFor("document.querySelectorAll('.ch-row-name').length==="+count,'timeline rows');
+    await click('.ch-review-all');
+    await waitFor(at('.ch-case-queue .ch-case','M19b'),'M19b in the selection');
+  }
+  const card=at('.ch-case-queue .ch-case','M19b');
+  const queued=async()=> (await queueState()).cases.find(i=>i.change.source==='M19b');
+  await include('route',2);
+  assert.equal((await queued()).indirect.length,0);
+  await click('.ch-case-queue .ch-case','M19b','summary');
+  await click('.ch-case-queue .ch-case','M19b','.ch-use-check');
+  await waitFor(at('.ch-preview','Pinned statement'),'statement uses from queue');
+  await verifyUses();
+  await click('.ch-close-proof');
+  await waitFor(at('.ch-case-queue .ch-case[open] .ch-use-check:focus'),'return to queue');
+  assert(await c.eval(card+'.open'));
+  // A pin on an accepted amendment has a separate statement and revision.
+  // It must not be conflated with the four references to the original.
+  const amendment=(await history())[10];
+  await clock(23);
+  await save('bus','Bus desk','Observation','Check the new terms.',null,'Review the bus stop.',{
+    extra:[decision('D-Bus','Hold the bus stop.',[
+      {role:'Prior decision',pin:amendment.fingerprint,note:second.source_ref,scope:'Night desk'}])]});
+  await c.eval(card+'.querySelector(".ch-indirect summary").click()');
+  await click('.ch-case-queue .ch-case','M19b','.ch-update-check');
+  await waitFor(at('.ch-preview','D-Bus'),'amended decision use');
+  const updatedUse=(await snapshot()).other_uses;
+  assert.equal(updatedUse.statement,second.source_ref);
+  assert.equal(updatedUse.preview.original.source,'D-Bus');
+  assert.equal(updatedUse.preview.other_uses.length,0);
+  await click('.ch-close-proof');
+  await waitFor(at('.ch-case-queue .ch-update-check:focus'),'return to the amendment');
+  await click('.ch-case-queue button','Close');
+  await include('crew',3);
+  const first=await queued();
+  assert.equal(first.indirect.length,3);
+  assert(first.more_indirect);
+  assert(await c.eval(card+'.querySelector(".ch-use-count").innerText.includes("4")'));
+  await click('.ch-case-queue .ch-case','M19b','summary');
+  await click('.ch-case-queue .ch-case','M19b','.ch-more-indirect');
+  const expanded=await queued();
+  assert.deepEqual(expanded.indirect.map(i=>i.source).sort(),expected);
+  assert(!expanded.more_indirect&&expanded.open);
+  const buttons=card+'.querySelectorAll(".ch-indirect-open")';
+  assert.deepEqual(await c.eval('[...'+buttons+'].map(e=>e.innerText.match(/Desk [1-4]/)?.[0]).sort()'),
+    ['Desk 1','Desk 2','Desk 3','Desk 4']);
+  assert(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth"));
+  await c.eval(buttons+'[3].click()');
+  await waitFor('document.activeElement?.dataset.statement==='+JSON.stringify(expanded.indirect[3].statement),'exact fourth use');
+  await click('.ch-back');
+  await waitFor(card+'?.open','return to expanded case');
+  assert.equal((await queued()).indirect.length,4);
+  assert(await c.eval('document.activeElement==='+buttons+'[3]'));
+  assert.equal(await c.eval("$('goal').value"),goal);
+  assert.equal((await history()).length,12);
+  console.log(JSON.stringify({chronicle_indirect:'pass',outside:4,selected:4,returned_to_case:true,width:320}));
 }

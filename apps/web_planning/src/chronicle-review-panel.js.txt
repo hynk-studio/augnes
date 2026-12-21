@@ -61,6 +61,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
   if(impact.unresolved)coverage.push(impact.unresolved+(queue?' saves with unchecked links':' unchecked references'));
   if(impact.more_in_preview)coverage.push('More replies in the source work');
   box.append(hint(coverage.join(' · ')));
+  if(page.length)box.append(hint('Indirect uses cover selected work only. Other work is unchecked.'));
   if(impact.prior_history_unchecked)box.append(hint('This preview checks the pinned edition. Include the prior work to check its later decision changes.'));
   if(queue&&!impact.explicit_decisions)box.append(hint('No explicit decision bases here. Citations and nearby records alone cannot show adoption.'));
   else if(!page.length)box.append(hint(impact.unresolved?'Check the missing sources before assessing impact.':
@@ -81,6 +82,62 @@ function chronicleReviewPanel(view,impact,ui,actions){
       line.append(go);
     }
   }
+  function indirectUses(item,summary,content,key){
+    const {decision}=item;
+    const file=chronicleContinuity(view).decisions.get(chroniclePointKey(decision.ref.fingerprint,decision.statement));
+    const resume=actions.resume?.key===key?actions.resume:null;
+    if(resume)content.parentElement.dataset.resumeUse='';
+    const title=el('span','ch-use-count');
+    const group=el('div','ch-indirect'),list=el('div','ch-use-list');
+    summary.append(title);
+    content.append(group);
+    function visit(point,search,update){
+      return actions.trace(point,search,{key,count:item.indirect.length,slot:item.indirect.indexOf(point),update});
+    }
+    function show(limit){
+      if(limit>item.indirect.length&&item.more_indirect)Object.assign(item,chronicleIndirect(view,file,limit));
+      const n=item.indirect.length;
+      title.textContent=n?(item.more_indirect?'At least '+(n+1):n)+' possible indirect '+(n===1&&!item.more_indirect?'use':'uses')+' in selection':'';
+      list.replaceChildren();
+      for(const use of item.indirect){
+        const row=view.rows.find(r=>r.key===chronicleWork(use.ref));
+        const target=button('','ch-go ch-indirect-open',()=>visit(use,false));
+        const version=file.versions.find(v=>v.s.source_ref===use.uses_statement);
+        target.append(mono([row?.caption,use.source,'Rev '+use.ref.revision].filter(Boolean).join(' · ')),
+          el('span','',short(use.text)),el('small','',[use.role,use.application,
+            version?'Uses update at Rev '+version.event.n:'Uses original decision'].filter(Boolean).join(' · ')));
+        list.append(target);
+      }
+      if(item.more_indirect)list.append(button('Show more uses','ch-more-indirect',()=>{
+        show(n+3);
+        if(queue)box.querySelector('.ch-page-agent pre').textContent=JSON.stringify(impact,null,2);
+        else actions.refreshAgent();
+        list.children[n]?.focus();
+      }));
+    }
+    show(resume?.count);
+    if(!item.indirect.length)group.append(hint('No indirect use found in the selected work.'));
+    if(impact.can_find_decision_pins){
+      group.append(button('Find uses of '+short(decision.source||'this decision')+' in other work','ch-use-check',
+        ()=>visit(decision,true)));
+      if(file.versions.length){
+        const updates=disclosure('Check uses of an update · '+file.versions.length);
+        const choices=el('div','ch-update-choices');
+        const versions=[...file.versions].reverse();
+        const current=versions.findIndex(v=>v.s.source_ref===resume?.update);
+        updates.open=current>=0;
+        ui.pageOf(choices,versions,({entry})=>{
+          const check=button('Find uses of '+short(entry.source||'update')+' · Rev '+entry.ref.revision,
+            'ch-update-check',()=>visit(entry,true,entry.statement));
+          if(entry.statement===resume?.update)check.dataset.restore='';
+          return check;
+        },'',3,Math.max(3,current+1));
+        updates.append(choices);
+        group.append(updates);
+      }
+    }else group.append(hint('Return to Latest to check other work.'));
+    if(item.indirect.length)group.append(hint('Check each decision separately. Its own conditions may differ.'),list);
+  }
   function row(item){
     const {decision,basis,change,state,reviews}=item,last=reviews.at(-1);
     const line=el('details','ch-case'),summary=el('summary');
@@ -94,6 +151,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
       el('span','ch-snippet',short(change.text)));
     line.append(summary);
     const content=el('div','ch-case-body');line.append(content);
+    indirectUses(item,summary,content,line.dataset.case);
     point(content,'Original decision',decision);
     if(item.decision_status==='withdrawn')content.append(hint('The author withdrew this decision.'));
     if(item.decision_status==='legacy_unconfirmed')content.append(hint('An earlier review left its effects unspecified. Check the terms.'));
@@ -134,16 +192,6 @@ function chronicleReviewPanel(view,impact,ui,actions){
     }
     if(item.earlier_reviews)content.append(hint('Earlier reviews are available on the timeline.'));
     if(state==='conflicting_reviews')content.append(hint('Multiple reviews on one save. Check each outcome before continuing.'));
-    if(item.indirect.length){
-      const uses=disclosure('Possible indirect use · one further step');
-      uses.append(hint('These decisions use the earlier decision. Check their own scope separately.'));
-      for(const use of item.indirect){
-        point(uses,use.role,use);
-        field(uses,'Applies to',use.application);
-      }
-      if(item.more_indirect)uses.append(hint('Open the decision to inspect further uses.'));
-      content.append(uses);
-    }
     const details=disclosure('Exact revisions and statements');
     for(const [label,p] of [['Decision',decision],['Source',basis],['Change',change],...reviews.map(r=>['Review',r])]){
       field(details,label+' · '+p.recorded_at,p.ref.fingerprint);

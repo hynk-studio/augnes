@@ -346,6 +346,13 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-snippet { display:block; margin-block:.25rem 0; color:var(--ink); font-weight:500; }
 .ch-case-body { padding:.25rem .75rem .75rem; border-left:3px solid var(--observation); }
 .ch-case-body .ch-field,.ch-case-body .ch-go { margin:0 0 .65rem; }
+.ch-use-count:not(:empty) { display:block; color:var(--trace); font-weight:600; margin-top:.35rem; }
+.ch-indirect { margin:0 0 .85rem; padding:.45rem .75rem .7rem; background:color-mix(in srgb,var(--observation) 10%,var(--sheet)); border-radius:.4rem; }
+#work-chronicle .ch-indirect .ch-go { background:var(--sheet); }
+.ch-indirect .ch-go small { display:block; color:var(--muted); }
+#work-chronicle .ch-indirect button { max-width:100%; white-space:normal; overflow-wrap:anywhere; text-align:left; }
+#work-chronicle :is(.ch-use-check,.ch-jump-replies) { color:var(--link); background:var(--sheet); box-shadow:inset 0 -2px var(--observation); text-align:left; overflow-wrap:anywhere; }
+.ch-update-choices { display:grid; gap:.35rem; margin-top:.5rem; }
 #work-chronicle .ch-record-review { margin-top:.6rem; }
 .ch-case-queue .ch-impact { border:0; padding:0; }
 .ch-case-pages { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.25rem; }

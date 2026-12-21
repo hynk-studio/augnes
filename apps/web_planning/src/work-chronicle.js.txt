@@ -461,7 +461,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     heading.focus({preventScroll:true});
     trackScroll();
   }
-  let reviewPage=0;
+  let reviewPage=0,visibleImpact;
   // Reusing the same authorized timeline across a lens change or a
   // disclosure avoids a full replay. Never retain another scope or cutoff.
   let projected;
@@ -495,6 +495,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(mode!=='start')next.scrollIntoView({block:mode==='result'&&item?.preview?'start':'nearest'});
   });
   function closeEvidence(){
+    if(returnPosition?.fromCase&&finder.lookup?.index===null&&trail.length)return back();
     finder.clear();reviewPage=0;
     drawReading(projection(),returnPosition?.responses);
     const pin=returnPosition?.statement&&statementButton(returnPosition.statement);
@@ -561,7 +562,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const resize=new ResizeObserver(()=>{
     if(width!==plot.clientWidth){width=plot.clientWidth;center();}
   });
-  host.onClear=()=>{projected=null;desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
+  host.onClear=()=>{projected=null;visibleImpact=null;desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
   host.onRecheck=()=>{finder.interrupt();if(panel?.trigger===projects)dismiss(true);};
   dialog.onclick=event=>{
     const summary=event.target.closest('summary');
@@ -606,6 +607,36 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     item.open=true;
     item.querySelector('summary').focus({preventScroll:true});
     revealInReading(item);
+  }
+  // Keep a preview's exact case key out of tab bookmarks. A fresh lookup
+  // must confirm that same case, even when a new reply changed the order.
+  const previewCases=new WeakMap();
+  function traceUse(point,search,resume){
+    const view=projection(),event=view.byId.get(point.ref.fingerprint);
+    if(!event||!event.statements.some(s=>s.source_ref===point.statement)||search&&!view.latest)return;
+    const prior=finder.lookup;
+    if(!panel?.queue&&prior?.preview&&prior.index!==null){
+      previewCases.set(resume,resume.key);
+      delete resume.key;
+      resume.check={via:prior.via.id,index:prior.index};
+    }
+    select(event,false,null,resume);
+    if(!search)return focusStatement(point.statement);
+    const pending=finder.uses(null,point.statement);
+    if(returnPosition)returnPosition.fromCase=true;
+    return pending;
+  }
+  function focusUse(box,resume){
+    const line=box.querySelector('.ch-case[data-resume-use]');
+    if(!line)return;
+    const group=line.closest('.ch-case-group');
+    if(group)group.open=true;
+    line.open=true;
+    const button=resume.update?line.querySelector('.ch-update-check[data-restore]'):
+      resume.slot<0?line.querySelector('.ch-use-check'):line.querySelectorAll('.ch-indirect-open')[resume.slot];
+    const target=button||line.querySelector('summary');
+    target.focus({preventScroll:true});
+    revealInReading(target);
   }
   function registerPosition(){
     return panel?.register&&{...panel.register,top:dialog.scrollTop,
@@ -683,7 +714,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     show(previous);
   }
-  function showReviewQueue(previous){
+  function showReviewQueue(previous,resume){
     dismiss();
     const fromTimeline=!!previous?.fromTimeline&&reviewAll.isConnected;
     const trigger=fromTimeline?reviewAll:jump;
@@ -696,7 +727,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const from=jumps.at(-1);
       const current=chronicleImpact(view,null,host.canDraft(),true,from??page,from!==undefined);
       panel.queue={page:current.page,jumps,fromTimeline};
-      const list=chronicleReviewPanel(view,current,ui,{page:show,close:()=>dismiss(true),
+      const list=chronicleReviewPanel(view,current,ui,{page:show,close:()=>dismiss(true),trace:traceUse,resume,
         nextOpen:()=>show(current.page,[...jumps.slice(-31),current.page]),
         undoJump:()=>show(from,jumps.slice(0,-1)),
         unchecked:()=>{
@@ -715,6 +746,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       list.querySelector('h3').focus({preventScroll:true});
     }
     show(previous?.page??0,previous?.jumps);
+    if(resume){focusUse(box,resume);resume=null;}
     if(previous?.key)focusCase(box,previous.key);
   }
   function openSearch(items,title,term='',trigger=jump){
@@ -841,12 +873,12 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       responses:shownResponses(),reports:reports.querySelectorAll('.ch-report').length};
   }
   host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
-  function remember(){trail=[...trail.slice(-31),capture()];}
-  function back(){restore(trail.pop());}
-  function restore({scroll,left,top,detail,source,pinUse,open,queue,registerPage,casePage,responses,reports,reflow,...previous}){
+  function remember(resume){trail=[...trail.slice(-31),{...capture(),resume}];}
+  function back(){return restore(trail.pop());}
+  function restore({scroll,left,top,detail,source,pinUse,open,queue,registerPage,casePage,responses,reports,reflow,resume,...previous}){
     Object.assign(state,previous);
     if(reflow){draw();showEvent();return;}
-    draw({responses,reports,casePage});
+    draw({responses,reports,casePage,resume:!queue&&!resume?.check?resume:null});
     if(open)persistentNodes('details').forEach((node,i)=>{node.open=open[i];});
     dialog.scrollTop=scroll;section.scrollTop=detail;
     const board=plot.querySelector('.ch-scroll');
@@ -854,12 +886,26 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const target=pinUse?returnTargets().find(node=>node.dataset.pinUse===pinUse):returnTargets()[source];
     (open&&target||heading).focus({preventScroll:true});
     trackScroll();
-    if(queue)showReviewQueue(queue);
+    if(queue)showReviewQueue(queue,resume);
+    else if(resume?.check)return restoreCheckedUse(resume);
+    else if(resume)focusUse(reading,resume);
     if(registerPage)showRegister(registerPage);
   }
-  function select(e,mark=false,caseKey){
-    if(e.id!==state.selected||panel?.queue||panel?.register){
-      remember();
+  async function restoreCheckedUse(resume){
+    const key=previewCases.get(resume);
+    if(!key)return;
+    const entry=projection().evidence.find(e=>e.via.id===resume.check.via&&e.index===resume.check.index&&!e.edge);
+    if(!entry)return;
+    const pending=finder.find(entry),item=finder.lookup;
+    await pending;
+    if(!finder.active(item)||!item.preview||panel)return;
+    reviewPage=chroniclePageOf(projection(),key,item);
+    drawReading(projection(),null,{...resume,key});
+    focusUse(reading,resume);
+  }
+  function select(e,mark=false,caseKey,resume){
+    if(e.id!==state.selected||panel?.queue||panel?.register||resume){
+      remember(resume);
       state.selected=e.id;
       state.baseline=null;
       state.offset=null;
@@ -1291,12 +1337,12 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       else board(view);
     }
     reportPanel(view,restore.reports);snapshot(view);
-    drawReading(view,restore.responses);
+    drawReading(view,restore.responses,restore.resume);
     center();
   }
   // Changing the lens or baseline leaves the timeline and its scroll
   // position intact. Measure only after the complete article is mounted.
-  function drawReading(view=projection(),count){
+  function drawReading(view=projection(),count,resume){
     const {lens}=state,{event:e}=view,name=view.active?.caption||'';
     if(register.isConnected){
       let active=0,check=0;
@@ -1324,6 +1370,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         route.append(part);
       }
     }
+    visibleImpact=null;
     if(e){
       const {r}=e;
       const source=statementLabel(e);
@@ -1332,7 +1379,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);
       const impact=chronicleImpact(view,finder.lookup,host.canDraft(),false,reviewPage);
+      visibleImpact=impact;
       const reviewPanel=chronicleReviewPanel(view,impact,ui,{
+        trace:traceUse,resume,refreshAgent:()=>{if(state.agent)drawAgent(projection());},
         go:(event,role,statement)=>go(event,role,view,statement),
         record:(trigger,item)=>desk.review(trigger,item,finder.lookup,
           chronicleContinuity(view).decisions.get(chroniclePointKey(item.decision.ref.fingerprint,item.decision.statement))),
@@ -1404,7 +1453,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     inspect.setAttribute('aria-pressed',String(state.agent));
     reading.querySelector('.ch-agent')?.remove();
     if(state.agent){
-      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size);
+      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size,visibleImpact);
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);

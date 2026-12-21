@@ -246,6 +246,17 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(lookup.preview.more_responses)changes.append(hint('More direct responses are available on the timeline.'));
     if(reverse&&lookup.preview.other_uses.length){
       const others=disclosure('Other uses of the selection in this work');
+      // Exact-statement replies in one save may be different decisions.
+      // Keep siblings visible without requiring the reader to know a name.
+      if(lookup.statement){
+        others.open=true;
+        const labels=lookup.preview.other_uses.map(r=>r.source||'Rev '+r.ref.revision);
+        top.append(button('Also here · '+short(labels.join(', '))+' ↓','ch-jump-replies',()=>{
+          others.open=true;
+          const target=others.querySelector('summary');
+          target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+        }));
+      }
       for(const item of lookup.preview.other_uses)others.append(response(item,true));
       if(lookup.preview.more_uses)others.append(hint('More uses are available on the timeline.'));
       changes.append(others);
