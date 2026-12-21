@@ -96,7 +96,8 @@ export async function applyDirectLocalMigrations({ root, runtimeConfig, migratio
       'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', path.join(root, 'state'),
     ],
     cwd: webRoot,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' },
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false',
+      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false', CLOUDFLARE_CF_FETCH_ENABLED: 'false' },
     timeoutMs,
   });
   const failure = canonicalChildAcceptanceFailure(migrated, { suite, timeoutMs, requireNaturalExit: true });

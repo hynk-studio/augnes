@@ -211,8 +211,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const emailApplicantBindings = { PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused',
       REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
       PUBLIC_PROJECT_REQUEST_ORIGIN: publicOrigin, PROJECT_ADMITTED_EMAILS: '[]' };
-    const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
-    const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
+    // Each host already has one complete esbuild entry. Hand that same code
+    // to workerd on every switch without asking Miniflare to rediscover its
+    // module graph. Clear the initial inline script, but keep the D1 binding.
+    const bundled = contents => ({ script: undefined, modules: [{ type: 'ESModule', path: 'directory.mjs', contents }] });
+    const usePublic = variables => server.setOptions({ ...bundled(recipient.code), bindings: variables });
+    const usePrivate = () => server.setOptions({ ...bundled(server.code), bindings: server.env });
     const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
     async function checkEntryStatus(expected) {
       const entry = await success(await visit('/public-entry.json'));
@@ -260,7 +264,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
       BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
     };
-    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: agent.fetch,
+    const enterOwnerHost = (overrides = {}) => server.setOptions({ ...bundled(recipient.code), outboundService: agent.fetch,
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
@@ -754,7 +758,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     // This simulates the separately verified ingress; it makes no hosted or real-identity claim.
     const requestHandler = await bundleWebPlanning();
-    await server.setOptions({ script: requestHandler.code, bindings: {
+    await server.setOptions({ ...bundled(requestHandler.code), bindings: {
       ...server.env, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites',
     } });
     const application = await server.mf.dispatchFetch(applyUrl, {
@@ -849,7 +853,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const restore = await ownerForm(server, c, 'save');
     assert.equal((await restore.submit({...publicC, publication_id: ''})).status, 303);
     const movedBindings = { ...server.env, PUBLIC_RECIPIENT_ORIGIN: new URL(publicC.result_url).origin };
-    await server.setOptions({ script: server.code, bindings: movedBindings });
+    await server.setOptions({ ...bundled(server.code), bindings: movedBindings });
     const moved = await directory(server.origin);
     assert.deepEqual(names(moved).sort(), [publicB.name, publicC.name].sort());
     assert.equal(moved.projects.find(p => p.name === publicC.name).result_url, null);
@@ -862,7 +866,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const nextResult = 'https://replay.example.org/records/method.csv';
     assert.equal((await editMoved.submit({ ...publicC, result_url: nextResult, publication_id: '' })).status, 303);
     assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, nextResult);
-    await server.setOptions({ script: server.code, bindings: { ...movedBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: new URL(nextResult).origin } });
+    await server.setOptions({ ...bundled(server.code), bindings: { ...movedBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: new URL(nextResult).origin } });
     assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, null);
     const withdrawMoved = await ownerForm(server, c, 'withdraw');
     assert.equal((await withdrawMoved.submit()).status, 303);
@@ -940,7 +944,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
 
     const sites = await bundleWebPlanning(path.join(webRoot, 'src/worker.ts'));
-    const enterApplicantHost = (overrides = {}) => server.setOptions({ script: sites.code, bindings: {
+    const enterApplicantHost = (overrides = {}) => server.setOptions({ ...bundled(sites.code), bindings: {
       ...betaBindings, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites', ...overrides,
     } });
     // This beta member owns just the newly created project. A valid public
