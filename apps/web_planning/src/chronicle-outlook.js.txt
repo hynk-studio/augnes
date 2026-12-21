@@ -6,7 +6,8 @@ const chronicleForecastPage=6;
 const chronicleForecastKey=(event,s)=>chroniclePointKey(event.id,s.source_ref);
 const chronicleStatementAt=(event,note)=>event.statements.find(s=>s.source_ref===note);
 function chronicleOutlookPoint(event,s){
-  return {...chroniclePoint(event,s),...outlookFields(s),occurred_on:s?.occurred_on,observed_at:s?.observed_at,
+  const {outlook,...point}=chroniclePoint(event,s);
+  return {...point,...outlook,occurred_on:s?.occurred_on,observed_at:s?.observed_at,
     work_author:event.attribution.author_ref,successor:event.attribution.successor};
 }
 function chronicleOutlookIndex(view){
@@ -19,7 +20,7 @@ function chronicleOutlookIndex(view){
   for(const e of view.byId.values())for(const s of e.statements)if(chronicleIsForecast(s)){
     const id=chronicleForecastKey(e,s);
     const file={id,e,s,basis:[],entries:[],decisions:[],ambiguous:[],reports:new Set(),checks:[],assessments:[],
-      versions:[],scopes:new Set(),issues:new Set()};
+      versions:[],interventions:new Set(),scopes:new Set(),issues:new Set()};
     files.set(id,file);
     bucket(related,e.id).add(file);
   }
@@ -84,9 +85,12 @@ function chronicleOutlookIndex(view){
       const role=link.basisRole;
       // Changes to the exact input, a report or the assessment are
       // considered separately from changes to its surrounding revision.
-      if(role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind)){
+      const update=['Revises','Withdraws'].includes(role)||role==='Forecast addressed'&&s.kind==='Assessment';
+      if(update||role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind)){
         const change={e,s,relation:'Change to evidence',from:edge.from,note};
-        bucket(changes,chroniclePointKey(fromId,note)).add(change);
+        // A forecast's own revision or assessment already has a row.
+        // For another forecast which used it, this is a change to a premise.
+        bucket(changes,chroniclePointKey(fromId,note)+(update?'/premise':'')).add(change);
         if(note)bucket(changes,fromId+'/*').add(change);
       }
       if(!note){
@@ -103,7 +107,8 @@ function chronicleOutlookIndex(view){
       if(claim){
         const {via,declaration,use,file:decision}=claim;
         file.decisions.push({e:via,s:declaration,decision,relation:'Decision',role:use.role,application:use.scope,
-          active:use.active&&!decision.withdrawn,adopted:use.adopted,decision_status:chronicleTermStatus(decision)});
+          active:use.active&&!decision.withdrawn,adopted:use.adopted,decision_status:chronicleTermStatus(decision),
+          current_text:decision.wording,current_version:decision.versions.at(-1)?.entry});
         bucket(related,via.id).add(file);
         continue;
       }
@@ -118,7 +123,7 @@ function chronicleOutlookIndex(view){
       const entry=receive(file,e,s,s.kind);
       watch(file,e,s.source_ref);
       if(['Result','Observation'].includes(s.kind))file.reports.add(chronicleForecastKey(e,s));
-      if(s.kind==='Action'&&s.intervention)file.intervention=true;
+      if(s.kind==='Action'&&s.intervention)file.interventions.add(chronicleForecastKey(e,s));
       if(s.kind==='Assessment')file.assessments.push(entry);
       if(s.kind==='Result check')file.checks.push(entry);
       entry.evidence=[];
@@ -153,6 +158,21 @@ function chronicleOutlookIndex(view){
     file.current=current(file.assessments);
     file.currentChecks=current(file.checks);
     for(const item of [...file.current,...file.currentChecks])item.current=true;
+    // A reviewer can cover more than four changes over several saves.
+    // Retain exact examinations per work and declared attribution, even
+    // after a new finding. Another writer cannot acknowledge on their behalf.
+    const examined=new Map();
+    for(const item of file.assessments){
+      const reviewer=JSON.stringify([item.e.work,item.s.source]);
+      const keys=bucket(examined,reviewer);
+      for(const pin of item.evidence)if(pin.point&&['earlier_in_work','recorded_before'].includes(pin.order))
+        keys.add(chroniclePointKey(pin.point.ref.fingerprint,pin.point.statement));
+    }
+    const seen=new Map();
+    for(const keys of examined.values())for(const key of keys)seen.set(key,(seen.get(key)||0)+1);
+    const initial=new Set(file.basis.filter(b=>b.point&&['earlier_in_work','recorded_before'].includes(b.order))
+      .map(b=>chroniclePointKey(b.point.ref.fingerprint,b.point.statement)));
+    file.examined=key=>initial.has(key)||examined.size>0&&seen.get(key)===examined.size;
     // Bound comparisons by the selected work count, even for a long
     // series of observations and participants. Only strictly earlier
     // evidence can be assumed to have been available to each assessment.
@@ -179,7 +199,9 @@ function chronicleOutlookChanges(index,file){
   const groups=new Set();
   for(const scope of file.scopes){
     const prefix=scope.slice(0,scope.indexOf('/')+1);
-    for(const k of [scope,scope===prefix?prefix+'*':prefix]){
+    const targets=[scope,scope===prefix?prefix+'*':prefix];
+    if(scope!==file.id)targets.push(scope+'/premise');
+    for(const k of targets){
       const group=index.changes.get(k);
       if(group)groups.add(group);
     }
@@ -192,33 +214,31 @@ function chronicleForecastSummary(index,file,today){
   const groups=chronicleOutlookChanges(index,file);
   // No implicit acknowledgement: a later assessment has to name the
   // particular correction. Rereading the original or the date will not do.
-  const decisions=current.length?current:[file];
-  let acknowledged=new Set((decisions[0].s.basis||[]).map(chronicleUseKey));
-  for(const item of decisions.slice(1)){
-    const keys=new Set(item.s.basis.map(chronicleUseKey));
-    for(const key of acknowledged)if(!keys.has(key))acknowledged.delete(key);
-  }
   const recheck=[...groups].some(g=>{
-    for(const change of g)if(!acknowledged.has(chronicleForecastKey(change.e,change.s)))return true;
+    for(const change of g)if(!file.examined(chronicleForecastKey(change.e,change.s)))return true;
     return false;
   });
   const conflicting=outcomes.size>1||file.currentChecks.some(c=>c.s.outcome==='Disputes report')||
     outcomes.has('Conflicting evidence');
+  const inconclusive=file.currentChecks.some(c=>c.s.outcome==='Inconclusive');
+  const intervention=file.interventions.size>0;
+  const pendingAction=intervention&&[...file.interventions].some(key=>!file.examined(key));
   const due=!!s.due&&s.due<=today;
   const outcome=outcomes.size===1?[...outcomes][0]:undefined;
   const revised=versions.length===1,retired=revised&&versions[0].s.kind==='Retraction';
   const newerReport=file.newer;
   const status=versions.length>1?'Competing updates':retired?'Withdrawn':recheck?'Recheck evidence':
-    conflicting?'Conflicting evidence':issues.size?'Check references':file.intervention?'Intervention reported':
-    newerReport?'New evidence':revised?'Revised':outcome?'Assessment recorded':
+    conflicting?'Conflicting evidence':issues.size?'Check references':pendingAction?'Intervention reported':
+    inconclusive?'Inconclusive check':newerReport?'New evidence':revised?'Revised':outcome?'Assessment recorded':
     file.reports.size?'Review evidence':due?'Review due':'Awaiting observation';
-  const open=!retired&&(!revised||recheck||conflicting||issues.size>0||newerReport)&&
-    (status!=='Assessment recorded'||!['Match','Partial match','Mismatch'].includes(outcome));
+  const open=!retired&&(!revised||recheck||conflicting||issues.size>0||newerReport||pendingAction||inconclusive)&&
+    (status!=='Assessment recorded'||outcome==='Insufficient observations');
   return {ref:chronicleRef(e.r),statement:s.source_ref,source:s.source,text:s.text,recorded_at:e.r.recorded_at,
     available_at:e.available,due:s.due,horizon:s.horizon,review_due:due,status,open,
     reported_assessment:outcome,assessment_count:file.assessments.length,report_count:file.reports.size,
     check_count:file.checks.length,decision_count:file.decisions.length,recheck,conflicting,
-    warnings:[...issues],intervention:!!file.intervention,newer_report:newerReport,legacy:s.version!==4,
+    warnings:[...issues],intervention,intervention_unexamined:pendingAction,inconclusive_check:inconclusive,
+    newer_report:newerReport,legacy:s.version!==4,
     update_count:versions.length,withdrawn:retired};
 }
 function chronicleOutlookEntry(item,view){
@@ -232,7 +252,7 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   const day=view.latest?today:view.cutoff.slice(0,10);
   const related=new Set(index.related.get(view.event.id));
   for(const l of view.event.links){
-    if(l.basisRole!=='Change target'&&!['Objection','Correction'].includes(l.role))continue;
+    if(!chronicleAmendment(l))continue;
     if(!view.inputs.get(view.event.id)?.some(edge=>edge.link===l))continue;
     for(const key of [chroniclePointKey(l.ref.fingerprint,l.note),l.ref.fingerprint+'/'])
       for(const file of index.watches.get(key)||[])related.add(file);
@@ -260,7 +280,8 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   const file=selected;
   const local=editable&&file.e.work===view.rows[0].key&&!file.versions.length;
   const responses=[...file.entries,...file.decisions,...file.ambiguous];
-  for(const group of chronicleOutlookChanges(index,file))for(const item of group)responses.push(item);
+  for(const group of chronicleOutlookChanges(index,file))for(const item of group)
+    responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
   const offset=Math.max(0,Math.min(position.offset||0,Math.max(0,Math.ceil(unique.length/size)-1)*size));
   const summaryItem=summary(file);
@@ -277,7 +298,8 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   if(editable)allowed_actions.push('stage_forecast_response_in_workspace');
   if(local)allowed_actions.push('stage_forecast_revision_in_workspace','stage_forecast_withdrawal_in_workspace');
   if(!view.latest)allowed_actions.push('reveal_next_save','show_later_records');
-  if(view.anchor?.id!==file.e.id)allowed_actions.push('inspect_forecast_snapshot');
+  if(view.anchor?.id!==file.e.id)allowed_actions.push(file.e.available===file.e.r.recorded_at?
+    'inspect_forecast_snapshot':'inspect_first_complete_prefix');
   if(report.more||page)allowed_actions.push('page_forecasts');
   if(report.selected.more||offset)allowed_actions.push('page_forecast_records');
   return report;

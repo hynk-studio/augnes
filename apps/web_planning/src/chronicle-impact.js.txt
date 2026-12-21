@@ -19,12 +19,13 @@ function chronicleCaseKey(pins){
 function chroniclePoint(event,s){
   return {ref:chronicleRef(event.r),statement:s?.source_ref,kind:s?.kind||event.label,
     source:s?.source,text:s?.text||event.title,recorded_at:event.r.recorded_at,available_at:event.available,
-    outcome:s?.outcome,open_question:s?.open};
+    outcome:s?.outcome,outlook:outlookFields(s),open_question:s?.open};
 }
 function chronicleChangePoint(response){
   return {ref:response.ref,statement:response.declaration,kind:response.role,
     source:response.source,text:response.statement,recorded_at:response.recorded_at,
     available_at:response.available_at,open_question:response.open_question,
+    outlook:response.outlook,outcome:response.outcome,
     target:response.note,target_statement:response.source_statement,target_scope:response.pin_scope,application:response.application};
 }
 function chronicleOrder(change,decision){

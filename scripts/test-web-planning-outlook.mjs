@@ -186,5 +186,63 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
     const v=project([repeated,d],repeated[0],{at:at(9),frozen:repeated[0].fingerprint});
     assert.doesNotMatch(JSON.stringify(chronicleAgent(v,perspective)),/Later same time|Clock moved back|Different alternative/);
   }
-  console.log(JSON.stringify({chronicle_forecasts:'pass',synthetic:true,shared_observation:true,legacy_unassigned:true}));
+  // A late prefix cannot stand in for what was known at the forecast's
+  // clock time. Use an explicit complete-prefix comparison across works.
+  const slow=chain(48,2,10),peers=chain(49,3,6);
+  slow[1].recorded_at=at(5);slow[1].sources=[bare];
+  peers[1].recorded_at=at(8);peers[2].recorded_at=at(12);
+  const late=chronicleCollection([track(slow),track(peers)]);
+  assert.equal(late.read({at:'2026-10-05'}).search.length,0);
+  const pending=late.read({selected:slow[1].fingerprint});
+  assert(!read(pending).allowed_actions.includes('inspect_forecast_snapshot'));
+  assert(read(pending).allowed_actions.includes('inspect_first_complete_prefix'));
+  const completed=late.read({at:at(10),frozen:slow[1].fingerprint});
+  assert.equal(chronicleAgent(completed,'Outlook').position.forecast_clock,'first_complete_prefix_only');
+  assert.equal(completed.search.length,4);
+  assert.equal(late.next(completed).at,at(12));
+
+  // Withdraw a forecast used as a condition of another. Keep the
+  // judgment intact and its finding visible while reopening the review.
+  const nested=chain(50,15);
+  nested[0].sources=[bare];
+  nested[1].sources=[entry('Forecast','B',{text:'Conditioned on A',basis:[pin(nested[0],0,'Condition')]})];
+  const n=pin(nested[1]),state=i=>exact(project([nested.slice(0,i)],nested[1]),nested[1]);
+  nested[2].sources=[entry('Decision','Desk',{text:'Open both gates',basis:[pin(nested[1],0,'Condition')]},2)];
+  nested[3].sources=[entry('Result','Log',{text:'One car passed',basis:[n]})];
+  const compare=(more=[],outcome='Match')=>entry('Assessment','Checker',{text:'Compared passenger log',
+    conditions:'Dry day',outcome,basis:[n,evidence(nested[3]),...more]});
+  nested[4].sources=[compare([evidence(nested[2])])];
+  const initial=project([nested.slice(0,5)],nested[2]);
+  assert.equal(chronicleAgent(initial,'Outlook').scope[0].last_judgment.direct_review,undefined);
+  const basisReview=chronicleImpact(initial,null,true,true,0).cases[0];
+  assert.equal(basisReview.change.outcome,'Match');
+  assert.equal(basisReview.change.outlook.conditions,'Dry day');
+  assert(!state(5).open);
+  nested[5].sources=[entry('Retraction','A',{text:'Withdraw A',basis:[pin(nested[0],0,'Withdraws')]})];
+  assert.equal(state(6).status,'Recheck evidence');
+  assert.equal(state(6).reported_assessment,'Match');
+  assert.equal(state(6).responses.find(x=>x.relation==='Change to evidence').target.statement,bare.source_ref);
+  for(let i=6;i<10;i++)nested[i].sources=[entry('Correction','Correction '+i,{text:'Affected condition '+i,
+    basis:[pin(nested[3],0,'Change target')]},2)];
+  nested[10].sources=[compare(nested.slice(5,8).map(evidence),'Insufficient observations')];
+  nested[11].sources=[compare(nested.slice(8,10).map(evidence),'Partial match')];
+  assert(state(11).recheck);
+  assert(!state(12).recheck);
+  assert.equal(state(12).reported_assessment,'Partial match');
+  const check=outcome=>entry('Result check','Checker',{text:'Read log',basis:[n,pin(nested[3],0,'Report checked')],outcome});
+  nested[12].sources=[check('Inconclusive')];
+  nested[13].sources=[compare()];
+  assert(state(14).inconclusive_check&&state(14).open);
+  nested[14].sources=[check('Disputes report')];
+  assert.equal(state(15).status,'Conflicting evidence');
+  const actions=chain(51,3);
+  actions[0].sources=[bare];
+  actions[1].sources=[entry('Action','Staff',{text:'Diverted passengers',basis:[pin(actions[0])],intervention:true})];
+  actions[2].sources=[entry('Assessment','Staff',{text:'Unobserved alternative',outcome:'Cannot assess',
+    basis:[pin(actions[0]),evidence(actions[1])]})];
+  const acted=exact(project([actions],actions[0]),actions[0]);
+  assert(acted.intervention&&!acted.intervention_unexamined&&!acted.open);
+  assert.equal(acted.reported_assessment,'Cannot assess');
+  console.log(JSON.stringify({chronicle_forecasts:'pass',synthetic:true,shared_observation:true,legacy_unassigned:true,
+    precise_review_roles:true,batched_corrections:5,late_prefix:true}));
 }

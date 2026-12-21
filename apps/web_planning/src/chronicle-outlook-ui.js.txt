@@ -188,6 +188,7 @@ function chronicleOutlookPanel(view,report,ui,actions){
   if(f.recheck)now.append(hint('A change still needs review. Check its scope before relying on this forecast.'));
   if(f.newer_report)now.append(hint('Compare evidence outside the earlier assessment.'));
   if(f.conflicting)now.append(hint('Accounts differ. No automatic resolution.'));
+  if(f.inconclusive_check)now.append(hint('A check remains inconclusive, even if someone has assessed the forecast.'));
   if(f.intervention)now.append(hint('An action may have altered the result. What would have happened without it is unknown.'));
   if(f.warnings.length)now.append(hint(f.warnings.join(' · ')));
   if(f.update_count)now.append(hint(f.withdrawn?'Withdrawal recorded. The earlier forecast remains here.':
@@ -208,10 +209,13 @@ function chronicleOutlookPanel(view,report,ui,actions){
   field(detail,'Statement',f.statement);
   selected.append(detail);
   if(f.legacy)selected.append(hint('Earlier outlook. No added test, confidence or result is inferred.'));
-  if(view.anchor)selected.append(hint('Forecast snapshot. Other work stops before this save time. Later saves and ties in other works are excluded.'));
+  const skew=f.available_at!==f.recorded_at;
+  if(skew)selected.append(hint('The forecast clock precedes a required save. No reliable snapshot exists at '+f.recorded_at+
+    '. The earliest complete history is '+f.available_at+'.'));
+  if(view.anchor)selected.append(hint('Other work stops before '+view.anchor.available+'. Simultaneous saves in those works are excluded.'));
   const time=el('div','ch-forecast-actions');
   if(!view.anchor||view.anchor.id!==f.ref.fingerprint)
-    time.append(button('At forecast time','ch-forecast-freeze',()=>actions.time(f,false)));
+    time.append(button(skew?'At first complete history':'At forecast time','ch-forecast-freeze',()=>actions.time(f,false)));
   if(!view.latest){
     const message=hint('');
     message.setAttribute('role','status');
@@ -261,7 +265,7 @@ function chronicleOutlookPanel(view,report,ui,actions){
     item.append(top,mono(identity(entry)));
     if(entry.outcome){
       field(item,entry.relation==='Assessment'?'Assessment':'Reported finding',entry.outcome);
-      if(!entry.current)item.append(hint('Earlier position by this source in this work'));
+      if(['Assessment','Result check'].includes(entry.relation)&&!entry.current)item.append(hint('Earlier position by this source in this work'));
     }
     item.append(el('div','ch-value',entry.text));
     field(item,'Conditions',entry.conditions);
@@ -271,6 +275,10 @@ function chronicleOutlookPanel(view,report,ui,actions){
       field(item,'Confidence',entry.probability!==undefined?entry.probability+'%':entry.confidence);
     }
     if(entry.relation==='Decision'){
+      if(entry.current_text!==entry.text)field(item,'Last uncontested wording',entry.current_text);
+      if(entry.decision_status==='conflict')item.append(hint('Check competing decision changes.'));
+      if(entry.decision_status==='legacy_unconfirmed')item.append(hint('An earlier review left its effects unspecified.'));
+      if(entry.current_version)item.append(link(entry.current_version,'Decision update'));
       field(item,entry.role,entry.application);
       item.append(hint(entry.active?'Recorded dependency':'Historical use'));
       if(entry.indirect?.length){
@@ -281,7 +289,10 @@ function chronicleOutlookPanel(view,report,ui,actions){
         item.append(downstream);
       }
     }
-    if(entry.target)field(item,'Concerns '+(entry.target.source||'whole revision'),short(entry.target.text));
+    if(entry.target){
+      field(item,entry.kind+' concerns '+(entry.target.source||'whole revision'),short(entry.target.text));
+      item.append(hint(entry.examined?'Explicitly examined':'Check this change with each reviewer'));
+    }
     if(entry.intervention)item.append(hint('May have changed the outcome'));
     if(entry.order&&!['recorded_after','later_in_work'].includes(entry.order))
       item.append(hint('A later event cannot be inferred from these save times.'));
@@ -299,7 +310,8 @@ function chronicleOutlookPanel(view,report,ui,actions){
     if(f.can_record&&['Observation','Result'].includes(entry.relation)){
       bar.append(write('Result check','Check report',f,entry),write('Assessment','Assess with this',f,entry));
     }
-    if(f.can_record&&entry.relation==='Change to evidence')bar.append(write('Assessment','Reassess with this',f,entry));
+    if(f.can_record&&(entry.relation==='Change to evidence'||entry.intervention))
+      bar.append(write('Assessment','Reassess with this',f,entry));
     item.append(bar);
     updates.append(item);
   }

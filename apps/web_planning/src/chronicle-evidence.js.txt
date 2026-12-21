@@ -220,7 +220,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     // A second use in the same work can be a different decision. Keep its
     // own source, ordering warning and exact revision available to the reader.
     function response(update,otherUse=false){
-      const line=el('div',chronicleReview(update.role)?'ch-review':'ch-reply');
+      const line=el('div',chronicleReview(update.role,update.evidence_role)?'ch-review':'ch-reply');
       const label=[update.role,update.source,'Rev '+update.ref.revision,update.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
       const detail=el('details','ch-response-ref'),summary=el('summary','',label);
       summary.setAttribute('aria-label',label+' · Revision details');

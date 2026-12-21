@@ -1110,7 +1110,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       title.append(mono((view.latest?'LATEST SAVE · ':'CUTOFF · ')+code(state.revision)+' · '+date(origin.events[state.revision-1].r)),
         el('div','ch-goal',e.r.definition.goal));
     }
-    if(view.anchor)title.append(el('span','ch-help','Forecast snapshot · earlier saves only in other work'));
+    if(view.anchor)title.append(el('span','ch-help',view.anchor.available===view.anchor.r.recorded_at?
+      'Forecast snapshot · earlier saves only in other work':'Clocks disagree · first complete history · '+view.anchor.available));
     if(host.decisionBusy?.())title.append(el('span','ch-help','Finish the pending decision in Workspace to add notes.'));
     else if(hasDraft)title.append(el('span','ch-help','Unsaved edits stay in Workspace.'));
     if(tracks.length===1){

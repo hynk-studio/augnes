@@ -65,7 +65,10 @@ function chronicleCollection(tracks){
       if(anchor){
         if(model.key===anchor.work)end=Math.min(end,anchor.n);
         else{
-          const first=list.findIndex(e=>e.available>=anchor.r.recorded_at);
+          // A clock before a required predecessor has no trustworthy
+          // at-forecast snapshot. Only offer the first complete prefix
+          // in that case and use the same boundary for every row.
+          const first=list.findIndex(e=>e.available>=anchor.available);
           if(first>=0)end=Math.min(end,first);
         }
       }
@@ -134,7 +137,7 @@ function chronicleCollection(tracks){
     for(const row of scoped){
       if(!row.judgment||row.judgment===row.last)continue;
       row.challenge=outputs.get(row.judgment.id)?.findLast(({role,to,note,declared,link})=>{
-        if(to.work!==row.key||!row.visible.includes(to)||!chronicleReview(role))return false;
+        if(to.work!==row.key||!row.visible.includes(to)||!chronicleReview(role,link.basisRole))return false;
         if(!declared)return true;
         if(role==='Review'&&link.basisRole!=='Decision under review')return false;
         const statements=row.judgment.statements;
@@ -155,8 +158,8 @@ function chronicleCollection(tracks){
     // Show one response per work before repeat uses. Prioritize direct
     // challenges and decisions about this event. This is a reading order.
     const ranks=new Map();
-    for(const {to,role} of uses){
-      const rank=chronicleReview(role)?2:
+    for(const {to,role,link} of uses){
+      const rank=chronicleReview(role,link.basisRole)?2:
         role==='Decision'||to.lane===2?1:0;
       ranks.set(to,Math.max(ranks.get(to)||0,rank));
     }
@@ -178,7 +181,7 @@ function chronicleCollection(tracks){
       const declaration=via.statements.find(s=>s.source_ref===link.declared);
       const row=edge&&rows.find(row=>row.key===edge.from.work);
       const reviews=edge?(outputs.get(edge.from.id)??[]).filter(reply=>
-        reply.role!=='Review'&&reply.link!==link&&(!link.note||!reply.note||reply.note===link.note)&&(chronicleReview(reply.role)||reply.link.basisRole==='Change target'||reply.role==='Decision')&&
+        reply.role!=='Review'&&reply.link!==link&&(!link.note||!reply.note||reply.note===link.note)&&(chronicleReview(reply.role,reply.link.basisRole)||reply.link.basisRole==='Change target'||reply.role==='Decision')&&
         (reply.to.work===edge.from.work||searchable.has(reply.to))).reverse():[];
       evidence.push({via,link,index,edge,declaration,row,reviews});
     }
@@ -234,7 +237,7 @@ function chronicleOtherResponses(view,lookup,allRows=false){
       if(edge)hits.push({event,edge,role:edge.role,reference:chronicleResponse(edge)});
     }
     return hits;
-  }).reverse().sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role)));
+  }).reverse().sort((a,b)=>Number(chronicleReview(b.role,b.edge.link.basisRole))-Number(chronicleReview(a.role,a.edge.link.basisRole)));
 }
 function chronicleEvidence(view,lookup){
   return view.evidence.map(({via,link,index,edge,row,reviews,declaration})=>{
@@ -253,7 +256,7 @@ function chronicleEvidence(view,lookup){
       pin_scope:link.declared?(link.note?'statement':'whole_revision'):undefined,
       status,reference,newer_revisions:newer,through:edge?chronicleRef(row.through.r):preview?.through.ref,
       goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
-      direct_checks:follow?.filter(reply=>reply.role!=='Review'&&(chronicleReview(reply.role)||reply.evidence_role==='Change target')),
+      direct_checks:follow?.filter(reply=>reply.role!=='Review'&&(chronicleReview(reply.role,reply.evidence_role)||reply.evidence_role==='Change target')),
       linked_decisions:follow?.filter(reply=>reply.role==='Decision'),applicability:'unverified',
       action:edge?'inspect_revision':preview?'review_conditions':view.anchor?'review_selected_histories':status==='checking'?null:
         status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
@@ -350,7 +353,8 @@ function chronicleCanFindUses(view,lookup){
 function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact,visibleOutlook){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded',
-    forecast_save:view.anchor?chronicleRef(view.anchor.r):undefined,other_works_strictly_before:view.anchor?.r.recorded_at};
+    forecast_save:view.anchor?chronicleRef(view.anchor.r):undefined,other_works_strictly_before:view.anchor?.available,
+    forecast_clock:view.anchor?(view.anchor.available===view.anchor.r.recorded_at?'saved_time':'first_complete_prefix_only'):undefined};
   const result={view:'chronicle',read_only:true,perspective,position,focus_project:view.project,direct_only:view.direct,
     scope:view.scoped.map(row=>({project_id:row.project,work_id:row.last.r.work_id,name:row.name,
       role:row.role,through:chronicleRef(row.through.r),last_shown:chronicleRef(row.last.r),

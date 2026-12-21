@@ -184,8 +184,14 @@ export function chronicleEdge(from,to,link){
     tied:from.work!==to.work&&from.r.recorded_at===to.r.recorded_at};
 }
 
-export function chronicleReview(role){
-  return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use','Retraction','Assessment','Result check'].includes(role);
+// A report check is about the report. A decision used as evidence
+// in that check has not itself been reviewed.
+export function chronicleReview(role,basis){
+  if(role==='Assessment')return basis==='Forecast addressed';
+  if(role==='Result check')return basis==='Report checked';
+  if(role==='Retraction')return basis==='Withdraws';
+  if(role==='Forecast')return basis==='Revises';
+  return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use'].includes(role);
 }
 
 // Attachment-free fields only. Neither the pin nor any other work's
@@ -257,7 +263,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
       replies.push(response);
     }
   }
-  replies.sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role))||b.to.n-a.to.n);
+  replies.sort((a,b)=>Number(chronicleReview(b.role,b.link.basisRole))-Number(chronicleReview(a.role,a.link.basisRole))||b.to.n-a.to.n);
   const adjacent=[visible[e.n-2],visible[e.n],last].filter((event,index,all)=>
     event&&event!==e&&all.indexOf(event)===index&&!replies.some(reply=>reply.to===event));
   const note=r.sources.find(s=>s.source_ref===(reverse?edge.declared:edge.note)),file=!reverse&&edge.selection?.file;
@@ -298,7 +304,7 @@ export function chronicleUsePreview(source,visible,parse,provenance,summary=summ
     }
   }
   if(!uses.length)return null;
-  const rank=edge=>edge.role==='Decision'&&edge.link.basisRole?2:chronicleReview(edge.role)?1:0;
+  const rank=edge=>edge.role==='Decision'&&edge.link.basisRole?2:chronicleReview(edge.role,edge.link.basisRole)?1:0;
   uses.sort((a,b)=>rank(b)-rank(a)||b.to.n-a.to.n);
   const first=uses[0];
   const preview=chroniclePreview(first,visible,parse,provenance,true,summary);
