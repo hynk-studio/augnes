@@ -33,6 +33,7 @@ function deny(){
   document.title='Workspace · Augnes';
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  closeChronicle();
   openedResume=null;
   newsSentenceReview.reset();
   clearNewsWatchAccess();
@@ -81,6 +82,7 @@ async function request(path,body){
     if(saved && ['work_erased','work_not_found'].includes(code)){
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
+        closeChronicle();
         openedResume=null;const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
         panel.replaceChildren(recordElement('p','This work is no longer available.'));
       }
@@ -358,6 +360,7 @@ async function showOwnerRecord(head,citation=null){
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,options));
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+  closeChronicle();
   newsSentenceReview.reset();
   stagedResearchReviews.clear();clearResearchReview(r);
   editingNewsArticle=false;
@@ -371,7 +374,7 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
   markOpenWork();
   $('editor-title').textContent=r?r.definition.goal:'New work';
-  for(const id of ['saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
+  for(const id of ['open-chronicle','saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
   showSaveState();
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();

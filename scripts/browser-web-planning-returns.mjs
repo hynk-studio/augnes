@@ -1,3 +1,4 @@
+import { checkWorkChronicle } from './browser-web-planning-chronicle.mjs';
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -135,6 +136,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     await page.eval(`(()=>{const link=[...document.querySelectorAll('#exchange-list a')].find(e=>e.download===${JSON.stringify(name)});[...link.closest('li').querySelectorAll('button')].find(b=>b.textContent==='Inspect return and decide').click()})()`);await settled(page);
     assert.equal(await page.eval("$('return-heading').checkVisibility() && document.activeElement===$('return-heading')"),opened);}
   await navigate(c,origin+'/');await byTitle(c,goal);
+  await checkWorkChronicle(c,wait,requests);
   // Establish the ordinary no-op on a saved planning revision. An unrelated
   // form submission must never turn the return decision into an implicit save.
   await click(c,'save');await settled(c);const baseline=await c.eval('binding(saved)');

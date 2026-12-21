@@ -89,8 +89,18 @@ ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner
 ${managed?`<div id="work-usage" hidden></div>
 <p class="archive-label" id="project-archived" hidden>Archived project · Reactivate it in <a href="/projects" target="_blank" rel="noopener">Your projects (opens a new tab)</a>, then refresh the work list.</p>`:''}
 <h1 class="intro">Project workspace</h1>
+<dialog id="work-chronicle" aria-labelledby="chronicle-title">
+  <div class="ch-bar">
+    <button id="chronicle-close" type="button" autofocus>← Workspace</button>
+    <strong id="chronicle-title">Chronicle</strong>
+    <span class="ch-project">${escape(a.projectName || "Private workspace")}</span>
+    <span id="chronicle-actions"></span>
+  </div>
+  <div id="chronicle-content"></div>
+</dialog>
 <p id="status" role="status" aria-live="polite" tabindex="-1">Select saved work or start a new draft.</p><section id="erase-recovery" class="callout" hidden aria-label="Erasure reconciliation"><p id="erase-outcome" role="status"></p><button type="button" id="erase-reconcile">Read exact work state</button></section><section id="search-view" hidden aria-label="Matched saved basis" tabindex="-1"></section><section id="editor" hidden aria-labelledby="editor-title"><div class="editor-heading"><div><h1 id="editor-title" tabindex="-1">New work</h1><span id="saved-label">Not saved</span></div></div>
 <nav id="work-sections" aria-label="This work">
+  <button type="button" id="open-chronicle" hidden aria-controls="work-chronicle" aria-haspopup="dialog">Chronicle</button>
   <button type="button" id="saved-context" hidden>Saved context &amp; changes</button>
   <button type="button" data-jump="edit-title">Edit</button>
   <button type="button" data-jump="files-title">Files</button>

@@ -1,0 +1,532 @@
+// The private editor owns access and the draft. Only the loaded chain belongs
+// to this view. Replacing or closing the view releases all event handlers.
+let chronicleEpoch=0,chronicleResize=null;
+function clearChronicle(){
+  chronicleEpoch++;
+  chronicleResize?.disconnect();
+  chronicleResize=null;
+  const dialog=$('work-chronicle');
+  if(dialog)dialog.onkeydown=null;
+  $('chronicle-actions')?.replaceChildren();
+  $('chronicle-content')?.replaceChildren();
+}
+function closeChronicle(){
+  const dialog=$('work-chronicle');
+  if(dialog?.open)dialog.close();
+  clearChronicle();
+}
+$('chronicle-close').onclick=closeChronicle;
+$('work-chronicle').onclose=function(){if(!this.open)clearChronicle();};
+window.addEventListener('pagehide',closeChronicle);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)closeChronicle();});
+window.addEventListener('focus',async()=>{
+  if(!$('work-chronicle')?.open||!saved)return;
+  const token=chronicleEpoch,head=saved;
+  try{
+    const result=await api('/api/work/'+head.work_id);
+    if(token===chronicleEpoch&&result.saved?.fingerprint!==head.fingerprint)closeChronicle();
+  }catch{
+    if(token===chronicleEpoch)closeChronicle();
+  }
+});
+
+$('open-chronicle').onclick=async()=>{
+  const head=saved,dialog=$('work-chronicle'),body=$('chronicle-content');
+  if(!head||head.work_id!==work||accessLost||dialog.open)return;
+  const token=++chronicleEpoch;
+  const current=()=>token===chronicleEpoch&&dialog.open&&saved===head&&work===head.work_id&&!accessLost;
+  body.textContent='Reading saved history…';
+  dialog.showModal();
+  dialog.scrollTop=0;
+  try{
+    const {revisions}=await api('/api/work/'+head.work_id+'/history');
+    if(!current())return;
+    if(olderConsumerHead(work,head)||superseded(head))throw Error('refresh_required');
+    const model=chronicleModel(head,revisions);
+    renderChronicle(model,body,$('chronicle-actions'),dirty||returnEdited||reassessmentBlocks());
+  }catch(error){
+    if(!current())return;
+    clearChronicle();
+    body.textContent=error.message==='refresh_required'
+      ?'Saved work has changed. Return to the workspace and refresh after preserving your draft.'
+      :'This history could not be read. Return to the workspace to check the saved work.';
+  }
+};
+
+// Revision order breaks ties even when several saves share a timestamp.
+// Only an exact, earlier binding in this chain can be navigated. A disclosure
+// or a reference to another work never authorizes a read of that work.
+function chronicleModel(head,chain){
+  const same=(ref,r)=>ref&&r&&ref.work_id===r.work_id&&ref.revision===r.revision&&ref.fingerprint===r.fingerprint;
+  if(!Array.isArray(chain)||!same(head,chain.at(-1))||!chain.every((r,i)=>
+    r.workspace_id===head.workspace_id&&r.project_id===head.project_id&&r.author_ref===head.author_ref&&
+    r.work_id===head.work_id&&r.revision===i+1&&r.predecessor===(chain[i-1]?.fingerprint??null)))
+    throw Error('refresh_required');
+
+  const events=chain.map((r,i)=>{
+    const exchange=r.exchange,use=r.return_use,review=r.return_reassessment;
+    const judgment=review||use,update=r.continuation;
+    // Relations are carried through ordinary edits. Only the save that
+    // actually compared its predecessor owns a new comparison judgment.
+    const comparison=same(r.relations?.review?.target,chain[i-1])?r.relations.review:null;
+    const origin=i===0?r.relations?.origin:null;
+    const handoff=update?.handoff,request=r.contribution_request;
+    const label=review?'Reassessment':use?'Return decision':comparison?'Comparison':
+      exchange?.kind==='return'?'Return':exchange?'Request':request?'Contribution brief':
+      handoff?'Handoff':update?'Continuation':!i&&r.relations?.origin?'Branch':i?'Revision':'Started';
+    const title=judgment?.rationale||comparison?.rationale||exchange?.message||request?.brief||update?.report||r.definition.goal;
+    const lane=judgment||comparison||handoff?.kind==='decision'?2:exchange||request||update?1:0;
+    const links=[];
+    function link(role,ref,local=true){
+      if(!ref)return;
+      const target=local&&ref.revision<r.revision&&same(ref,chain[ref.revision-1])?ref.revision:null;
+      links.push({role,ref:{work_id:ref.work_id,revision:ref.revision,fingerprint:ref.fingerprint},target});
+    }
+    if(exchange?.kind==='request')link('Request basis',chain[i-1]);
+    link('Original request',exchange?.basis);
+    link('Returned work',use?.returned);
+    link('Original request',use?.request);
+    link('Request basis',use?.request_basis);
+    link('Source at review',use?.source_head);
+    link('Initial use',review?.use);
+    link('Prior review',review?.previous);
+    link('Selected evidence',review?.evidence.ref);
+    link('Evidence at review',review?.evidence.source_head);
+    link('Compared source',comparison?.source);
+    link('Compared target',comparison?.target);
+    link('Branch origin',origin?.source);
+    for(const m of r.relations?.materials??[]){
+      if(!m.from||chain[i-1]?.relations?.materials.some(p=>p.source_ref===m.source_ref&&
+        p.from?.source_ref===m.from.source_ref&&same(p.from,m.from)))continue;
+      link('Note '+m.kind,m.from);
+    }
+    link('Disclosed request',request?.request,false);
+    link('Candidate',handoff?.candidate);
+    link('Acceptance',handoff?.acceptance);
+    link('Decision',handoff?.decision);
+    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||update?.next_action;
+    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
+      return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
+    return {r,n:r.revision,label,lane,title,links,next,judgment,comparison,handoff,attribution,origin};
+  });
+
+  // A single cut feeds the plot, navigation, related events and agent view.
+  function read(cut,selected){
+    if(!Number.isInteger(cut)||cut<1||cut>events.length)throw Error('invalid_cut');
+    const visible=events.slice(0,cut);
+    const event=visible[selected-1];
+    if(!event)throw Error('outside_cut');
+    const following=visible.filter(e=>e.links.some(link=>link.target===selected));
+    // Walk a single recorded path. Earlier-only links make cycles impossible.
+    // Show additional evidence as separate inputs, never as inferred steps.
+    const path=[event];
+    let basis;
+    while(path.length<6){
+      const input=path[0].links.find(s=>s.target);
+      if(!input)break;
+      path.unshift(visible[input.target-1]);
+      // A request pins the previous snapshot. Its own event may belong to
+      // an unrelated thread, so stop at the snapshot and label its role.
+      if(input.role==='Request basis'){basis=input.target;break;}
+    }
+    return {visible,event,following,path,basis,baseline:basis||event.links.find(s=>s.target)?.target||selected-1};
+  }
+  return {read,count:events.length};
+}
+
+function renderChronicle(model,body,actions,hasDraft=false){
+  const dialog=body.closest('dialog');
+  const el=(tag,css='',text='')=>{
+    const node=document.createElement(tag);
+    if(css)node.className=css;
+    node.textContent=text;
+    return node;
+  };
+  function button(text,css,click,label){
+    const b=el('button',css,text);
+    b.type='button';
+    b.onclick=click;
+    if(label)b.setAttribute('aria-label',label);
+    return b;
+  }
+  function group(label,css){
+    const box=el('div',css);
+    box.setAttribute('role','group');
+    box.setAttribute('aria-label',label);
+    return box;
+  }
+  const date=r=>r.recorded_at.slice(0,19).replace('T',' ')+' UTC';
+  const code=n=>'R'+n;
+  const short=str=>str.length>78?str.slice(0,77)+'…':str;
+  const identify=e=>code(e.n)+' · '+e.label+' · '+short(e.title);
+  const mono=text=>el('span','ch-code',text);
+  const hint=text=>el('p','ch-hint',text);
+  function field(box,label,text){
+    if(!text)return;
+    const row=el('div','ch-field');
+    row.append(el('strong','',label),el('div','ch-value',text));
+    box.append(row);
+  }
+  function disclosure(label){
+    const block=el('details','ch-more');
+    block.append(el('summary','',label));
+    return block;
+  }
+  function notes(box,rows){
+    for(const note of rows){
+      const entry=el('div','ch-note');
+      field(entry,note.why_included,note.bounded_summary);
+      const provenance=note.compatibility_source_ref?.external_id+' · '+note.trust_class.replaceAll('_',' ');
+      const observed=note.external_ref?.observed_at;
+      entry.append(hint(provenance+(observed?' · Reported observation '+observed:'')));
+      box.append(entry);
+    }
+  }
+  function manifest(box,files){
+    for(const f of files??[]){
+      const item=disclosure(f.name+' · '+f.bytes+' B');
+      field(item,f.role,f.digest);
+      box.append(item);
+    }
+  }
+  function decision(box,e){
+    const j=e.judgment,h=e.handoff;
+    if(j){
+      field(box,'Decision',j.decision);
+      field(box,'Context',j.context);
+      field(box,'Selected file',e.r.return_use?.original.file.name||e.r.return_reassessment?.evidence.file.name);
+      field(box,'Limits',j.limits);
+      field(box,'Reported check',j.reported_check);
+    }
+    if(e.comparison){
+      for(const d of e.comparison.dispositions)field(box,d.disposition.replaceAll('_',' ')+' · '+d.source_ref,d.rationale||'No rationale recorded.');
+    }
+    if(h){
+      field(box,'Handoff · '+h.kind,h.source);
+      field(box,'Handoff cutoff',h.as_of);
+      field(box,'First available',h.first_available_at===null?'Unknown':
+        h.first_available_at+(h.first_available_at>h.as_of?' · Arrived after the handoff cutoff':' · Available by the handoff cutoff'));
+      field(box,'Recorded authority',h.decision_authority);
+      field(box,'Outcome',h.outcome);
+      field(box,'Changed target',h.changed_target);
+      field(box,'Delivered to',h.delivered_to);
+    }
+  }
+  function progress(box,e){
+    const {r}=e;
+    decision(box,e);
+    field(box,'Obligation',r.continuation?.obligation);
+    field(box,'Next action',e.next);
+    field(box,'Goal',r.definition.goal);
+    field(box,'Success criteria',r.definition.success_criteria.join('\n'));
+    field(box,'Out of scope',r.definition.non_goals.join('\n'));
+    notes(box,r.sources);
+    if(r.exchange)manifest(box,r.exchange.artifacts.map(a=>a.file));
+    if(r.files?.length){
+      const files=disclosure('Work files · '+r.files.length);
+      manifest(files,r.files);
+      box.append(files);
+    }
+  }
+  function outlook(box,e){
+    const checks=e.r.sources.filter(s=>['Open question','Next check','Deferred item / revisit condition'].includes(s.why_included));
+    const review=e.handoff?.next_review;
+    field(box,e.comparison?'Next question':'Next action',e.next);
+    field(box,'Review trigger',review?.at||review?.event);
+    notes(box,checks);
+    if(!box.childElementCount)box.append(hint('No next action, question or review condition was saved here.'));
+  }
+  function capability(box,e){
+    const {r,judgment:j}=e;
+    field(box,'Reported check',j?.reported_check);
+    field(box,'Limits',j?.limits);
+    if(j){
+      field(box,'Recorded decision',j.decision);
+      const source=r.return_use?.original.file||r.return_reassessment?.evidence.file;
+      if(source)manifest(box,[source]);
+      if(j.output){
+        box.append(el('h4','','Recorded output'));
+        manifest(box,[j.output]);
+      }
+    }
+    for(const item of r.relations?.materials??[]){
+      if(item.from)field(box,item.kind+' · '+item.source_ref,item.from.source_ref+' · '+code(item.from.revision)+' · '+item.from.fingerprint);
+    }
+    for(const item of r.relations?.file_materials??[]){
+      if(item.from)field(box,item.kind+' · '+item.file.name,code(item.from.revision)+' · '+item.from.fingerprint);
+    }
+    if(!box.childElementCount)box.append(hint('No check or material reuse was recorded at this event.'));
+    box.append(hint('These are saved reports. No independent test or capability score is implied.'));
+  }
+
+  let cut=model.count,selected=cut,lens='Progress',baseline=null,agent=false,trail=[];
+  const jump=button('Quick nav','ch-action',()=>togglePicker());
+  const inspect=button('Agent view','ch-action',()=>{
+    agent=!agent;
+    draw();
+    if(agent)reading.scrollIntoView({block:'start'});
+  });
+  actions.replaceChildren(jump,inspect);
+  const picker=el('div','ch-picker');
+  const find=el('input');
+  find.type='search';
+  find.placeholder='Find a visible event or revision';
+  find.setAttribute('aria-label',find.placeholder);
+  const results=el('div','ch-results');
+  picker.append(find,results);
+  function togglePicker(open=picker.hidden){
+    picker.hidden=!open;
+    jump.setAttribute('aria-expanded',String(open));
+    if(open){
+      find.value='';
+      find.oninput();
+      find.focus();
+    }
+  }
+  const overview=el('div','ch-overview'),plot=el('div','ch-plot');
+  const section=el('div','ch-section'),reading=el('div','ch-reading');
+  const heading=el('h2','ch-selected');
+  heading.tabIndex=-1;
+  heading.setAttribute('aria-live','polite');
+  const views=group('Perspectives','ch-views');
+  const route=group('Recorded path to this event','ch-route');
+  const lenses={Progress:progress,Lineage:lineage,Outlook:outlook,Capability:capability};
+  for(const name of Object.keys(lenses)){
+    views.append(button(name,'',()=>{lens=name;draw();}));
+  }
+  section.append(views,route,heading,reading);
+  body.replaceChildren(picker,overview,plot,section);
+  dialog.onkeydown=e=>{
+    if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+      e.preventDefault();
+      togglePicker();
+    }else if(e.key==='Escape'&&!picker.hidden){
+      e.preventDefault();
+      togglePicker(false);
+      jump.focus();
+    }
+  };
+  function select(n,remember=true){
+    if(n!==selected){
+      if(remember)trail=[...trail.slice(-31),selected];
+      selected=n;
+      baseline=null;
+    }
+    draw();
+    heading.focus({preventScroll:true});
+    if(views.getBoundingClientRect().top<actions.getBoundingClientRect().bottom||
+       heading.getBoundingClientRect().bottom>dialog.clientHeight-80)
+      views.scrollIntoView({block:'start'});
+  }
+  function go(e,role){
+    const b=button('','ch-go',()=>select(e.n));
+    b.dataset.event=e.n;
+    b.append(mono(role+' · '+code(e.n)),el('span','',short(e.title)));
+    return b;
+  }
+  function lineage(box,e,view){
+    decision(box,e);
+    field(box,'Reason for branching',e.origin?.reason);
+    for(const link of e.links){
+      if(link.target)box.append(go(view.visible[link.target-1],link.role));
+      else{
+        const ref=disclosure(link.role+' · Reference only');
+        field(ref,'Source outside this verified path',link.ref.work_id+' · '+code(link.ref.revision)+' · '+link.ref.fingerprint);
+        box.append(ref);
+      }
+    }
+    if(!e.links.length)box.append(hint('No explicit source link on this event.'));
+    if(e.n>1)compare(box,e,view);
+  }
+  function compare(box,e,view){
+    const row=el('label','ch-compare','Compare saved conditions with');
+    const choice=el('select');
+    const from=baseline??view.baseline;
+    for(const earlier of view.visible.slice(0,e.n-1)){
+      const option=el('option','',identify(earlier));
+      option.value=earlier.n;
+      option.selected=earlier.n===from;
+      choice.append(option);
+    }
+    choice.onchange=()=>{baseline=Number(choice.value);draw();reading.querySelector('select').focus({preventScroll:true});};
+    row.append(choice);
+    box.append(row);
+    const before=view.visible[from-1].r,after=e.r;
+    const diff=el('div','ch-diff');
+    for(const [label,extract] of [
+      ['Goal',r=>[r.definition.goal]],['Criteria',r=>r.definition.success_criteria],
+      ['Out of scope',r=>r.definition.non_goals],
+      ['Notes',r=>r.sources.map(s=>[s.why_included,s.bounded_summary,s.compatibility_source_ref?.external_id,
+        s.trust_class,s.external_ref?.observed_at||'Observation time unknown'].join(' · '))],
+      ['Work files',r=>(r.files??[]).map(f=>f.name+' · '+f.role+' · '+f.digest)],
+    ]){
+      const a=extract(before),b=extract(after);
+      if(JSON.stringify(a)===JSON.stringify(b))continue;
+      const pair=el('div','ch-pair');
+      field(pair,code(from)+' · '+label,a.join('\n')||'None');
+      field(pair,code(e.n)+' · '+label,b.join('\n')||'None');
+      diff.append(pair);
+    }
+    if(!diff.childElementCount)diff.append(hint('The displayed goal, criteria, exclusions, note text and work files match.'));
+    box.append(diff);
+  }
+
+  const back=button('‹','',()=>move(cut-1),'Earlier cutoff');
+  const forward=button('›','',()=>move(cut+1),'Later cutoff');
+  const latest=button('Latest','',()=>move(model.count,true),'Go to latest save');
+  const cursor=el('input');
+  cursor.type='range';
+  cursor.min=1;
+  cursor.max=model.count;
+  cursor.disabled=model.count===1;
+  cursor.setAttribute('aria-label','History cutoff');
+  cursor.oninput=()=>move(Number(cursor.value));
+  const controls=group('Move through saved time','ch-time');
+  controls.append(back,cursor,forward,latest);
+  const title=el('div','ch-title');
+  overview.append(title,controls);
+  function move(n,follow=selected===cut||selected>n){
+    cut=n;
+    if(follow){
+      selected=n;
+      baseline=null;
+    }
+    trail=trail.filter(k=>k<=cut&&k!==selected);
+    draw();
+  }
+  function board(visible){
+    // Bound the number of interactive marks on long histories. The range
+    // control and Quick nav still reach every revision, including same-day ties.
+    const start=Math.max(0,Math.min(selected-8,visible.length-16));
+    const slice=visible.slice(start,start+16);
+    const scroll=el('div','ch-scroll');
+    scroll.tabIndex=0;
+    scroll.setAttribute('role','region');
+    scroll.setAttribute('aria-label','Timeline in save order. Choose a revision number to rewind or a mark to inspect.');
+    const ticks=el('div','ch-row');
+    ticks.append(mono('REVISION'));
+    for(const e of slice){
+      const b=button(code(e.n),'ch-tick',()=>{move(e.n,true);focusMark(e.n);},'Set cutoff at '+code(e.n));
+      b.dataset.tick=e.n;
+      if(e.n===cut)b.setAttribute('aria-current','true');
+      ticks.append(b);
+    }
+    scroll.append(ticks);
+    for(const [lane,label] of ['Saved','Exchange','Decision'].entries()){
+      const row=el('div','ch-row');
+      row.append(el('span','ch-lane',label));
+      for(const e of slice){
+        const hot=e.n===selected;
+        const css='ch-cell'+(hot?' ch-column':'')+(e.n===cut?' ch-cut':'');
+        if(lane!==e.lane){row.append(el('span',css));continue;}
+        const b=button('',css,()=>{select(e.n);focusMark(e.n);},identify(e));
+        b.title=identify(e)+' · '+date(e.r);
+        b.dataset.mark=e.n;
+        b.setAttribute('aria-pressed',String(hot));
+        b.append(el('i',hot?'ch-diamond':e.links.length?'ch-square':'ch-circle'));
+        row.append(b);
+      }
+      scroll.append(row);
+    }
+    const legend=el('div','ch-legend');
+    for(const [shape,name] of [['circle','Local'],['square','Linked'],['diamond','Selected']]){
+      const item=el('span');
+      item.append(el('i','ch-'+shape),name);
+      legend.append(item);
+    }
+    const footer=el('div','ch-foot');
+    footer.append(legend,el('span','ch-help','Choose a revision to set the cutoff or a mark to inspect.'),
+      mono(code(start+1)+'–'+code(slice.at(-1).n)+' of '+cut));
+    plot.replaceChildren(scroll,footer);
+    center();
+  }
+  function center(){
+    const scroll=plot.querySelector('.ch-scroll');
+    if(!scroll)return;
+    const point=scroll.querySelector('[aria-pressed=true]');
+    scroll.scrollLeft=point.offsetLeft-(scroll.clientWidth+scroll.querySelector('.ch-lane').offsetWidth-point.offsetWidth)/2;
+  }
+  function focusMark(n){
+    plot.querySelector('[data-mark="'+n+'"]')?.focus({preventScroll:true});
+  }
+  function draw(){
+    const view=model.read(cut,selected),e=view.event;
+    const {r}=e;
+    title.replaceChildren(mono('SAVED THROUGH '+code(cut)+' · '+date(view.visible.at(-1).r)),el('div','ch-goal',r.definition.goal));
+    if(hasDraft)title.append(el('span','ch-help','Unsaved edits stay in Workspace.'));
+    cursor.value=cut;
+    cursor.setAttribute('aria-valuetext',code(cut)+' · '+date(view.visible.at(-1).r));
+    back.disabled=cut===1;
+    forward.disabled=cut===model.count;
+    latest.disabled=selected===model.count;
+    board(view.visible);
+    togglePicker(false);
+    results.replaceChildren();
+    find.value='';
+    find.oninput=()=>{
+      const term=find.value.trim().toLowerCase();
+      const hits=view.visible.filter(item=>
+        (code(item.n)+' '+item.label+' '+item.title+' '+date(item.r)).toLowerCase().includes(term)).reverse();
+      results.replaceChildren(...hits.map(item=>go(item,item.label)));
+      if(!hits.length)results.append(hint('No matching events through '+code(cut)+'.'));
+    };
+    for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.textContent===lens));
+    inspect.setAttribute('aria-pressed',String(agent));
+    route.replaceChildren();
+    route.hidden=lens!=='Lineage'||view.path.length<2;
+    if(!route.hidden){
+      for(const step of view.path){
+        const node=button(code(step.n)+' '+(view.basis===step.n?'Basis':step.label),'',()=>select(step.n));
+        node.dataset.step=step.n;
+        node.title=step.title;
+        if(step===e)node.setAttribute('aria-current','step');
+        const part=el('span');
+        part.append(node);
+        if(step!==e)part.append(' →');
+        route.append(part);
+      }
+    }
+    heading.replaceChildren(mono(code(e.n)+' · '+e.label+' · '+date(r)),el('span','ch-headline',e.title));
+    const article=el('div','ch-article'),rail=el('div','ch-rail');
+    lenses[lens](article,e,view);
+    if(trail.length)rail.append(button('← Back to '+code(trail.at(-1)),'ch-back',()=>select(trail.pop(),false)));
+    if(e.n!==cut)rail.append(go(view.visible.at(-1),'At cutoff'));
+    if(view.following.length){
+      rail.append(el('h3','','Later links through '+code(cut)));
+      for(const event of view.following)rail.append(go(event,event.label));
+    }
+    if(e.links.length&&lens!=='Lineage'){
+      const trace=button('Trace lineage →','primary',()=>{lens='Lineage';draw();heading.focus();});
+      rail.append(trace);
+    }
+    rail.append(el('h3','','Save order'));
+    if(e.n>1)rail.append(go(view.visible[e.n-2],'Previous'));
+    if(e.n<cut)rail.append(go(view.visible[e.n],'Next'));
+    if(cut===1)rail.append(hint('First saved event.'));
+    const record=disclosure('Source reference');
+    field(record,'Work',r.work_id);
+    field(record,'Work author',e.attribution.author_ref);
+    field(record,'Successor',e.attribution.successor);
+    field(record,'Return contributor',e.attribution.return_contributor);
+    field(record,'Contributor of the reviewed material',e.attribution.material_contributor);
+    field(record,'Recorded at',r.recorded_at);
+    field(record,'Revision fingerprint',r.fingerprint);
+    rail.append(record);
+    reading.replaceChildren(article,rail);
+    if(agent){
+      const ref=t=>({work_id:t.work_id,revision:t.revision,fingerprint:t.fingerprint});
+      const data={view:'chronicle',read_only:true,through:ref(view.visible.at(-1).r),perspective:lens,
+        selected:ref(r),recorded_at:r.recorded_at,event:e.label,summary:e.title,attribution:e.attribution,
+        handoff_as_of:e.handoff?.as_of,first_available_at:e.handoff?.first_available_at,
+        decision:e.judgment?.decision??e.handoff?.outcome??null,rationale:e.judgment?.rationale??e.comparison?.rationale??null,
+        next_action:e.next||null,references:e.links,referenced_by:view.following.map(other=>ref(other.r))};
+      if(lens==='Lineage'&&e.n>1)data.compare_with=ref(view.visible[(baseline??view.baseline)-1].r);
+      const agentBox=el('div','ch-agent');
+      agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
+      reading.prepend(agentBox);
+    }
+  }
+  draw();
+  chronicleResize=new ResizeObserver(center);
+  chronicleResize.observe(plot);
+}

@@ -89,10 +89,12 @@ import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" wit
 import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { type: "text" };
 import palmerReviewBasis from "./palmer-review-basis.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
-import historyClient from "./history-client.js.txt?raw";
+import historyTools from "./history-client.js.txt?raw";
+import workChronicle from "./work-chronicle.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
+const historyClient = historyTools + "\n" + workChronicle;
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
