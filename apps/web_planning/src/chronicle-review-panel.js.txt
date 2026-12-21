@@ -11,7 +11,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
   heading.tabIndex=-1;header.append(heading);
   box.setAttribute('aria-label',heading.textContent);
   const labels={check_timing:'Check timing',needs_review:'Review suggested',check_scope:'Check scope',earlier_change:'Earlier change',already_linked:'Already linked',
-    reviewed:'Reviewed',conflicting_reviews:'Outcomes differ',deferred:'Deferred',awaiting_evidence:'Evidence requested'};
+    historical_use:'Past use',recheck_scope:'Recheck new application',reviewed:'Reviewed',conflicting_reviews:'Outcomes differ',deferred:'Deferred',awaiting_evidence:'Evidence requested'};
   const order={recorded_after:'Recorded after the decision.',recorded_before:'Recorded earlier. Awareness is unknown.',
     earlier_in_work:'Earlier revision of this work.',later_in_work:'Later revision of this work.',
     same_save:'Same revision. Order is unknown.',tied_across_work:'Same save time across works. Order is unknown.',
@@ -61,6 +61,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
   if(impact.unresolved)coverage.push(impact.unresolved+(queue?' saves with unchecked links':' unchecked references'));
   if(impact.more_in_preview)coverage.push('More replies in the source work');
   box.append(hint(coverage.join(' · ')));
+  if(impact.prior_history_unchecked)box.append(hint('This preview checks the pinned edition. Include the prior work to check its later decision changes.'));
   if(queue&&!impact.explicit_decisions)box.append(hint('No explicit decision bases here. Citations and nearby records alone cannot show adoption.'));
   else if(!page.length)box.append(hint(impact.unresolved?'Check the missing sources before assessing impact.':
     'No matching use found here. Only explicitly recorded bases are checked.'));
@@ -87,26 +88,49 @@ function chronicleReviewPanel(view,impact,ui,actions){
     line.dataset.case=chronicleCaseKey(chronicleReviewPins(item));
     const project=view.rows.find(row=>row.key===chronicleWork(decision.ref))?.caption;
     const description=[change.kind,change.source,'→',queue&&project,decision.source||'Decision','·',item.role].filter(Boolean);
-    const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'');
+    const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'')+
+      (item.questions_to_check.length?' · Check question status':'');
     summary.append(el('strong','',labels[state]+outcome),' ',mono(description.join(' ')),
       el('span','ch-snippet',short(change.text)));
     line.append(summary);
     const content=el('div','ch-case-body');line.append(content);
-    point(content,'Decision',decision);
+    point(content,'Original decision',decision);
+    if(item.decision_status==='withdrawn')content.append(hint('The author withdrew this decision.'));
+    if(item.decision_status==='legacy_unconfirmed')content.append(hint('An earlier review left its effects unspecified. Check the terms.'));
+    if(item.decision_status==='conflict'){
+      content.append(hint('Terms conflict. Check the last uncontested version.'));
+      for(const step of item.conflicting_edits)point(content,'Check proposed terms',step);
+    }
+    if(item.current_text!==decision.text)field(content,'Last recorded wording',item.current_text);
+    if(item.adoption)point(content,'Adopted here',item.adoption);
     point(content,item.role,basis);
-    field(content,'Applies to',item.application||'No narrower scope recorded.');
+    if(item.scope_update){
+      if(item.original_application!==item.previous_application)
+        field(content,'At adoption',item.original_application||'Unspecified');
+      field(content,'Before scope change',item.previous_application||'Unspecified');
+    }
+    field(content,item.in_use?'Applies to':'Previously applied to',item.application||'No narrower scope recorded.');
+    if(item.scope_update)point(content,'Scope revised here',item.scope_update);
+    if(item.retired)point(content,'Stopped here',item.retired);
     point(content,change.kind,change);
     chronicleTarget(content,item,field);
     field(content,'Changed scope',change.application);
-    content.append(hint(order[item.order]));
+    if(change.effect)field(content,'Prior decision update',chronicleEffectText(change.effect));
+    content.append(hint(order[item.order].replace('decision',item.compared_to.replace('_',' '))));
+    if(state==='recheck_scope')content.append(hint('No review confirmed for this application. Check the new scope.'));
+    if(change.application||item.application)content.append(hint('Compare the scopes. Applicability needs your judgment.'));
     if(item.timing_conflicts.length)content.append(hint('An input appears later than its recorded use. Check the original times.'));
     if(item.match==='scope_overlap')content.append(hint('One pin covers the whole revision. Check which statement the change affects.'));
     if(item.change_already_linked_as)content.append(hint('The original decision explicitly cites this change as '+item.change_already_linked_as+'.'));
     field(content,'Open at the decision',decision.open_question);
     field(content,'Open at the change',change.open_question);
+    for(const q of item.questions){
+      if(q.active||q.check_status)field(content,chronicleQuestionLabels[q.state],q.text);
+    }
     for(const review of reviews){
-      point(content,'Review · '+review.outcome,review);
-      field(content,'Still to check',review.open_question);
+      point(content,(review.earlier_application?'Previous use · ':'Review · ')+review.outcome,review);
+      if(review.effect)field(content,'Declared terms',chronicleEffectText(review.effect));
+      field(content,'Asked then',review.open_question);
     }
     if(item.earlier_reviews)content.append(hint('Earlier reviews are available on the timeline.'));
     if(state==='conflicting_reviews')content.append(hint('Multiple reviews on one save. Check each outcome before continuing.'));
@@ -127,11 +151,13 @@ function chronicleReviewPanel(view,impact,ui,actions){
     }
     if(change.target)field(details,'Statement targeted by the change',change.target);
     content.append(details);
+    if(!queue)content.append(button('Decision and questions','ch-open-file',()=>actions.decision(decision)));
     if(item.can_record&&!queue){
       const act=button(last?'Review again…':'Record review…','primary ch-record-review',()=>actions.record(act,item));
       content.append(act);
     }else if(queue)content.append(button('Inspect decision →','ch-inspect-case',()=>actions.inspect(decision,line.dataset.case)));
-    else if(view.latest)content.append(hint('Only the deciding workspace can record its review.'));
+    else if(item.retired)content.append(hint('Historical use. Review the current basis for further changes.'));
+    else if(view.latest)content.append(hint('Record a review from the editable deciding workspace.'));
     else content.append(hint('Return to Latest to record a review.'));
     return line;
   }
@@ -141,7 +167,8 @@ function chronicleReviewPanel(view,impact,ui,actions){
   // An answered review can still leave a factual question. Keep that
   // question in sight even on a page with other reviews still pending.
   const settled=page.filter(item=>item.state==='reviewed'||item.state==='already_linked');
-  for(const item of settled)if(item.outstanding_questions.length)box.append(row(item));
+  const remaining=c=>c.outstanding_questions.length||c.questions_to_check.length;
+  for(const item of settled)if(remaining(item))box.append(row(item));
   function otherCases(items,label,note){
     if(!items.length)return;
     const fold=disclosure(label+' · '+items.length);
@@ -151,8 +178,11 @@ function chronicleReviewPanel(view,impact,ui,actions){
     for(const item of items)fold.append(row(item));
     box.append(fold);
   }
+  const past=page.filter(c=>c.state==='historical_use');
+  for(const item of past)if(remaining(item))box.append(row(item));
+  otherCases(past.filter(item=>!remaining(item)),'Past uses','These uses stopped. Their evidence and reviews remain available.');
   otherCases(uncertain,'Earlier changes or uncertain scope','Check which conditions applied. No later impact is assumed.');
-  otherCases(settled.filter(item=>!item.outstanding_questions.length),'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
+  otherCases(settled.filter(item=>!remaining(item)),'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
   if(!queue&&view.latest){
     for(const target of new Set(targets.map(e=>e.edge.from))){
       const label=target.statements.length===1?target.statements[0].source:'Rev '+target.n;
@@ -161,6 +191,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
   }
   if(queue){
     const agent=disclosure('Agent view for this page');
+    agent.classList.add('ch-page-agent');
     agent.append(el('pre','',JSON.stringify(impact,null,2)));box.append(agent);
   }
   return box;

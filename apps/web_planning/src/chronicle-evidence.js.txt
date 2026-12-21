@@ -231,7 +231,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       if(otherUse&&!lookup.statement)field(line,'Uses',pinLabel(update));
       if(update.decision)field(line,'Recorded decision',update.decision);
       if(update.outcome)field(line,'Recorded outcome',update.outcome);
-      if(update.open_question)field(line,'Still to check',update.open_question);
+      if(update.open_question)field(line,'Asked on that save',update.open_question);
       if(update.evidence_role)field(line,'Role',[update.evidence_role,update.application].filter(Boolean).join(' · '));
       if(update.declaration)field(detail,'Response statement',update.declaration);
       if(update.note)field(detail,'Source statement',update.note);
@@ -297,14 +297,19 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     uses.setAttribute('aria-label','Uses of this statement · '+decision.attribution);
     return uses;
   }
+  const applications=new Map();
   for(const decision of chronicleGroups(view,data)){
+    for(const basis of decision.basis)if(basis.dependency)applications.set(basis.evidence_index,basis);
     const group=el('section','ch-claim'),header=el('div','ch-claim-title');
     group.tabIndex=-1;group.dataset.statement=decision.statement;
     const label=[decision.kind,decision.outcome,decision.attribution,decision.retained?'Kept from Rev '+decision.via.revision:null].filter(Boolean).join(' · ');
     group.setAttribute('aria-label',label);
     header.append(mono(label));
     if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
-    if(decision.open_question)field(header,'Still to check',decision.open_question);
+    if(decision.declared_effect)field(header,'Declared terms',chronicleEffectText(decision.declared_effect));
+    for(const question of decision.questions_raised||[])field(header,'Asked on this save',question);
+    for(const u of decision.question_actions||[])field(header,chronicleShortQuestion(u.question),
+      [u.action,u.wording,u.evidence,u.cited&&'Evidence pinned'].filter(Boolean).join(' · '));
     const details=disclosure(decision.kind+' record');
     field(details,decision.kind==='Decision'?'Adopted on save':'Recorded on save',decision.recorded_at);
     field(details,'Revision fingerprint',decision.via.fingerprint);
@@ -344,6 +349,13 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     if(group){
       if(item.application)copy.append(el('div','ch-value',item.application));
       if(item.evidence_role==='Context only')copy.append(hint('Reference only · no dependency declared.'));
+      const use=applications.get(i);
+      if(use){
+        if(use.role==='Change examined')field(copy,'Adopted as '+use.adopted_role,use.adopted_scope||'No narrower scope recorded.');
+        if(!use.in_use)copy.append(hint('Historical use · this application ended.'));
+        else if(use.current_scope!==use.adopted_scope)field(copy,'Scope at this cutoff',use.current_scope);
+        if(['legacy_unconfirmed','conflict'].includes(use.decision_status))copy.append(hint('Check the current terms in Decisions & questions.'));
+      }
     }
     if(!group&&declaration?.text&&declaration.text!==view.event.title)copy.append(el('div','ch-value',short(declaration.text)));
     if(edge){
@@ -353,7 +365,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     const text={checking:'Checking readable work…',not_checked:'Reference saved · Original not checked here.',
       more:'More readable work remains to check.',interrupted:'Check interrupted. No source confirmed.',
-      unavailable:'Cannot confirm this source with current access and time limits.'};
+      unavailable:'Cannot confirm this source within the current scope. The reason is unknown. This does not establish withdrawal or loss of access.'};
     const current=hint(text[item.status]);
     current.setAttribute('role','status');copy.append(current);
     const check=item.status==='checking'?ui.closeButton('Cancel','',actions.close):

@@ -157,6 +157,15 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('.ch-back');
   assert.equal((await snapshot()).selected.fingerprint,result.fingerprint);
 
+  // Keep the decision detail open through the grant change below. Both
+  // the expandable source and the local Agent view borrow this preview.
+  await preview('Context only');
+  await click('.ch-register-open');
+  await click('.ch-decision-row','D11');
+  await waitFor(at('.ch-register pre',shared.fingerprint),'authorized register preview');
+  const onFile=c;
+  await fresh(8);await open();
+
   // A revocation after staging stops a new save. The existing decision
   // remains a local authored record. No grant is required to retain it.
   await preview('Context only');await choose('Whole revision');
@@ -174,6 +183,12 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await click('#save');
   await waitFor("$('status')?.textContent.includes('Nothing was saved')",'shared v1 source changed');
   assert.equal(await c.eval('dirty&&saved.revision'),8);
+  await settled(c);
+  c=onFile;
+  await c.eval('window.dispatchEvent(new Event("focus"))');
+  await waitFor('!'+at('.ch-preview'),'retire preview behind register');
+  for(const marker of [shared.fingerprint,shared.work_id,shared.project_id,shared.definition.goal])
+    assert.equal(await c.eval('document.querySelector("#work-chronicle").textContent.includes('+JSON.stringify(marker)+')'),false);
   await settled(c);
   c=newerDraft;
   await click('#save');
@@ -452,4 +467,115 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   await waitFor(at('.ch-review-all:focus'),'return after repeated jumps');
   console.log(JSON.stringify({chronicle_impact:'pass',pending:'M19',kept:'M17',case_reopened:false,
     selection_preserved:true,cutoffs:[16,17,18],storage:'local D1'}));
+
+  // The next writer did not collect the report. Even an affirmative
+  // review result cannot answer a question by leaving an input blank.
+  const prompt='Request the signed test report.';
+  await fresh(10);await open();await preview('Condition');
+  await click('.ch-case','M17','summary');
+  await click('.ch-case[open] .ch-record-review','Review again');
+  await waitFor(at('.ch-question-edit',prompt),'inherited question');
+  assert.equal(await c.eval(at('.ch-question-edit',prompt)+'.querySelector("select").value'),'');
+  await enter(form+'select','Keep');
+  await enter(form+'form > label input','Next shift');
+  await enter(form+'textarea','Keep waiting for the report.');
+  const terms=form+'.ch-terms-editor ';
+  assert.equal(await c.eval(at(terms+'select')+'.value'),'');
+  await enter(terms+'select','Partial');
+  await enter(terms+'select','Condition',1);
+  await enter(terms+'input','Signed night test');
+  await enter(terms+'input','Witnessed ride',1);
+  // This fixture would overfill the selection. Excluding a saved
+  // declaration for this draft must never erase its original use.
+  await click(form+'button','Check fit');
+  await waitFor(at(form+'[role=status]','Selected context exceeds'),'preserve budget');
+  await waitFor(at('.ch-omit[open]'),'optional selection');
+  const beforeNotes=await c.eval("$('notes').children.length");
+  for(const text of ['D10','Evening handover'])await click('.ch-omit label',text,'input');
+  assert.equal(await c.eval("$('notes').children.length"),beforeNotes);
+  await submit('review',11);
+  assert.equal(await c.eval("$('notes').children.length"),beforeNotes-1);
+  const second=(await history()).at(-1).sources.find(n=>n.compatibility_source_ref.external_id.endsWith('|Next shift'));
+  assert.match(second.compatibility_source_ref.external_id,/^augnes\.chronicle\.v3\|Review\|/);
+  assert(!second.bounded_summary.includes(prompt));
+  assert.deepEqual(JSON.parse(second.bounded_summary).effect,{after:direct.statement,mode:'Partial',
+    role:'Condition',scope:'Signed night test',remaining:'Witnessed ride'});
+  await fresh(11);await open();
+  const register=async()=>{
+    await click('.ch-register-open');
+    await click('.ch-decision-row','D10');
+    await waitFor(at('.ch-register .ch-decisions-back'),'decision file');
+    return c.eval('JSON.parse(document.querySelector(".ch-register pre").textContent).entries[0]');
+  };
+  const current=await register();
+  assert.deepEqual(current.question_counts,{active:2,check:0,total:2});
+  const question=current.questions.find(q=>q.text===prompt);
+  assert.equal(question.raised.ref.fingerprint,review);
+  assert.equal(question.state,'open');
+  await click('.ch-register .ch-question',prompt,'.ch-follow-question');
+  await waitFor(at('.ch-question-edit',prompt),'update one question');
+  await enter('.ch-question-edit select','Resolve');
+  await enter('.ch-question-edit select','Received',1);
+  await enter(form+'form > label input','Reception');
+  await enter(form+'textarea','The desk received a report. Its result is unchecked.');
+  await submit('follow-up',12);
+  const route=projects.route;
+  route.head=(await ok(fixture.owner,'/api/work/'+route.head.work_id)).saved;
+  await clock(22);
+  const m19b=await save('route','Desk','Observation','Check the latest report.',null,'Find the inspector.',{
+    extra:[{label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+      text:JSON.stringify({text:'Withdraw the load test requirement. Request a technical inspection.',
+        basis:[{role:'Change target',pin:m17,note:details.basis[2].note}]}),source:'augnes.chronicle.v2|Withdrawal|M19b'}]});
+  await fresh(12);await open();
+  const resumed=await snapshot();
+  const savedFile=await register();
+  assert.deepEqual(savedFile.question_counts,{active:1,check:0,total:2});
+  assert.deepEqual(resumed.decision_register.entries.find(f=>f.decision.statement===direct.statement)
+    .question_counts,savedFile.question_counts);
+  const answer=savedFile.questions.find(q=>q.id===question.id);
+  assert.equal(answer.evidence,'Received');
+  assert.equal(answer.state,'resolved');
+  assert.equal(answer.history.length,2);
+  assert.equal(savedFile.independent_verification,'unknown');
+  assert(!JSON.stringify(resumed).includes(shared.fingerprint));
+  console.log(JSON.stringify({chronicle_questions:'pass',inherited:2,resolved:1,active:1,storage:'local D1'}));
+  assert.equal(savedFile.original_basis.length,2);
+  assert.equal(await c.eval('document.querySelectorAll(".ch-question-step").length'),0);
+  await click('.ch-jump-questions');
+  await waitFor(at('.ch-register h3:focus','Questions'),'jump to unresolved work');
+  await click('.ch-question .ch-register-history','Question history · 2','summary');
+  await waitFor(at('.ch-question-step','The desk received a report.'),'read the exact answer');
+  const bases=savedFile.terms.current_basis;
+  assert.equal(bases.length,3);
+  assert.equal(bases.find(b=>b.origin==='review').scope,'Signed night test');
+  assert(bases.some(b=>b.origin==='original'&&b.scope==='Witnessed ride'));
+  assert(!JSON.stringify(savedFile).includes(m17));
+  assert(!JSON.stringify(resumed).includes(m19b.fingerprint));
+  assert.equal(bases[savedFile.terms.suggested_check_index].scope,'Signed night test');
+  await click('.ch-check-addition','Signed night test');
+  await waitFor(at('.ch-preview','M17'),'check the newly applied condition first');
+  assert((await snapshot()).impact.cases.some(item=>item.open&&item.change.ref.fingerprint===m19b.fingerprint));
+  await click('.ch-close-proof');await click('.ch-back');
+  await waitFor(at('.ch-register .ch-check-addition:focus'),'return to the adopted condition');
+  await click('.ch-current-basis','Current basis','summary');
+  await click('.ch-current-basis .ch-register-source','Signed night test','.ch-register-find');
+  await waitFor(at('.ch-preview','M17'),'recover new source without choosing its project');
+  const changed=await snapshot();
+  assert.equal(changed.scope.length,1);
+  assert.equal(changed.source_preview.original.ref.fingerprint,m17);
+  const check=changed.impact.cases.find(c=>c.change.source==='M19b');
+  assert.equal(check.decision.statement,direct.statement);
+  assert.equal(check.adoption.statement,second.source_ref);
+  assert.equal(check.basis.statement,details.basis[2].note);
+  assert.equal(check.change.ref.fingerprint,m19b.fingerprint);
+  assert(check.open);
+  await click('.ch-close-proof');await click('.ch-back');
+  await waitFor(at('.ch-register .ch-decisions-back'),'back to decision');
+  await waitFor(at('.ch-register-history[open] .ch-question-step','The desk received a report.'),'restore question history');
+  await waitFor(at('.ch-current-basis[open] .ch-register-find:focus'),'focus inside restored terms');
+  await click('#chronicle-actions button','Agent view');
+  await waitFor(at('.ch-register .ch-page-agent[open]'),'same decision Agent view');
+  await click('#chronicle-actions button','Agent view');
+  assert.equal(await c.eval('JSON.parse(document.querySelector(".ch-register pre").textContent).entries[0].decision.statement'),direct.statement);
+  console.log(JSON.stringify({chronicle_terms:'pass',kept:'M14',applied:'M17',pending:'M19b',storage:'local D1'}));
 }

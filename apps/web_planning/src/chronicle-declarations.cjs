@@ -9,6 +9,39 @@ const chroniclePrefix='augnes.chronicle.v1|';
 // with its first revision seal identifies the statement, including on a save
 // with several decisions. No title, work locator or grant enters the note.
 const chronicleDecisionPrefix='augnes.chronicle.v2|';
+// v3 adds opt-in question and decision changes. Old clients retain
+// the entire selected note. No other work is located or opened by an ID.
+const chronicleUpdatePrefix='augnes.chronicle.v3|';
+const chronicleQuestionActions=['Continue','Await evidence','Defer','Partial answer','Resolve','Withdraw','Replace','Reword','Reopen'];
+const chronicleEvidenceStages=['Requested','Received','Checked','Meets condition','Does not meet condition'];
+const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix);
+const chroniclePrompts=s=>s.open?[s.open,...(s.additional||[])]:[];
+const chronicleShortQuestion=id=>'Q'+(Number(id.at(-1))+1)+' · '+id.slice(7,15);
+// The default review has no effect on the declared basis. A writer can
+// adopt only the examined change. A scope describes their application.
+// It never acts as a machine rule about someone else's statement.
+const chronicleEffects={
+  Add:'Use both',Partial:'Replace part',Replace:'Replace this basis',
+  Narrow:'Change scope only',Retire:'Stop using this basis',
+  Restate:'Revise decision text only',Withdraw:'Withdraw this decision',
+  Reinstate:'Reinstate this decision',Confirm:'Confirm previous terms'
+};
+const chronicleTakes=mode=>['Add','Partial','Replace'].includes(mode);
+function chronicleEffectAllowed(outcome,mode){
+  if(mode==='Withdraw')return outcome==='Withdraw';
+  if(mode==='Restate')return outcome==='Revise in part';
+  return ['Keep','Revise conditions','Revise in part'].includes(outcome)&&Object.hasOwn(chronicleEffects,mode);
+}
+function chronicleEffectText(effect){
+  if(!effect)return '';
+  return [chronicleEffects[effect.mode],effect.role,effect.scope,effect.remaining&&'Still applies · '+effect.remaining,
+    effect.wording].filter(Boolean).join(' · ');
+}
+function chronicleDescriptions(s){
+  return [...(s.effect?[chronicleEffectText(s.effect)]:[]),...chroniclePrompts(s).map(q=>'Question raised · '+q),
+    ...(s.updates||[]).map(u=>[u.action,chronicleShortQuestion(u.question),
+      u.wording,u.evidence,u.cite&&'Evidence pinned'].filter(Boolean).join(' · '))];
+}
 const chronicleBasisRoles=['Observation','Condition','Support','Counterevidence','Prior decision','Verification','Context only'];
 const chronicleBasisLimit=5;
 // A registrant identifies one affected source. Only a distinct review
@@ -25,7 +58,8 @@ function chronicleRelation(kind,basis,outcome){
 }
 function chronicleDecision(note){
   const id=note.compatibility_source_ref?.external_id;
-  if(!id?.startsWith(chronicleDecisionPrefix)||note.trust_class!=='user_declaration')return null;
+  if(!chronicleStructured(id)||note.trust_class!=='user_declaration')return null;
+  const modern=id.startsWith(chronicleUpdatePrefix);
   const [,kind,source,...extra]=id.split('|');
   const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
   if(extra.length||!words(source,125)||!words(note.bounded_summary,2000))return null;
@@ -48,15 +82,69 @@ function chronicleDecision(note){
   // Identical review words can be deliberately recorded again after a
   // different outcome. Keep a per-composition nonce in that note only.
   // Re-selecting the saved note still carries its original identity.
-  if(data.occurrence!==undefined&&(kind!=='Review'||typeof data.occurrence!=='string'||
+  const follow=modern&&kind==='Follow-up';
+  if(data.occurrence!==undefined&&((kind!=='Review'&&!follow)||typeof data.occurrence!=='string'||
     !/^[a-f0-9]{24}$/.test(data.occurrence)))return null;
   const value={text:data.text,basis,open:data.open,outcome:data.outcome,occurrence:data.occurrence};
-  if(!chronicleRelation(kind,basis,data.outcome)||JSON.stringify(value)!==note.bounded_summary)return null;
+  if(follow){
+    // A reply to a correction names just one question and one change.
+    // Its new evidence (if any) is a separate pin, never implied by a check.
+    const check=basis[1]?.role==='Answer change examined';
+    const proof=basis[check?2:1];
+    if(basis.length>(check?3:2)||basis[0].role!=='Decision followed'||!basis[0].note||
+       check&&(!basis[1].note||data.updates?.length!==1)||
+       proof&&proof.role!=='Answer evidence'||basis.some(b=>b.scope)||
+       data.outcome!==undefined||!data.open&&!data.updates)return null;
+  }else if(!chronicleRelation(kind,basis,data.outcome))return null;
+  const answerPin=follow&&basis.at(-1).role==='Answer evidence';
+  if(modern){
+    if(kind==='Decision'){
+      if(!data.additional)return null;
+    }else if(!data.occurrence||(!follow&&kind!=='Review'))return null;
+    if(data.additional!==undefined){
+      if(!data.open||!Array.isArray(data.additional)||!data.additional.length||data.additional.length>4||
+         data.additional.some(q=>!words(q,240)))return null;
+      value.additional=data.additional;
+    }
+    if(data.updates!==undefined){
+      if(kind==='Decision'||!Array.isArray(data.updates)||!data.updates.length||data.updates.length>5)return null;
+      const ids=new Set();
+      value.updates=[];
+      for(const change of data.updates){
+        // The question slot belongs to its first authored statement. The
+        // expected update is checked against this work's history on read.
+        if(typeof change?.question!=='string'||!/^sha256:[0-9a-f]{64}:[0-9]$/.test(change.question)||
+           ids.has(change.question)||!seal(change.after)||!chronicleQuestionActions.includes(change.action)||
+           (['Replace','Reword'].includes(change.action)?!words(change.wording,240):change.wording!==undefined)||
+           change.evidence!==undefined&&!chronicleEvidenceStages.includes(change.evidence)||
+           change.cite!==undefined&&(change.cite!==true||!change.evidence||follow&&!answerPin))return null;
+        ids.add(change.question);
+        const {question,after,action,wording,evidence,cite}=change;
+        value.updates.push({question,after,action,wording,evidence,cite});
+      }
+    }
+    if(answerPin&&!value.updates?.some(u=>u.cite))return null;
+    if(data.effect!==undefined){
+      const {after,mode,role,scope,remaining,wording}=data.effect||{};
+      if(kind!=='Review'||!seal(after)||!chronicleEffectAllowed(data.outcome,mode))return null;
+      if(chronicleTakes(mode)){
+        if(!chronicleBasisRoles.includes(role)||role==='Context only'||
+           (mode==='Partial'||scope!==undefined)&&!words(scope,140))return null;
+      }else if(role!==undefined||scope!==undefined)return null;
+      if(['Partial','Narrow'].includes(mode)?!words(remaining,140):remaining!==undefined)return null;
+      if(mode==='Restate'||wording!==undefined){
+        if(data.outcome!=='Revise in part'||!words(wording,360))return null;
+      }
+      value.effect={after,mode,role,scope,remaining,wording};
+    }
+  }
+  if(JSON.stringify(value)!==note.bounded_summary)return null;
+  if(modern)value.version=3;
   return {...value,kind,source,source_ref:note.source_ref,detail:false,pin:null,occurred_on:null,
     observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleSummary(note){
-  return note.compatibility_source_ref?.external_id?.startsWith(chronicleDecisionPrefix)?
+  return chronicleStructured(note.compatibility_source_ref?.external_id)?
     chronicleDecision(note)?.text||'Unverified decision note · inspect the saved text in Workspace':note.bounded_summary;
 }
 // Show the statement identity in a comparison. Two revisions can have
@@ -66,14 +154,14 @@ function chronicleComparison(note){
   const s=chronicleDecision(note);
   if(!s)return chronicleSummary(note);
   return [s.kind,s.outcome,s.text,...s.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')),
-    s.open&&'Still to check · '+s.open,'Statement · '+s.source_ref].filter(Boolean).join('\n');
+    ...chronicleDescriptions(s),'Statement · '+s.source_ref].filter(Boolean).join('\n');
 }
 function chronicleDay(day){
   return /^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day+'T');
 }
 function chronicleDeclaration(note){
   const value=note.compatibility_source_ref?.external_id;
-  if(value?.startsWith(chronicleDecisionPrefix))return chronicleDecision(note);
+  if(chronicleStructured(value))return chronicleDecision(note);
   if(!value?.startsWith(chroniclePrefix)||note.trust_class!=='user_declaration')return null;
   const parts=value.split('|');
   const [,kind,day,pin,source,context]=parts;
@@ -86,7 +174,7 @@ function chronicleDeclaration(note){
 function chronicleProvenance(note){
   const source=note.compatibility_source_ref?.external_id;
   // A pin may no longer resolve in the selected, currently authorized scope.
-  return source?.startsWith(chroniclePrefix)||source?.startsWith(chronicleDecisionPrefix)?chronicleDeclaration(note)?.source||'Unverified note':source;
+  return source?.startsWith(chroniclePrefix)||chronicleStructured(source)?chronicleDeclaration(note)?.source||'Unverified note':source;
 }
 
 // Also loaded verbatim by the two private clients.

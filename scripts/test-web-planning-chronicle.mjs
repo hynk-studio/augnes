@@ -1,14 +1,15 @@
 // Local, synthetic projection checks. No Worker, login or durable state.
 import assert from 'node:assert/strict';
+import { checkDecisionContinuity } from './test-web-planning-continuity.mjs';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
-    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey})',{AbortController,setTimeout,clearTimeout});
+    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey})',{AbortController,setTimeout,clearTimeout});
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -792,6 +793,7 @@ function changeScope(){
 }
 changeScope();
 
+checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});
 assert.equal(tied.search.length,6144);

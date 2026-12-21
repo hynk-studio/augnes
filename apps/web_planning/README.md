@@ -309,6 +309,83 @@ copied by choosing a role. A fresh choice is rechecked in the editor
 before the initial save request. A stored declaration cannot authorize
 a read. Earlier clients can retain the note as text.
 
+**Decisions & questions** follows one authored decision through the
+selected histories at the current cutoff. **Needs attention** also
+finds questions on a completed review. Open an entry for its exact
+statements, history and the Agent view of the same page. Closing a review,
+leaving a field blank and omitting a note from a later selection never
+resolve a question. A later legacy review without a disposition leaves an
+earlier question for confirmation. Equal words on other cases remain
+distinct. On the same case use the separate-question checkbox to ask a
+second question with identical wording.
+
+Use **Update question** to record what happened and why, including a
+replacement or a reopening. You can choose one source before opening the
+form and explicitly pin it to your report. Each report keeps its own
+evidence. Receipt, checking the result, declaring an answer, independent
+verification and authority to act have different meanings. Recheck a
+changed source before relying on the answer. Only visible changes in the
+selected histories or authorized preview can raise a warning. Use
+**Record check** to answer a particular challenge to this evidence.
+That Follow-up pins one examined change and updates one question.
+Any new evidence needs its own pin. Other changes still require attention.
+
+**Adjust selected context** can leave
+previously saved, independent declarations out of your next draft. Changes
+to that selection take effect when you add the new note. Review the
+selection again in Workspace before saving.
+
+The optional `augnes.chronicle.v3|kind|attribution` declaration uses the
+same whole-note, history and export limits. The first question and up to
+four additional prompts belong to one statement. Each question has a
+local ID made from that statement's source reference and slot. A Review
+or a Follow-up in the deciding work can update up to five questions,
+identifying the expected previous step. Replacements get their own slots.
+Stale and concurrent dispositions need confirmation. The reader rebuilds
+this register from the authorized prefix of the chain. Its short list of
+changes on each active basis examines up to six matches. Use **Review
+changes** for the paged list across selected histories. A selected snapshot
+alone cannot restore it. Earlier readers can keep the note as text, but
+cannot reconstruct these updates and may still suggest prior cases. Use
+the complete work export to preserve authorship and the chain.
+
+**Effect on this decision** starts at **Review only**. Choose **Use
+both** to keep the previous basis and adopt the examined change in a
+specific role. **Replace part** asks for the scope of the new basis and
+what continues to apply from the earlier one. **Replace this basis**
+retains the old use in history. You can also change scope, stop using
+one of several bases, restate a decision or explicitly withdraw it.
+An ordinary Keep, a request for evidence, an answer and an examination
+by themselves add no dependencies. For an independent decision use
+**Write decision** and choose its own basis.
+
+A v3 Review can record an optional `effect` with its expected previous
+version, action and just the new terms. This requires the original
+decision, a recorded use and the exact change under review. A change
+taken up in a review can itself receive a correction. The reader checks
+the new use and preserves reviews that belonged to a previous application.
+A later reply to a retired basis stays historical. A scope description
+is for the reader to compare. Chronicle does not interpret natural
+language to rule out a possible impact.
+
+For an unchecked addition, **Check for changes** goes straight to the
+source of the most recently adopted basis that still needs a lookup.
+The shortcut performs no search until you select it. A lookup that
+cannot confirm a source leaves the reason unknown. Check the other
+bases separately or add their works to the timeline.
+
+A prior-decision pin can refer to the original or a particular recorded
+amendment. Include that work to check the intervening editions. A
+whole-revision overlap requires a scope check. Each decision remains
+with its own work. A previous review with no explicit update cannot
+establish new terms. On conflicting edits check all proposals against
+the last uncontested version before recording a fresh response.
+
+Run `node scripts/test-web-planning-chronicle.mjs` for model checks and
+`node --import tsx scripts/browser-web-planning-projects.mjs --decisions`
+with the local browser test environment for the isolated save and
+fresh-session flow.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.

@@ -1,0 +1,121 @@
+// Replay author declarations in the deciding work only. Separate the
+// revision describing a use from the original decision and from any
+// change to the source. A declaration never proves current validity.
+function chronicleTerms(event,s){
+  const uses=new Map(),byLink=new Map(),versions=[];
+  for(const b of s.basis){
+    if(b.role==='Context only')continue;
+    const link=chronicleTermLink(event,s,b);
+    const use={event,link,original:true,role:b.role,scope:b.scope,initial:b.scope,active:true};
+    uses.set(chronicleUseKey(b),use);
+    byLink.set(link,use);
+  }
+  return {event,s,uses,byLink,versions,past:[],attempts:[],after:s.source_ref,wording:s.text,withdrawn:false};
+}
+function chronicleTermLink(event,s,b){
+  return event.links.find(l=>l.declared===s.source_ref&&l.ref.fingerprint===b.pin&&l.note===b.note);
+}
+function chronicleTermStep(event,s){
+  return {...chroniclePoint(event,s),effect:s.effect&&chroniclePublicEffect(s.effect)};
+}
+function chroniclePublicEffect(effect){
+  // The predecessor is an input to validation. An unchecked seal cannot
+  // identify a readable statement, even if it looks like a local one.
+  const {mode,role,scope,remaining,wording}=effect;
+  return {mode,role,scope,remaining,wording};
+}
+function chronicleTermConflict(file,event,attempts,reason){
+  file.after=event.id;
+  (file.conflict??=[]).push(...attempts);
+  file.issues.push({issue:reason,ref:chronicleRef(event.r),unsettled_terms:true});
+  for(const entry of attempts)entry.applied=false;
+}
+function chronicleUpdateTerms(file,batch,versions){
+  const edits=batch.filter(b=>b.s.effect);
+  for(const {s,event} of batch){
+    if(!s.version&&['Revise conditions','Revise in part','Withdraw'].includes(s.outcome))
+      file.legacy=chroniclePoint(event,s);
+  }
+  if(!edits.length)return;
+  const {event,s,key}=edits[0];
+  const attempts=edits.map(b=>chronicleTermStep(b.event,b.s));
+  file.attempts.push(...attempts);
+  const effect=s.effect,{mode,role,scope,remaining}=effect;
+  const use=file.uses.get(chronicleUseKey(s.basis[1]));
+  const changeKey=chronicleUseKey(s.basis[2]);
+  // A declaration must name the exact version the writer started from.
+  // Two edits on a single save have no ordering, even across cases.
+  const same=batch.filter(b=>b.key===key);
+  const clash=edits.length!==1||same.some(b=>b.s.outcome!==s.outcome);
+  if(clash||effect.after!==file.after)
+    return chronicleTermConflict(file,event,attempts,clash?'concurrent_changes':'earlier_version');
+  if(!use?.active||file.withdrawn!==(mode==='Reinstate')||
+     mode==='Retire'&&![...file.uses.values()].some(other=>other!==use&&other.active)||
+     chronicleTakes(mode)&&file.uses.get(changeKey)?.active)
+    return chronicleTermConflict(file,event,attempts,'check_existing_basis');
+  const entry=attempts[0];
+  entry.applied=true;
+  entry.previous=file.versions.at(-1)?.s.source_ref||file.s.source_ref;
+  // Store local entry points for navigation, never external pins.
+  entry.basis_index=event.links.indexOf(chronicleTermLink(event,s,s.basis[1]));
+  entry.change_index=event.links.indexOf(chronicleTermLink(event,s,s.basis[2]));
+  if(mode==='Replace'||mode==='Retire'){
+    use.active=false;
+    use.retired=entry;
+  }
+  if(remaining){
+    use.before=use.scope;
+    use.scope=remaining;
+    use.narrowed=entry;
+  }
+  if(chronicleTakes(mode)){
+    const link=chronicleTermLink(event,s,s.basis[2]);
+    const past=file.uses.get(changeKey);
+    if(past)file.past.push(past);
+    const adopted={event,link,original:false,role,scope,initial:scope,active:true,adopted:entry};
+    file.uses.set(changeKey,adopted);
+    file.byLink.set(link,adopted);
+  }
+  file.withdrawn=mode==='Withdraw';
+  if(effect.wording)file.wording=effect.wording;
+  if(file.conflict){
+    for(const failed of file.conflict)failed.confirmed_by=s.source_ref;
+    file.issues=file.issues.filter(i=>!i.unsettled_terms);
+  }
+  file.conflict=undefined;
+  // A simultaneous legacy review could not have been confirmed here.
+  if(file.legacy?.ref.revision!==event.n)file.legacy=undefined;
+  file.after=s.source_ref;
+  const version={event,s,entry};
+  file.versions.push(version);
+  versions.set(chroniclePointKey(event.id,s.source_ref),file);
+}
+function chronicleTermStatus(file){
+  return file.conflict?'conflict':file.legacy?'legacy_unconfirmed':file.withdrawn?'withdrawn':'declared';
+}
+function chronicleTermInfo(view,file,lookup,history){
+  const terms=[],inactive=[];
+  for(const use of [...file.uses.values(),...file.past]){
+    const {event,link,scope,role,original,adopted,narrowed,retired}=use;
+    const item={role,scope,origin:original?'original':'review',adopted_at:adopted?.recorded_at||file.event.r.recorded_at,
+      narrowed,original_scope:use.initial,previous_scope:use.before,retired,...chronicleUseInfo(view,event,link,lookup)};
+    if(use.active&&!file.withdrawn){
+      if(history)Object.assign(item,chronicleTermChecks(view,use,lookup));
+      terms.push(item);
+    }else inactive.push(item);
+  }
+  const status=chronicleTermStatus(file);
+  const limit=history?Infinity:5;
+  // A shortcut to the most recent unchecked adoption in this decision.
+  // Only use the local review revision, never request a source on display.
+  let checkIndex;
+  if(status==='declared')for(const [i,t] of terms.entries()){
+    if(i>=limit||t.origin!=='review'||t.status!=='not_checked')continue;
+    if(checkIndex===undefined||terms[checkIndex].via.revision<t.via.revision)checkIndex=i;
+  }
+  return {status,version:file.versions.at(-1)?.entry,
+    text:file.wording,current_basis:terms.slice(0,limit),suggested_check_index:checkIndex,inactive_basis:inactive.slice(0,limit),
+    more_bases:terms.length>limit||inactive.length>limit,changes:history?file.attempts:file.attempts.slice(-3),
+    earlier_changes:!history&&file.attempts.length>3,check_legacy_review:file.legacy,conflicts:file.conflict,
+    interpretation:status==='conflict'?'last_uncontested_terms':'as_declared'};
+}

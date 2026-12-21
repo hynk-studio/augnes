@@ -228,9 +228,34 @@ function chronicleSessionFor(head,dialog,body){
       if(current())await action();
     }catch(error){failed(error);}
   }
-  const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&!relationPending&&!sceneReviewPending;
-  async function capacity(note){
-    const check=crypto.randomUUID(),expected=binding(head),material=draft(false),epoch=inputEpoch;
+  // The two return editors exclude work saves. Staging another draft here
+  // would also block committing the prepared decision in its original work.
+  const decisionBusy=()=>returnDecisionActive()||reassessmentBlocks();
+  const canDraft=()=>current()&&!busy&&!pending&&!readOnlyWork()&&!$('edit-fields').disabled&&
+    !relationPending&&!sceneReviewPending&&!decisionBusy();
+  // Only unchanged, already saved declarations that no selected note
+  // requires can be set aside here. Never suggest removing an unsaved
+  // draft, a historical selection, inherited material or a dependency.
+  function carriedNotes(){
+    const rows=[...$('notes').children];
+    return rows.flatMap((row,i)=>{
+      const s=row._decision;
+      if(!s||!row._original||row._historyEdit||row._revival||row._depIds.length||
+         rows.some(r=>r._depIds.includes(row.id)))return [];
+      const material=head.relations?.materials.find(m=>m.source_ref===row._original);
+      if(material&&(material.kind!=='authored'||material.dependencies?.length))return [];
+      if(!head.sources.some(n=>n.source_ref===row._original))return [];
+      return [{id:row.id,number:i+1,kind:s.kind,source:s.source,text:s.text}];
+    });
+  }
+  function checkOmissions(omit){
+    if(!omit?.size)return true;
+    const eligible=carriedNotes();
+    return [...omit].every(id=>eligible.some(n=>n.id===id));
+  }
+  async function capacity(note,omit){
+    if(!checkOmissions(omit))throw Error('refresh_required');
+    const check=crypto.randomUUID(),expected=binding(head),material=draft(false,omit),epoch=inputEpoch;
     material.notes.push(note);
     material.material_edits.push({adapts:null,dependencies:[]});
     const data=await api('/api/work/'+work+'/capacity',{check_id:check,expected,...material});
@@ -238,14 +263,15 @@ function chronicleSessionFor(head,dialog,body){
     return [data.fits?'Fits this selection.':'Review the draft before saving.',
       capacityQuantity('Selected context',data.selection),data.issues[0]&&capacityReason(data.issues[0])].filter(Boolean).join(' ');
   }
-  function stage(note,problem,heads){
-    if(!canDraft()){
+  function stage(note,problem,heads,omit){
+    if(!canDraft()||!checkOmissions(omit)){
       problem.textContent='The Workspace draft is not available for editing.';return;
     }
-    if($('notes').children.length>=8){
+    if($('notes').children.length-(omit?.size||0)>=8){
       problem.textContent='The draft already contains eight notes. Review your selection in Workspace first.';return;
     }
     closeChronicle();
+    if(omit?.size)for(const row of [...$('notes').children])if(omit.has(row.id))row.remove();
     const row=noteRow(note);
     if(heads?.length)row._chronicleHeads=heads;
     syncDependencies();changed();
@@ -258,7 +284,7 @@ function chronicleSessionFor(head,dialog,body){
     const position=session.position?.();
     if(position)return {heads:tracks.map(reader.pointer),roles:tracks.map(track=>track.role),position};
   }
-  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,draft:stage,capacity,bookmark};
+  const session={current,tools,reader,failed,dispose,recheck,use,verify,canDraft,decisionBusy,draft:stage,capacity,carriedNotes,bookmark};
   return session;
 }
 

@@ -171,7 +171,7 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     const title=document.createElement('strong');title.textContent=[decision.kind,decision.outcome,decision.source].filter(Boolean).join(' · ');
     title.tabIndex=-1;copy.append(title);
     for(const text of [decision.text,...decision.basis.map(b=>[b.role,b.scope].filter(Boolean).join(' · ')),
-        decision.open&&'Still to check · '+decision.open]){
+        ...chronicleDescriptions(decision)]){
       if(!text)continue;
       const line=document.createElement('p');line.textContent=text;copy.append(line);
     }
@@ -191,7 +191,7 @@ function syncDependencies(){
     select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${(other._decision?.text??other.querySelector('[data-field=text]').value).slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
   }
 }
-function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
+function draft(includeFiles=true,omit){const rows=[...$('notes').children].filter(row=>!omit?.has(row.id));const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
  const material_edits=rows.map((row,i)=>{
    const changedOriginal=row._original&&Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);
    let edit=row._historyEdit??{adapts:changedOriginal?row._original:null};

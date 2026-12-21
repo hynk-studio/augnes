@@ -228,6 +228,19 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await set(c,'return-reason','The 1.2 m aisle still applies to the smaller room.');await set(c,'return-limits','Ground floor only');
   await set(c,'return-checks','Compared the venue update with the marked aisle.');await set(c,'return-next','Mark aisle C with blue tape before seating.');
   await click(c,'return-prepare');await settled(c);assert.match(await c.eval("$('return-preview').innerText"),/Prepared, not saved.*Cedar Hall seating/);
+  // A current-work preview and an ordinary edit would block each other.
+  // Allow inspection without offering a second edit, including to Agent view.
+  const beforeChronicle=await draftState();
+  await click(c,'open-chronicle');
+  await wait(()=>c.eval("!!document.querySelector('#work-chronicle .ch-selected')"),'read during return preview');
+  assert.equal(await c.eval("!!document.querySelector('.ch-pick')||$('work-chronicle').innerText.includes('Add to draft')"),false);
+  await c.eval("document.querySelector('#chronicle-actions button:last-child').click()");
+  await wait(()=>c.eval("!!document.querySelector('.ch-agent pre')"),'read-only actions');
+  const allowed=await c.eval("JSON.parse(document.querySelector('.ch-agent pre').textContent).allowed_actions");
+  assert(allowed.includes('inspect')&&!allowed.includes('stage_note_in_workspace')&&!allowed.includes('choose_evidence_for_decision'));
+  await click(c,'chronicle-close');
+  assert.deepEqual(await draftState(),beforeChronicle);
+  assert.equal(await c.eval('dirty'),false);
   const before=await c.eval("({work,base:binding(saved),notes:saved.sources,files:saved.files})");
   c.beforeRequest={path:'/api/work/'+before.work+'/save',method:'POST',unavailable:true};
   await click(c,'return-commit');await settled(c);

@@ -1,0 +1,284 @@
+// One projection per authorized history prefix. Neither selected materials
+// on the last save nor prose determine which commitments survived a handoff.
+// Keys and indices below are local. Never serialize a raw reference or use it
+// as a locator. Only an admitted edge may supply another work's details.
+const chronicleRegisters=new WeakMap();
+const chroniclePointKey=(pin,note)=>pin+'/'+(note||'');
+const chronicleUseKey=b=>chroniclePointKey(b.pin,b.note);
+const chronicleQuestionStates={
+  Continue:'open','Await evidence':'waiting',Defer:'deferred','Partial answer':'partial',
+  Resolve:'resolved',Withdraw:'withdrawn',Replace:'replaced',Reopen:'reopened'
+};
+const chronicleQuestionLabels={
+  open:'Open',waiting:'Awaiting evidence',deferred:'Deferred',partial:'Partly answered',
+  resolved:'Resolved by author',withdrawn:'Withdrawn',replaced:'Replaced',reopened:'Reopened',
+  uncertain:'Past question · check status',conflict:'Updates differ · check status'
+};
+function chronicleQuestionOpen(q){
+  return ['open','waiting','deferred','partial','reopened'].includes(q.state);
+}
+function chronicleQuestionNeedsCheck(q){
+  return q.state==='uncertain'||q.state==='conflict'||!!q.alerts?.size||!!q.checkTiming;
+}
+function chronicleQuestionActionsFor(q){
+  if(q.state==='replaced')return [];
+  return ['resolved','withdrawn'].includes(q.state)?['Reopen','Resolve','Withdraw']:
+    chronicleQuestionActions.filter(action=>action!=='Reopen'||q.state==='conflict'||q.state==='uncertain');
+}
+function chronicleLocalStep(event,s){
+  return {ref:chronicleRef(event.r),statement:s.source_ref,recorded_at:event.r.recorded_at,available_at:event.available,
+    attribution:s.source,author_ref:event.r.author_ref,successor:event.attribution.successor,reason:s.text};
+}
+function chronicleAddQuestion(file,step,index,text,group,replaces){
+  // Five slots for newly raised questions, five for replacements. The
+  // statement seal belongs to its first authored occurrence, even if the
+  // note is later removed and re-selected. Equal wording has no identity.
+  const id=step.statement+':'+index;
+  file.questions.set(id,{id,text,group,replaces,state:'open',after:step.statement,
+    history:[{...step,action:'Raised',wording:text}]});
+  return id;
+}
+function chronicleUpdateQuestions(file,batch){
+  // Apply all updates on one revision against the same previous state.
+  // Source order on a save has no meaning. A stale edit is a conflict,
+  // never permission to silently retire a question.
+  const groups=new Map();
+  for(const {event,s,key} of batch){
+    const step=chronicleLocalStep(event,s);
+    if(key&&!s.version){
+      // A historical v2 form never asked whether a previous question was
+      // answered. Keep its origin for confirmation without asserting it
+      // is either resolved or definitely still open.
+      for(const q of file.questions.values()){
+        if(q.group!==key||q.history[0].ref.revision===event.n||!chronicleQuestionOpen(q))continue;
+        q.state='uncertain';q.after=event.id;
+        q.history.push({...step,action:'Legacy review · no disposition'});
+      }
+    }
+    chroniclePrompts(s).forEach((text,i)=>chronicleAddQuestion(file,step,i,text,key));
+    for(const [i,u] of (s.updates||[]).entries()){
+      const q=file.questions.get(u.question);
+      if(!q||q.history[0].ref.revision>=event.n){
+        file.issues.push({...step,issue:'question_not_in_prior_decision'});continue;
+      }
+      if(!groups.has(q))groups.set(q,[]);
+      groups.get(q).push({step,i,u,event,s});
+    }
+  }
+  for(const [q,ops] of groups){
+    const {step,i,u,event}=ops[0];
+    const conflict=ops.length!==1||u.after!==q.after||!chronicleQuestionActionsFor(q).includes(u.action);
+    for(const {step,u,event,s} of ops){
+      const record={...step,action:u.action,wording:u.wording,evidence:u.evidence,conflict:conflict||undefined};
+      q.history.push(record);
+      if(!conflict&&u.evidence)q.report=record;
+      if(s.basis[1]?.role==='Answer change examined'){
+        const link=chronicleTermLink(event,s,s.basis[1]);
+        if(link)(q.checks??=[]).push({event,link,record});
+      }
+      if(u.cite){
+        const role=s.kind==='Follow-up'?'Answer evidence':'Change examined';
+        const link=event.links.find(link=>link.declared===s.source_ref&&link.basisRole===role);
+        if(link)(q.proofs??=[]).push({event,link,record});
+      }
+    }
+    if(conflict){q.state='conflict';q.after=event.id;continue;}
+    if(u.action==='Replace')q.replacement=chronicleAddQuestion(file,step,5+i,u.wording,q.group,q.id);
+    if(u.action==='Reword')q.text=u.wording;
+    else q.state=chronicleQuestionStates[u.action];
+    q.after=step.statement;
+  }
+}
+// Each evidence report owns its pin, even if another report follows it.
+// An unpinned assertion cannot inherit a pin from a different report.
+function chronicleAnswerRef(view,proof,lookup){
+  const {event,link,record}=proof;
+  const ref=chronicleUseInfo(view,event,link,lookup);
+  if(ref.original){
+    ref.order=chronicleOrder(ref.original,record);
+    ref.source_prefix_later=ref.original.available_at>record.recorded_at;
+  }
+  return ref;
+}
+function chronicleCheckAnswer(q,proof,ref,replies){
+  if(!ref.original)return;
+  const {record,link}=proof;
+  if(ref.source_prefix_later||['recorded_after','uncertain','later_in_work'].includes(ref.order))q.checkTiming=true;
+  if(record.conflict||['withdrawn','replaced'].includes(q.state))return;
+  // A related change is a reason to check an answer, never its reversal.
+  for(const reply of replies){
+    if(!chronicleAmendment({declared:reply.declaration,basisRole:reply.evidence_role,role:reply.role})||
+       link.note&&reply.note&&reply.note!==link.note)continue;
+    const change=chronicleChangePoint(reply);
+    const order=chronicleOrder(change,record);
+    if(['earlier_in_work','recorded_before'].includes(order))continue;
+    const key=chroniclePointKey(change.ref.fingerprint,change.statement);
+    const checked=q.examined?.get(key);
+    if(checked&&checked.ref.revision>record.ref.revision&&change.available_at<=checked.recorded_at)continue;
+    const alerts=q.alerts??=new Map();
+    if(alerts.size===3&&!alerts.has(key)){q.moreAlerts=true;break;}
+    if(!alerts.has(key))alerts.set(key,{change,order,report:record.statement});
+  }
+}
+function chronicleQuestionProof(view,q){
+  for(const {event,link,record} of q.checks||[]){
+    record.answer_change=chronicleUseInfo(view,event,link);
+    if(!record.conflict)(q.examined??=new Map()).set(chroniclePointKey(link.ref.fingerprint,link.note),record);
+  }
+  for(const proof of q.proofs||[]){
+    const ref=proof.record.evidence_reference=chronicleAnswerRef(view,proof);
+    if(!ref.original)continue;
+    const edges=view.outputs.get(ref.original.ref.fingerprint)||[];
+    chronicleCheckAnswer(q,proof,ref,chronicleAnswerReplies(edges));
+  }
+}
+function* chronicleAnswerReplies(edges){
+  for(const edge of edges)if(chronicleAmendment(edge.link))yield chronicleResponse(edge);
+}
+function chronicleAnswerMatch(q,lookup){
+  return lookup?.via&&q.proofs?.find(p=>p.event===lookup.via&&p.event.links[lookup.index]===p.link);
+}
+// An authorized one-record read can add a timing warning and a related
+// correction. Neither may survive closure of the preview. Use a separate
+// projection for this one declaration, leaving every timeline row intact.
+function chroniclePreviewFile(view,file,lookup){
+  if(!lookup?.preview?.original||lookup.index===null)return file;
+  let questions,replies;
+  for(const [id,q] of file.questions){
+    const proof=chronicleAnswerMatch(q,lookup);
+    if(!proof)continue;
+    const ref=chronicleAnswerRef(view,proof,lookup);
+    const copy={...q,alerts:q.alerts&&new Map(q.alerts)};
+    replies??=[...lookup.preview.direct_responses||[],
+      ...lookup.preview.reference?chronicleOtherResponses(view,lookup,true).map(item=>item.reference):[]];
+    chronicleCheckAnswer(copy,proof,ref,replies);
+    (questions??=new Map(file.questions)).set(id,copy);
+  }
+  if(!questions)return file;
+  return {...file,questions,counts:chronicleQuestionSummary({questions})};
+}
+function chronicleQuestionConflicts(q){
+  if(q.state!=='conflict')return;
+  return q.history.filter(step=>step.ref.revision===q.history.at(-1).ref.revision&&step.conflict);
+}
+function chronicleQuestionInfo(q,full=false,view,lookup){
+  const {id,text,state,after,replaces,replacement,report,alerts,history}=q;
+  // A one-record preview must not mutate the cached timeline. Overlay
+  // only that explicit report, for the lifetime of this one inspection.
+  const match=chronicleAnswerMatch(q,lookup);
+  const check=lookup?.via&&q.checks?.find(p=>p.event===lookup.via&&p.event.links[lookup.index]===p.link);
+  function step(record){
+    if(!record)return;
+    if(check?.record===record)return {...record,answer_change:chronicleUseInfo(view,check.event,check.link,lookup)};
+    if(match?.record===record)return {...record,evidence_reference:chronicleAnswerRef(view,match,lookup)};
+    return record;
+  }
+  return {id,text,state,after,replaces,replacement,evidence:report?.evidence,
+    active:chronicleQuestionOpen(q),check_status:chronicleQuestionNeedsCheck(q),
+    raised:history[0],latest:state==='conflict'?undefined:step(history.at(-1)),
+    conflicts:chronicleQuestionConflicts(q)?.map(step),steps:history.length,
+    reported_on:report?.ref,answer_evidence:step(report)?.evidence_reference,check_timing:q.checkTiming,
+    alerts:alerts&&[...alerts.values()],more_alerts:!!q.moreAlerts,
+    history:full?history.map(step):undefined};
+}
+function chronicleQuestionSummary(file){
+  const all=[...file.questions.values()];
+  return {active:all.filter(chronicleQuestionOpen).length,check:all.filter(chronicleQuestionNeedsCheck).length,total:all.length};
+}
+function chronicleContinuity(view){
+  const memo=chronicleRegisters.get(view.byId);
+  if(memo)return memo;
+  const decisions=new Map(),owners=new Map(),reviews=new Map(),versions=new Map();
+  // Model each work in predecessor order. Do not order distinct works by
+  // time or apply a report in a reader's work to the original decision.
+  for(const row of view.rows)for(const event of row.visible){
+    const batches=new Map();
+    for(const s of event.statements){
+      if(!s.basis)continue;
+      if(s.kind==='Decision'){
+        const file={...chronicleTerms(event,s),questions:new Map(),issues:[],responses:[]};
+        decisions.set(chroniclePointKey(event.id,s.source_ref),file);
+        versions.set(chroniclePointKey(event.id,s.source_ref),file);
+        const step=chronicleLocalStep(event,s);
+        chroniclePrompts(s).forEach((text,i)=>chronicleAddQuestion(file,step,i,text));
+        owners.set(s,file);
+        continue;
+      }
+      if(!['Review','Follow-up'].includes(s.kind))continue;
+      const file=decisions.get(chronicleUseKey(s.basis[0]));
+      if(!file||file.event.work!==event.work||file.event.n>=event.n)continue;
+      const key=s.kind==='Review'?chronicleCaseKey(s.basis):undefined;
+      if(key&&!file.uses.has(chronicleUseKey(s.basis[1])))continue;
+      owners.set(s,file);
+      if(!batches.has(file))batches.set(file,[]);
+      batches.get(file).push({event,s,key});
+      if(key){
+        const point=chronicleTermStep(event,s);
+        if(!reviews.has(key))reviews.set(key,[]);
+        reviews.get(key).push(point);
+        file.responses.push(point);
+      }
+    }
+    for(const [file,batch] of batches){
+      chronicleUpdateQuestions(file,batch);
+      chronicleUpdateTerms(file,batch,versions);
+    }
+  }
+  for(const file of decisions.values()){
+    for(const q of file.questions.values())chronicleQuestionProof(view,q);
+    file.counts=chronicleQuestionSummary(file);
+  }
+  const index={decisions,owners,reviews,versions};
+  chronicleRegisters.set(view.byId,index);
+  return index;
+}
+
+// Summaries for people and agents deliberately share the same bounds. An
+// unresolved external pin discloses the role the decision recorded, never a
+// title, seal, location or explanation from an unchecked work.
+function chronicleUseInfo(view,event,link,lookup){
+  const index=event.links.indexOf(link);
+  const edge=view.inputs.get(event.id)?.find(e=>e.link===link);
+  const check=lookup?.via===event&&lookup.index===index?lookup:null;
+  const original=check?.preview?.original;
+  const source=original?.sources.find(s=>s.source_ref===link.note);
+  return {via:chronicleRef(event.r),statement:link.declared,link_index:index,
+    status:edge?'in_timeline':original?'in_preview':check?.state||'not_checked',
+    action:edge?'inspect_record':original?'review_source':check?.state==='unavailable'?'check_access_or_source':'find_source',
+    original:edge?chronicleBasis(edge.from,link):original?{ref:original.ref,statement:link.note,kind:source?.kind||original.event,
+      source:source?.source,text:source?.text||original.revision_summary,recorded_at:original.recorded_at,available_at:original.available_at}:undefined};
+}
+function chronicleDecisionFiles(view,filter,lookup){
+  const {decisions,owners}=chronicleContinuity(view);
+  const selected=new Set(view.evidence.map(e=>owners.get(e.declaration)).filter(Boolean));
+  const urgent=file=>file.counts.active||file.counts.check||file.issues.length||file.legacy;
+  const files=[...decisions.values()].map(f=>chroniclePreviewFile(view,f,lookup)).filter(f=>filter!=='open'||urgent(f));
+  // Prioritize unresolved questions; a selection never changes the set of
+  // cases or implies any temporal ordering across concurrent work.
+  const rank=f=>selected.has(owners.get(f.s))?0:urgent(f)?1:2;
+  return files.sort((a,b)=>rank(a)-rank(b)||b.event.available.localeCompare(a.event.available));
+}
+function chronicleDecisionState(view,file,canDraft,lookup,offset=0,history=false){
+  const {event,s,counts,questions,responses}=file;
+  const prior=event.links.filter(link=>link.declared===s.source_ref);
+  const attention=q=>Number(!chronicleQuestionOpen(q)&&!chronicleQuestionNeedsCheck(q));
+  const ordered=[...questions.values()].sort((a,b)=>attention(a)-attention(b));
+  return {decision:chroniclePoint(event,s),project:view.rows.find(r=>r.key===event.work).caption,
+    terms:chronicleTermInfo(view,file,lookup,history),
+    original_basis:prior.map(link=>({role:link.basisRole,scope:link.scope,...chronicleUseInfo(view,event,link,lookup)})),
+    question_counts:counts,questions:ordered.slice(offset,offset+6).map(q=>chronicleQuestionInfo(q,history,view,lookup)),
+    question_offset:offset,more_questions:ordered.length>offset+6,
+    reviews:history?responses:responses.slice(-3),earlier_reviews:!history&&responses.length>3,
+    issues:file.issues,applicability:'unverified',independent_verification:'unknown',authority:'not_inferred',
+    can_follow_up:Boolean(view.latest&&canDraft&&event.work===view.rows[0].key)};
+}
+function chronicleRegister(view,canDraft,lookup,{filter='all',page=0,index,offset=0}={}){
+  const files=chronicleDecisionFiles(view,filter,lookup);
+  const current=index===undefined?files.slice(page*6,page*6+6):files.slice(index,index+1);
+  const preview=lookup?.index!==null&&lookup?.preview?.through?.available_at||undefined;
+  return {latest:view.latest,through:view.latest&&preview>view.cutoff?preview:view.cutoff,revision:view.revision,
+    timeline_through:view.cutoff,preview_through:preview,preview_truncated:lookup?.preview?.more_responses,
+    scope:'selected_histories',selected_works:view.rows.length,
+    complete_outside_selection:false,filter,page,more:files.length>page*6+6,total:files.length,
+    entries:current.map(file=>chronicleDecisionState(view,file,canDraft,lookup,offset,index!==undefined))};
+}
