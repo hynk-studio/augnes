@@ -141,7 +141,9 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     const nextNote=added.find(n=>n.why_included==='Next check');
     const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||
       update?.next_action||(nextNote&&summary(nextNote));
-    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
+    // A continuation binds the submitting sign-in to its report only.
+    // It carries the prior source selection without claiming its voices.
+    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,successor_authentication:update?.authentication,
       return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
     return {r,n:r.revision,id:r.fingerprint,work:chronicleWork(r),available,label,lane,title,links,next,judgment,comparison,
       handoff,attribution,origin,added,statements,followUps,carried,decisionKind,decisionText};
@@ -184,8 +186,26 @@ export function chronicleEdge(from,to,link){
     tied:from.work!==to.work&&from.r.recorded_at===to.r.recorded_at};
 }
 
-export function chronicleReview(role){
+// A report check is about the report. A decision used as evidence
+// in that check has not itself been reviewed.
+export function chronicleReview(role,basis){
+  if(['Revises','Replaces','Withdraws','Rebuts'].includes(basis))return true;
+  if(role==='Assessment')return basis==='Forecast addressed';
+  if(role==='Result check')return basis==='Report checked';
   return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use'].includes(role);
+}
+
+// Attachment-free fields only. Neither the pin nor any other work's
+// identity may escape before a separate authorized match.
+function outlookFields(s){
+  if(s?.version!==4&&s?.version!==5)return;
+  const {reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at}=s;
+  // A preview may not contain the target or its intervening history.
+  // Describe intent only. Do not include raw pins or the expected head.
+  const action=s.basis?.find(b=>['Revises','Replaces','Withdraws','Rebuts'].includes(b.role))?.role??s.action;
+  return {version:s.version,voice:s.voice,actor:'unverified',action,
+    change_reason:s.change?s.change.why??s.text:s.change_reason,
+    reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at};
 }
 
 export function chronicleReference(edge,event){
@@ -195,7 +215,7 @@ export function chronicleReference(edge,event){
     source_prefix_later:edge.prefixConflict||undefined,inter_work_order:edge.tied?'unknown_at_same_time':undefined,
     basis:edge.declared?'declared_pin':'saved_reference',note:edge.note,declaration:edge.declared,
     source_statement:source?{ref:chronicleRef(edge.from.r),statement:source.source_ref,
-      kind:source.kind,source:source.source,text:source.text}:undefined,
+      kind:source.kind,source:source.source,text:source.text,outcome:source.outcome,outlook:outlookFields(source)}:undefined,
     evidence_role:edge.link.basisRole,application:edge.link.scope,
     pin_scope:edge.declared?(edge.note?'statement':'whole_revision'):undefined,
     material:edge.selection,output:edge.output,
@@ -210,6 +230,7 @@ export function chronicleResponse(edge){
   const decision=['Initial use','Prior review','Returned work','Decision · handoff'].includes(role)?
     to.judgment?.decision??to.handoff?.outcome:null;
   return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,open_question:statement?.open,outcome:statement?.outcome,
+    outlook:outlookFields(statement),
     attributed_to:statement?{work_author:to.r.author_ref,successor:to.attribution.successor}:undefined,
     decision:decision??null};
 }
@@ -248,7 +269,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
       replies.push(response);
     }
   }
-  replies.sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role))||b.to.n-a.to.n);
+  replies.sort((a,b)=>Number(chronicleReview(b.role,b.link.basisRole))-Number(chronicleReview(a.role,a.link.basisRole))||b.to.n-a.to.n);
   const adjacent=[visible[e.n-2],visible[e.n],last].filter((event,index,all)=>
     event&&event!==e&&all.indexOf(event)===index&&!replies.some(reply=>reply.to===event));
   const note=r.sources.find(s=>s.source_ref===(reverse?edge.declared:edge.note)),file=!reverse&&edge.selection?.file;
@@ -266,7 +287,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
     decision:e.judgment?.decision??e.handoff?.outcome??null,
     sources:r.sources.map(note=>({source_ref:note.source_ref,source:provenance(note),trust:note.trust_class,
       introduced:e.statements.some(s=>s.source_ref===note.source_ref)||undefined,open:parse(note)?.open,
-      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,text:chronicleQuestion(e,note)?.question??summary(note),
+      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,outlook:outlookFields(parse(note)),text:chronicleQuestion(e,note)?.question??summary(note),
       occurred_on:parse(note)?.occurred_on??null,observed_at:note.external_ref?.observed_at??null}))},
     through:entry(last),newer_revisions:last.n-e.n,
     ...chronicleChanges(e,last),
@@ -289,7 +310,7 @@ export function chronicleUsePreview(source,visible,parse,provenance,summary=summ
     }
   }
   if(!uses.length)return null;
-  const rank=edge=>edge.role==='Decision'&&edge.link.basisRole?2:chronicleReview(edge.role)?1:0;
+  const rank=edge=>edge.role==='Decision'&&edge.link.basisRole?2:chronicleReview(edge.role,edge.link.basisRole)?1:0;
   uses.sort((a,b)=>rank(b)-rank(a)||b.to.n-a.to.n);
   const first=uses[0];
   const preview=chroniclePreview(first,visible,parse,provenance,true,summary);

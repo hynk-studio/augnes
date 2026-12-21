@@ -2,7 +2,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   let model=chronicleCollection(tracks);
   const origin=tracks[0].model;
   const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
-    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false};
+    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false,frozen:null,replaying:false,through:null,forecast:{}};
   let trail=[],panel=null;
   const guard=(fn,force=false)=>host.use(fn,force);
   const dialog=body.closest('dialog');
@@ -75,6 +75,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
       entry.append(hint(provenance+(declared?.occurred_on?' · Occurred '+declared.occurred_on:'')+(observed?' · Reported observation '+observed:'')));
+      if(chronicleOutlookStatement(declared)){
+        const position=chronicleStandingAt(projection(),event,note.source_ref);
+        if(position)entry.append(hint(chronicleStanding(position)));
+        if(!comparison)for(const text of chronicleDescriptions(declared))entry.append(hint(text));
+      }
       if(comparison){
         if(declared?.basis){
           entry.append(hint(declared.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')).join(' / ')));
@@ -193,22 +198,85 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     return Object.keys(reports).length;
   }
+  let visibleOutlook;
   function outlook(box,e,view){
+    const editable=host.canDraft()&&!finder.lookup?.preview;
+    const report=visibleOutlook=chronicleOutlook(view,state.forecast,editable,host.today);
+    const find=report.selected&&!host.offline&&chronicleCanFindUses(view,finder.lookup);
+    if(find)report.allowed_actions.push('find_exact_forecast_pins_in_other_work');
+    function highlight(selector){
+      const target=reading.querySelector(selector);
+      if(!target)return;
+      target.focus({preventScroll:true});
+      if(selector==='.ch-forecast-detail'||selector==='.ch-forecast-updates h4')revealInReading(target);
+      else target.scrollIntoView({block:'nearest'});
+    }
+    function visit(item,freeze){
+      const event=view.byId.get(item.ref.fingerprint);
+      if(!event)return;
+      remember();
+      const key=chroniclePointKey(event.id,item.statement);
+      state.forecast=chronicleOutlookIndex(view).files.has(key)?{key}:{};
+      state.selected=event.id;
+      state.offset=state.baseline=state.focus=null;
+      state.direct=false;
+      if(freeze!==undefined){
+        state.frozen=freeze?event.id:null;
+        state.replaying=freeze;state.through=null;
+        state.at=freeze?event.available:null;
+        state.revision=tracks.length===1?(freeze?event.n:state.calendar?null:origin.count):null;
+        state.lookBack=false;
+      }
+      draw();showEvent();
+      if(state.forecast.key)highlight('.ch-forecast-detail');
+      else if(item.statement)focusStatement(item.statement);
+    }
+    const panel=chronicleOutlookPanel(view,report,ui,{
+      expanded:state.forecast.expanded,
+      disclose:expanded=>{state.forecast={...state.forecast,expanded};},
+      position:(delta,selector)=>{
+        state.forecast={...state.forecast,...delta};
+        drawReading();
+        highlight(selector);
+      },
+      reveal:revealInReading,visit:item=>visit(item),
+      find:find&&((item)=>{
+        visit(item);
+        const pending=finder.uses(null,item.statement);
+        if(returnPosition)returnPosition.fromCase=true;
+        return pending;
+      }),
+      time:(item,latest)=>visit(item,!latest),
+      advance:item=>{
+        const next=model.next(view);
+        if(!next)return false;
+        remember();
+        Object.assign(state,next,{frozen:null,replaying:true,through:null,selected:item.ref.fingerprint,lookBack:false,
+          focus:null,direct:false,offset:null,baseline:null,forecast:{key:chroniclePointKey(item.ref.fingerprint,item.statement)}});
+        draw();showEvent();highlight('.ch-forecast-next');
+        return true;
+      },
+      source:(item,index)=>{
+        if(item.ref.fingerprint!==view.event.id)visit(item);
+        const current=projection();
+        const entry=current.evidence.find(row=>row.via===current.event&&row.index===index);
+        if(entry&&!entry.edge)return finder.find(entry);
+      },
+      write:(trigger,action,forecast,entry)=>{
+        const id=forecast&&chroniclePointKey(forecast.ref.fingerprint,forecast.statement);
+        desk.outlook(trigger,action,forecast,entry,chronicleOutlookIndex(view).files.get(id)?.reports);
+      }
+    });
+    box.append(panel);
     const checks=e.r.sources.filter(s=>['Open question','Next check','Deferred item / revisit condition'].includes(s.why_included));
     const review=e.handoff?.next_review;
     field(box,e.comparison?'Next question':'Next action',e.next);
     field(box,'Review trigger',review?.at||review?.event);
     for(const s of e.statements)for(const q of chroniclePrompts(s))field(box,'Question recorded · '+s.source,q);
-    for(const s of e.statements.filter(s=>s.kind==='Outlook'))field(box,'Recorded outlook · '+s.source,s.text);
+    // Older revision-wide reports remain available without attribution to a specific forecast.
     notes(box,checks.filter(s=>s.bounded_summary!==e.next),e);
-    const forecasts=e.statements.filter(s=>s.kind==='Outlook');
-    if(forecasts.length){
-      for(const edge of view.sources.filter(link=>link.role==='Outlook'))box.append(go(edge.from,'Forecast input',view));
-      field(box,'Conditions at this save',e.r.definition.success_criteria.join('\n'));
-    }else box.append(hint('No explicit forecast recorded here.'));
-    const reports=reportsByKind(box,view,'Outlook');
-    if(!reports)box.append(hint('No linked result confirmed in this selection.'));
-    else if(forecasts.length)box.append(hint('Review the linked reports against the original conditions. The outcome is unverified.'));
+    const context=disclosure('Other reports on this save');
+    if(reportsByKind(context,view,'Outlook'))box.append(context);
   }
   function capability(box,e,view){
     const {r,judgment:j}=e;
@@ -305,6 +373,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const people=disclosure('People and attribution');
     field(people,'Work author',e.attribution.author_ref);
     field(people,'Successor',e.attribution.successor);
+    field(people,'Sign-in recorded for the update only',e.attribution.successor_authentication?.replaceAll('_',' '));
     field(people,'Return contributor',e.attribution.return_contributor);
     field(people,'Material contributor',e.attribution.material_contributor);
     field(people,'Decision authority as reported',e.handoff?.decision_authority);
@@ -466,8 +535,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   // disclosure avoids a full replay. Never retain another scope or cutoff.
   let projected;
   function projection(){
-    const {at,revision,selected,focus,direct,lookBack,prefer}=state;
-    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer];
+    const {at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying,through}=state;
+    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying,through];
     if(!projected||inputs.some((item,i)=>item!==projected.inputs[i]))
       projected={inputs,view:model.read(state)};
     return {...projected.view,reviewPage};
@@ -537,7 +606,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function targetLabel({active,event},statement){
     const s=statement&&event.statements.find(item=>item.source_ref===statement);
-    const scope=s?[s.source,short(s.text)].join(' · '):event.statements.length>1?
+    const scope=s?[s.source,short(s.text),s.source_ref.slice(7,15)].join(' · '):event.statements.length>1?
       'Whole revision · '+event.statements.length+' statements':event.statements[0]?.source;
     return [short(active.caption),scope,'Rev '+event.n].filter(Boolean).join(' · ');
   }
@@ -563,7 +632,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(width!==plot.clientWidth){width=plot.clientWidth;center();}
     trackScroll();
   });
-  host.onClear=()=>{projected=null;visibleImpact=null;desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
+  host.onClear=()=>{projected=null;visibleImpact=null;visibleOutlook=null;desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
   host.onRecheck=()=>{finder.interrupt();if(panel?.trigger===projects)dismiss(true);};
   dialog.onclick=event=>{
     const summary=event.target.closest('summary');
@@ -762,6 +831,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     box.append(bar,find);
     if(!items){
       box.append(button('Review changes','ch-review-queue',showReviewQueue));
+      if(view.event&&chronicleOutlookIndex(view).files.size)box.append(button('Forecasts to review','ch-outlook-jump',()=>{
+        dismiss();remember();
+        state.lens='Outlook';state.forecast={filter:'attention'};
+        drawReading();showEvent();
+      }));
       if(register.isConnected)box.append(button('Decisions & questions','',()=>showRegister()));
     }
     let unchecked=false;
@@ -855,7 +929,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
   };
   const persistentNodes=selector=>[...stage.querySelectorAll(selector)].filter(node=>!node.closest('.ch-preview'));
-  const returnTargets=()=>persistentNodes('.ch-go,.ch-statement-jump,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open');
+  const returnTargets=()=>persistentNodes('.ch-go,.ch-statement-jump,.ch-tick,button.ch-cell,.ch-row-name,.ch-tabs select,.ch-tabs button,.ch-route button,.ch-report button,.ch-open,.ch-outlook button');
   function shownResponses(){
     // A single responding revision can have many pins. Restore both
     // page sizes by the units used by each list, not all link buttons.
@@ -867,7 +941,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const trigger=panel?.trigger||document.activeElement;
     const source=returnTargets().indexOf(trigger),pinUse=trigger?.dataset?.pinUse;
     const open=finder.lookup?.preview?null:persistentNodes('details').map(node=>node.open);
-    return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,
+    return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,frozen:state.frozen,replaying:state.replaying,forecast:state.forecast,
+      through:state.replaying?projection().rows.map(row=>row.through.id):null,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
       source,pinUse,open,queue:panel?.queue,registerPage:registerPosition(),casePage:open?reviewPage:0,
@@ -908,6 +983,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(e.id!==state.selected||panel?.queue||panel?.register||resume){
       remember(resume);
       state.selected=e.id;
+      state.forecast={};
       state.baseline=null;
       state.offset=null;
       if(state.focus&&state.focus!==e.r.project_id)state.focus=null;
@@ -930,6 +1006,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function go(e,role,view,declared){
     const b=button('','ch-go',()=>{
       select(e);
+      if(declared&&state.lens==='Outlook'&&chronicleIsForecast(detail)){
+        state.forecast={key:chroniclePointKey(e.id,declared)};drawReading();
+      }
       if(declared)focusStatement(declared);
     });
     b.dataset.event=e.n;
@@ -942,7 +1021,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function move(at,revision=null,follow=false){
     const before=projection();
     const keep=!follow&&before.event&&before.event!==before.active.last;
-    Object.assign(state,{at,revision,selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
+    Object.assign(state,{at,revision,frozen:null,replaying:false,through:null,forecast:{},selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
     if(at===null)state.lookBack=false;
     trail=[];
     dismiss();
@@ -957,7 +1036,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function focus(project,direct){
     remember();
-    state.focus=project;state.direct=direct;state.offset=null;
+    state.focus=project;state.direct=direct;state.offset=null;state.forecast={};
     const view=projection();
     if(project&&view.event&&view.event.r.project_id!==project&&
        !view.sources.some(s=>s.from.r.project_id===project)&&!view.uses.some(s=>s.to.r.project_id===project)){
@@ -1019,8 +1098,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const length=calendar?instants.length:origin.count;
     const index=calendar?(at===null?length:instants.filter(t=>t.slice(0,at.length)<=at).length):revision;
     const before=index-(!calendar||!at||instants[index-1]===at?1:0);
-    cursor.max=length;cursor.value=Math.max(1,index);
-    cursor.disabled=length===1;
+    // Keep the strict snapshot free of a future revision count.
+    cursor.max=view.snapshot?index:length;cursor.value=Math.max(1,index);
+    cursor.disabled=Number(cursor.max)===1;
     earlier.disabled=before<1;later.disabled=index>=length;
     earlier.dataset.to=before;later.dataset.to=index+1;
     end.disabled=!at&&view.event===view.active?.last&&index===length;
@@ -1045,6 +1125,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       title.append(mono((view.latest?'LATEST SAVE · ':'CUTOFF · ')+code(state.revision)+' · '+date(origin.events[state.revision-1].r)),
         el('div','ch-goal',e.r.definition.goal));
     }
+    if(view.snapshot)title.append(el('span','ch-help','Saved goals · Current access'));
+    if(view.anchor)title.append(el('span','ch-help',view.anchor.available===view.anchor.r.recorded_at?
+      'Forecast snapshot · earlier saves only in other work':'Clocks disagree · first complete history · '+view.anchor.available));
     if(host.decisionBusy?.())title.append(el('span','ch-help','Finish the pending decision in Workspace to add notes.'));
     else if(hasDraft)title.append(el('span','ch-help','Unsaved edits stay in Workspace.'));
     if(tracks.length===1){
@@ -1085,7 +1168,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(s.within_day_unknown)row.append(hint('Order within the day is unknown.'));
       row.append(button('Go to receipt →','',()=>{
         remember();
-        Object.assign(state,{at:s.available,revision:null,selected:s.ref.fingerprint,lookBack:false,focus:null,
+        Object.assign(state,{at:s.available,revision:null,frozen:null,replaying:false,through:null,forecast:{},selected:s.ref.fingerprint,lookBack:false,focus:null,
           direct:false,baseline:null,offset:null});
         draw();showEvent();
       }));
@@ -1201,6 +1284,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     field(record,'Work',r.work_id);
     field(record,'Work author',e.attribution.author_ref);
     field(record,'Successor',e.attribution.successor);
+    field(record,'Sign-in recorded for the update only',e.attribution.successor_authentication?.replaceAll('_',' '));
     field(record,'Return contributor',e.attribution.return_contributor);
     field(record,'Contributor of the reviewed material',e.attribution.material_contributor);
     field(record,'Recorded at',r.recorded_at);
@@ -1371,7 +1455,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         route.append(part);
       }
     }
-    visibleImpact=null;
+    visibleImpact=null;visibleOutlook=null;
     if(e){
       const {r}=e;
       const source=statementLabel(e);
@@ -1413,7 +1497,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(checks)reading.append(checks);
       if(reviewPanel&&finder.lookup?.preview)reading.append(reviewPanel);
       if(finder.lookup?.preview){
-        const label=mono('Selection · '+targetLabel(view));
+        const exact=finder.lookup.index===null&&finder.lookup.statement;
+        const label=mono(exact?'Timeline below · Rev '+e.n+' · All '+e.statements.length+
+          ' statements · Search above stays on the pinned statement only.':'Selection · '+targetLabel(view));
         label.classList.add('ch-selection-label');
         reading.append(label);
       }
@@ -1435,6 +1521,17 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         }
       }
       lenses[lens](article,e,view);
+      if(lens==='Outlook'&&!finder.lookup){
+        const panel=article.querySelector('.ch-outlook');
+        if(panel){
+          const forecast=visibleOutlook?.selected;
+          if(forecast&&(e.statements.length>1||forecast.ref.fingerprint!==e.id)){
+            const scope=e.statements.length>1?'All '+e.statements.length+' statements':statementLabel(e);
+            const boundary=el('h3','ch-timeline-scope',['Timeline selection',short(name),'Rev '+e.n,scope].filter(Boolean).join(' · '));
+            reading.prepend(panel,boundary);
+          }else reading.prepend(panel);
+        }
+      }
       if(r.sources.length){
         const evidence=disclosure('Selected evidence · '+r.sources.length);
         notes(evidence,r.sources,e);
@@ -1454,7 +1551,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     inspect.setAttribute('aria-pressed',String(state.agent));
     reading.querySelector('.ch-agent')?.remove();
     if(state.agent){
-      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size,visibleImpact);
+      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size,visibleImpact,visibleOutlook);
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);

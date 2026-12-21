@@ -5,7 +5,9 @@ function chronicleAdoption(link){
   return link.role==='Decision'&&link.basisRole&&link.basisRole!=='Context only';
 }
 function chronicleAmendment(link){
-  return link.declared&&(link.basisRole==='Change target'||['Correction','Objection'].includes(link.role));
+  return link.declared&&(['Change target','Revises','Replaces','Withdraws','Rebuts'].includes(link.basisRole)||
+    link.role==='Assessment'&&link.basisRole==='Forecast addressed'||
+    link.role==='Result check'&&link.basisRole==='Report checked'||['Correction','Objection'].includes(link.role));
 }
 function chronicleReviewPins(item){
   return [item.decision,item.basis,item.change].map((point,i)=>({
@@ -17,12 +19,13 @@ function chronicleCaseKey(pins){
 function chroniclePoint(event,s){
   return {ref:chronicleRef(event.r),statement:s?.source_ref,kind:s?.kind||event.label,
     source:s?.source,text:s?.text||event.title,recorded_at:event.r.recorded_at,available_at:event.available,
-    outcome:s?.outcome,open_question:s?.open};
+    outcome:s?.outcome,outlook:outlookFields(s),open_question:s?.open};
 }
 function chronicleChangePoint(response){
   return {ref:response.ref,statement:response.declaration,kind:response.role,
     source:response.source,text:response.statement,recorded_at:response.recorded_at,
     available_at:response.available_at,open_question:response.open_question,
+    outlook:response.outlook,outcome:response.outcome,
     target:response.note,target_statement:response.source_statement,target_scope:response.pin_scope,application:response.application};
 }
 function chronicleOrder(change,decision){
@@ -40,6 +43,17 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=f
   // Both inputs must resolve to the same admitted source. A whole-save
   // reference overlapping one statement still needs a scope check.
   if(link.ref.fingerprint!==basis.ref.fingerprint||link.note&&change.target&&link.note!==change.target)return;
+  if(change.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(change.ref.fingerprint),change.statement);
+    // An unsuccessful amendment is visible in Outlook history. It cannot
+    // turn into a new finding for a decision citing the original.
+    if(position?.status==='unapplied')return;
+    if(position)change={...change,position};
+  }
+  if(basis.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(basis.ref.fingerprint),basis.statement);
+    if(position)basis={...basis,position};
+  }
   const match=link.note===change.target?(link.note?'statement':'whole_revision'):'scope_overlap';
   const included=s.basis.find(item=>item.role!=='Context only'&&item.pin===change.ref.fingerprint&&item.note===change.statement);
   const when=use.narrowed||use.adopted||decision;
@@ -232,10 +246,7 @@ function* chroniclePairs(view,lookup,entries){
         }
       }else if(lookup?.preview&&lookup.via===via&&lookup.index===index){
         const {original,direct_responses}=lookup.preview;
-        const note=original.sources.find(s=>s.source_ref===link.note);
-        const basis={ref:original.ref,statement:link.note,kind:note?.kind||original.event,
-          source:note?.source,text:note?.text||original.revision_summary,
-          available_at:original.available_at,recorded_at:original.recorded_at};
+        const basis=chronicleBasis(chroniclePreviewSource(original),link);
         const local=chronicleOtherResponses(view,lookup,true).map(item=>item.reference);
         for(const reply of [...direct_responses,...local]){
           if(!chronicleAmendment({declared:reply.declaration,basisRole:reply.evidence_role,role:reply.role}))continue;

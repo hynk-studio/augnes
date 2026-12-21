@@ -1,0 +1,323 @@
+// --opinions runs through the same bounded browser, Worker and D1 owner.
+// The two fixture logins and all the reported speakers are synthetic.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { headBinding, selectedWorkSourceInput } from '../apps/web_planning/src/contract.ts';
+import { projectSession, projectOk as ok, projectInput } from './web-planning-project-checks.mjs';
+
+export async function checkOpinions({local,page,navigate,wait,settled}){
+  const make=async actor=>ok(await projectSession(local,actor),'/api/projects',projectInput(actor));
+  const {project,saved}=await make('A'),peer=await make('B');
+  const route=s=>'/api/work/'+saved.work_id+'/'+s;
+  const owner=await projectSession(local,'A',project);
+  const history=async()=> (await ok(owner,route('history'))).revisions;
+  const pin=(r,role)=>({role,pin:r.fingerprint,note:r.sources[0].source_ref});
+  let nonce=0;
+  function note(kind,text,basis=[],outcome,voice='My statement',change){
+    return {source:'augnes.chronicle.v5|'+kind+'|North',observed_at:null,
+      label:'Unclassified / needs review',provenance:'user_declaration',
+      text:JSON.stringify({text,basis,occurrence:(++nonce).toString(16).padStart(24,'0'),voice,change,outcome})};
+  }
+  const draft=notes=>({notes,definition:saved.definition,files:[],material_edits:notes.map(()=>({adapts:null,dependencies:[]}))});
+  const prepare=async(base,notes,definition=base.definition)=>{
+    const body={...draft(notes),definition};
+    const {ticket}=await ok(owner,route('ticket'),{...body,expected:headBinding(base)});
+    return {...body,ticket};
+  };
+  const save=async(base,...notes)=>(await ok(owner,route('save'),await prepare(base,notes))).saved;
+  const f=await save(saved,note('Forecast','One complete ride by noon.'));
+  const forecast=pin(f,'Forecast addressed');
+  const r=await save(f,note('Result','Car moved.',[forecast],undefined,'Self-report'));
+  const report=pin(r,'Report checked'),proof=pin(r,'Evidence examined');
+  const v4=await save(r,note('Assessment','Saw departure.',[forecast,proof],'Match'),
+    note('Result check','Read my log.',[forecast,report],'Supports report','Self-report'));
+  const v5=await save(v4,note('Assessment','No return.',[forecast,proof],'Mismatch'),
+    note('Result check','Different gate.',[forecast,report],'Disputes report'));
+  const statement=(rev,kind)=>rev.sources.find(s=>s.compatibility_source_ref.external_id.includes('|'+kind+'|')).source_ref;
+
+  let c;
+  const selector=(css,label='')=>'[...document.querySelectorAll('+JSON.stringify(css)+')].find(b=>b.textContent.includes('+JSON.stringify(label)+'))';
+  async function expect(expr,what){
+    try{await wait(()=>c.eval('Boolean('+expr+')'),what);}
+    catch(error){
+      console.error(what,await c.eval("document.querySelector('.ch-outlook-editor')?.innerText.slice(-440)||document.querySelector('.ch-outlook')?.innerText.slice(0,440)||document.body.innerText.slice(0,250)"));
+      throw error;
+    }
+  }
+  async function click(css,label=''){
+    const el=selector(css,label);
+    await expect(el,css+' '+label);
+    await c.eval(el+'.click()');
+  }
+  async function open(){
+    await click('#open-chronicle');
+    await click('.ch-views button','Outlook');
+    await expect(selector('.ch-outlook'),'outlook');
+  }
+  async function fresh(revision,guest=false){
+    c=await page(guest?local.env.LOCAL_PARTICIPANT_SESSION:local.env.LOCAL_SESSION);
+    if(revision%2)await c.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
+    await navigate(c,local.origin+'/?project='+(guest?peer.project:project).project_id);
+    await loaded(revision);
+    await open();
+  }
+  async function loaded(revision){
+    await expect("document.getElementById('saved-label')?.textContent.startsWith('Saved revision "+revision+" ')",'saved '+revision);
+    await settled(c);
+  }
+  async function inspect(){
+    await click('#chronicle-actions button','Agent view');
+    await expect(selector('.ch-agent pre'),'agent');
+    const data=await c.eval("JSON.parse(document.querySelector('.ch-agent pre').textContent)");
+    await click('#chronicle-actions button','Agent view');
+    await expect('!'+selector('.ch-agent pre'),'agent closed');
+    return data;
+  }
+  const choose=async()=>{
+    await click('.ch-forecast-filters button','All');
+    await expect(selector('.ch-forecast-filters button[aria-pressed=true]','All'),'all forecasts');
+    await click('.ch-forecast-row','One complete ride');
+    await expect(selector('.ch-forecast-detail','One complete ride'),'forecast');
+  };
+  const line=id=>'.ch-forecast-entry[data-statement="'+id+'"]';
+  async function compare(){
+    const {outlook,review}=await inspect(),s=outlook.selected;
+    assert.equal(review.outcome,'unverified');
+    assert.equal(outlook.verification,'independent_verification_unknown');
+    assert.equal(await c.eval("document.querySelector('.ch-forecast-detail .ch-outlook-status').textContent"),s.status);
+    assert.equal(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"),true);
+    await click('.ch-forecast-linked');
+    await expect(selector('.ch-forecast-updates h4:focus'),'visible linked records');
+    for(const entry of s.responses.filter(x=>x.position)){
+      const item=selector(line(entry.statement));
+      assert.equal(await c.eval(item+'.dataset.standing'),entry.position.status);
+      assert((await c.eval(item+'.innerText')).includes(entry.text));
+      assert.equal(await c.eval('!!'+item+'.querySelector("[data-action=Revises]")'),entry.position.can_update);
+      assert.equal(await c.eval('!!'+item+'.querySelector("[data-action=Rebuts]")'),entry.position.can_rebut);
+    }
+    return s;
+  }
+  async function stage(id,action,values,blocked){
+    const edit=action!=='Rebuts';
+    const form='.ch-outlook-editor';
+    if(edit)await click(line(id)+' summary','Change my');
+    await click(line(id)+' [data-action="'+action+'"]');
+    await expect(selector(form),'editor');
+    if(edit){
+      assert.equal(await c.eval("document.querySelector('.ch-outlook-editor [name=confirm]').checked"),false);
+      assert.equal(await c.eval("document.querySelector('.ch-outlook-editor').checkValidity()"),false);
+      await click(form+' [name=confirm]');
+    }
+    for(const [k,value] of Object.entries(values)){
+      const field=selector(form+(k==='evidence'?' .ch-basis-edit select':' [name="'+k+'"]'));
+      await c.eval('(()=>{const el='+field+';el.value='+JSON.stringify(value)+';el.dispatchEvent(new Event("input",{bubbles:true}))})()');
+    }
+    if(await c.eval('!!'+selector(form+' .ch-omit'))){
+      await click(form+' .ch-omit summary');
+      await c.eval("document.querySelectorAll('.ch-omit input').forEach(e=>e.click())");
+    }
+    await click(form+' button','Check fit');
+    await expect(selector(form+' [role=status]','Fits this selection'),'fit '+action);
+    await click(form+' button','Add to Workspace draft');
+    if(blocked){
+      await expect(selector(form+' [role=alert]',blocked),'blocked '+action);
+      await click(form+' button','Back to selection');
+      await click('#chronicle-close');
+    }else await expect("!$('work-chronicle').open&&dirty",'staged '+action);
+  }
+  async function persist(n){
+    await click('#save');
+    await loaded(n);
+    return (await history()).at(-1);
+  }
+  await fresh(5);await choose();
+  const before=await compare();
+  assert.equal(before.status,'Conflicting evidence');
+  assert.equal(before.current_count,2);
+  assert.equal(before.current_check_count,2);
+  assert.equal(before.reported_assessment,undefined);
+  assert.deepEqual(before.current_checks.map(x=>x.outcome).sort(),['Disputes report','Supports report']);
+  assert.match(await c.eval("document.querySelector('.ch-finding').innerText"),/Accounts differ/);
+  await stage(statement(v5,'Assessment'),'Revises',{source:'Renamed',outcome:'Match',text:'Return confirmed.',
+    why:'Found the return entry.',evidence:'Evidence examined'});
+  await open();await choose();
+  await click('.ch-forecast-linked');
+  await stage(statement(v5,'Assessment'),'Withdraws',{text:'One more change to the same statement.'},
+    'already has a change');
+  const v6=await persist(6);
+  const revised=JSON.parse(v6.sources[0].bounded_summary);
+  assert.deepEqual(revised.basis,[forecast,{role:'Revises',pin:v5.fingerprint,note:statement(v5,'Assessment')},proof]);
+  assert.equal(revised.change.expected,v5.fingerprint);
+  await fresh(6);await choose();
+  const after=await compare();
+  assert.equal(after.reported_assessment,'Match');
+  assert.equal(after.current_count,2);
+  assert.equal(after.conflicting,true); // The dispute is still current.
+  assert.equal(after.responses.find(x=>x.source==='Renamed').change_reason,revised.change.why);
+  await stage(statement(v5,'Result check'),'Replaces',{source:'Renamed',outcome:'Supports report',text:'Right gate.',
+    why:'Compared the gate ID.'});
+  const v7=await persist(7);
+  assert.deepEqual(JSON.parse(v7.sources[0].bounded_summary).basis,[forecast,report,
+    {role:'Replaces',pin:v5.fingerprint,note:statement(v5,'Result check')}]);
+  await open();await choose();
+  const agreed=await compare();
+  assert(!agreed.conflicting&&agreed.current_check_count===2);
+  await stage(statement(v7,'Result check'),'Withdraws',{text:'No longer have the log.'});
+  const v8=await persist(8);
+  assert.deepEqual(JSON.parse(v8.sources[0].bounded_summary).basis,[forecast,report,pin(v7,'Withdraws'),
+    {role:'Original statement',pin:v5.fingerprint,note:statement(v5,'Result check')}]);
+  await fresh(8);await choose();
+  const withdrawn=await compare();
+  assert.equal(withdrawn.current_check_count,1);
+  assert.equal(withdrawn.recent_check.voice,'Self-report');
+  await stage(statement(v6,'Assessment'),'Rebuts',{source:'Renamed',voice:'Successor',
+    text:'I have not seen the log.',outcome:'Insufficient observations'});
+  const v9=await persist(9);
+  await open();await choose();
+  const rebuttal=await compare();
+  assert.equal(rebuttal.current_count,3);
+  assert.equal(rebuttal.responses[0].position.rebuts.statement,v6.sources[0].source_ref);
+  assert.equal(rebuttal.responses[0].voice,'Successor');
+  assert(rebuttal.conflicting);
+  await click('.ch-forecast-filters button','To review');
+  assert.match(await c.eval("document.querySelector('.ch-forecast-row').innerText"),/3 current assessments · 1 current check\b/);
+  await click('.ch-forecast-freeze');
+  assert.doesNotMatch(JSON.stringify(await inspect()),/Renamed|No return|Return confirmed|Found the return/);
+  assert.equal(await c.eval("document.querySelectorAll('.ch-outlook-write').length"),0);
+  await click('#chronicle-close');
+
+  // A pending withdrawal was composed at v9. Reviewing a later base
+  // for other edits cannot re-confirm its original predecessor.
+  await open();await choose();
+  await click('.ch-forecast-linked');
+  await stage(statement(v9,'Assessment'),'Withdraws',{text:'Draft from before the conflict.'});
+
+  // Two prepared edits compete for the same parent. The serialization
+  // order can vary. A replay must return the single sealed revision.
+  const change=why=>({expected:v9.fingerprint,confirm:'my-statement',why});
+  const proposals=['East','West'].map(side=>note('Assessment',side,[forecast,pin(v9,'Revises')],
+    'Cannot assess','Successor',change('Reviewed the '+side+' exit.')));
+  const requests=await Promise.all(proposals.map(item=>prepare(v9,[item])));
+  const results=await Promise.all(requests.map(body=>owner.request(route('save'),body)));
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const won=results.findIndex(r=>r.status===200),winner=results[won].data.saved;
+  assert.equal(winner.revision,10);
+  assert.deepEqual((await ok(owner,route('save'),requests[won])).saved,winner);
+  assert.equal((await owner.request(route('save'),{...requests[won],notes:[proposals[1-won]]})).status,409);
+  assert.equal((await history()).length,10);
+  await click('#save');await settled(c);
+  await expect("$('review-latest').checkVisibility()",'stale draft');
+  await click('#review-latest');await settled(c);
+  await click('#rebase-draft');
+  assert.equal(await c.eval('saved.fingerprint'),winner.fingerprint);
+  await click('#save');await settled(c);
+  assert.match(await c.eval("$('status').textContent"),/Nothing was saved/);
+  assert(await c.eval("dirty&&draft().notes.some(n=>n.text.includes('Draft from before the conflict.'))"));
+  assert.equal((await history()).length,10);
+  // An older client can carry, or even resubmit, a stale draft with a
+  // fresh ticket. This saves its words without applying another change.
+  const replay=await save(winner,proposals[1-won]);
+  const retained=replay.sources.map(selectedWorkSourceInput);
+  const same=await ok(owner,route('save'),await prepare(replay,retained));
+  assert(same.noop);
+  assert.deepEqual(same.saved,replay);
+  const carry=(await ok(owner,route('save'),await prepare(replay,retained,
+    {...replay.definition,success_criteria:['Verify the last departure.']}))).saved;
+  assert.equal(carry.revision,12);
+  assert.deepEqual(carry.sources,replay.sources);
+  await fresh(12);await choose();
+  const raced=await compare();
+  assert.equal(raced.current_count,3);
+  assert(raced.responses.some(e=>e.current&&e.statement===winner.sources[0].source_ref));
+  assert(raced.responses.some(e=>e.position?.status==='unapplied'&&e.statement===replay.sources[0].source_ref));
+  assert(!raced.responses.some(e=>e.ref.revision===12));
+  const revisions=await history();
+  assert.deepEqual(revisions.slice(0,9),[saved,f,r,v4,v5,v6,v7,v8,v9]);
+  assert.deepEqual((await ok(owner,route('export'))).revisions,revisions);
+
+  // The entire representation including all pins shares the old bounds.
+  const budget=async notes=>owner.request(route('ticket'),{...draft(notes),expected:headBinding(carry)});
+  const boundary=note('Forecast','x');
+  boundary.text=boundary.text.replace('"x"','"'+('얘'.repeat(2001-boundary.text.length))+'"');
+  assert.equal([...boundary.text].length,2000);
+  assert.equal((await budget([boundary])).status,200);
+  assert.equal((await budget([{...boundary,text:boundary.text.replace('얘','얘얘')}])).status,422);
+  const many=await budget([boundary,{...boundary,source:boundary.source+' 2'}]);
+  assert.equal(many.status,422);
+  assert.match(many.raw,/selected_source_context_budget_exceeded/);
+  assert.equal((await budget(Array.from({length:9},()=>note('Forecast','Small')))).status,422);
+  assert.deepEqual(await history(),revisions);
+
+  async function share(limit){
+    const {id}=await ok(owner,route('continuation/create'),{grant_id:randomUUID(),expected:headBinding(carry),
+      recipient:local.env.LOCAL_PARTICIPANT_LOGIN,obligation:'Check the gate.',expires:Date.now()+3600000,
+      max_updates:limit,confirm:'share-this-work-history'});
+    const session=await projectSession(local,'B',project,'/continue/'+id);
+    return {id,session,url:'/api/continuation/'+id+'/save'};
+  }
+  const revoke=grant=>ok(owner,route('continuation/revoke'),{grant_id:grant.id});
+  const body={request_key:randomUUID(),expected:headBinding(carry),report:'The gate closes.',next_action:'Verify access.'};
+  const reader=await share(0);
+  assert.equal((await reader.session.request(reader.url,body)).status,403);
+  async function readShared(role){
+    await fresh(1,true);
+    assert.equal((await inspect()).outlook.counts.all,0);
+    await click('#chronicle-actions button','Projects');
+    await click('.ch-tabs button','Shared with me');
+    await click('.ch-option input:enabled');
+    await expect(selector('.ch-chosen',saved.definition.goal),'pending share');
+    await click('.ch-panel-title button.primary:enabled','Show timeline');
+    await expect("document.querySelectorAll('.ch-row-name').length===2",'shared timeline');
+    if(!await c.eval("!!document.querySelector('.ch-outlook')"))await click('.ch-views button','Outlook');
+    await choose();
+    assert((await inspect()).scope.some(row=>row.role===role));
+    return compare();
+  }
+  const shared=await readShared('shared_reader');
+  assert.equal(shared.status,raced.status);
+  assert(!shared.can_revise&&shared.position.can_rebut);
+  assert(!shared.responses.some(e=>e.position?.can_update));
+  const looking=c;
+  await readShared('shared_reader');
+  await stage(statement(winner,'Assessment'),'Rebuts',{voice:'My statement',source:'North',
+    outcome:'Cannot assess',text:'Rebuttal drafted during shared access.'});
+  const composing=c;
+  await revoke(reader);
+  c=looking;
+  await c.eval("window.dispatchEvent(new Event('focus'))");
+  await expect("$('chronicle-content').textContent.includes('access changed')",'revocation');
+  assert.doesNotMatch(await c.eval("$('chronicle-content').textContent"),/Gate|Renamed|Return confirmed|One complete ride/);
+  c=composing;
+  await click('#save');await settled(c);
+  const guest=await projectSession(local,'B',peer.project);
+  assert.deepEqual((await ok(guest,'/api/work/'+peer.saved.work_id+'/history')).revisions,[peer.saved]);
+  assert.deepEqual(await history(),revisions);
+  // A contributor signs a separate report. That sign-in is neither
+  // authorship of the selected notes nor a grant to modify them.
+  const contributor=await share(1);
+  const limited=await readShared('shared_contributor');
+  assert(!limited.can_revise&&!limited.responses.some(e=>e.position?.can_update));
+  assert.notEqual((await contributor.session.request(contributor.url,{...body,notes:[proposals[0]]})).status,200);
+  await click('#chronicle-close');
+  const {saved:continued}=await ok(contributor.session,contributor.url,body);
+  assert.deepEqual(continued.sources,carry.sources);
+  assert.deepEqual((await ok(contributor.session,contributor.url,body)).saved,continued);
+  const extra=await contributor.session.request(contributor.url,{...body,request_key:randomUUID(),expected:headBinding(continued)});
+  assert.equal(extra.status,409);
+  assert.match(extra.raw,/continuation_limit_reached/);
+  await fresh(13);
+  const signed=await inspect();
+  assert.equal(signed.attribution.successor_authentication,'local_fixture_email');
+  assert.equal(signed.attribution.successor,continued.continuation.principal_ref);
+  assert.equal(signed.statements.length,0);
+  await choose();
+  const unchanged=await compare();
+  assert.equal(unchanged.status,raced.status);
+  assert(unchanged.positions.every(p=>p.actor==='unverified'));
+  assert.deepEqual(await history(),[...revisions,continued]);
+  await revoke(contributor);
+  console.log(JSON.stringify({chronicle_opinions:['same label, distinct assessments and checks','declared rename, replacement, withdrawal, rebuttal',
+    'history, queue, Agent view, 320px, cutoff, fresh session','competing drafts, stale rebase, concurrent tickets, replay, stale re-ticket and carry',
+    'export, character, byte and selection bounds','shared read and revocation','one-update contributor and sign-in scope'],
+    synthetic:true,deciding_evidence:false}));
+}

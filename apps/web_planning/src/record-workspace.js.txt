@@ -203,7 +203,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const details=recordElement('dl');
       const statement=chronicleDeclaration(note),attribution=chronicleProvenance(note);
       if(statement?.occurred_on)details.append(recordPair('Reported occurrence',statement.occurred_on));
-      if(attribution)details.append(recordPair('Attributed source',attribution===revision.author_ref?'Project author':attribution));
+      if(attribution)details.append(recordPair(statement?'Declared source':'Attributed source',
+        !statement&&attribution===revision.author_ref?'Project author':attribution));
       if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
       if(material)details.append(recordPair('Saved selection',material.kind));
       if(note.external_ref?.observed_at)details.append(recordPair('Observed',null,note.external_ref.observed_at));
@@ -212,12 +213,13 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       aside.append(details);
       if(statement?.basis){
         const authored=!material||material.kind==='authored';
-        const heading=statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:
+        const heading=chronicleOutlookStatement(statement)?[statement.kind,statement.outcome].filter(Boolean).join(' · '):
+          statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:
           statement.kind==='Follow-up'?'Question update':'Change target';
         aside.append(recordElement('strong',authored?heading:'Source note · no new adoption'));
         for(const item of statement.basis)aside.append(recordElement('p',[item.role,item.scope].filter(Boolean).join(' · ')));
         for(const text of chronicleDescriptions(statement))aside.append(recordElement('p',text));
-        if(authored&&!historical&&options.findSource){
+        if(authored&&statement.basis.length&&!historical&&options.findSource){
           const open=recordElement('button','Check evidence in Chronicle');
           open.type='button';open.onclick=()=>options.findSource(note);aside.append(open);
         }

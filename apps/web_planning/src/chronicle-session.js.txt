@@ -77,6 +77,10 @@ async function checkChronicleDraft(choices){
   const head=saved,epoch=inputEpoch;
   const current=()=>head&&head===saved&&head.work_id===work&&!accessLost&&epoch===inputEpoch;
   if(!current())return false;
+  // Reviewing a newer save can rebase an ordinary citation. It cannot
+  // re-confirm an unsaved change of position on the writer's behalf.
+  if([...$('notes').children].some(row=>row._chronicleHeads&&row._decision?.change&&
+    row._decision.change.expected!==head.fingerprint))return false;
   const reader=chronicleReader(head,current);
   try{
     const editor=reader.pointer({model:{head}}),known=new Map();
@@ -269,6 +273,19 @@ function chronicleSessionFor(head,dialog,body){
     }
     if($('notes').children.length-(omit?.size||0)>=8){
       problem.textContent='The draft already contains eight notes. Review your selection in Workspace first.';return;
+    }
+    const item=chronicleDecision({bounded_summary:note.text,trust_class:note.provenance,
+      compatibility_source_ref:{external_id:note.source}});
+    if(item?.change){
+      const target=chronicleOpinionLink(item);
+      for(const row of $('notes').children){
+        if(!row._chronicleHeads||!row._decision?.change)continue;
+        const other=chronicleOpinionLink(row._decision);
+        if(other.pin===target.pin&&other.note===target.note){
+          problem.textContent='This statement already has a change in the Workspace draft. Save or remove that change first.';
+          return;
+        }
+      }
     }
     closeChronicle();
     if(omit?.size)for(const row of [...$('notes').children])if(omit.has(row.id))row.remove();

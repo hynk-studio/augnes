@@ -395,6 +395,124 @@ Run `node scripts/test-web-planning-chronicle.mjs` for model checks and
 with the local browser test environment for the isolated save and
 fresh-session flow.
 
+### Forecasts and outcomes
+
+Open **Chronicle → Outlook** in a saved work. At Latest, use **New
+forecast** to record a participant and a statement. Choose input
+statements first if needed. Add just the details worth recovering. A
+condition, a UTC review day, an event or window, a test, a reason and
+a reason to reconsider are optional. Express confidence in words or as
+a probability from 0 to 100. Only the date drives the reminder, at day
+granularity. Check the actual window yourself.
+
+* **This record** uses explicit links, including different claims on one
+  save. **To review** covers the selected histories, even outside a focused
+  row. Reach it from **Quick nav** too.
+* **At forecast time** stops at the authored revision and excludes tied
+  saves in other work. If a required predecessor arrived later, only the
+  first complete history is available. **Reveal next save** steps in
+  revision order in one work or to the next available instant across
+  works. Ties across works have no implied order. During replay, labels
+  use saved goals and access remains current. **Look back** explicitly
+  discloses later observations outside the cutoff.
+* **Respond** adds to your Workspace draft. A forecast can have multiple
+  observations, actions and reported results. To share an observation,
+  choose another forecast and assign **Forecast addressed**. Event date,
+  reported observation time and receipt are separate. Flag actions that
+  could have changed the outcome. The alternative remains unobserved.
+* **Check report** records a finding on one report. **Assess with this**
+  compares evidence with a particular forecast. A judgment of full,
+  partial or failed agreement needs an observation or result addressing
+  that forecast. Record insufficient evidence, changed conditions,
+  conflicts or an unassessable outcome when appropriate. Recorded checks
+  and findings do not establish independence.
+* **Linked records** separates alternatives, revisions, changes to
+  evidence, dependent decisions and possible downstream uses. Longer
+  lists start folded. **Decisions** jumps to judgments citing this exact
+  forecast, including their scope and a first set of downstream uses.
+  **All linked records** restores the previous page. The comparison can
+  show an example of a change still to review, even when you have filtered
+  the list to decisions. A report can link directly to a correction,
+  objection, withdrawal or condition change on one of its exact sources.
+  Compare the report separately. The link does not change the finding
+  or establish which author knew of the change. Search for
+  further uses of an exact statement at Latest. The timeline still shows
+  the whole save. Compare conflicting accounts, including positions on
+  the same revision.
+
+#### Participants and changes of opinion
+
+Every new assessment or report check starts a separate position.
+**My statement**, **Self-report**, **Attributed account** and **Successor**
+describe how the writer presents this statement. A rebuttal names an
+earlier statement and adds a separate position. A self-report remains
+a reported finding. A different label does not establish independence.
+The work, project author, name, model and occurrence marker do not
+identify the speaker. A continuation records the sign-in method and
+principal for that update alone. It keeps the existing selection intact.
+
+At Latest, open **Change my forecast**, **Change my assessment** or
+**Change my result check** in the original Workspace. Verify the statement
+and its pins, confirm that it is yours, enter the reason and review the
+draft before saving. A name can change. This declaration of continuity
+leaves the speaker’s identity unverified. An attributed account has no personal edit action.
+A reader of shared work can respond from a separate authorized Workspace.
+A grant to report on that work does not authorize editing its statements.
+
+* **Revise** advances that position. An assessment can carry examinations
+  of exact evidence along its valid revisions. Cite a matching report or
+  observation again to make a comparison.
+* **Replace** starts the evidence review over for this position.
+* **Withdraw** retires only this position and records the reason. A
+  withdrawal cannot restart a retired position. Other current positions
+  keep their own evidence. A change stays open until all current
+  assessments have examined it.
+* Earlier words, reported findings and reasons remain in **Linked
+  records**. The list distinguishes current, superseded, withdrawn and
+  unapplied entries. Compare the status in **To review** and **Agent view**
+  at the same cutoff. A later edit cannot change an earlier snapshot.
+
+#### Storage and compatibility
+
+The optional `augnes.chronicle.v5|kind|attribution` declaration is one
+ordinary selected note. Its canonical JSON includes `voice`, text, a
+per-composition occurrence marker and up to five role-bearing pins.
+Each statement pin binds the first authored revision fingerprint and
+`source_ref`. The seal includes the work. An assessment pins its forecast.
+A check also pins the exact report addressing it. A rebuttal uses
+`Rebuts`. An edit names its current predecessor with `Revises`,
+`Replaces` or `Withdraws` and, after the first step, pins the
+`Original statement` separately. The `change` field binds the expected
+previous save, explicit confirmation and reason. For withdrawal the text
+itself is the reason. A carried note keeps its first occurrence.
+
+The reader rebuilds the projection from the authorized history prefix.
+A wrong target, unresolved input, changed voice or stale base cannot
+advance a position. Competing edits on a single save leave the previous
+position current. Resolve them with one fresh edit. Ordinary save tickets,
+conflict review, replay and access checks still apply. Earlier v1 and v4
+statements retain their original form. Earlier assessments and checks
+stand separately. A v4 change lacks explicit confirmation and remains
+visible as unapplied. Respond separately without assigning an earlier
+speaker an identity. A revision-wide reference alone cannot assign a
+result to an individual claim.
+
+The same limits apply to the whole draft, including eight selected
+materials, 2,000 characters per note and 12,000 bytes of selected context.
+**Check fit** accounts for explicit omissions. Readers of the destination
+can read the saved words and pins. A pin confers no access. Earlier
+clients can carry a v5 note unchanged as unclassified text. No migration
+or separate store is required. Agent view shares the same pages,
+warnings and draft options. The original `review.outcome` remains
+`unverified`.
+
+Run `node scripts/test-web-planning-chronicle.mjs` for the model and
+the frozen v4 comparison. In the same isolated browser environment, run
+`node --import tsx scripts/browser-web-planning-projects.mjs --outlook`
+for the forecast, recovery, cross-work recheck, keyboard, touch and replay
+exercise. Use `--opinions` for participant declarations, editing, races,
+shared access, export and fresh-session comparison with Agent view.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.

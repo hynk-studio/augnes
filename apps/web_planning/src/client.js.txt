@@ -132,7 +132,7 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=noteTypeLabel(opt).replaceAll('_',' ');e.append(o);}
     if(key==='text'){e.rows=4;e.required=true;}if(key==='source')e.required=true;if(key==='observed_at')e.placeholder='Unknown, or ISO time with timezone';
     fillEditorField(e,value);wrap.append(l,e);return wrap;}
-  const decision=chronicleDecision({bounded_summary:note.text,trust_class:note.provenance,
+  const decision=chronicleDecision({bounded_summary:note.text,trust_class:note.provenance,external_ref:{observed_at:note.observed_at},
     compatibility_source_ref:{external_id:note.source}});
   if(decision)row._decision=decision;
   row.append(field('text','Note',note.text));

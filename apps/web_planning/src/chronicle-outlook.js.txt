@@ -1,0 +1,575 @@
+// This projection is disposable. A new authorization set, selected work
+// or cutoff has a different byId. Never inspect a model head or a clock
+// outside that selection to recover the contents of a missing source.
+const chronicleForecastIndexes=new WeakMap();
+const chronicleForecastPage=6;
+const chronicleForecastKey=(event,s)=>chroniclePointKey(event.id,s.source_ref);
+const chronicleStatementAt=(event,note)=>event.statements.find(s=>s.source_ref===note);
+function chronicleOutlookPoint(event,s){
+  const {outlook,...point}=chroniclePoint(event,s);
+  return {...point,...outlook,occurred_on:s?.occurred_on,observed_at:s?.observed_at,
+    work_author:event.attribution.author_ref,successor:event.attribution.successor};
+}
+// A position belongs to one authored occurrence. Neither a display name,
+// a project account nor the nonce joins positions. Only the exact local
+// predecessor can be superseded, and only in a later save. The actor of an
+// ordinary selected note was never authenticated as its declared speaker.
+function chronicleOpinions(view){
+  const records=new Map();
+  const same=(a,b)=>a&&b&&chronicleUseKey(a)===chronicleUseKey(b);
+  const reject=(record,problem)=>{
+    record.status='unapplied';
+    record.problem=problem;
+  };
+  for(const e of view.byId.values()){
+    const proposals=new Map();
+    for(const s of e.statements){
+      if(!chronicleIsForecast(s)&&!['Retraction','Assessment','Result check'].includes(s.kind))continue;
+      const record={e,s,status:'current'};
+      records.set(s,record);
+      const link=chronicleOpinionLink(s);
+      const edges=view.inputs.get(e.id)??[];
+      // Resolve through admitted links only, including the actual statement
+      // on its first revision. No raw locator enters an unresolved response.
+      function resolve(b){
+        if(!b)return;
+        const edge=edges.find(x=>x.declared===s.source_ref&&x.note===b.note&&x.from.id===b.pin);
+        if(edge)return {e:edge.from,s:chronicleStatementAt(edge.from,b.note)};
+      }
+      const check=s.kind==='Result check',assessment=s.kind==='Assessment';
+      function report(b){
+        const point=resolve(b);
+        if(!point||!['Result','Observation'].includes(point.s?.kind))return false;
+        // The report itself must have an admitted link to this forecast.
+        // A raw pin in a report predating its target is insufficient.
+        return view.inputs.get(point.e.id)?.some(x=>x.declared===point.s.source_ref&&
+          ['Forecast addressed','Change target'].includes(x.link.basisRole)&&
+          x.from.id===s.basis[0].pin&&x.note===s.basis[0].note);
+      }
+      if(link)record.target=resolve(link);
+      if(check||assessment){
+        if(!chronicleIsForecast(resolve(s.basis[0])?.s)){
+          reject(record,'Check forecast target');continue;
+        }
+        if(check&&!report(s.basis[1])){
+          reject(record,'Check report target');continue;
+        }
+        if(assessment&&s.outcome&&chronicleAssessments.indexOf(s.outcome)<3&&
+            !s.basis.some(b=>b.role==='Evidence examined'&&report(b))){
+          reject(record,'Check assessment evidence');continue;
+        }
+      }
+      if(!link)continue;
+      const target=record.target;
+      const matching=check||assessment?
+        target?.s?.kind===s.kind&&same(s.basis[0],target.s.basis[0])&&(!check||same(s.basis[1],target.s.basis[1])):
+        chronicleIsForecast(target?.s);
+      if(!matching){
+        reject(record,'Check opinion target');continue;
+      }
+      // A rebuttal opens a separate position, even in the original work.
+      if(link.role==='Rebuts')continue;
+      if(!s.change){
+        reject(record,'Earlier update · authorship unconfirmed');continue;
+      }
+      const prior=records.get(target.s);
+      if(target.e.work!==e.work||target.e.n>=e.n||!prior||prior.status!=='current'){
+        reject(record,'Previous statement is not current in this work');continue;
+      }
+      if(prior.s.version!==5||prior.s.voice!==s.voice||e.attribution.successor){
+        reject(record,'Cannot establish declared continuity');continue;
+      }
+      if(s.change.expected!==e.r.predecessor){
+        reject(record,'Draft based on an earlier save');continue;
+      }
+      const original=s.basis.find(b=>b.role==='Original statement');
+      if(prior.first?resolve(original)?.s!==prior.first.s:original){
+        reject(record,'Check original statement');continue;
+      }
+      if(s.basis.some(b=>{
+        const p=resolve(b);
+        return !p||!['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(p.e),chroniclePoint(e)));
+      })){
+        reject(record,'Check update sources and save order');continue;
+      }
+      if(!proposals.has(prior))proposals.set(prior,[]);
+      proposals.get(prior).push(record);
+    }
+    // Source entries are sorted by seal. Evaluate the entire save against
+    // the preceding state before accepting any changes in that save.
+    for(const [prior,batch] of proposals){
+      if(batch.length!==1){
+        for(const item of batch){
+          item.contested=prior;
+          reject(item,'Competing updates');
+        }
+        continue;
+      }
+      const next=batch[0],role=chronicleOpinionLink(next.s).role;
+      prior.status=role==='Withdraws'?'withdrawn':role==='Replaces'?'replaced':'revised';
+      prior.next=next;
+      next.previous=prior;
+      next.first=prior.first??prior;
+      if(role==='Withdraws')next.status='withdrawal';
+    }
+  }
+  return records;
+}
+
+// Bound public history to adjacent steps. Do not serialize the internal
+// chain, its credentials, unconfirmed pins or an expected head.
+function chroniclePosition(record,view,editable){
+  if(!record)return;
+  const {e,s,status,problem,first,previous,next,target}=record;
+  const point=item=>item&&chronicleOutlookPoint(item.e,item.s);
+  const current=status==='current';
+  const local=editable&&view.rows[0].role==='owner'&&e.work===view.rows[0].key;
+  return {status,problem,original:point(first),previous:point(previous),next:point(next),
+    proposed_target:problem?point(target):undefined,rebuts:!problem&&!previous?point(target):undefined,
+    ...(editable!==undefined&&{can_update:current&&local&&s.version===5&&s.voice!=='Attributed account',
+      can_rebut:current&&editable})};
+}
+
+// History and the decision review queue can describe a position without
+// granting editor actions or expanding its predecessor chain.
+function chronicleStandingAt(view,event,note){
+  if(!event)return;
+  const s=chronicleStatementAt(event,note);
+  if(!chronicleOutlookStatement(s)&&!chronicleIsForecast(s))return;
+  const record=chronicleOutlookIndex(view).opinions.get(s);
+  if(record)return {status:record.status,problem:record.problem,rebuts:!record.problem&&chronicleOpinionLink(s)?.role==='Rebuts'};
+}
+function chronicleStanding(position){
+  const labels={current:'Current',revised:'Revised',replaced:'Replaced',withdrawn:'Withdrawn',
+    withdrawal:'Withdrawal recorded',unapplied:'Not applied'};
+  return [labels[position.status],position.problem,position.rebuts&&'Rebuttal'].filter(Boolean).join(' · ');
+}
+function chronicleOutlookIndex(view){
+  const cached=chronicleForecastIndexes.get(view.byId);
+  if(cached)return cached;
+  const files=new Map(),related=new Map(),watches=new Map(),changes=new Map();
+  const bucket=(map,k)=>{if(!map.has(k))map.set(k,new Set());return map.get(k);};
+  // Build the list before joining across works. Iteration order at a tie
+  // never decides which participant, observation or judgment came first.
+  for(const e of view.byId.values())for(const s of e.statements)if(chronicleIsForecast(s)){
+    const id=chronicleForecastKey(e,s);
+    const file={id,e,s,basis:[],entries:[],decisions:[],ambiguous:[],reports:new Set(),checks:[],assessments:[],
+      versions:[],unapplied:0,interventions:new Set(),scopes:new Set(),premises:new Set(),issues:new Set()};
+    files.set(id,file);
+    bucket(related,e.id).add(file);
+  }
+  const opinions=chronicleOpinions(view);
+  const index={files,related,watches,changes,opinions,changeRuns:new WeakMap()};
+  chronicleForecastIndexes.set(view.byId,index);
+  if(!files.size)return index;
+  const edgeFor=(e,l)=>view.inputs.get(e.id)?.find(edge=>edge.link===l);
+  const pin=(e,l)=>{
+    const edge=edgeFor(e,l);
+    const base={role:l.basisRole||'Grounds',pin_scope:l.note?'statement':'whole_revision',link_index:e.links.indexOf(l)};
+    if(!edge)return {...base,status:'not_checked'};
+    const s=chronicleStatementAt(edge.from,edge.note);
+    return {...base,status:'in_timeline',point:chronicleOutlookPoint(edge.from,s),
+      order:chronicleOrder(chroniclePoint(edge.from,s),chroniclePoint(e))};
+  };
+  // Share the lists for a popular source. Never materialize the Cartesian
+  // product of every forecast using it and every subsequent correction.
+  function watch(file,event,note,premise=false){
+    const k=chroniclePointKey(event.id,note);
+    file.scopes.add(k);
+    if(premise)file.premises.add(k);
+    bucket(watches,k).add(file);
+    bucket(related,event.id).add(file);
+  }
+  function receive(file,e,s,relation,extra={}){
+    const order=chronicleOrder(chroniclePoint(e,s),chroniclePoint(file.e,file.s));
+    const entry={e,s,relation,order,...extra};
+    file.entries.push(entry);
+    bucket(related,e.id).add(file);
+    // An alternative does not supply evidence for the first forecast.
+    // Keep the order warning on that link without reopening its peer.
+    if(!opinions.get(s)?.problem&&relation!=='Alternative forecast'&&!['later_in_work','recorded_after'].includes(order))
+      file.issues.add('Check recording order');
+    return entry;
+  }
+  // Conflicting attempts remain historical once a fresh, explicit step
+  // has resolved the last uncontested position.
+  function warn(file,record){
+    if(!record?.problem)return;
+    file.unapplied++;
+    // Preserve the effective finding on a stale, malformed or replayed
+    // change. The attempt stays visible in history. A tie that still
+    // needs a choice, or unverified older data, warrants a review.
+    if(!record.s.change||record.contested&&!record.contested.next)file.issues.add(record.problem);
+  }
+  for(const file of files.values()){
+    const {e,s}=file;
+    const record=opinions.get(s);
+    file.position=record;
+    if(record.problem)file.issues.add(record.problem);
+    watch(file,e,s.source_ref);
+    for(const link of e.links.filter(l=>l.declared===s.source_ref)){
+      const item=pin(e,link);
+      file.basis.push(item);
+      if(!item.point){file.issues.add('Unchecked source');continue;}
+      const {from}=edgeFor(e,link);
+      if(!['earlier_in_work','recorded_before'].includes(item.order))file.issues.add('Check recording order');
+      if(link.basisRole==='Original statement')continue;
+      if(['Revises','Replaces','Alternative to','Rebuts'].includes(link.basisRole)){
+        const earlier=files.get(chroniclePointKey(from.id,link.note));
+        if(!earlier){file.issues.add('Check forecast target');continue;}
+        if(link.basisRole==='Alternative to')receive(earlier,e,s,'Alternative forecast');
+        else if(link.basisRole==='Rebuts')receive(earlier,e,s,'Rebuttal');
+        else if(record.previous)earlier.versions.push(receive(earlier,e,s,
+          link.basisRole==='Revises'?'Revised forecast':'Replacement forecast'));
+        else{
+          receive(earlier,e,s,'Proposed forecast update');
+          warn(earlier,record);
+        }
+        bucket(related,from.id).add(file);
+      }else watch(file,from,link.note,true);
+    }
+  }
+  for(const [fromId,edges] of view.outputs){
+    for(const edge of edges){
+      const {to:e,link,note}=edge;
+      if(!edge.declared)continue;
+      const s=chronicleStatementAt(e,edge.declared);
+      const role=link.basisRole;
+      // Changes to the exact input, a report or the assessment are
+      // considered separately from changes to its surrounding revision.
+      const record=opinions.get(s);
+      const update=chronicleEdits.includes(role)||role==='Forecast addressed'&&s.kind==='Assessment';
+      const checked=role==='Report checked'&&s.kind==='Result check';
+      if(!record?.problem&&(checked||update||role==='Rebuts'||
+          role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind))){
+        const change={e,s,relation:'Change to evidence',from:edge.from,note};
+        if(update||role==='Rebuts')change.updates=chroniclePointKey(fromId,note);
+        // Editing or rebutting a finding is already in that forecast's
+        // history. A different forecast depending on the finding needs it.
+        if((chronicleEdits.includes(role)||role==='Rebuts')&&['Assessment','Result check'].includes(s.kind))
+          change.respondsTo=chronicleUseKey(s.basis[0]);
+        if(checked)change.reviewedFor=chronicleUseKey(s.basis[0]);
+        // A forecast's own revision or assessment already has a row.
+        // For another forecast which used it, this is a change to a premise.
+        bucket(changes,chroniclePointKey(fromId,note)).add(change);
+        if(note)bucket(changes,fromId+'/*').add(change);
+      }
+      if(!note){
+        for(const target of edge.from.statements)if(chronicleIsForecast(target)){
+          const f=files.get(chronicleForecastKey(edge.from,target));
+          if(['Observation','Result','Decision','Recheck','Verification'].includes(s.kind))
+            f.ambiguous.push({e,s,relation:'Whole revision only'});
+        }
+        continue;
+      }
+      const file=files.get(chroniclePointKey(fromId,note));
+      if(!file)continue;
+      const claim=chronicleClaim(view,e,link);
+      if(claim){
+        const {via,declaration,use,file:decision}=claim;
+        file.decisions.push({e:via,s:declaration,decision,relation:'Decision',role:use.role,application:use.scope,
+          active:use.active&&!decision.withdrawn,adopted:use.adopted,decision_status:chronicleTermStatus(decision),
+          current_text:decision.wording,current_version:decision.versions.at(-1)?.entry});
+        bucket(related,via.id).add(file);
+        continue;
+      }
+      if(role==='Withdraws'&&s.kind==='Retraction'){
+        const entry=receive(file,e,s,record.previous?'Forecast withdrawal':'Proposed forecast withdrawal');
+        if(record.previous)file.versions.push(entry);
+        else warn(file,record);
+        continue;
+      }
+      if(role!=='Forecast addressed'&&!(role==='Change target'&&s.kind==='Observation'))continue;
+      const entry=receive(file,e,s,s.kind);
+      warn(file,record);
+      if(!record?.problem)watch(file,e,s.source_ref);
+      if(['Result','Observation'].includes(s.kind))file.reports.add(chronicleForecastKey(e,s));
+      if(s.kind==='Action'&&s.intervention)file.interventions.add(chronicleForecastKey(e,s));
+      if(s.kind==='Assessment')file.assessments.push(entry);
+      if(s.kind==='Result check')file.checks.push(entry);
+      entry.evidence=[];
+      for(const l of e.links)if(l.declared===s.source_ref&&l!==link){
+        const target=pin(e,l);
+        entry.evidence.push(target);
+        if(['Forecast addressed','Original statement','Rebuts',...chronicleEdits].includes(l.basisRole))continue;
+        if(record?.problem)continue;
+        if(!target.point){file.issues.add('Unchecked source');continue;}
+        if(!['earlier_in_work','recorded_before'].includes(target.order))file.issues.add('Check recording order');
+        const {from}=edgeFor(e,l);
+        // A second forecast sharing one observation does not share the
+        // first forecast's grounds, checks, interpretation or corrections.
+        watch(file,from,l.note,l.basisRole!=='Report checked');
+      }
+    }
+  }
+  for(const file of files.values()){
+    function current(items){
+      return items.filter(item=>(item.current=opinions.get(item.s).status==='current'));
+    }
+    file.current=current(file.assessments);
+    file.currentChecks=current(file.checks);
+    // Every current position must cover the change. Walk back through
+    // confirmed revisions only. Disjoint chains make this linear. A
+    // replacement starts its own scope and withdrawal covers nothing.
+    const seen=new Map();
+    for(const item of file.current){
+      const keys=new Set();
+      for(let step=opinions.get(item.s);step;step=step.previous){
+        for(const b of step.s.basis){
+          if(b.role!=='Evidence examined')continue;
+          const target=view.inputs.get(step.e.id)?.find(x=>x.declared===step.s.source_ref&&x.from.id===b.pin&&x.note===b.note);
+          if(target&&['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(target.from),chroniclePoint(step.e))))
+            keys.add(chronicleUseKey(b));
+        }
+        if(chronicleOpinionLink(step.s)?.role!=='Revises')break;
+      }
+      item.examination_count=keys.size;
+      for(const key of keys)seen.set(key,(seen.get(key)||0)+1);
+    }
+    const initial=new Set(file.basis.filter(b=>b.point&&['Grounds','Condition','Counterevidence'].includes(b.role)&&
+      ['earlier_in_work','recorded_before'].includes(b.order))
+      .map(b=>chroniclePointKey(b.point.ref.fingerprint,b.point.statement)));
+    file.examinedBy=key=>seen.get(key)??0;
+    file.examined=key=>file.current.length?file.examinedBy(key)===file.current.length:initial.has(key);
+    // Bound comparisons by the selected work count, even for a long
+    // series of observations and participants. Only strictly earlier
+    // evidence can be assumed to have been available to each assessment.
+    const latest=new Map();
+    for(const {e,s} of file.entries){
+      if(!['Observation','Result','Result check','Action'].includes(s.kind)||
+        s.kind==='Result check'&&opinions.get(s).status!=='current')continue;
+      const run=chronicleOutlookRun(e),row=latest.get(run);
+      if(!row||row.n<e.n)latest.set(run,e);
+    }
+    file.newer=false;
+    for(const a of file.current)for(const r of latest.values()){
+      const order=chronicleOrder(chroniclePoint(r),chroniclePoint(a.e));
+      if(['later_in_work','recorded_after'].includes(order))file.newer=true;
+      else if(!['earlier_in_work','recorded_before'].includes(order))
+        file.issues.add('Order of evidence and assessment unknown');
+    }
+    const observed=file.entries.filter(item=>file.reports.has(chronicleForecastKey(item.e,item.s)));
+    const recent=observed.sort(chronicleOutlookOrder);
+    // Keep a result account from displacing all direct observations in
+    // the comparison, or vice versa. The complete list retains save order.
+    const other=recent.find(item=>item.s.kind!==recent[0].s.kind);
+    file.recent=other?[recent[0],other]:recent.slice(0,2);
+    file.observations=observed.filter(x=>x.s.kind==='Observation').length;
+  }
+  return index;
+}
+
+// Display order is not an inference of priority between simultaneous works.
+function chronicleOutlookOrder(a,b){
+  return b.e.available.localeCompare(a.e.available)||a.e.work.localeCompare(b.e.work)||b.e.n-a.e.n;
+}
+// Within a work, revision order is definitive. Across works, clocks
+// equal to their prefix availability are monotone. A delayed prefix has
+// uncertain order across works even if a later clock looks normal.
+function chronicleOutlookRun(e){
+  return e.work+(e.available===e.r.recorded_at?'/recorded':'/delayed');
+}
+function chronicleChangeRuns(index,group){
+  let rows=index.changeRuns.get(group);
+  if(rows)return rows;
+  const byRun=new Map();
+  for(const change of group){
+    const key=chronicleOutlookRun(change.e);
+    if(!byRun.has(key))byRun.set(key,[]);
+    byRun.get(key).push(change);
+  }
+  rows=[...byRun.values()];
+  for(const row of rows)row.sort((a,b)=>b.e.n-a.e.n);
+  index.changeRuns.set(group,rows);
+  return rows;
+}
+function* chronicleOutlookChanges(index,file,summary=false){
+  const groups=new Set();
+  for(const scope of file.scopes){
+    const prefix=scope.slice(0,scope.indexOf('/')+1);
+    const targets=[scope,scope===prefix?prefix+'*':prefix];
+    for(const k of targets){
+      const group=index.changes.get(k);
+      if(group)groups.add(group);
+    }
+  }
+  // A statement and its whole revision may be pinned together. Both
+  // lookup paths point to the very same change. Never count it twice or
+  // re-open a forecast on account of its own assessment.
+  const seen=new Set();
+  for(const group of groups){
+    // For the list, the newest applicable, unexamined change in each
+    // run suffices. If it is strictly earlier, so is the rest of the run.
+    // The selected detail still enumerates all changes in original order.
+    const rows=summary?chronicleChangeRuns(index,group):[group];
+    for(const row of rows)for(const change of row){
+      if(seen.has(change)||change.updates===file.id||change.respondsTo===file.id)continue;
+      if(change.reviewedFor&&(change.reviewedFor===file.id||
+          !file.premises.has(chroniclePointKey(change.from.id,change.note))&&
+          !file.premises.has(change.from.id+'/')))continue;
+      if(summary&&file.examined(chronicleForecastKey(change.e,change.s)))continue;
+      seen.add(change);
+      yield change;
+      if(summary)break;
+    }
+  }
+}
+function chronicleForecastSummary(index,file,today){
+  const {e,s,versions,current,issues}=file;
+  const outcomes=new Set(current.map(item=>item.s.outcome));
+  // No implicit acknowledgement: a later assessment has to name the
+  // particular correction. Rereading the original or the date will not do.
+  const reference=chroniclePoint(e);
+  let prior=false;
+  let laterOrUncertain=false;
+  for(const change of chronicleOutlookChanges(index,file,true)){
+    const order=chronicleOrder(chroniclePoint(change.e),reference);
+    if(!['earlier_in_work','recorded_before'].includes(order)){laterOrUncertain=true;break;}
+    prior=true;
+  }
+  const recheck=prior||laterOrUncertain;
+  const conflicting=outcomes.size>1||file.currentChecks.some(c=>c.s.outcome==='Disputes report')||
+    outcomes.has('Conflicting evidence');
+  const inconclusive=file.currentChecks.some(c=>c.s.outcome==='Inconclusive');
+  const intervention=file.interventions.size>0;
+  const pendingAction=intervention&&[...file.interventions].some(key=>!file.examined(key));
+  const due=!!s.due&&s.due<=today;
+  const outcome=outcomes.size===1?[...outcomes][0]:undefined;
+  const revised=versions.length===1,retired=revised&&versions[0].s.kind==='Retraction';
+  const newerReport=file.newer;
+  const status=file.position.problem?'Update not applied':retired?'Withdrawn':
+    issues.has('Competing updates')?'Competing updates':laterOrUncertain?'Recheck evidence':
+    prior?'Check prior change':
+    conflicting?'Conflicting evidence':issues.size?'Check references':pendingAction?'Intervention reported':
+    inconclusive?'Inconclusive check':newerReport?'New evidence':revised?
+      file.position.status==='replaced'?'Replaced':'Revised':outcome?'Assessment recorded':
+    file.reports.size?'Review evidence':due?'Review due':'Awaiting observation';
+  const open=!retired&&(!revised||recheck||conflicting||issues.size>0||newerReport||pendingAction||inconclusive)&&
+    (status!=='Assessment recorded'||outcome==='Insufficient observations');
+  return {ref:chronicleRef(e.r),statement:s.source_ref,source:s.source,text:s.text,recorded_at:e.r.recorded_at,
+    available_at:e.available,due:s.due,horizon:s.horizon,review_due:due,status,open,
+    reported_assessment:outcome,assessment_count:file.assessments.length,report_count:file.reports.size,
+    check_count:file.checks.length,decision_count:file.decisions.length,recheck,prior_changes_only:prior&&!laterOrUncertain,conflicting,
+    warnings:[...issues],intervention,intervention_unexamined:pendingAction,inconclusive_check:inconclusive,
+    newer_report:newerReport,legacy:!chronicleOutlookStatement(s),
+    current_count:current.length,current_check_count:file.currentChecks.length,
+    standing:file.position.status,voice:s.voice,actor:'unverified',
+    update_count:versions.length,unapplied_count:file.unapplied,withdrawn:retired};
+}
+function chronicleOutlookEntry(item,view,editable){
+  const {e,s,from,note,decision,reviewedFor,respondsTo,updates,...fields}=item;
+  const here=['Assessment','Result check'].includes(item.relation);
+  const position=chroniclePosition(chronicleOutlookIndex(view).opinions.get(s),view,here&&editable);
+  return {...chronicleOutlookPoint(e,s),...fields,position,...(decision&&chronicleIndirect(view,decision)),
+    target:from?chronicleOutlookPoint(from,chronicleStatementAt(from,note)):undefined,
+    target_scope:from?(note?'statement':'whole_revision'):undefined};
+}
+function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISOString().slice(0,10)){
+  const index=chronicleOutlookIndex(view);
+  const day=view.latest?today:view.cutoff.slice(0,10);
+  const related=new Set(index.related.get(view.event.id));
+  for(const l of view.event.links){
+    if(!chronicleAmendment(l)||index.opinions.get(chronicleStatementAt(view.event,l.declared))?.problem)continue;
+    if(!view.inputs.get(view.event.id)?.some(edge=>edge.link===l))continue;
+    for(const key of [chroniclePointKey(l.ref.fingerprint,l.note),l.ref.fingerprint+'/'])
+      for(const file of index.watches.get(key)||[])
+        if(l.basisRole!=='Report checked'||file.premises.has(key))related.add(file);
+    if(!l.note)for(const file of index.related.get(l.ref.fingerprint)||[])
+      if([...file.scopes].some(k=>k.startsWith(l.ref.fingerprint+'/')))related.add(file);
+  }
+  const files=[...index.files.values()].reverse();
+  const summary=file=>chronicleForecastSummary(index,file,day);
+  const all=files.map(summary);
+  const counts={all:files.length,attention:all.filter(s=>s.open).length,related:related.size};
+  const filter=position.filter??(related.size?'related':'attention');
+  const list=all.filter((entry,i)=>filter==='related'?related.has(files[i]):filter==='attention'?entry.open:true);
+  const size=chronicleForecastPage;
+  const page=Math.max(0,Math.min(position.page||0,Math.ceil(list.length/size)-1));
+  const selected=index.files.get(position.key)||
+    [...related].find(file=>file.e===view.event)||related.values().next().value;
+  const editable=view.latest&&canDraft&&view.rows[0]?.role==='owner';
+  const allowed_actions=['browse_forecasts'];
+  if(editable)allowed_actions.push('stage_forecast_in_workspace');
+  const report={scope:'selected_histories',through:view.cutoff,review_day_utc:day,latest:view.latest,
+    includes_preview:false,counts,filter,page,more:(page+1)*size<list.length,
+    participant_identity:'declared_only',default_response:'independent',
+    statements:view.event.statements.filter(s=>index.opinions.has(s)).map(s=>({
+      statement:s.source_ref,standing:index.opinions.get(s).status,problem:index.opinions.get(s).problem})),
+    entries:list.slice(page*size,(page+1)*size),verification:'independent_verification_unknown',
+    allowed_actions};
+  if(report.more||page)allowed_actions.push('page_forecasts');
+  if(!selected)return report;
+  const file=selected;
+  const positionInfo=chroniclePosition(file.position,view,editable);
+  const local=positionInfo.can_update;
+  const canRecord=editable&&!file.position.problem;
+  const responses=[...file.entries,...file.decisions,...file.ambiguous];
+  for(const item of chronicleOutlookChanges(index,file))
+    responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
+      examined_by:file.examinedBy(chronicleForecastKey(item.e,item.s)),order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
+  const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
+  // The forecast may have been assessed while a report still quotes a
+  // contested statement. Pair one exact change with that report, without
+  // assigning it to a sibling or treating the change as a report check.
+  const changedSources=new Map();
+  for(const row of unique)if(row.relation==='Change to evidence'&&row.note&&
+      ['Correction','Objection','Withdrawal','Condition change'].includes(row.s.kind)){
+    const key=chroniclePointKey(row.from.id,row.note);
+    if(!changedSources.has(key))changedSources.set(key,row);
+  }
+  function citedChange(item){
+    if(item.relation!=='Result'||!changedSources.size)return;
+    for(const pin of item.evidence){
+      if(pin.role!=='Grounds'||!pin.point?.statement)continue;
+      const change=changedSources.get(chroniclePointKey(pin.point.ref.fingerprint,pin.point.statement));
+      if(!change)continue;
+      const point=chronicleOutlookPoint(change.e,change.s);
+      return {link_index:pin.link_index,point,order:chronicleOrder(point,chroniclePoint(item.e))};
+    }
+  }
+  // Decisions can predate every result on the first page. Keep a separate
+  // cursor so that a visit to the dependent work never loses that page.
+  const decisionsOnly=position.decisionsOnly===true&&file.decisions.length>0;
+  const matches=decisionsOnly?unique.filter(item=>item.relation==='Decision'):unique;
+  const cursor=decisionsOnly?position.decisionOffset:position.offset;
+  const offset=Math.max(0,Math.min(cursor||0,Math.max(0,Math.ceil(matches.length/size)-1)*size));
+  const summaryItem=summary(file);
+  // Surface one reason to reopen the comparison, even when a decision
+  // filter or another page is in view. Use only resolved, in-scope pins.
+  const example=summaryItem.recheck&&unique.find(item=>item.relation==='Change to evidence'&&!item.examined&&
+    (summaryItem.prior_changes_only||!['recorded_before','earlier_in_work'].includes(item.order)));
+  // Show a difference even when the first two accounts happen to agree.
+  function examples(items){
+    if(items.length<3)return items;
+    return [items[0],items.find(i=>i.s.outcome!==items[0].s.outcome)??items[1]];
+  }
+  const currentChecks=[...file.currentChecks].sort(chronicleOutlookOrder);
+  report.selected={...chronicleOutlookPoint(file.e,file.s),...summaryItem,
+    original_criteria:file.e.r.definition.success_criteria,original_exclusions:file.e.r.definition.non_goals,
+    basis:file.basis,offset,related_count:unique.length,more:matches.length>offset+size,
+    response_filter:decisionsOnly?'decisions':'all',filtered_count:matches.length,
+    responses:matches.slice(offset,offset+size).map(item=>({...chronicleOutlookEntry(item,view,canRecord),cited_change:citedChange(item)})),
+    unexamined_change:example?chronicleOutlookEntry(example,view):undefined,
+    recent_reports:file.recent.map(item=>({...chronicleOutlookPoint(item.e,item.s),
+      grounds:item.evidence.filter(b=>b.role==='Grounds'&&b.point),cited_change:citedChange(item)})),
+    current_checks:examples(currentChecks).map(item=>chronicleOutlookEntry(item,view,canRecord)),
+    recent_check:currentChecks.length?chronicleOutlookEntry(currentChecks[0],view,canRecord):undefined,
+    updated_by:file.versions.length===1?chronicleOutlookEntry(file.versions[0],view):undefined,
+    positions:examples(file.current).map(({e,s})=>chronicleOutlookPoint(e,s)),
+    position:positionInfo,
+    response_counts:{observations:file.observations,
+      actions:file.entries.filter(e=>e.s.kind==='Action').length,revision_only:file.ambiguous.length},
+    can_record:canRecord,can_revise:local,applicability:'unverified',attribution:'as_declared'};
+  if(canRecord)allowed_actions.push('stage_forecast_response_in_workspace');
+  if(positionInfo.can_rebut||report.selected.responses.some(r=>r.position?.can_rebut))
+    allowed_actions.push('stage_rebuttal_in_workspace');
+  if(report.selected.responses.some(r=>r.position?.can_update))
+    allowed_actions.push('stage_opinion_revision_in_workspace','stage_opinion_replacement_in_workspace','stage_opinion_withdrawal_in_workspace');
+  if(local)allowed_actions.push('stage_forecast_revision_in_workspace','stage_forecast_replacement_in_workspace','stage_forecast_withdrawal_in_workspace');
+  if(!view.latest)allowed_actions.push('reveal_next_save','show_later_records');
+  if(view.anchor?.id!==file.e.id)allowed_actions.push(file.e.available===file.e.r.recorded_at?
+    'inspect_forecast_snapshot':'inspect_first_complete_prefix');
+  if(file.decisions.length)allowed_actions.push(decisionsOnly?'show_all_forecast_records':'show_forecast_decisions');
+  if(report.selected.more||offset)allowed_actions.push('page_forecast_records');
+  return report;
+}

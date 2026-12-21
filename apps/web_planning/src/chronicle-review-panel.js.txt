@@ -81,6 +81,11 @@ function chronicleReviewPanel(view,impact,ui,actions){
       go.lastElementChild.textContent=p.text;
       line.append(go);
     }
+    if(p.outlook){
+      if(p.position)line.append(hint(chronicleStanding(p.position)));
+      field(line,'Recorded finding',p.outcome);
+      for(const text of chronicleDescriptions(p.outlook))line.append(hint(text));
+    }
   }
   function indirectUses(item,summary,content,key){
     const {decision}=item;
@@ -144,7 +149,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
     line.dataset.state=state;
     line.dataset.case=chronicleCaseKey(chronicleReviewPins(item));
     const project=view.rows.find(row=>row.key===chronicleWork(decision.ref))?.caption;
-    const description=[change.kind,change.source,'→',queue&&project,decision.source||'Decision','·',item.role].filter(Boolean);
+    const description=[change.kind,change.outcome,change.source,'→',queue&&project,decision.source||'Decision','·',item.role].filter(Boolean);
     const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'')+
       (item.questions_to_check.length?' · Check question status':'');
     summary.append(el('strong','',labels[state]+outcome),' ',mono(description.join(' ')),

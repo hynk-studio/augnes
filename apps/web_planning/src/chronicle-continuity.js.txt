@@ -244,12 +244,11 @@ function chronicleUseInfo(view,event,link,lookup){
   const edge=view.inputs.get(event.id)?.find(e=>e.link===link);
   const check=lookup?.via===event&&lookup.index===index?lookup:null;
   const original=check?.preview?.original;
-  const source=original?.sources.find(s=>s.source_ref===link.note);
   return {via:chronicleRef(event.r),statement:link.declared,link_index:index,
     status:edge?'in_timeline':original?'in_preview':check?.state||'not_checked',
-    action:edge?'inspect_record':original?'review_source':check?.state==='unavailable'?'check_access_or_source':'find_source',
-    original:edge?chronicleBasis(edge.from,link):original?{ref:original.ref,statement:link.note,kind:source?.kind||original.event,
-      source:source?.source,text:source?.text||original.revision_summary,recorded_at:original.recorded_at,available_at:original.available_at}:undefined};
+    action:edge?'inspect_record':original?'review_source':view.snapshot?'review_selected_histories':
+      check?.state==='unavailable'?'check_access_or_source':'find_source',
+    original:edge?chronicleBasis(edge.from,link):original?chronicleBasis(chroniclePreviewSource(original),link):undefined};
 }
 function chronicleDecisionFiles(view,filter,lookup){
   const {decisions,owners}=chronicleContinuity(view);
