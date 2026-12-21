@@ -42,8 +42,8 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
   assert.deepEqual(await c.eval("[...$('reassessment-selected').querySelector('canvas[role=img]').getContext('2d').getImageData(0,0,2,1).data]"),[255,32,0,255,0,64,255,255]);
   assert.equal(await imageReads(),1,'PNG bytes came from the selected evidence work and revision');
   async function selectNextEvidence(expected) {
-    // Both saved files are labelled "Revision …". Native type-ahead cycles
-    // their options on Mac and Linux, including while a response is paused.
+    // Match the capital R in both "Revision …" labels. Some headless
+    // builds deliver lowercase r but do not fold case for native selects.
     await c.eval(`(() => {
       const select = $('reassessment-evidence');
       select.focus();
@@ -52,8 +52,8 @@ export async function browserConsumerReassessment({c,fresh,origin,env,root,click
         select.dataset.trustedChange = String(event.isTrusted);
       }, {once: true});
     })()`);
-    const key = {key: 'r', code: 'KeyR', windowsVirtualKeyCode: 82};
-    await c.send('Input.dispatchKeyEvent', {...key, type: 'keyDown', text: 'r'});
+    const key = {key: 'R', code: 'KeyR', windowsVirtualKeyCode: 82, modifiers: 8};
+    await c.send('Input.dispatchKeyEvent', {...key, type: 'keyDown', text: key.key});
     await c.send('Input.dispatchKeyEvent', {...key, type: 'keyUp'});
     const selected = await c.eval(`(() => {
       const select = $('reassessment-evidence');

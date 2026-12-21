@@ -605,6 +605,31 @@ function changeScope(){
   assert.equal(item.order,'recorded_after');
   assert.equal(item.match,'statement');
   assert.deepEqual(Array.from(impact(read(17,source[2])).cases),[item]);
+  // The selected-work summary and the search of other work have separate
+  // bounds. One late sibling can cross the page limit without changing D10.
+  {
+    const crew=chain(74,2);
+    const uses=Array.from({length:4},(_,i)=>write(800+i,'Desk '+i,'Decision',[ref(map[0],d10,'Prior decision')],'Move.'));
+    set(crew[0],16,...uses.slice(0,3),write(804,'Other desk','Decision',[ref(map[0],d11,'Prior decision')],'Move.'),
+      write(805,'Background','Decision',[ref(map[0],d10,'Context only'),seen],'Move.'));
+    set(crew[1],19,uses[0],uses[3]);
+    const before=evidenceFor(project([map,source,crew],17));
+    const after=evidenceFor(project([map,source,crew],null));
+    const deskCase=view=>view.impact.cases.find(c=>c.change.source==='M17');
+    assert.deepEqual(Array.from(deskCase(before).indirect,u=>u.source).sort(),['Desk 0','Desk 1','Desk 2']);
+    assert(!deskCase(before).more_indirect&&!before.impact.can_find_decision_pins);
+    assert(!JSON.stringify(before).includes(crew[1].fingerprint));
+    assert.equal(after.impact.indirect_scope,'selected_histories');
+    assert.equal(after.impact.other_work,'unchecked');
+    assert(after.allowed_actions.includes('find_decision_pins_in_other_work'));
+    assert(after.allowed_actions.includes('show_more_indirect_uses'));
+    assert.equal(deskCase(after).indirect.length,3);
+    assert(deskCase(after).more_indirect);
+    const without=evidenceFor(project([map,source],null));
+    assert.equal(deskCase(without).indirect.length,0);
+    assert(!deskCase(without).more_indirect&&!without.impact.complete_outside_selection);
+    assert(!JSON.stringify(without).includes(crew[0].fingerprint));
+  }
   assert.equal(find(18,'M17').state,'deferred');
   assert.equal(find(18,'M17').open,true);
   assert.equal(find(19,'M17').state,'awaiting_evidence');

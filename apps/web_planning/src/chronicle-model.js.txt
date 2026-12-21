@@ -323,7 +323,7 @@ function chronicleStatementUses(view,statement){
 function chronicleCanFindUses(view,lookup){
   return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
 }
-function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0){
+function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
   const result={view:'chronicle',read_only:true,perspective,position,focus_project:view.project,direct_only:view.direct,
@@ -374,9 +374,11 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   if(decisions.length)result.decisions=decisions;
   if(reviews.length)result.recorded_reviews=reviews;
   if(changes.length)result.changes=changes;
-  const impact=chronicleImpact(view,lookup,canDraft,false,view.reviewPage);
+  const impact=visibleImpact??chronicleImpact(view,lookup,canDraft,false,view.reviewPage);
   if(impact){
     result.impact=impact;
+    if(impact.cases.some(item=>item.more_indirect))result.allowed_actions.push('show_more_indirect_uses');
+    if(impact.can_find_decision_pins&&impact.cases.length)result.allowed_actions.push('find_decision_pins_in_other_work');
     if(impact.cases.some(item=>item.can_record))result.allowed_actions.push('stage_review_in_workspace');
     if(impact.page)result.allowed_actions.push('show_previous_review_page');
     if(impact.more)result.allowed_actions.push('show_next_review_page');

@@ -78,11 +78,6 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=f
   const open=['needs_review','recheck_scope','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state);
   if(summary)return {change,state,open,order:item.order,outcome:conflict?undefined:latest?.outcome};
   const questions=[...chroniclePreviewFile(view,file,lookup).questions.values()].filter(q=>q.group===key);
-  const downstream=[];
-  for(const other of chronicleDownstream(view,file)){
-    downstream.push(other);
-    if(downstream.length===4)break;
-  }
   const recent=history.slice(-Math.max(current.length,3)).map(r=>
     qualifies(r)?r:{...r,earlier_application:true});
   return {...item,state,open,
@@ -90,7 +85,7 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=f
     questions_to_check:questions.filter(chronicleQuestionNeedsCheck).map(q=>q.text),
     questions:questions.map(q=>chronicleQuestionInfo(q,false,view,lookup)),
     reviews:recent,earlier_reviews:history.length>recent.length,
-    indirect:downstream.slice(0,3),more_indirect:downstream.length>3,
+    ...chronicleIndirect(view,file),
     can_record:Boolean(use.active&&canDraft&&view.latest&&via.work===view.rows[0].key)};
 }
 function chronicleBasis(event,link){
@@ -108,6 +103,16 @@ function chronicleClaim(view,via,link,reviewed=false){
   const use=file?.uses.get(chroniclePointKey(link.ref.fingerprint,link.note));
   if(!use||use.link!==link&&!(reviewed&&link.basisRole==='Basis under review'))return;
   return {via:file.event,link,declaration:file.s,use,file};
+}
+// The extra row answers only "is there another selected use?". Nothing
+// here enumerates other works or expands the impact join on initial draw.
+function chronicleIndirect(view,file,limit=3){
+  const indirect=[];
+  for(const use of chronicleDownstream(view,file)){
+    if(indirect.length===limit)return {indirect,more_indirect:true};
+    indirect.push(use);
+  }
+  return {indirect,more_indirect:false};
 }
 function* chronicleDownstream(view,file){
   const seen=new Set();
@@ -355,6 +360,7 @@ function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=fa
     includes_preview:!!preview,prior_history_unchecked:checkPrior,more_in_preview:!!preview?.more_responses,
     explicit_decisions:all?decisions:undefined,unresolved,unresolved_unit:all?'saved_events':'references',complete_outside_selection:false,
     page,more,cases,changes_do_not_invalidate:true,indirect_depth:1,
+    indirect_scope:'selected_histories',other_work:'unchecked',can_find_decision_pins:view.latest,
     next_open_page_limit:all&&more?chronicleScanPages:undefined,
     open_scan:scan&&{...scan,through_page:page,found:cases.some(item=>item.open)}};
 }
