@@ -5,11 +5,58 @@
 // bounded set of independently readable works. Never infer a link from prose.
 const chronicleKinds=['Observation','Citation','Decision','Correction','Objection','Recheck','Reuse','Handoff','Joint task','Outlook','Result'];
 const chroniclePrefix='augnes.chronicle.v1|';
+// One explicit decision per authored note. The existing source_ref together
+// with its first revision seal identifies the statement, including on a save
+// with several decisions. No title, work locator or grant enters the note.
+const chronicleDecisionPrefix='augnes.chronicle.v2|';
+const chronicleBasisRoles=['Observation','Condition','Support','Counterevidence','Prior decision','Verification','Context only'];
+const chronicleBasisLimit=5;
+function chronicleDecision(note){
+  const id=note.compatibility_source_ref?.external_id;
+  if(!id?.startsWith(chronicleDecisionPrefix)||note.trust_class!=='user_declaration')return null;
+  const [,kind,source,...extra]=id.split('|');
+  const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
+  if(extra.length||kind!=='Decision'||!words(source,125)||!words(note.bounded_summary,2000))return null;
+  let data;
+  try{data=JSON.parse(note.bounded_summary);}catch{return null;}
+  if(!words(data?.text,2000)||data.open!==undefined&&!words(data.open,240)||
+     !Array.isArray(data.basis)||!data.basis.length||data.basis.length>chronicleBasisLimit)return null;
+  const seal=value=>typeof value==='string'&&/^sha256:[0-9a-f]{64}$/.test(value);
+  const seen=new Set(),basis=[];
+  for(const item of data.basis){
+    if(!chronicleBasisRoles.includes(item?.role)||!seal(item.pin)||item.note!==undefined&&!seal(item.note)||
+        item.scope!==undefined&&!words(item.scope,140))return null;
+    const key=item.pin+'/'+(item.note||'');
+    if(seen.has(key))return null;
+    seen.add(key);
+    basis.push({role:item.role,pin:item.pin,note:item.note,scope:item.scope});
+  }
+  // A malformed, edited, duplicated-key or unknown version remains a note.
+  // Match the writer exactly before interpreting any part as a relationship.
+  const value={text:data.text,basis,open:data.open};
+  if(!basis.some(b=>b.role!=='Context only')||JSON.stringify(value)!==note.bounded_summary)return null;
+  return {...value,kind,source,source_ref:note.source_ref,detail:false,pin:null,occurred_on:null,
+    observed_at:note.external_ref?.observed_at??null};
+}
+function chronicleSummary(note){
+  return note.compatibility_source_ref?.external_id?.startsWith(chronicleDecisionPrefix)?
+    chronicleDecision(note)?.text||'Unverified decision note · inspect the saved text in Workspace':note.bounded_summary;
+}
+// Show the statement identity in a comparison. Two revisions can have
+// identical prose yet different pins. An opaque *local* note identifier
+// disambiguates them even when the target is outside the reader's scope.
+function chronicleComparison(note){
+  const s=chronicleDecision(note);
+  if(!s)return chronicleSummary(note);
+  return [s.text,...s.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')),
+    s.open&&'Still to check · '+s.open,'Statement · '+s.source_ref].filter(Boolean).join('\n');
+}
 function chronicleDay(day){
   return /^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day+'T');
 }
 function chronicleDeclaration(note){
   const value=note.compatibility_source_ref?.external_id;
+  if(value?.startsWith(chronicleDecisionPrefix))return chronicleDecision(note);
   if(!value?.startsWith(chroniclePrefix)||note.trust_class!=='user_declaration')return null;
   const parts=value.split('|');
   const [,kind,day,pin,source,context]=parts;
@@ -22,8 +69,8 @@ function chronicleDeclaration(note){
 function chronicleProvenance(note){
   const source=note.compatibility_source_ref?.external_id;
   // A pin may no longer resolve in the selected, currently authorized scope.
-  return source?.startsWith(chroniclePrefix)?chronicleDeclaration(note)?.source||'Unverified note':source;
+  return source?.startsWith(chroniclePrefix)||source?.startsWith(chronicleDecisionPrefix)?chronicleDeclaration(note)?.source||'Unverified note':source;
 }
 
 // Also loaded verbatim by the two private clients.
-if(typeof module!=='undefined')module.exports={chronicleDay,chronicleDeclaration,chronicleProvenance};
+if(typeof module!=='undefined')module.exports={chronicleDay,chronicleDeclaration,chronicleProvenance,chronicleSummary};

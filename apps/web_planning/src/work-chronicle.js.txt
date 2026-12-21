@@ -57,7 +57,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function notes(box,rows,event){
     for(const note of rows){
-      const entry=el('div','ch-note');
+      const entry=el('div','ch-note');entry.dataset.statement=note.source_ref;entry.dataset.revision=event.id;entry.tabIndex=-1;
       const declared=chronicleDeclaration(note);
       const question=chronicleQuestion(event,note);
       if(question){
@@ -69,7 +69,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         box.append(entry);
         continue;
       }
-      field(entry,declared?.kind||noteTypeLabel(note.why_included),note.bounded_summary);
+      field(entry,declared?.kind||noteTypeLabel(note.why_included),chronicleSummary(note));
       const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
       entry.append(hint(provenance+(declared?.occurred_on?' · Occurred '+declared.occurred_on:'')+(observed?' · Reported observation '+observed:'')));
@@ -238,43 +238,46 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     box.append(episodes);
   }
+  function sourceDetails(box,item,view){
+    const {edge,row}=item;
+    const newer=row.through.n-edge.from.n;
+    const warning=orderWarning(chronicleReference(edge,edge.from));
+    if(warning)box.append(hint(warning));
+    if(newer)box.append(hint(newer+' later '+(newer===1?'save':'saves')+' in the source work. Check conditions before reuse.'));
+    const changes=chronicleChanges(edge.from,row.through);
+    const detail=disclosure(changes.through_conditions?'Compare '+(changes.conditions_changed?'conditions':'goals'):
+      'Original conditions and fingerprint');
+    field(detail,'Revision fingerprint',edge.from.id);
+    if(edge.note){
+      field(detail,'Original note',edge.note);
+      const note=edge.from.r.sources.find(n=>n.source_ref===edge.note);
+      if(note)notes(detail,[note],edge.from);
+      const source=noteLink(edge.from,edge.note);
+      if(source)detail.append(source);
+    }
+    for(const event of changes.through_conditions?[edge.from,row.through]:[edge.from]){
+      const {goal,success_criteria,non_goals}=event.r.definition;
+      field(detail,code(event.n)+' · Goal',goal);
+      field(detail,'Success criteria',success_criteria.join('\n'));
+      field(detail,'Exclusions',non_goals.join('\n'));
+    }
+    box.append(detail);
+    relatedChecks(box,item,view);
+  }
   function lineage(box,e,view){
     decision(box,e);
     field(box,'Reason for branching',e.origin?.reason);
     episodeLinks(box,view);
     if(!view.evidence.length&&!chronicleUnpinned(e).length)box.append(hint('No direct revision reference recorded here.'));
     for(const family of ['Evidence','Work','Contribution']){
-      const links=view.sources.filter(link=>link.family===family);
+      const links=view.sources.filter(link=>link.family===family&&!link.link.basisRole);
       if(!links.length)continue;
       box.append(el('h3','',family+' links'));
       for(const edge of links){
         const label=edge.declared?edge.from.label+' · Used as '+edge.role.toLowerCase():edge.role+' · Saved reference';
         box.append(go(edge.from,label,view));
         const item=view.evidence.find(item=>item.edge===edge);
-        const newer=item.row.through.n-edge.from.n;
-        if(newer){
-          const changes=chronicleChanges(edge.from,item.row.through);
-          box.append(hint(newer+' later '+(newer===1?'save':'saves')+' in the source work. Check conditions before reuse.'));
-          if(changes.through_conditions){
-            const detail=disclosure('Compare '+(changes.conditions_changed?'conditions':'goals'));
-            for(const event of [edge.from,item.row.through]){
-              const {goal,success_criteria,non_goals}=event.r.definition;
-              field(detail,code(event.n)+' · Goal',goal);
-              field(detail,'Success criteria',success_criteria.join('\n'));
-              field(detail,'Exclusions',non_goals.join('\n'));
-            }
-            box.append(detail);
-          }
-        }
-        relatedChecks(box,item,view);
-        const warning=orderWarning(chronicleReference(edge,edge.from));
-        if(warning)box.append(hint(warning));
-        if(edge.note){
-          const note=edge.from.r.sources.find(n=>n.source_ref===edge.note);
-          if(note)notes(box,[note],edge.from);
-          const source=noteLink(edge.from,edge.note);
-          if(source)box.append(source);
-        }
+        sourceDetails(box,item,view);
         if(edge.selection){
           field(box,edge.selection.kind+' · File '+(edge.selection.index+1),edge.selection.file.name);
           manifest(box,[edge.selection.file]);
@@ -319,7 +322,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       ['Out of scope',r=>r.definition.non_goals],
       ['Notes',r=>r.sources.map(s=>{
         const q=chronicleQuestion(view.active.visible[r.revision-1],s);
-        return q?questionText(q):[s.why_included,s.bounded_summary,chronicleProvenance(s),
+        return q?questionText(q):[s.why_included,chronicleComparison(s),chronicleProvenance(s),
           s.trust_class,chronicleDeclaration(s)?.occurred_on,s.external_ref?.observed_at||'Observation time unknown'].filter(Boolean).join(' · ');
       })],
       ['Work files',r=>(r.files??[]).map(f=>f.name+' · '+f.role+' · '+f.digest)],
@@ -351,7 +354,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     if(!items.length)container.append(hint(empty));else more();
   }
-  const ui={el,button,closeButton,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks};
+  const ui={el,button,closeButton,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks,sourceDetails};
   const jump=button('Quick nav','ch-action',()=>openSearch());
   const projects=button('Projects','ch-action',()=>openProjects());
   let beforeAgent;
@@ -394,7 +397,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     drawReading();
     section.scrollTop=0;
   }));
-  section.append(views,historyNav,route,heading,reading);
+  const desk=chronicleDecisionDesk(host,origin,()=>tracks,ui,showPanel,dismiss);
+  section.append(views,historyNav,route,heading,reading,desk.bar);
   timeline.append(overview,reports,plot,situation);
   stage.append(timeline,section);
   body.replaceChildren(stage);
@@ -468,7 +472,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     return [short(active.caption),event.statements[0]?.source,'Rev '+event.n].filter(Boolean).join(' · ');
   }
   function sourceChecks(view){
-    return chronicleEvidencePanel(view,finder,ui,{close:closeEvidence,add:addSource,lens:state.lens,target:targetLabel(view),
+    return chronicleEvidencePanel(view,finder,ui,{choose:desk.previewChoices,close:closeEvidence,add:addSource,lens:state.lens,target:targetLabel(view),
       search:source=>openSearch(null,'Search selected work',source),
       draft:host.canDraft()?(trigger,o)=>compose(trigger,{work:chronicleWork(o.ref),title:o.summary,
         n:o.ref.revision,id:o.ref.fingerprint}):null,
@@ -479,11 +483,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(width!==plot.clientWidth){width=plot.clientWidth;center();}
     trackScroll();
   });
-  host.onClear=()=>{finder.clear();resize.disconnect();panel?.cleanup?.();};
+  host.onClear=()=>{desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
   host.onRecheck=()=>{finder.interrupt();if(panel?.trigger===projects)dismiss(true);};
   dialog.onclick=event=>{
     const summary=event.target.closest('summary');
-    if(!summary||summary.parentNode.open||!tracks.some(t=>t.grant_id)&&!host.sharedPreview())return;
+    if(!summary||summary.parentNode.open||!tracks.some(t=>t.grant_id)&&!host.sharedPreview()&&!host.sharedSelection())return;
     event.preventDefault();
     guard(()=>{if(summary.isConnected)summary.parentNode.open=true;});
   };
@@ -532,7 +536,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const entries=items||view.search;
     const search=entries.map(e=>({e,text:[code(e.n),e.label,e.title,e.r.recorded_at,e.next,
       view.rows.find(row=>row.key===e.work)?.caption,e.r.definition.goal,...e.added.flatMap(s=>
-        [s.bounded_summary,chronicleProvenance(s),chronicleDeclaration(s)?.occurred_on])].filter(Boolean).join(' ').toLowerCase()})).reverse();
+        [chronicleSummary(s),chronicleProvenance(s),chronicleDeclaration(s)?.occurred_on])].filter(Boolean).join(' ').toLowerCase()})).reverse();
     function update(){
       if(!box.isConnected)return;
       const term=find.value.trim().toLowerCase().replace(/^(\d{1,2})\/(\d{1,2})$/,
@@ -636,8 +640,19 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(mark&&(wide()||!state.calendar&&heading.getBoundingClientRect().bottom<dialog.clientHeight))
       plot.querySelector('[aria-pressed=true].ch-cell')?.focus({preventScroll:true});
   }
+  function focusStatement(source){
+    const target=[...reading.querySelectorAll('[data-statement]')].find(el=>el.dataset.statement===source&&(!el.dataset.revision||el.dataset.revision===state.selected));
+    if(!target)return;
+    for(let parent=target.parentElement;parent&&parent!==reading;parent=parent.parentElement){
+      if(parent.tagName==='DETAILS')parent.open=true;
+    }
+    target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
+  }
   function go(e,role,view,declared){
-    const b=button('','ch-go',()=>select(e));
+    const b=button('','ch-go',()=>{
+      select(e);
+      if(declared)focusStatement(declared);
+    });
     b.dataset.event=e.n;
     const row=view.rows.find(row=>row.key===e.work);
     const detail=declared&&e.statements.find(s=>s.source_ref===declared);
@@ -917,6 +932,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(host.canDraft()&&view.latest&&!finder.lookup?.preview){
       const add=button('Add to draft…','',()=>compose(add,e));
       rail.append(add);
+      desk.eventChoices(rail,e);
     }
     rail.append(record);
   }
@@ -929,6 +945,19 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const list=el('div','ch-responses');
       pageOf(list,following,other=>{
         const uses=view.uses.filter(s=>s.to===other);
+        if(uses.some(edge=>edge.link.basisRole)){
+          const box=el('div','ch-uses');
+          for(const edge of uses){
+            const source=e.statements.find(s=>s.source_ref===edge.note);
+            const role=[source?.source,edge.role,edge.link.basisRole!==edge.role&&edge.link.basisRole].filter(Boolean).join(' · ');
+            const target=go(other,role,view,edge.declared);
+            const warning=orderWarning(chronicleReference(edge,e));
+            if(warning)target.append(el('small','',warning));
+            if(edge.link.scope)target.append(el('small','',edge.link.scope));
+            box.append(target);
+          }
+          return box;
+        }
         const roles=[...new Set(uses.map(s=>s.role))];
         const target=go(other,roles.join(' · '),view,uses[0].declared);
         const warning=orderWarning(chronicleReference(uses[0],e));
@@ -949,9 +978,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       more.setAttribute('aria-describedby',target.id);
       rail.append(target,more);
     }
-    if(view.sources.length&&state.lens!=='Lineage'){
+    const bases=view.sources.filter(edge=>edge.role!=='Context only');
+    if(bases.length&&state.lens!=='Lineage'){
       rail.append(el('h3','','Based on'));
-      for(const link of view.sources.slice(0,3))rail.append(go(link.from,link.declared?link.from.label+' · Cited':link.role,view));
+      for(const link of bases.slice(0,3))rail.append(go(link.from,link.link.basisRole||
+        (link.declared?link.from.label+' · Cited':link.role),view,link.note));
       rail.append(button('Trace lineage →','primary',()=>{state.lens='Lineage';draw();showEvent();}));
     }
     if(e!==active.last)rail.append(go(active.last,'At cutoff',view));
@@ -985,6 +1016,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function drawReading(view=projection(),count){
     const {lens}=state,{event:e}=view,name=view.active?.caption||'';
     beforeAgent=null;
+    desk.show(view.latest&&!!e);
     dialog.dataset.perspective=lens;
     heading.replaceChildren();reading.replaceChildren();route.replaceChildren();historyNav.replaceChildren();
     for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.textContent===lens));
@@ -1027,7 +1059,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         for(const note of r.sources.filter(s=>s.why_included==='Open question')){
           const q=chronicleQuestion(e,note);
           if(q)notes(reading,[note],e);
-          else field(reading,'Open question',note.bounded_summary);
+          else field(reading,'Open question',chronicleSummary(note));
         }
       }
       lenses[lens](article,e,view);
@@ -1066,7 +1098,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   resize.observe(plot);
   if(host.findNote){
     const entry=projection().evidence.find(item=>item.link.declared===host.findNote);
-    if(entry?.edge)select(entry.edge.from);
+    if(entry?.link.basisRole){showEvent();focusStatement(host.findNote);}
+    else if(entry?.edge)select(entry.edge.from);
     else if(entry){showEvent();guard(()=>finder.find(entry));}
   }
 }
