@@ -429,7 +429,9 @@ function chronicleOutlookPanel(view,report,ui,actions){
     }
     if(entry.target){
       field(item,entry.kind+' concerns '+(entry.target.source||'whole revision'),short(entry.target.text));
-      item.append(hint(f.current_count?entry.examined_by+' of '+current(f.current_count,'assessment')+' examined this change':
+      item.append(hint(entry.citing_count?entry.examined_by+' of '+entry.citing_count+
+        ' citing assessment'+(entry.citing_count===1?'':'s')+' examined this change':
+        f.current_count?entry.examined_by+' of '+current(f.current_count,'assessment')+' examined this change':
         entry.examined?'Pinned in the forecast':'No current assessment covers this change'));
     }
     if(entry.examination_count!==undefined)item.append(hint('Evidence examined in this position · '+entry.examination_count));
