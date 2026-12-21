@@ -1,0 +1,243 @@
+// Read only edges admitted at this cutoff. A case binds one decision, one
+// use in it and one targeted change. A revision may contain many of each.
+// Never infer an application, outcome or indirect change from a text match.
+function chronicleAdoption(link){
+  return link.role==='Decision'&&link.basisRole&&link.basisRole!=='Context only';
+}
+function chronicleAmendment(link){
+  return link.declared&&(link.basisRole==='Change target'||['Correction','Objection'].includes(link.role));
+}
+function chronicleReviewPins(item){
+  return [item.decision,item.basis,item.change].map((point,i)=>({
+    role:chronicleReviewRoles[i],pin:point.ref.fingerprint,note:point.statement}));
+}
+function chronicleCaseKey(pins){
+  return pins.map(pin=>pin.pin+'/'+(pin.note||'')).join('|');
+}
+function chroniclePoint(event,s){
+  return {ref:chronicleRef(event.r),statement:s?.source_ref,kind:s?.kind||event.label,
+    source:s?.source,text:s?.text||event.title,recorded_at:event.r.recorded_at,available_at:event.available,
+    outcome:s?.outcome,open_question:s?.open};
+}
+function chronicleChangePoint(response){
+  return {ref:response.ref,statement:response.declaration,kind:response.role,
+    source:response.source,text:response.statement,recorded_at:response.recorded_at,
+    available_at:response.available_at,open_question:response.open_question,
+    target:response.note,target_statement:response.source_statement,target_scope:response.pin_scope,application:response.application};
+}
+function chronicleOrder(change,decision){
+  const a=change.ref,b=decision.ref;
+  if(chronicleWork(a)===chronicleWork(b))
+    return a.revision===b.revision?'same_save':a.revision<b.revision?'earlier_in_work':'later_in_work';
+  if(change.recorded_at===decision.recorded_at)return 'tied_across_work';
+  if(change.recorded_at!==change.available_at||decision.recorded_at!==decision.available_at)return 'uncertain';
+  return change.recorded_at<decision.recorded_at?'recorded_before':'recorded_after';
+}
+
+// Review notes are assertions by the current work. A different work can
+// report an opinion, but can never close the deciding work's review.
+function chronicleReviews(view){
+  const byCase=new Map();
+  for(const row of view.rows)for(const event of row.visible)for(const s of event.statements){
+    if(s.kind!=='Review'||!s.basis)continue;
+    const decision=view.byId.get(s.basis[0].pin);
+    if(!decision||decision.work!==event.work||decision.n>=event.n)continue;
+    const key=chronicleCaseKey(s.basis);
+    if(!byCase.has(key))byCase.set(key,[]);
+    byCase.get(key).push(chroniclePoint(event,s));
+  }
+  return byCase;
+}
+function chronicleCase(view,reviews,claim,basis,change,canDraft){
+  const {via,link,declaration:s}=claim;
+  const decision=chroniclePoint(via,s);
+  // Both inputs must resolve to the same admitted source. A whole-save
+  // reference overlapping one statement still needs a scope check.
+  if(link.ref.fingerprint!==basis.ref.fingerprint||link.note&&change.target&&link.note!==change.target)return;
+  const match=link.note===change.target?(link.note?'statement':'whole_revision'):'scope_overlap';
+  const included=s.basis.find(item=>item.role!=='Context only'&&item.pin===change.ref.fingerprint&&item.note===change.statement);
+  const item={decision,basis,role:link.basisRole,application:link.scope,change,match,
+    order:chronicleOrder(change,decision),awareness:'unknown',applicability:'unverified',
+    change_already_linked_as:included?.role};
+  const history=reviews.get(chronicleCaseKey(chronicleReviewPins(item)))||[];
+  const latest=history.at(-1),current=latest?history.filter(r=>r.ref.revision===latest.ref.revision):[];
+  // Two independent clocks can disagree even after the histories are
+  // complete. Record the claim, but never settle the case by that order.
+  const timing=[];
+  if(basis.available_at>decision.recorded_at)timing.push('basis_after_decision');
+  if(basis.available_at>change.recorded_at)timing.push('basis_after_change');
+  if(latest&&[basis,change,decision].some(p=>p.available_at>latest.recorded_at))timing.push('input_after_review');
+  if(timing.length)item.order='uncertain';
+  // Save order in this work suffices. The order of two declarations
+  // in one revision, or two clocks across works, never breaks a tie.
+  const conflict=current.some(r=>r.outcome!==latest.outcome);
+  const earlier=['recorded_before','earlier_in_work'].includes(item.order);
+  const state=conflict?'conflicting_reviews':timing.includes('input_after_review')?'check_timing':
+    latest?.outcome==='Request evidence'?'awaiting_evidence':latest?.outcome==='Defer'?'deferred':
+    latest?'reviewed':included?'already_linked':match==='scope_overlap'?'check_scope':
+    earlier?'earlier_change':'needs_review';
+  const downstream=[];
+  for(const edge of view.outputs.get(via.id)||[]){
+    if(!chronicleAdoption(edge.link)||edge.note!==s.source_ref)continue;
+    if(downstream.length===4)break;
+    downstream.push({...chroniclePoint(edge.to,edge.to.statements.find(n=>n.source_ref===edge.declared)),
+      role:edge.link.basisRole,application:edge.link.scope});
+  }
+  const recent=history.slice(-Math.max(current.length,3));
+  return {...item,state,open:['needs_review','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state),
+    timing_conflicts:timing,outstanding_questions:current.flatMap(r=>r.open_question?[r.open_question]:[]),
+    reviews:recent,earlier_reviews:history.length>recent.length,
+    indirect:downstream.slice(0,3),more_indirect:downstream.length>3,
+    can_record:Boolean(canDraft&&view.latest&&via.work===view.rows[0].key)};
+}
+function chronicleClaim(edge){
+  return {via:edge.to,link:edge.link,declaration:edge.to.statements.find(s=>s.source_ref===edge.declared)};
+}
+function chronicleBasis(event,link){
+  return chroniclePoint(event,event.statements.find(s=>s.source_ref===link.note));
+}
+
+// A saved review can be the only note the author kept on the new save.
+// Trace its cited use back to the deciding work. A reader's comment on
+// another work can neither create a decision nor resolve that work's case.
+function chronicleReviewedUse(view,entry){
+  if(entry.link.basisRole!=='Basis under review')return;
+  const first=entry.declaration.basis[0],via=view.byId.get(first.pin);
+  if(!via||via.work!==entry.via.work||via.n>=entry.via.n)return;
+  const link=via.links.find(s=>chronicleAdoption(s)&&s.declared===first.note&&
+    s.note===entry.link.note&&s.ref.fingerprint===entry.link.ref.fingerprint);
+  if(!link)return;
+  return {via,link,declaration:via.statements.find(s=>s.source_ref===first.note)};
+}
+
+// Index admitted edges only in memory, on explicit request. Iterate the
+// many-to-many join without allocating the Cartesian product. Ties are
+// for display only. Never discard an uncertain scope to shorten the list.
+function* chronicleQueue(view){
+  const sources=new Map(),changes=[];
+  for(const [id,edges] of view.outputs){
+    const claims=[],byNote=new Map();
+    for(const edge of edges){
+      if(chronicleAdoption(edge.link)){
+        claims.push(edge);
+        if(!byNote.has(edge.note))byNote.set(edge.note,[]);
+        byNote.get(edge.note).push(edge);
+      }else if(chronicleAmendment(edge.link))changes.push(edge);
+    }
+    if(claims.length)sources.set(id,{claims,byNote});
+  }
+  changes.sort((a,b)=>b.to.available.localeCompare(a.to.available));
+  for(const change of changes){
+    const group=sources.get(change.from.id);
+    if(!group)continue;
+    const uses=change.note?[group.byNote.get(change.note)||[],group.byNote.get(undefined)||[]]:[group.claims];
+    const update=chronicleChangePoint(chronicleResponse(change));
+    for(const bucket of uses)for(const edge of bucket){
+      yield [chronicleClaim(edge),chronicleBasis(edge.from,edge.link),update];
+    }
+  }
+}
+function* chroniclePairs(view,lookup,entries){
+  for(const entry of entries){
+    const {via,index,edge}=entry;
+    const claim=chronicleReviewedUse(view,entry)||entry,{link}=claim;
+    if(chronicleAdoption(link)){
+      if(edge){
+        const basis=chronicleBasis(edge.from,link);
+        for(const reply of view.outputs.get(edge.from.id)||[]){
+          if(!chronicleAmendment(reply.link))continue;
+          yield [claim,basis,chronicleChangePoint(chronicleResponse(reply))];
+        }
+      }else if(lookup?.preview&&lookup.via===via&&lookup.index===index){
+        const {original,direct_responses}=lookup.preview;
+        const note=original.sources.find(s=>s.source_ref===link.note);
+        const basis={ref:original.ref,statement:link.note,kind:note?.kind||original.event,
+          source:note?.source,text:note?.text||original.revision_summary,
+          available_at:original.available_at,recorded_at:original.recorded_at};
+        const local=chronicleOtherResponses(view,lookup,true).map(item=>item.reference);
+        for(const reply of [...direct_responses,...local]){
+          if(!chronicleAmendment({declared:reply.declaration,basisRole:reply.evidence_role,role:reply.role}))continue;
+          yield [claim,basis,chronicleChangePoint(reply)];
+        }
+      }
+    }else if(chronicleAmendment(link)){
+      // A lookup may be initiated from either side. Match the other
+      // selected uses against the admitted preview, even at six rows.
+      const preview=!edge&&lookup?.preview&&lookup.via===via&&lookup.index===index;
+      if(!edge&&!preview)continue;
+      const from=edge?.from||chroniclePreviewSource(lookup.preview.original);
+      const matched=edge||chronicleEdge(from,via,link);
+      if(!matched)continue;
+      const update=chronicleChangePoint(chronicleResponse(matched));
+      const uses=edge?view.outputs.get(from.id):chronicleOtherResponses(view,lookup,true).map(item=>item.edge);
+      for(const use of uses||[]){
+        if(!chronicleAdoption(use.link))continue;
+        yield [chronicleClaim(use),chronicleBasis(from,use.link),update];
+      }
+    }
+  }
+}
+
+const chroniclePageSize=6;
+function chronicleCandidateId(claim,basis,change){
+  return chronicleCaseKey(chronicleReviewPins({decision:chroniclePoint(claim.via,claim.declaration),basis,change}));
+}
+// Only a selected record can expose the same pair through both its
+// decision and a retained review. Queue edges are already unique.
+function* chronicleSelectedPairs(view,lookup,entries){
+  const seen=new Set();
+  for(const pair of chroniclePairs(view,lookup,entries)){
+    const [claim,,change]=pair;
+    if(claim.link.note&&change.target&&claim.link.note!==change.target)continue;
+    const key=chronicleCandidateId(...pair);
+    if(seen.has(key))continue;
+    seen.add(key);
+    yield pair;
+  }
+}
+function chroniclePageOf(view,key){
+  let index=0;
+  for(const pair of chronicleSelectedPairs(view,null,view.evidence)){
+    if(chronicleCandidateId(...pair)===key)return Math.floor(index/chroniclePageSize);
+    index++;
+  }
+  return 0;
+}
+function chronicleUnchecked(view,e){
+  return e.links.some(link=>(chronicleAdoption(link)||chronicleAmendment(link))&&
+    !view.inputs.get(e.id)?.some(edge=>edge.link===link));
+}
+function chronicleImpact(view,lookup,canDraft=false,all=false,page=0){
+  if(!all&&lookup?.index===null)return;
+  const relevant=view.evidence.filter(e=>chronicleAdoption(e.link)||chronicleAmendment(e.link)||chronicleReviewedUse(view,e));
+  if(!all&&!relevant.length)return;
+  const preview=lookup?.index!==null&&lookup?.preview;
+  let unresolved=0,decisions=0;
+  if(all){
+    for(const row of view.rows)for(const e of row.visible){
+      decisions+=e.statements.filter(s=>s.kind==='Decision'&&s.basis).length;
+      if(chronicleUnchecked(view,e))unresolved++;
+    }
+  }else unresolved=relevant.filter(e=>!e.edge&&!(preview&&lookup.via===e.via&&lookup.index===e.index)).length;
+  const cases=[];
+  let reviews,more=false,offset=page*chroniclePageSize;
+  const pairs=all?chronicleQueue(view):chronicleSelectedPairs(view,lookup,relevant);
+  for(const [claim,basis,change] of pairs){
+    if(offset>0){offset--;continue;}
+    if(cases.length===chroniclePageSize){more=true;break;}
+    reviews??=chronicleReviews(view);
+    const item=chronicleCase(view,reviews,claim,basis,change,canDraft);
+    if(item)cases.push(item);
+  }
+  // No claim of exhaustive search or effective invalidation. Unresolved
+  // means a link could not be examined in this projection, for any reason.
+  // Put direct checks before ambiguous overlaps without dropping any
+  // matches or making an assertion about an unseen page.
+  const rank=item=>item.open?0:['earlier_change','check_scope'].includes(item.state)?1:2;
+  cases.sort((a,b)=>rank(a)-rank(b));
+  return {scope:all?'selected_histories':'selected_record',selected_works:view.rows.length,
+    through:view.latest&&lookup?.preview?.through?.available_at>view.cutoff?lookup.preview.through.available_at:view.cutoff,
+    includes_preview:!!preview,more_in_preview:!!preview?.more_responses,
+    explicit_decisions:all?decisions:undefined,unresolved,unresolved_unit:all?'saved_events':'references',complete_outside_selection:false,
+    page,more,cases,changes_do_not_invalidate:true,indirect_depth:1};
+}

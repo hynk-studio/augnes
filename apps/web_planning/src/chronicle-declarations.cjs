@@ -11,12 +11,24 @@ const chroniclePrefix='augnes.chronicle.v1|';
 const chronicleDecisionPrefix='augnes.chronicle.v2|';
 const chronicleBasisRoles=['Observation','Condition','Support','Counterevidence','Prior decision','Verification','Context only'];
 const chronicleBasisLimit=5;
+// A registrant identifies one affected source. Only a distinct review
+// in the deciding work can record the response to one exact change.
+const chronicleChangeKinds=['Correction','Withdrawal','Condition change','Objection','Observation','Verification'];
+const chronicleOutcomes=['Keep','Revise conditions','Revise in part','Withdraw','Request evidence','Defer','Does not apply'];
+const chronicleReviewRoles=['Decision under review','Basis under review','Change examined'];
+function chronicleRelation(kind,basis,outcome){
+  if(kind==='Decision')return outcome===undefined&&basis.every(b=>chronicleBasisRoles.includes(b.role))&&
+    basis.some(b=>b.role!=='Context only');
+  if(kind==='Review')return chronicleOutcomes.includes(outcome)&&basis.length===3&&
+    basis.every((b,i)=>b.role===chronicleReviewRoles[i]&&(i===1||b.note)&&!b.scope);
+  return chronicleChangeKinds.includes(kind)&&outcome===undefined&&basis.length===1&&basis[0].role==='Change target';
+}
 function chronicleDecision(note){
   const id=note.compatibility_source_ref?.external_id;
   if(!id?.startsWith(chronicleDecisionPrefix)||note.trust_class!=='user_declaration')return null;
   const [,kind,source,...extra]=id.split('|');
   const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
-  if(extra.length||kind!=='Decision'||!words(source,125)||!words(note.bounded_summary,2000))return null;
+  if(extra.length||!words(source,125)||!words(note.bounded_summary,2000))return null;
   let data;
   try{data=JSON.parse(note.bounded_summary);}catch{return null;}
   if(!words(data?.text,2000)||data.open!==undefined&&!words(data.open,240)||
@@ -24,7 +36,7 @@ function chronicleDecision(note){
   const seal=value=>typeof value==='string'&&/^sha256:[0-9a-f]{64}$/.test(value);
   const seen=new Set(),basis=[];
   for(const item of data.basis){
-    if(!chronicleBasisRoles.includes(item?.role)||!seal(item.pin)||item.note!==undefined&&!seal(item.note)||
+    if(!seal(item?.pin)||item.note!==undefined&&!seal(item.note)||
         item.scope!==undefined&&!words(item.scope,140))return null;
     const key=item.pin+'/'+(item.note||'');
     if(seen.has(key))return null;
@@ -33,8 +45,13 @@ function chronicleDecision(note){
   }
   // A malformed, edited, duplicated-key or unknown version remains a note.
   // Match the writer exactly before interpreting any part as a relationship.
-  const value={text:data.text,basis,open:data.open};
-  if(!basis.some(b=>b.role!=='Context only')||JSON.stringify(value)!==note.bounded_summary)return null;
+  // Identical review words can be deliberately recorded again after a
+  // different outcome. Keep a per-composition nonce in that note only.
+  // Re-selecting the saved note still carries its original identity.
+  if(data.occurrence!==undefined&&(kind!=='Review'||typeof data.occurrence!=='string'||
+    !/^[a-f0-9]{24}$/.test(data.occurrence)))return null;
+  const value={text:data.text,basis,open:data.open,outcome:data.outcome,occurrence:data.occurrence};
+  if(!chronicleRelation(kind,basis,data.outcome)||JSON.stringify(value)!==note.bounded_summary)return null;
   return {...value,kind,source,source_ref:note.source_ref,detail:false,pin:null,occurred_on:null,
     observed_at:note.external_ref?.observed_at??null};
 }
@@ -48,7 +65,7 @@ function chronicleSummary(note){
 function chronicleComparison(note){
   const s=chronicleDecision(note);
   if(!s)return chronicleSummary(note);
-  return [s.text,...s.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')),
+  return [s.kind,s.outcome,s.text,...s.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')),
     s.open&&'Still to check · '+s.open,'Statement · '+s.source_ref].filter(Boolean).join('\n');
 }
 function chronicleDay(day){

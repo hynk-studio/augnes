@@ -186,7 +186,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const item=recordElement('li'), pick=recordElement('button',null,'record-pick');
       pick.type='button';
       const statement=chronicleDeclaration(note);
-      const label=statement?statement.kind+' · '+statement.source:noteTypeLabel(note.why_included);
+      const label=statement?[statement.kind,statement.outcome,statement.source].filter(Boolean).join(' · '):noteTypeLabel(note.why_included);
       pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',chronicleSummary(note),'note-text'));
       pick.onclick=()=>select(index);
       item.append(pick);rows.append(item);
@@ -212,7 +212,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       aside.append(details);
       if(statement?.basis){
         const authored=!material||material.kind==='authored';
-        aside.append(recordElement('strong',authored?'Recorded basis':'Source note · no new adoption'));
+        const heading=statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:'Change target';
+        aside.append(recordElement('strong',authored?heading:'Source note · no new adoption'));
         for(const item of statement.basis)aside.append(recordElement('p',[item.role,item.scope].filter(Boolean).join(' · ')));
         if(statement.open)aside.append(recordElement('p','Still to check · '+statement.open));
         if(authored&&!historical&&options.findSource){

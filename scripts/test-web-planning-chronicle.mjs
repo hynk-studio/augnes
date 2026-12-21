@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
-    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder})',{AbortController,setTimeout,clearTimeout});
+    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey})',{AbortController,setTimeout,clearTimeout});
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -496,6 +496,250 @@ function decisionScope(){
   }
 }
 decisionScope();
+
+// Same R09, different adoptions. M17 addresses a particular M14 statement.
+// An even newer response targets a different statement on the M14 save.
+function changeScope(){
+  const source=chain(41,6),map=chain(42,6),staff=chain(43,1),other=chain(44,1);
+  const ref=(r,n,role)=>({role,pin:r.fingerprint,note:n?.source_ref});
+  const write=(index,s,kind,basis,text,extra={})=>{
+    const result=declaration(index,s,basis);
+    result.compatibility_source_ref.external_id='augnes.chronicle.v2|'+kind+'|'+s;
+    result.bounded_summary=JSON.stringify({text,basis,...extra});
+    assert(chronicleDeclaration(result));
+    return result;
+  };
+  const set=(r,day,...sources)=>Object.assign(r,{recorded_at:at(day),sources});
+  const r09=note(600,'Observation','R09','No service.');
+  const m14=note(601,'Correction','M14','Observe a full ride.',source[0].fingerprint);
+  const different=note(602,'Observation','Other','Observe a full ride.');
+  set(source[0],9,r09);set(source[1],14,m14,different);
+  const target=(n=m14)=>[ref(source[1],n,'Change target')];
+  const m17=write(603,'M17','Condition change',target(),'Include a load.');
+  const m19=write(604,'M19','Withdrawal',target(),'Withdraw the test.');
+  set(source[2],17,m17);
+  set(source[3],17,write(605,'Unrelated','Correction',target(different),'Include a load.'));
+  set(source[4],19,m19);
+  set(source[5],20,note(606,'Observation','Later','Collect vests.'));
+  const seen=ref(source[0],r09,'Observation'),condition=ref(source[1],m14,'Condition');
+  const d10=write(607,'D10','Decision',[seen,condition],'Hold.');
+  const d11=write(608,'D11','Decision',[seen,{...condition,role:'Context only'}],'Hold.');
+  set(map[0],15,d10,d11);
+  const d12=write(609,'D12','Decision',[ref(map[0],d10,'Prior decision')],'Move.');
+  set(staff[0],16,d12,note(610,'Decision','D13','Hold.'));
+  const pins=[ref(map[0],d10,'Decision under review'),ref(source[1],m14,'Basis under review'),
+    ref(source[2],m17,'Change examined')];
+  const outcome=(i,name,basis=pins)=>write(i,'Review '+i,'Review',basis,'Because of the test.',{outcome:name});
+  // A review in a different work, or about another use, cannot close this one.
+  set(other[0],17,outcome(611,'Keep'));
+  set(map[1],17,d10,d11,outcome(612,'Revise in part',[pins[0],{...seen,role:pins[1].role},pins[2]]));
+  set(map[2],18,d10,d11,outcome(613,'Defer'));
+  set(map[3],19,d10,d11,outcome(614,'Request evidence'));
+  set(map[4],20,d10,d11,outcome(615,'Keep'));
+  set(map[5],21,d10,d11,outcome(616,'Withdraw'),outcome(617,'Revise conditions'));
+  const project=(rows,day=20,event=map[0])=>chronicleCollection(rows.map(track)).read({at:day?at(day):null,selected:event.fingerprint});
+  const read=(day,event)=>project([map,source,staff,other],day,event);
+  const impact=v=>evidenceFor(v).impact;
+  const find=(day,name,event)=>impact(read(day,event)).cases.find(c=>c.change.source===name&&c.decision.source==='D10');
+  // A revision pin, a same-text sibling and a retained note never
+  // satisfy a reverse lookup on an individual statement.
+  const lookupView=project([map],null,map[0]);
+  const old=chain(61,3);
+  const legacy=note(752,'Recheck','Evening','Hold.',source[0].fingerprint);
+  const free=note(753,'Decision','Side desk','Hold.');
+  const side=note(754,'Decision','Footnote','Hold.');
+  side.compatibility_source_ref.external_id+='|detail';
+  set(old[0],15,d10,legacy,free,side);
+  set(old[1],16,d10,legacy,free);
+  set(old[2],17,free);
+  const atLegacy=i=>evidenceFor(project([old,source],null,old[i]));
+  assert.equal(atLegacy(0).decisions.length,1);
+  assert.equal(atLegacy(0).decisions_without_roles.length,2);
+  assert.deepEqual(Array.from(atLegacy(1).decisions_without_roles,s=>[s.attribution,s.pin_scope,s.via.revision,s.retained]).sort(),
+    [['Evening','whole_revision',1,true],['Side desk','none',1,true]]);
+  assert.equal(atLegacy(2).decisions_without_roles.length,1);
+  assert.equal(atLegacy(2).decisions,undefined);
+  const broad=chain(60,1);
+  set(broad[0],16,note(751,'Citation','Archive','Keep this edition.',map[0].fingerprint));
+  const broadView=project([broad],null,broad[0]);
+  const broadPreview=previewFor(broadView,track(map).model.events);
+  const whole=evidenceFor(broadView,broadPreview).source_preview;
+  assert.equal(whole.reference.pin_scope,'whole_revision');
+  assert.equal(whole.original.statement,undefined);
+  assert.equal(whole.original.source,undefined);
+  assert.deepEqual(whole.original.sources.map(n=>n.source).sort(),['D10','D11']);
+  const narrow=(n,rows=staff)=>chronicleUsePreview(lookupView.event,track(rows).model.events,
+    chronicleDeclaration,chronicleProvenance,undefined,n.source_ref);
+  const specific=narrow(d10);
+  assert.equal(specific.reference.note,d10.source_ref);
+  assert.equal(specific.original.source,'D12');
+  assert.equal(narrow(d11),null);
+  const manyUses=chain(59,10);
+  set(manyUses[0],16,d12);
+  for(const [i,r] of manyUses.slice(1).entries())set(r,17,d12,
+    write(770+i,'Sibling '+i,'Decision',[ref(map[0],d11,'Prior decision')],'Move.'),
+    note(780+i,'Citation','Whole '+i,'Move.',map[0].fingerprint));
+  const exact=narrow(d10,manyUses);
+  assert.equal(exact.original.source,'D12');
+  assert.equal(exact.more_uses,false);
+  assert.equal(exact.other_uses.length,0);
+  const siblings=narrow(d11,manyUses);
+  assert.equal(siblings.more_uses,true);
+  assert(siblings.other_uses.every(r=>r.note===d11.source_ref));
+  const checkedUse=evidenceFor(lookupView,{index:null,statement:d10.source_ref,via:lookupView.event,preview:specific});
+  assert.equal(checkedUse.other_uses.statement,d10.source_ref);
+  const scoped=evidenceFor(read(16));
+  assert(!scoped.allowed_actions.includes('find_statement_uses'));
+  assert.equal(scoped.statements.find(s=>s.source_ref===d11.source_ref).pinned_use_indices.length,0);
+  const [useIndex]=scoped.statements.find(s=>s.source_ref===d10.source_ref).pinned_use_indices;
+  assert.equal(scoped.uses[useIndex].source,'D12');
+  assert(!agent(read(16)).includes('M17'));
+  assert.equal(find(16,'M14').state,'already_linked');
+  assert.equal(find(16,'M14').open,false);
+  const item=find(17,'M17');
+  assert.equal(item.state,'needs_review');
+  assert.equal(item.indirect.length,1);
+  assert.equal(item.indirect[0].source,'D12');
+  assert.equal(item.can_record,false);
+  assert.equal(item.order,'recorded_after');
+  assert.equal(item.match,'statement');
+  assert.deepEqual(Array.from(impact(read(17,source[2])).cases),[item]);
+  assert.equal(find(18,'M17').state,'deferred');
+  assert.equal(find(18,'M17').open,true);
+  assert.equal(find(19,'M17').state,'awaiting_evidence');
+  assert.equal(find(20,'M17').state,'reviewed');
+  assert.equal(find(20,'M17').reviews.at(-1).outcome,'Keep');
+  assert.equal(find(20,'M19').state,'needs_review');
+  assert.equal(find(20,'M19').applicability,'unverified');
+  assert.equal(find(21,'M17').state,'conflicting_reviews');
+  assert.equal(find(21,'M17').earlier_reviews,true);
+  assert.equal(find(20,'M17',map[4]).state,'reviewed');
+  assert(!impact(read(20)).cases.some(c=>['Later','Unrelated'].includes(c.change.source)));
+  assert(!impact(read(20)).cases.some(c=>c.decision.source==='D11'&&c.change.source!=='M14'));
+  for(const rows of [[map,source],[source,map]]){
+    const v=project(rows,null,source[2]);
+    const visible=chronicleAgent(v,'Progress',null,false,null,true).impact;
+    assert.equal(visible.cases[0].can_record,rows[0]===map);
+  }
+  const limited=impact(project([map,other]));
+  assert.equal(limited.cases.length,0);
+  assert.equal(limited.unresolved,3);
+  assert.equal(limited.complete_outside_selection,false);
+  const tied=structuredClone(map.slice(0,1));tied[0].recorded_at=at(17);
+  const simultaneous=impact(project([tied,source],17)).cases.find(c=>c.change.source==='M17');
+  assert.equal(simultaneous.order,'tied_across_work');
+  assert.equal(simultaneous.awareness,'unknown');
+  // The same authored change is visible through a one-work preview.
+  const v=project([map],20),events=track(source).model.events;
+  const {via,index,link}=v.evidence.find(e=>e.link.basisRole==='Condition');
+  const preview=chroniclePreview(chronicleEdge(events[1],via,link),events,chronicleDeclaration,chronicleProvenance);
+  const cold=evidenceFor(v,{via,index,preview}).impact.cases;
+  assert.deepEqual(Array.from(cold,c=>[c.change.source,c.state]),[['M19','needs_review'],['M17','reviewed']]);
+  assert(!JSON.stringify(cold).includes('D12'));
+  // A later page must be available even if earlier changes are all reviewed.
+  const many=chain(45,19,17);
+  for(const [i,r] of many.entries())r.sources=[write(640+i,'Check '+i,'Verification',target(),'Read the report.')];
+  const spread=project([map,source,many],20),all=[];
+  for(let n=0;n<10;n++){
+    spread.reviewPage=n;
+    const result=impact(spread);assert(result.cases.length<=6);
+    all.push(...result.cases.filter(c=>c.change.kind==='Verification'));
+    if(!result.more)break;
+  }
+  assert.equal(all.length,19);
+  assert.equal(new Set(all.map(c=>c.change.ref.fingerprint)).size,19);
+  const previewAt=(v,source,entry)=>{
+    const nodes=track(source).model.events;
+    const from=nodes.find(e=>e.id===entry.link.ref.fingerprint);
+    const edge=chronicleEdge(from,entry.via,entry.link);
+    return {index:entry.index,via:entry.via,
+      preview:chroniclePreview(edge,nodes,chronicleDeclaration,chronicleProvenance)};
+  };
+  // There is no seventh timeline row. Either side can still check an
+  // independently admitted out-of-scope target against the other five.
+  const fourth=chain(47,1),fifth=chain(48,1),external=chain(49,1);
+  set(external[0],17,write(660,'Outside','Observation',target(),'Observed at the stop.'));
+  const six=[map.slice(0,1),staff,other,fourth,fifth,external];
+  const sixView=event=>chronicleCollection(six.map(track)).read({selected:event.fingerprint,direct:true});
+  const amend=sixView(external[0]);
+  const back=evidenceFor(amend,previewAt(amend,source,amend.evidence[0]));
+  assert.equal(back.impact.through,at(20));
+  assert.equal(back.position.at,back.impact.through);
+  assert.equal(back.impact.selected_works,6);
+  assert.equal(back.impact.unresolved,0);
+  assert.equal(back.impact.cases.length,1);
+  const only=back.impact.cases[0];
+  assert.equal(only.decision.source,'D10');
+  assert.equal(only.change.target_statement.source,'M14');
+  const focus=sixView(map[0]);
+  const checked=evidenceFor(focus,previewAt(focus,source,focus.evidence.find(e=>e.link.basisRole==='Condition')));
+  assert(checked.impact.cases.some(item=>item.change.source==='Outside'));
+  assert(!checked.impact.cases.some(item=>item.decision.source==='D11'));
+  assert.equal(checked.impact.through,checked.position.at);
+  // A reverse preview describes a direct use. Do not show the target's
+  // own older case as an impact assessment of the preview.
+  const rev=project([source],null,source[1]);
+  const use=chronicleUsePreview(rev.event,track(map).model.events,chronicleDeclaration,chronicleProvenance);
+  const found=evidenceFor(rev,{index:null,via:rev.event,preview:use});
+  assert(!found.impact);
+  assert.equal(found.other_uses.impact,'inspect_in_timeline');
+  const alternate=structuredClone(map.slice(0,2));
+  const keep=outcome(661,'Keep'),alsoKeep=outcome(662,'Keep');
+  const again=write(663,'Review 661','Review',pins,'Because of the test.',
+    {outcome:'Keep',occurrence:'af0000000000000000000001'});
+  const reviewOnly=(...notes)=>{
+    set(alternate[1],20,...notes);
+    const result=evidenceFor(project([alternate,source],null,alternate[1]));
+    assert.equal(result.decisions,undefined);
+    return result.impact.cases.find(item=>item.change.source==='M17');
+  };
+  assert.equal(reviewOnly(keep,alsoKeep).state,'reviewed');
+  const repeated=reviewOnly(outcome(664,'Withdraw'),keep,alsoKeep,again);
+  assert.equal(repeated.state,'conflicting_reviews');
+  assert.equal(repeated.reviews.length,4);
+  assert(repeated.reviews.some(r=>r.outcome==='Withdraw'));
+  assert.notEqual(keep.bounded_summary,again.bounded_summary);
+  const second=structuredClone(map.slice(0,4));
+  set(second[1],18,keep);
+  set(second[2],19,outcome(665,'Defer'));
+  set(second[3],20,keep);
+  const repeatedStatus=()=>impact(project([second,source],null,second[3])).cases.find(c=>c.change.source==='M17');
+  assert.equal(repeatedStatus().state,'deferred');
+  set(second[3],20,again);
+  assert.equal(repeatedStatus().state,'reviewed');
+  assert.equal(repeatedStatus().reviews.at(-1).ref.revision,4);
+  const question=write(666,'Review 666','Review',pins,'Ride required.',{open:'Who witnessed it?',outcome:'Revise in part'});
+  assert.equal(reviewOnly(question).outstanding_questions[0],'Who witnessed it?');
+  // Badly aligned save times warrant a separate warning, not invented
+  // order. Even an exact triple cannot silently clear this discrepancy.
+  set(alternate[1],16,keep);
+  const skewed=impact(project([alternate,source],null,alternate[0])).cases.find(item=>item.change.source==='M17');
+  assert.equal(skewed.order,'uncertain');
+  assert.equal(skewed.open,true);
+  assert.equal(skewed.state,'check_timing');
+  // Multiple claims can coexist. Withdrawing one observation on a
+  // mixed save must not describe an unrelated decision as withdrawn.
+  const mixed=chain(50,2);
+  const change=write(667,'Mixed','Withdrawal',target(),'Separate report.');
+  const x=note(668,'Observation','Field','No change.');
+  set(mixed[0],16,change,x,d10);
+  set(mixed[1],17,write(669,'Recall','Withdrawal',[ref(mixed[0],x,'Change target')],'Only that observation.'));
+  const summary=evidenceFor(project([mixed,source],null,mixed[1])).scope[0].last_judgment;
+  assert.equal(summary.kind,'Decision');assert.equal(summary.summary,'Hold.');
+  assert(!summary.direct_review);
+  const claim=evidenceFor(read(21)).evidence.find(e=>e.evidence_role==='Condition');
+  assert(!claim.direct_checks.some(n=>n.role==='Review'));
+  const partial=chronicleImpact(spread,null,false,true,1);
+  assert.equal(partial.explicit_decisions,2);
+  assert.equal(partial.cases.length,6);
+  const key=chronicleCaseKey(chronicleReviewPins(partial.cases[0]));
+  const offset=chroniclePageOf(spread,key);
+  const current=chronicleAgent({...spread,reviewPage:offset},'Lineage',null,false,null,true,2);
+  assert(!current.allowed_actions.includes('record_a_change'));
+  assert(current.impact.cases.some(item=>chronicleCaseKey(chronicleReviewPins(item))===key));
+  if(offset)assert(current.allowed_actions.includes('show_previous_review_page'));
+}
+changeScope();
 
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});
