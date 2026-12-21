@@ -70,6 +70,7 @@ const returnTimingOnly=process.argv[2]==='--return-timing';
 const cooperationOnly=process.argv[2]==='--cooperation';
 const recoveryOnly=process.argv[2]==='--participation-recovery',publicOnly=process.argv[2]==='--public-requests',reassessmentOnly=process.argv[2]==='--reassessment',draftSafetyOnly=process.argv[2]==='--draft-safety',successionOnly=process.argv[2]==='--succession';
 const owned=new Set();
+const draftExport=draftSafetyOnly?Promise.withResolvers():null;
 let processRecord,browserUse,primaryError,directStores,directOptions;
 const storyRoot = recovered => path.join(root, recovered ? 'story-recovered' : 'story-original');
 const sceneRoot = generation => path.join(root, generation ? 'scenes-recovered-' + generation : 'scenes-original');
@@ -325,7 +326,16 @@ async function navigate(c,url){
    return frame.id===frameId&&(!loaderId||frame.loaderId===loaderId)&&await c.eval(`document.readyState==='complete'&&location.href===${JSON.stringify(frame.url+(frame.urlFragment??''))}`);
  },'destination document complete');
 }
-async function login(c,origin){await navigate(c,origin+'/_local/login');await wait(()=>c.eval("!!document.querySelector('form button')"),'login');await c.eval("document.querySelector('form button').click()");await wait(()=>c.eval("document.getElementById('list-state')?.textContent!=='Reading saved work…'&&!!document.getElementById('new-work')"),'workspace');}
+async function login(c,origin){
+ await navigate(c,origin+'/_local/login');
+ await wait(()=>c.eval("!!document.querySelector('form button')"),'login');
+ await c.eval("document.querySelector('form button').click()");
+ // The parser can expose New work before the list or its client script.
+ // A missing list must never count as a completed workspace read.
+ await wait(()=>c.eval(`document.readyState==='complete'&&typeof busy==='boolean'&&!busy&&
+   !!document.getElementById('list-state')&&document.getElementById('list-state').textContent!=='Reading saved work…'&&
+   typeof document.getElementById('new-work')?.onclick==='function'`),'workspace');
+}
 async function reopen(c){
  await wait(()=>c.eval("document.querySelectorAll('#work-list button').length>0"),'saved list');
  await c.eval("document.querySelector('#work-list button').click()");
@@ -342,6 +352,31 @@ async function reopen(c){
  async function releaseWaitJourney(c){await observeStage('journey.browserReleaseWaits',()=>browserReleaseWaits({c,local,click,set,saved,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests}));}
  async function returnTimingJourney(c){await observeStage('journey.browserReturnTiming',()=>browserReturnTiming({c,origin:local.origin,root,click,set,saved,settled,wait,navigate,checks,requests}));}
 
+ async function draftPeer(){
+   const fixture=await draftExport.promise;
+   assert(fixture,'draft_safety_export_required');
+   local=await startFresh({root:path.join(root,name)});
+   await draftSafetyJourney(await page(debug,local.origin),fixture);
+ }
+ async function draftSafetyJourney(c,fixture){
+   let destination=0,initial=!!fixture;
+   const port=Number(new URL(c.origin).port),bindings=local.env;
+   await browserDraftSafety({c,root,click,set,saved,settled,wait,barrier:sceneResponseBarrier,requests,checks,
+     group:name,fixture,share:draftExport.resolve,
+     replaceRuntime:async({finish=false}={})=>{
+       // A peer's first case begins with a replacement. Its fresh runtime
+       // has not been navigated or logged in yet.
+       if(!initial){
+         for(const tab of clients)await navigate(tab,'about:blank');
+         await closeLocalRuntime();local=null;
+         if(finish&&fixture)return;
+         const directory=path.join(root,name+'-draft-safety-'+(++destination));
+         local=await startFresh({root:directory,port,bindings});
+       }
+       initial=false;
+       await login(c,local.origin);
+     }});
+ }
  async function workspace(){
  // A focused invocation starts with the fixture and actor it actually needs.
  const initial=publicOnly?{root:path.join(root,'public-request-browser'),bindings:{
@@ -358,15 +393,6 @@ async function reopen(c){
  browserUse.version((await (await fetch(`http://127.0.0.1:${debug}/json/version`)).json()).Browser);
  browserUse.version((await a.send("Browser.getVersion")).product,"cdp");
  if(!isolated)await login(a,origin);
- async function draftSafetyJourney(c){
-   let destination=0;
-   const port=Number(new URL(c.origin).port),bindings=local.env;
-   await browserDraftSafety({c,root,click,set,saved,settled,wait,barrier:sceneResponseBarrier,requests,checks,
-     replaceRuntime:async()=>{for(const tab of clients)await navigate(tab,'about:blank');await closeLocalRuntime();local=null;
-       const directory=path.join(root,'draft-safety-'+(++destination));
-       local=await startFresh({root:directory,port,bindings});
-       await login(c,local.origin);}});
- }
  async function publicationJourney({seed,grant}){
    return browserPublicRequest({publisher:await page(debug,local.origin,true),visitor:await page(debug,local.origin,true),newContext:()=>page(debug,local.origin,true),local,root,seed,grant,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  }
@@ -537,7 +563,7 @@ async function reopen(c){
  console.log('web-planning-browser: direct complete branch and comparison-recovery journey');
  await browserCapacityJourney({a:d,click,set,settled,saved,wait,navigate,origin:directOrigin,downloads:path.join(root,'capacity-downloads'),requests,responses,checks});
  await browserFileJourney({a:d,debug,origin:directOrigin,page,click,set,settled,saved,wait,navigate,requestsOnly,root,checks});
- await browserRetainedNotes({a:d,click,set,settled,saved,wait,navigate,checks});
+ await browserRetainedNotes({a:d,click,set,settled,saved,wait,navigate,settleDraftCapacity,checks});
  const noteTrace=await browserIndependentNotes({a:d,click,set,settled,saved,wait,checks});
  const competing=await page(debug,directOrigin);await navigate(competing,directOrigin+'/');await wait(()=>competing.eval("typeof openWork==='function'"),'second editor ready');
  await browserConflictSource({a:d,b:competing,click,set,settled,saved,wait,checks,trace:noteTrace});
@@ -559,6 +585,8 @@ async function reopen(c){
  assert.equal(d.logoutObserved,true);assert.equal((await local.mf.dispatchFetch(directOrigin+'/api/works')).status,403);
  checks.push('direct sign-out clears tab before navigating to Access logout; actual missing ctx.access refuses subsequent reads; login redirect/HTML challenge clears and latches private state; provider cookie revocation requires hosted acceptance');
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
+ }
+ async function story(){
  let storyDestination=false;
  const storyOptions=()=>({...directOptions,root:storyRoot(storyDestination)});
  local=await startDirect(storyOptions());const storyOrigin=local.origin;const story=await page(debug,storyOrigin);
@@ -596,7 +624,10 @@ async function reopen(c){
  for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
  local=await startFresh({root:path.join(root,'returned-continuation')});const receiver=await page(debug,local.origin),reader=await page(debug,local.origin);await login(receiver,local.origin);
  await browserReturnedFiles({c:receiver,fresh:reader,origin:local.origin,env:{...process.env,AUGNES_WEB_ORIGIN:local.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+local.env.LOCAL_SESSION},root,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests});
- for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=await startFresh({root:path.join(root,'consumer-reassessment')});
+ for(const c of clients)await navigate(c,'about:blank');await closeLocalRuntime();local=null;
+ }
+ async function reassessment(){
+ local=await startFresh({root:path.join(root,'consumer-reassessment')});
  const consumer=await page(debug,local.origin),freshConsumer=await page(debug,local.origin);await login(consumer,local.origin);
  const consumerResult=await browserConsumerReassessment({c:consumer,fresh:freshConsumer,origin:local.origin,env:{...process.env,AUGNES_WEB_ORIGIN:local.origin,AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+local.env.LOCAL_SESSION},root,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks});
  await browserReassessmentSafety({startEmpty,observe:observeStage,failure:observation.failure,c:consumer,seed:consumerResult.seed,root,newPage:origin=>page(debug,origin),login,click,set,settled,wait,navigate,barrier:sceneResponseBarrier,checks,requests});
@@ -612,9 +643,17 @@ async function reopen(c){
    assert.equal(exceptions,0);assert.equal(external,0);
    assert.equal(unexpectedFailures,0);assert.equal(expectedFailures.size,0);
  }
- return {clients,checks,acknowledgementChecks,verify,
+ return {name,clients,checks,acknowledgementChecks,verify,
    get runtime(){return local;},get external(){return external;},get exceptions(){return exceptions;},
-   run: {workspace,direct,scenes,continuation}[name]};
+   async run(){
+     const operation={workspace,direct,story,scenes,continuation,reassessment,draftMutations:draftPeer,draftRecovery:draftPeer}[name];
+     if(name!=='workspace'||!draftExport)return operation();
+     // Peers waiting on a failed producer must settle without retrying
+     // or keeping the teardown owner waiting for the outer deadline.
+     try{await operation();}
+     catch(error){draftExport.reject(error);throw error;}
+     finally{draftExport.resolve(null);}
+   }};
 }
 
 const groups=[];
@@ -643,12 +682,24 @@ try {
      ...[0, 1, 2, 3].map(sceneRoot), ...[0, 1, 2].map(fileRoot),
    ], browserStoreCopies(root,'state',seed=>applyDirectLocalMigrations({ ...directOptions, root:seed })));
  }
- for(const name of full?['workspace','direct','scenes','continuation']:['workspace']){
+ // Split only at a complete teardown before a different fixture. Keep
+ // deterministic check order, including on the focused draft invocation.
+ const journeys=full?['workspace','direct','story','scenes','continuation','reassessment']:
+   draftSafetyOnly?['workspace','draftMutations','draftRecovery']:['workspace'];
+ for(const name of journeys){
    groups.push(journeyGroup(name,debug,downloads));
  }
  // A failed group cannot tear down Chrome, the seed, or a sibling's D1
  // before that sibling finishes. A failed shared seed rejects with one error.
- const results=await Promise.allSettled(groups.map(group=>group.run()));
+ // The two short independent journeys share one execution slot. Running
+ // both alongside the four longer groups delayed the initial D1 migration
+ // and the browser's critical path. Always collect both results.
+ const jobs=new Map();
+ for(const group of groups){
+   const prior=group.name==='reassessment'?jobs.get('story'):null;
+   jobs.set(group.name,prior?prior.then(group.run,group.run):group.run());
+ }
+ const results=await Promise.allSettled(jobs.values());
  const errors=new Set(results.filter(r=>r.status==='rejected').map(r=>r.reason));
  try{await directStores?.close();}catch(error){errors.add(error);}
  directStores=null;
