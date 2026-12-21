@@ -492,4 +492,34 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
   .ch-outlook { padding:.7rem; }
   #work-chronicle .ch-forecast-row { grid-template-columns:minmax(0,1fr); justify-items:start; }
 }
+
+/* The historical handoff names each work by its admitted goal. */
+#work-chronicle:has(.ch-brief) .ch-project { display:none; }
+#work-chronicle .ch-brief-open { background:var(--chosen); color:var(--selected); font-weight:650; }
+.ch-brief .ch-panel-title { gap:.35rem; margin-bottom:.4rem; }
+.ch-brief .ch-hint { margin:.25rem 0; }
+.ch-brief pre { white-space:pre-wrap; overflow-wrap:anywhere; font:.8rem/1.5 var(--mono); max-height:48dvh; overflow:auto; }
+.ch-brief-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap:.5rem; margin-block:.85rem; }
+#work-chronicle .ch-brief-card {
+  display:grid; align-content:start; gap:.2rem; min-width:0; text-align:start; padding:.7rem .9rem;
+  border-inline-start:3px solid var(--trace); background:var(--soft); color:var(--ink); line-height:1.42;
+}
+.ch-brief-card strong { color:var(--trace); }
+.ch-brief-card span { font-weight:400; }
+#work-chronicle .ch-brief-card:hover { background:var(--chosen); }
+.ch-brief-group { margin-top:1.35rem; }
+.ch-brief-group h3 { font:600 1.06rem/1.4 var(--heading); margin:0 0 .4rem; }
+.ch-brief-item { padding:.75rem 0; border-top:1px solid var(--line); }
+.ch-brief-item p { margin:.2rem 0; white-space:pre-line; }
+.ch-brief-item .ch-code { color:var(--trace); }
+.ch-brief-links, .ch-brief-nav { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+.ch-brief-links { margin-top:.5rem; }
+#work-chronicle .ch-brief-source { padding:.4rem .6rem; font-size:.84rem; background:var(--soft); }
+@media(max-width:32rem){
+  .ch-brief { padding:.7rem; }
+  .ch-brief .ch-panel-title h2 { font-size:1.05rem; }
+  #work-chronicle .ch-brief button, #work-chronicle .ch-brief-open { min-height:2.75rem; padding-inline:.5rem; }
+  .ch-brief summary { padding-block:.6rem; }
+  .ch-brief-overview { gap:.35rem; }
+}
 `;

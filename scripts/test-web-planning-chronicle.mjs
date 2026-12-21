@@ -1,16 +1,17 @@
 // Local, synthetic projection checks. No Worker, login or durable state.
 import assert from 'node:assert/strict';
+import { checkBrief } from './test-web-planning-brief.mjs';
 import { checkForecastContinuity } from './test-web-planning-outlook.mjs';
 import { checkDecisionContinuity } from './test-web-planning-continuity.mjs';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-outlook.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-outlook.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt','chronicle-brief.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
-    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey,chronicleOutlook,chronicleOutlookValue}=
-  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey,chronicleOutlook,chronicleOutlookValue})',{AbortController,setTimeout,clearTimeout});
+    chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey,chronicleOutlook,chronicleOutlookValue,chronicleBrief,chronicleBriefText}=
+  runInNewContext(sources.join('\n')+'\n;({chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey,chronicleOutlook,chronicleOutlookValue,chronicleBrief,chronicleBriefText})',{AbortController,setTimeout,clearTimeout});
 assert.equal(chronicleTick('2026-10-09','Day',true),'Oct 9\n2026');
 assert.equal(chronicleTick('2025-10-09','Day',true),'Oct 9\n2025');
 assert.equal(chronicleTick('2025-10-09T02:03:04.005Z','Event',false),'2025-10-09\n02:03:04.005');
@@ -819,6 +820,7 @@ function changeScope(){
 }
 changeScope();
 
+checkBrief({chain,at,note,seal,track,chronicleDeclaration,chronicleCollection,chronicleOutlookValue,chronicleOutlook,chronicleBrief,chronicleBriefText});
 checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
 checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleImpact,
   chronicleOutlook,chronicleOutlookValue,chronicleRegister,chroniclePreview,chronicleEdge,chronicleProvenance});

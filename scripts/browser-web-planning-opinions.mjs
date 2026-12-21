@@ -73,6 +73,29 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
     await expect('!'+selector('.ch-agent pre'),'agent closed');
     return data;
   }
+  // Exercise the served Handoff module with the same private fixture as
+  // Outlook. Inspect the plain text without changing the machine clipboard.
+  async function handoff(){
+    await click('.ch-brief-open');
+    await expect(selector('.ch-brief h2:focus'),'handoff opened');
+    await click('#chronicle-actions button','Agent view');
+    await expect(selector('.ch-brief .ch-page-agent[open] pre'),'handoff agent');
+    const data=await c.eval("JSON.parse(document.querySelector('.ch-brief .ch-page-agent pre').textContent)");
+    const text=await c.eval("document.querySelector('.ch-brief-plain pre').textContent");
+    const items=await c.eval("Array.from(document.querySelectorAll('.ch-brief-item'),e=>e.textContent)");
+    assert.equal(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"),true);
+    let index=0;
+    for(const section of data.sections)for(const row of section.rows){
+      const item=items[index++];
+      for(const part of [row.label,row.text,...(row.detail||[])])assert(text.includes(part)&&item.includes(part));
+      for(const link of row.refs){
+        const source=data.sources[link.index-1];
+        assert(item.includes(link.role+' ['+link.index+']')&&text.includes(source.ref.fingerprint));
+        if(source.source_ref)assert(text.includes(source.source_ref));
+      }
+    }
+    return data;
+  }
   const choose=async()=>{
     await click('.ch-forecast-filters button','All');
     await expect(selector('.ch-forecast-filters button[aria-pressed=true]','All'),'all forecasts');
@@ -138,6 +161,24 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   assert.equal(before.reported_assessment,undefined);
   assert.deepEqual(before.current_checks.map(x=>x.outcome).sort(),['Disputes report','Supports report']);
   assert.match(await c.eval("document.querySelector('.ch-finding').innerText"),/Accounts differ/);
+  const summary=await handoff();
+  const row=summary.sections.find(s=>s.id==='forecasts').rows[0];
+  assert(row.conflicting&&row.open&&row.current_assessments===2);
+  for(const outcome of ['Mismatch','Match','Supports report','Disputes report'])assert(row.detail.some(t=>t.includes(outcome)));
+  const first=row.refs.find(r=>r.role==='Forecast').index;
+  assert.equal(summary.sources[first-1].ref.fingerprint,f.fingerprint);
+  const source='.ch-brief-source[data-index="'+first+'"]';
+  await c.eval(selector(source)+'.scrollIntoView({block:"center"})');
+  const scroll=await c.eval("$('work-chronicle').scrollTop");
+  await click(source);
+  await expect('document.activeElement?.dataset.statement==='+JSON.stringify(f.sources[0].source_ref),'forecast source');
+  await click('.ch-back','Back to handoff');
+  await expect(selector(source+':focus'),'restore handoff source');
+  assert(Math.abs(await c.eval("$('work-chronicle').scrollTop")-scroll)<=1);
+  assert.deepEqual(await c.eval("JSON.parse(document.querySelector('.ch-brief .ch-page-agent[open] pre').textContent)"),summary);
+  await click('.ch-brief .ch-panel-title button','Close');
+  await expect(selector('.ch-brief-open:focus'),'handoff trigger');
+  assert.deepEqual((await inspect()).outlook.selected,before);
   await stage(statement(v5,'Assessment'),'Revises',{source:'Renamed',outcome:'Match',text:'Return confirmed.',
     why:'Found the return entry.',evidence:'Evidence examined'});
   await open();await choose();
@@ -184,6 +225,9 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   await click('.ch-forecast-freeze');
   assert.doesNotMatch(JSON.stringify(await inspect()),/Renamed|No return|Return confirmed|Found the return/);
   assert.equal(await c.eval("document.querySelectorAll('.ch-outlook-write').length"),0);
+  const frozen=await handoff();
+  assert(!frozen.latest);
+  assert.doesNotMatch(JSON.stringify(frozen),/Renamed|No return|Return confirmed|Found the return/);
   await click('#chronicle-close');
 
   // A pending withdrawal was composed at v9. Reviewing a later base
@@ -277,6 +321,9 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   assert.equal(shared.status,raced.status);
   assert(!shared.can_revise&&shared.position.can_rebut);
   assert(!shared.responses.some(e=>e.position?.can_update));
+  const granted=await handoff();
+  assert.equal(granted.works,2);
+  assert(granted.sources.some(s=>s.ref.fingerprint===f.fingerprint));
   const looking=c;
   await readShared('shared_reader');
   await stage(statement(winner,'Assessment'),'Rebuts',{voice:'My statement',source:'North',
@@ -286,6 +333,8 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   c=looking;
   await c.eval("window.dispatchEvent(new Event('focus'))");
   await expect("$('chronicle-content').textContent.includes('access changed')",'revocation');
+  assert.equal(await c.eval("document.querySelector('.ch-brief,.ch-brief-copy')===null"),true);
+  assert(!(await c.eval("$('work-chronicle').outerHTML")).includes(f.fingerprint));
   assert.doesNotMatch(await c.eval("$('chronicle-content').textContent"),/Gate|Renamed|Return confirmed|One complete ride/);
   c=composing;
   await click('#save');await settled(c);
