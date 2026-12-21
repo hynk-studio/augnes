@@ -47,6 +47,8 @@ function chronicleOpinions(view){
           x.from.id===s.basis[0].pin&&x.note===s.basis[0].note);
       }
       if(link)record.target=resolve(link);
+      const lacksReport=()=>assessment&&s.outcome&&chronicleAssessments.indexOf(s.outcome)<3&&
+        !s.basis.some(b=>b.role==='Evidence examined'&&report(b));
       if(check||assessment){
         if(!chronicleIsForecast(resolve(s.basis[0])?.s)){
           reject(record,'Check forecast target');continue;
@@ -54,8 +56,7 @@ function chronicleOpinions(view){
         if(check&&!report(s.basis[1])){
           reject(record,'Check report target');continue;
         }
-        if(assessment&&s.outcome&&chronicleAssessments.indexOf(s.outcome)<3&&
-            !s.basis.some(b=>b.role==='Evidence examined'&&report(b))){
+        if(!s.change&&lacksReport()){
           reject(record,'Check assessment evidence');continue;
         }
       }
@@ -85,6 +86,17 @@ function chronicleOpinions(view){
       const original=s.basis.find(b=>b.role==='Original statement');
       if(prior.first?resolve(original)?.s!==prior.first.s:original){
         reject(record,'Check original statement');continue;
+      }
+      // A later edit may depend on a report in another selected work.
+      // Keep the last visible position, but do not invite an edit that
+      // could silently become stale when that work is selected again.
+      if(s.basis.some(b=>!view.byId.has(b.pin))){
+        prior.pending='Review the missing sources of a later edit before changing this position';
+        record.incomplete=true;
+        reject(record,'Update sources outside this selection');continue;
+      }
+      if(lacksReport()){
+        reject(record,'Check assessment evidence');continue;
       }
       if(s.basis.some(b=>{
         const p=resolve(b);
@@ -126,7 +138,8 @@ function chroniclePosition(record,view,editable){
   const local=editable&&view.rows[0].role==='owner'&&e.work===view.rows[0].key;
   return {status,problem,original:point(first),previous:point(previous),next:point(next),
     proposed_target:problem?point(target):undefined,rebuts:!problem&&!previous?point(target):undefined,
-    ...(editable!==undefined&&{can_update:current&&local&&s.version===5&&s.voice!=='Attributed account',
+    pending:current?record.pending:undefined,
+    ...(editable!==undefined&&{can_update:current&&local&&!record.pending&&s.version===5&&s.voice!=='Attributed account',
       can_rebut:current&&editable})};
 }
 
@@ -142,7 +155,7 @@ function chronicleStandingAt(view,event,note){
 function chronicleStanding(position){
   const labels={current:'Current',revised:'Revised',replaced:'Replaced',withdrawn:'Withdrawn',
     withdrawal:'Withdrawal recorded',unapplied:'Not applied'};
-  return [labels[position.status],position.problem,position.rebuts&&'Rebuttal'].filter(Boolean).join(' · ');
+  return [labels[position.status],position.problem,position.pending,position.rebuts&&'Rebuttal'].filter(Boolean).join(' · ');
 }
 function chronicleOutlookIndex(view){
   const cached=chronicleForecastIndexes.get(view.byId);
@@ -199,6 +212,10 @@ function chronicleOutlookIndex(view){
     // Preserve the effective finding on a stale, malformed or replayed
     // change. The attempt stays visible in history. A tie that still
     // needs a choice, or unverified older data, warrants a review.
+    if(record.incomplete){
+      const prior=opinions.get(record.target.s);
+      if(prior.status==='current')file.issues.add(prior.pending);
+    }
     if(!record.s.change||record.contested&&!record.contested.next)file.issues.add(record.problem);
   }
   for(const file of files.values()){
@@ -244,8 +261,8 @@ function chronicleOutlookIndex(view){
           role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind))){
         const change={e,s,relation:'Change to evidence',from:edge.from,note};
         if(update||role==='Rebuts')change.updates=chroniclePointKey(fromId,note);
-        // Editing or rebutting a finding is already in that forecast's
-        // history. A different forecast depending on the finding needs it.
+        // Own responses already have a history row. A separate assessment
+        // may also depend on the exact statement being changed.
         if((chronicleEdits.includes(role)||role==='Rebuts')&&['Assessment','Result check'].includes(s.kind))
           change.respondsTo=chronicleUseKey(s.basis[0]);
         if(checked)change.reviewedFor=chronicleUseKey(s.basis[0]);
@@ -312,16 +329,28 @@ function chronicleOutlookIndex(view){
     // confirmed revisions only. Disjoint chains make this linear. A
     // replacement starts its own scope and withdrawal covers nothing.
     const seen=new Map();
+    file.citedChanges=new Map();
     for(const item of file.current){
-      const keys=new Set();
+      const keys=new Set(),updates=new Set();
       for(let step=opinions.get(item.s);step;step=step.previous){
         for(const b of step.s.basis){
           if(b.role!=='Evidence examined')continue;
           const target=view.inputs.get(step.e.id)?.find(x=>x.declared===step.s.source_ref&&x.from.id===b.pin&&x.note===b.note);
-          if(target&&['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(target.from),chroniclePoint(step.e))))
-            keys.add(chronicleUseKey(b));
+          if(!target||!['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(target.from),chroniclePoint(step.e))))continue;
+          keys.add(chronicleUseKey(b));
+          const next=opinions.get(chronicleStatementAt(target.from,b.note))?.next;
+          if(next)updates.add(chronicleForecastKey(next.e,next.s));
         }
         if(chronicleOpinionLink(step.s)?.role!=='Revises')break;
+      }
+      // Only the citing positions need to examine a change to a peer
+      // response on this forecast. Neither another assessment's reading
+      // nor the amendment's own author can clear it for them.
+      for(const key of updates){
+        const tally=file.citedChanges.get(key)??{citing_count:0,examined_by:0};
+        tally.citing_count++;
+        if(keys.has(key))tally.examined_by++;
+        file.citedChanges.set(key,tally);
       }
       item.examination_count=keys.size;
       for(const key of keys)seen.set(key,(seen.get(key)||0)+1);
@@ -403,13 +432,18 @@ function* chronicleOutlookChanges(index,file,summary=false){
     // The selected detail still enumerates all changes in original order.
     const rows=summary?chronicleChangeRuns(index,group):[group];
     for(const row of rows)for(const change of row){
-      if(seen.has(change)||change.updates===file.id||change.respondsTo===file.id)continue;
+      if(seen.has(change)||change.updates===file.id)continue;
+      const key=chronicleForecastKey(change.e,change.s);
+      const own=change.respondsTo===file.id;
+      const tally=own&&file.citedChanges.get(key);
+      if(own&&!tally)continue;
       if(change.reviewedFor&&(change.reviewedFor===file.id||
           !file.premises.has(chroniclePointKey(change.from.id,change.note))&&
           !file.premises.has(change.from.id+'/')))continue;
-      if(summary&&file.examined(chronicleForecastKey(change.e,change.s)))continue;
+      const examined=tally?tally.examined_by===tally.citing_count:file.examined(key);
+      if(summary&&examined)continue;
       seen.add(change);
-      yield change;
+      yield summary?change:{...change,examined,...(tally||{examined_by:file.examinedBy(key)})};
       if(summary)break;
     }
   }
@@ -505,8 +539,7 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   const canRecord=editable&&!file.position.problem;
   const responses=[...file.entries,...file.decisions,...file.ambiguous];
   for(const item of chronicleOutlookChanges(index,file))
-    responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
-      examined_by:file.examinedBy(chronicleForecastKey(item.e,item.s)),order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
+    responses.push({...item,order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
   // The forecast may have been assessed while a report still quotes a
   // contested statement. Pair one exact change with that report, without

@@ -275,6 +275,76 @@ export function checkOpinionHistory({chain,at,seal,track,chronicleCollection,chr
   assert.equal(observed(5).status,observed(3).status);
   assert(!observed(5).open&&!observed(5).conflicting&&!observed(5).current_check_count);
 
+  // Only the current assessments that actually cited this check need
+  // to examine its withdrawal. Reading the report alone is insufficient.
+  const ride=chain(78,8);
+  ride[0].sources=[own('Forecast',name,{text:'Lift open'})];
+  const gate=pin(ride[0]);
+  ride[1].sources=[own('Result',name,{text:'One ride',basis:[gate]})];
+  const lift=[gate,pin(ride[1],0,'Report checked')];
+  ride[2].sources=[check('Witnessed',lift),check('Other check',lift)];
+  const match=(text,basis,extra={})=>compare(text,[gate,...basis,evidence(ride[1])],{outcome:'Match',...extra});
+  ride[3].sources=[match('Uses the witness',[evidence(ride[2])]),
+    match('Uses only the other check',[pin(ride[2],1,'Evidence examined')])];
+  const statusAt=n=>exact(project([ride.slice(0,n)],ride[0]),ride[0]);
+  const retire=(i,base)=>own('Result check',name,{text:'Wrong site',basis:[...lift,pin(ride[2],i,'Withdraws')],
+    change:change(base)});
+  assert(!statusAt(4).open);
+  ride[4].sources=[retire(0,ride[3])];
+  const alert=statusAt(5);
+  assert(alert.recheck&&alert.open&&!alert.conflicting);
+  assert.equal(alert.current_check_count,1);
+  assert.equal(alert.unexamined_change.statement,ride[4].sources[0].source_ref);
+  assert.equal(alert.unexamined_change.target.statement,ride[2].sources[0].source_ref);
+  assert.equal(alert.unexamined_change.citing_count,1);
+  ride[5].sources=[match('Other position saw the withdrawal',[pin(ride[3],1,'Revises'),evidence(ride[4])],
+    {change:change(ride[4],'Checked the notice')})];
+  assert.equal(statusAt(6).unexamined_change.examined_by,0);
+  ride[6].sources=[match('Only reread the report',[pin(ride[3],0,'Revises')],{change:change(ride[5],'Read log')})];
+  assert(statusAt(7).recheck);
+  ride[7].sources=[match('Read the withdrawal',[pin(ride[6],0,'Revises'),pin(ride[3],0,'Original statement'),evidence(ride[4])],
+    {change:change(ride[6],'Verified another source')})];
+  assert(!statusAt(8).open&&!statusAt(8).recheck);
+  assert(statusAt(5).recheck);
+
+  // A changed assessment cannot certify its own examination. Only the
+  // separate assessment that relied on its older text needs to follow it.
+  const peer=chain(79,5);
+  peer[0].sources=[own('Forecast',name,{text:'Station staffed'})];
+  const staff=pin(peer[0]);
+  peer[1].sources=[compare('First account',[staff])];
+  peer[2].sources=[compare('Relied on first account',[staff,evidence(peer[1])])];
+  peer[3].sources=[compare('Corrected account',[staff,pin(peer[1],0,'Revises')],{change:change(peer[2],'Shift changed')})];
+  const peerState=n=>exact(project([peer.slice(0,n)],peer[0]),peer[0]);
+  assert.equal(peerState(4).unexamined_change.citing_count,1);
+  peer[4].sources=[compare('Checked the change',[staff,pin(peer[2],0,'Revises'),evidence(peer[3])],
+    {change:change(peer[3],'Checked the shift')})];
+  assert(!peerState(5).recheck);
+
+  // Opening just the editor can hide the evidence required to evaluate
+  // a later amendment. Do not offer a second edit of the apparent predecessor.
+  const home=chain(80,3),remote=chain(81,1);
+  home.forEach((r,i)=>{r.recorded_at=at(10+i*2);});
+  remote[0].recorded_at=at(13);
+  home[0].sources=[own('Forecast',name,{text:'Both doors open'})];
+  const doors=pin(home[0]);
+  home[1].sources=[compare('Waiting',[doors]),compare('Separate opinion',[doors])];
+  remote[0].sources=[own('Result',name,{text:'External report',basis:[doors]})];
+  home[2].sources=[compare('Read report',[doors,pin(home[1],0,'Revises'),evidence(remote[0])],
+    {outcome:'Match',change:change(home[1],'Now observed')})];
+  const single=exact(project([home],home[0]),home[0]);
+  const standing=(detail,text)=>detail.responses.find(item=>item.text===text).position;
+  assert.equal(standing(single,'Waiting').status,'current');
+  assert.equal(standing(single,'Waiting').can_update,false);
+  assert.equal(standing(single,'Separate opinion').can_update,true);
+  assert.equal(standing(single,'Read report').status,'unapplied');
+  assert(single.open&&single.warnings.length);
+  assert(!JSON.stringify(single).includes(remote[0].fingerprint));
+  const both=exact(project([home,remote],home[0]),home[0]);
+  assert.equal(standing(both,'Waiting').status,'revised');
+  assert.equal(standing(both,'Read report').can_update,true);
+  assert.equal(standing(exact(project([home.slice(0,2)],home[0]),home[0]),'Waiting').can_update,true);
+
   // Unknown fields, asserted authority, missing consent and malformed
   // relationships acquire no semantics. The exact text is still a note.
   const good=JSON.parse(replacement.bounded_summary);
