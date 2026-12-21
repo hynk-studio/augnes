@@ -1,0 +1,241 @@
+// browser-web-planning-projects.mjs --outlook
+// Exercise real Workspace staging, ingress, reload, attribution and cutoffs.
+import assert from 'node:assert/strict';
+import { forestFestival } from './web-planning-chronicle-fixture.mjs';
+import { projectSession, projectOk as ok } from './web-planning-project-checks.mjs';
+
+export async function checkOutlook({local,page,navigate,wait,settled,set}){
+  const {projects,save,clock}=await forestFestival(local);
+  const {access,crew}=projects;
+  const history=async()=>{
+    const session=await projectSession(local,'A',access.project);
+    return (await ok(session,'/api/work/'+access.head.work_id+'/history')).revisions;
+  };
+  const at=(selector,text='')=>'[...document.querySelectorAll('+JSON.stringify(selector)+')].find(e=>e.textContent.includes('+JSON.stringify(text)+'))';
+  let c;
+  async function expect(expression,label){
+    try{await wait(()=>c.eval('!!('+expression+')'),label);}
+    catch(err){
+      console.error('Outlook state',await c.eval("document.querySelector('.ch-decision-editor')?.innerText.slice(-360)||document.querySelector('.ch-outlook')?.innerText.slice(0,390)||document.body.innerText.slice(0,290)"));
+      throw err;
+    }
+  }
+  async function click(css,text='',part=''){
+    const item=at(css,text)+(part?'?.querySelector('+JSON.stringify(part)+')':'');
+    await expect(item,css+' '+text);
+    await c.eval(item+'.click()');
+  }
+  async function restored(n){
+    await expect("document.getElementById('saved-label')?.textContent.startsWith('Saved revision "+n+" ')",'revision '+n);
+    await settled(c);
+  }
+  async function fresh(n,mobile=false){
+    c=await page(local.env.LOCAL_SESSION);
+    if(mobile)await c.send('Emulation.setDeviceMetricsOverride',{width:320,height:680,deviceScaleFactor:1,mobile:true});
+    await navigate(c,local.origin+'/?project='+access.project.project_id);
+    await restored(n);
+  }
+  async function open(){
+    await click('#open-chronicle');
+    await click('.ch-views button','Outlook');
+    await expect(at('.ch-outlook'),'outlook');
+  }
+  async function inspect(){
+    await click('#chronicle-actions button','Agent view');
+    await expect(at('.ch-agent pre'),'agent');
+    const item=await c.eval("JSON.parse(document.querySelector('.ch-agent pre').textContent)");
+    await click('#chronicle-actions button','Agent view');
+    await expect('!'+at('.ch-agent pre'),'return');
+    return item;
+  }
+  async function select(source){
+    await click('.ch-forecast-filters button','All');
+    await click('.ch-forecast-row',source);
+    await expect(at('.ch-forecast-detail .ch-forecast-head strong',source),'detail '+source);
+    assert.equal((await inspect()).outlook.selected.source,source);
+  }
+  const form='.ch-outlook-editor';
+  async function draft(action,fields,{omit=false,invalid=false}={}){
+    const linked=action==='Result check'||action==='Assessment'&&!invalid;
+    if(!linked&&action!=='Forecast')await click('.ch-forecast-menu summary');
+    await click((linked?'.ch-forecast-entry':'.ch-outlook')+' [data-action="'+action+'"]');
+    await expect(at(form),'editor '+action);
+    if(action==='Revises')assert.equal(await c.eval("document.querySelector('.ch-outlook-editor [name=source]').readOnly"),true);
+    if(fields.criterion)await click(form+' summary','Reason');
+    for(const [name,value] of Object.entries(fields)){
+      const input=form+' '+(name==='role'?'.ch-basis-edit select':'[name="'+name+'"]');
+      await c.eval('(()=>{const e=document.querySelector('+JSON.stringify(input)+');if(!e)throw Error("missing field '+name+'");'+
+        'e.value='+JSON.stringify(value)+';e.dispatchEvent(new Event("input",{bubbles:true}));})()');
+    }
+    if(omit){
+      await click('.ch-omit summary');
+      await c.eval("document.querySelectorAll('.ch-omit input').forEach(e=>e.click())");
+    }
+    if(invalid){
+      await click(form+' button','Add to Workspace draft');
+      await expect(at(form+' [role=alert]',invalid),'reject '+invalid);
+      await click(form+' button','Back to selection');
+      return;
+    }
+    await click(form+' button','Check fit');
+    await expect(at(form+' [role=status]','Fits this selection'),'fit '+action);
+    await click(form+' button','Add to Workspace draft');
+    await expect("!$('work-chronicle').open&&dirty",'stage '+action);
+  }
+  async function persist(n){
+    await click('#save');await restored(n);
+    const head=(await history()).at(-1);
+    assert.equal(head.revision,n);
+    return head;
+  }
+  const name=(s,kind,who)=>s.compatibility_source_ref.external_id==='augnes.chronicle.v4|'+kind+'|'+who;
+  const statement=(r,kind,who)=>r.sources.find(s=>name(s,kind,who));
+  const data=s=>JSON.parse(s.bounded_summary);
+  const words='The lift should be back by noon.';
+  const goal='Keep this unsaved route description while reviewing the lift.';
+  await clock(14);
+  await fresh(6);
+  await set(c,'goal',goal);
+  await open();
+  assert.equal((await inspect()).outlook.counts.all,0);
+  const first={source:'Service',text:words,conditions:'Part delivered',due:'2026-10-16',reason:'Stock list',
+    criterion:'Inspection and a full ride',reconsider:'No witness',probability:'67'};
+  await draft('Forecast',{...first,confidence:'High'},{invalid:'Use words or a probability'});
+  await draft('Forecast',{...first,confidence:''});
+  assert.equal(await c.eval("$('goal').value"),goal);
+  assert.equal((await history()).length,6);
+  await open();
+  await draft('Forecast',{source:'Guide',text:words,confidence:'Uncertain',criterion:'Witnessed round trip'});
+  const v7=await persist(7),service=statement(v7,'Forecast','Service'),guide=statement(v7,'Forecast','Guide');
+  assert.equal(data(service).probability,67);
+  assert.equal(data(guide).confidence,'Uncertain');
+  assert.notEqual(data(service).occurrence,data(guide).occurrence);
+  assert.equal(data(service).text,data(guide).text);
+  assert.equal(v7.definition.goal,goal);
+  await clock(16);
+  await fresh(7);await open();await select('Service');
+  await click('.ch-pick','Choose · Guide');
+  await expect(at('.ch-pick[aria-pressed=true]','Guide'),'second target');
+  await draft('Observation',{source:'Witness',text:'No passenger on board.',occurred_on:'2026-10-14',
+    observed:'2026-10-15T10:30',conditions:'Empty car',role:'Forecast addressed'});
+  const v8=await persist(8),observation=statement(v8,'Observation','Witness');
+  assert.deepEqual(data(observation).basis.map(b=>b.note),[service.source_ref,guide.source_ref]);
+  assert.equal(Date.parse(observation.external_ref.observed_at),Date.parse('2026-10-15T10:30:00Z'));
+  await clock(17);
+  await fresh(8,true);await open();await select('Service');
+  await draft('Result check',{source:'Witness',text:'I checked my own count.',outcome:'Supports report'},{omit:true});
+  await open();await select('Service');
+  const partial={source:'Review',text:'The inspection alone is supported.',outcome:'Partial match'};
+  await draft('Assessment',partial,{invalid:'Choose the observation or result'});
+  await draft('Assessment',partial);
+  const v9=await persist(9);
+  assert.equal(data(statement(v9,'Result check','Witness')).basis[1].note,observation.source_ref);
+  assert.equal(data(statement(v9,'Assessment','Review')).basis[1].note,observation.source_ref);
+  assert(!statement(v9,'Forecast','Service'));
+  await clock(18);
+  await fresh(9);await open();await select('Service');
+  await draft('Revises',{text:'Wait for the witnessed ride.',horizon:'Before reopening'});
+  const v10=await persist(10),revision=statement(v10,'Forecast','Service');
+  assert.equal(data(revision).basis[0].note,service.source_ref);
+  assert.equal(data(revision).basis[0].role,'Revises');
+  await clock(19);
+  const used=(note,suffix)=>({label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    source:'augnes.chronicle.v4|Action|Shift '+suffix,
+    text:JSON.stringify({text:'Notify shift '+suffix,basis:[{role:'Forecast addressed',pin:v7.fingerprint,note:note.source_ref}],
+      occurrence:String(suffix).padStart(24,'0')})});
+  const dispatch=await save('crew','Log','Citation','Check the actual car.',null,'Identify the lift.',{extra:[{
+    label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    source:'augnes.chronicle.v2|Objection|Dispatch',
+    text:JSON.stringify({text:'The other gate may have been inspected.',
+      basis:[{role:'Change target',pin:v8.fingerprint,note:observation.source_ref}]})},used(guide,1),used(service,2)]});
+  await fresh(10,true);await set(c,'goal','Do not lose this draft');await open();
+  await click('.ch-forecast-filters button','All');
+  await click('.ch-forecast-row[data-forecast-id="'+v7.fingerprint+'/'+service.source_ref+'"]');
+  await c.eval("document.querySelector('.ch-forecast-find').focus()");
+  await click('.ch-forecast-find');
+  await expect(at('.ch-preview','Pinned statement only'),'exact forecast uses');
+  await expect(at('.ch-selection-label','Search above stays on the pinned statement only'),'timeline scope');
+  const found=await inspect();
+  assert.equal(found.other_uses.statement,service.source_ref);
+  assert.equal(found.other_uses.preview.original.source,'Shift 2');
+  assert.equal(found.other_uses.preview.other_uses.length,0);
+  assert.equal(found.outlook.selected.response_counts.actions,0);
+  await click('.ch-close-proof');
+  await expect(at('.ch-forecast-find:focus'),'restore forecast search');
+  assert.equal((await inspect()).outlook.selected.statement,service.source_ref);
+  await click('#chronicle-actions button','Projects');
+  await click('.ch-option label',crew.project.name,'input');
+  await expect(at('.ch-panel-title button.primary:enabled'),'available');
+  await click('.ch-panel-title button','Show timeline');
+  await expect("document.querySelectorAll('.ch-row-name').length===2",'timeline rows');
+  await click('.ch-views button','Outlook');
+  await click('.ch-forecast-filters button','All');
+  await click('.ch-forecast-row[data-forecast-id="'+v7.fingerprint+'/'+service.source_ref+'"]');
+  const now=await inspect();
+  assert.equal(now.outlook.selected.statement,service.source_ref);
+  assert.equal(now.outlook.selected.status,'Recheck evidence');
+  assert.equal(now.outlook.selected.reported_assessment,'Partial match');
+  assert.equal(now.outlook.selected.check_count,1);
+  assert.equal(now.outlook.selected.response_counts.actions,1);
+  assert(now.outlook.selected.responses.some(e=>e.source==='Shift 2'));
+  assert(!now.outlook.selected.responses.some(e=>e.source==='Shift 1'));
+  assert.equal(now.outlook.selected.can_revise,false);
+  assert(now.outlook.selected.responses.some(e=>e.ref.fingerprint===dispatch.fingerprint));
+  assert.equal(now.outlook.verification,'independent_verification_unknown');
+  assert.equal(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"),true);
+  await c.send('Page.bringToFront');
+  await c.eval("document.querySelector('.ch-forecast-freeze').focus()");
+  await expect(at('.ch-forecast-freeze:focus'),'keyboard target');
+  await c.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+  await c.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  await expect(at('.ch-forecast-latest'),'freeze');
+  for(const lens of ['Progress','Lineage','Capability','Outlook']){
+    await click('.ch-views button',lens);
+    const then=await inspect();
+    assert.equal(then.selected.fingerprint,v7.fingerprint);
+    assert.equal(then.position.forecast_save.fingerprint,v7.fingerprint);
+    assert.doesNotMatch(JSON.stringify(then),/No passenger|other gate|inspection alone|Wait for the witnessed/);
+    if(lens==='Outlook'){
+      assert.equal(then.outlook.selected.statement,service.source_ref);
+      assert.equal(then.outlook.selected.report_count,0);
+      assert(!then.outlook.allowed_actions.some(a=>a.startsWith('stage')));
+    }
+  }
+  assert.equal(await c.eval("document.querySelectorAll('.ch-outlook-write').length"),0);
+  await c.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+  const hit=await c.eval(`(()=>{
+    const b=document.querySelector('.ch-forecast-next');b.scrollIntoView({block:'center'});
+    const r=b.getBoundingClientRect(), x=r.x+r.width/2, y=r.y+r.height/2;
+    if(!b.contains(document.elementFromPoint(x,y)))throw Error('touch target covered');
+    return {x,y};
+  })()`);
+  await c.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[hit]});
+  await c.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect(at('.ch-forecast-entry','No passenger'),'reveal only observation');
+  const next=await inspect();
+  assert.equal(next.selected.fingerprint,v7.fingerprint);
+  assert.equal(next.outlook.selected.report_count,1);
+  assert.equal(next.outlook.selected.check_count,0);
+  assert.doesNotMatch(JSON.stringify(next),/other gate|inspection alone|Wait for the witnessed/);
+  await click('.ch-back');
+  await expect(at('.ch-forecast-latest'),'restore initial cutoff');
+  await click('.ch-forecast-latest');
+  await expect(at('.ch-forecast-entry','Dispatch'),'reveal');
+  assert.deepEqual((await inspect()).outlook.selected,now.outlook.selected);
+  await click('.ch-back');await expect(at('.ch-forecast-latest'),'return to snapshot');
+  await click('.ch-back');await expect(at('.ch-forecast-freeze:focus'),'restore keyboard focus');
+  await click('#chronicle-actions button','Quick nav');
+  await click('.ch-outlook-jump');
+  await expect(at('.ch-forecast-filters [aria-pressed=true]','To review'),'review queue');
+  await select('Guide');
+  const peer=(await inspect()).outlook.selected;
+  assert.equal(peer.report_count,1);assert.equal(peer.check_count,0);assert.equal(peer.assessment_count,0);
+  assert(peer.recheck);
+  await c.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await c.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+  await expect("!$('work-chronicle').open",'back to workspace');
+  assert.equal(await c.eval("$('goal').value"),'Do not lose this draft');
+  assert.equal((await history()).length,10);
+  console.log(JSON.stringify({chronicle_forecast_browser:'pass',versions:2,shared_observation:true,
+    cross_project_objection:true,keyboard_cutoff:true,touch_advance:true,storage:'local D1'}));
+}

@@ -42,6 +42,7 @@ function chronicleFinder(host,tracks,project,redraw){
   };
   async function find(entry,after=null){
     const view=project();
+    if(view.anchor)return;
     const {via,index,statement}=entry;
     const reverse=index===null;
     if(reverse?(!view.latest||view.event!==via):!view.evidence.some(e=>e.via===via&&e.index===index&&!e.edge))return;
@@ -125,7 +126,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     const close=ui.closeButton('Close preview','ch-close-proof',actions.close);
     top.append(title,close);
     const via=lookup.via;
-    if(reverse)top.append(hint((lookup.statement?'Pinned statement · ':'Checked revision · ')+actions.target));
+    if(reverse)top.append(hint((lookup.statement?'Pinned statement only · ':'Checked revision · ')+actions.target));
     else if(view.evidence.length>1){
       const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
       top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
@@ -201,9 +202,11 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     field(full,reverse?'Decision on this save':'Decision',o.decision);
     if(main?.outcome)field(origin,'Recorded outcome',main.outcome);
+    if(main?.outlook)for(const text of chronicleDescriptions({...main.outlook,version:4}))origin.append(hint(text));
     field(full,'Context',o.conditions.context);
     for(const note of o.sources){
       field(full,note.kind+' · '+note.source,note.text);
+      if(note.outlook)for(const text of chronicleDescriptions({...note.outlook,version:4}))full.append(hint(text));
       field(full,'Occurred on',note.occurred_on);
       field(full,'Reported observation time',note.observed_at);
       full.append(mono(note.trust.replaceAll('_',' ')+' · '+note.source_ref));
@@ -317,6 +320,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     group.setAttribute('aria-label',label);
     header.append(mono(label));
     if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
+    for(const text of decision.outlook||[])header.append(hint(text));
     if(decision.declared_effect)field(header,'Declared terms',chronicleEffectText(decision.declared_effect));
     for(const question of decision.questions_raised||[])field(header,'Asked on this save',question);
     for(const u of decision.question_actions||[])field(header,chronicleShortQuestion(u.question),
@@ -373,6 +377,10 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       row.append(copy,actions.go(edge.from,item.pin_scope==='statement'?'Exact statement':'Exact revision',edge.note));
       ui.sourceDetails(copy,entry,view);
       (group||box).append(row);continue;
+    }
+    if(view.anchor){
+      copy.append(hint('Unchecked in this snapshot. Use the calendar cutoff to search outside these histories.'));
+      row.append(copy);(group||box).append(row);continue;
     }
     const text={checking:'Checking readable work…',not_checked:'Reference saved · Original not checked here.',
       more:'More readable work remains to check.',interrupted:'Check interrupted. No source confirmed.',

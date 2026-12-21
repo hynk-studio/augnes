@@ -185,7 +185,15 @@ export function chronicleEdge(from,to,link){
 }
 
 export function chronicleReview(role){
-  return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use'].includes(role);
+  return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use','Retraction','Assessment','Result check'].includes(role);
+}
+
+// Attachment-free fields only. Neither the pin nor any other work's
+// identity may escape before a separate authorized match.
+function outlookFields(s){
+  if(s?.version!==4)return;
+  const {reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at}=s;
+  return {reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at};
 }
 
 export function chronicleReference(edge,event){
@@ -195,7 +203,7 @@ export function chronicleReference(edge,event){
     source_prefix_later:edge.prefixConflict||undefined,inter_work_order:edge.tied?'unknown_at_same_time':undefined,
     basis:edge.declared?'declared_pin':'saved_reference',note:edge.note,declaration:edge.declared,
     source_statement:source?{ref:chronicleRef(edge.from.r),statement:source.source_ref,
-      kind:source.kind,source:source.source,text:source.text}:undefined,
+      kind:source.kind,source:source.source,text:source.text,outlook:outlookFields(source)}:undefined,
     evidence_role:edge.link.basisRole,application:edge.link.scope,
     pin_scope:edge.declared?(edge.note?'statement':'whole_revision'):undefined,
     material:edge.selection,output:edge.output,
@@ -210,6 +218,7 @@ export function chronicleResponse(edge){
   const decision=['Initial use','Prior review','Returned work','Decision · handoff'].includes(role)?
     to.judgment?.decision??to.handoff?.outcome:null;
   return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,open_question:statement?.open,outcome:statement?.outcome,
+    outlook:outlookFields(statement),
     attributed_to:statement?{work_author:to.r.author_ref,successor:to.attribution.successor}:undefined,
     decision:decision??null};
 }
@@ -266,7 +275,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
     decision:e.judgment?.decision??e.handoff?.outcome??null,
     sources:r.sources.map(note=>({source_ref:note.source_ref,source:provenance(note),trust:note.trust_class,
       introduced:e.statements.some(s=>s.source_ref===note.source_ref)||undefined,open:parse(note)?.open,
-      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,text:chronicleQuestion(e,note)?.question??summary(note),
+      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,outlook:outlookFields(parse(note)),text:chronicleQuestion(e,note)?.question??summary(note),
       occurred_on:parse(note)?.occurred_on??null,observed_at:note.external_ref?.observed_at??null}))},
     through:entry(last),newer_revisions:last.n-e.n,
     ...chronicleChanges(e,last),

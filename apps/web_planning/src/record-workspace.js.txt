@@ -212,12 +212,13 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       aside.append(details);
       if(statement?.basis){
         const authored=!material||material.kind==='authored';
-        const heading=statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:
+        const heading=statement.version===4?[statement.kind,statement.outcome].filter(Boolean).join(' · '):
+          statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:
           statement.kind==='Follow-up'?'Question update':'Change target';
         aside.append(recordElement('strong',authored?heading:'Source note · no new adoption'));
         for(const item of statement.basis)aside.append(recordElement('p',[item.role,item.scope].filter(Boolean).join(' · ')));
         for(const text of chronicleDescriptions(statement))aside.append(recordElement('p',text));
-        if(authored&&!historical&&options.findSource){
+        if(authored&&statement.basis.length&&!historical&&options.findSource){
           const open=recordElement('button','Check evidence in Chronicle');
           open.type='button';open.onclick=()=>options.findSource(note);aside.append(open);
         }

@@ -1,0 +1,312 @@
+const chronicleOutlookTitles={
+  Forecast:'New forecast',Revises:'Revise forecast','Alternative to':'Add an alternative',
+  Observation:'Record observation',Action:'Record action',Result:'Report result',
+  'Result check':'Check report',Assessment:'Assess forecast',Retraction:'Withdraw forecast'
+};
+function chronicleOutlookEditor({form,formData,items,outlook,ui,control,options,measure}){
+  const {el,hint,field,disclosure}=ui;
+  const {action,anchors,forecast,version}=outlook;
+  const kind=['Alternative to','Revises'].includes(action)?'Forecast':action;
+  const assess=kind==='Assessment',check=kind==='Result check';
+  const fields={};
+  form.classList.add('ch-outlook-editor');
+  function add(parent,name,label,type='text',limit=400){
+    const input=el(['textarea','select'].includes(type)?type:'input');
+    if(input.tagName==='INPUT')input.type=type;
+    if(type==='textarea')input.rows=3;
+    input.name=name;
+    if(type==='select')options(input,check?chronicleResultChecks:chronicleAssessments,'Choose your finding');
+    control(parent,label,input,formData,name,limit);
+    fields[name]=input;
+    return input;
+  }
+  if(forecast){
+    const original=el('div','ch-outlook-original');
+    field(original,forecast.source+' · Forecast at Rev '+forecast.ref.revision,forecast.text);
+    field(original,'Conditions',forecast.conditions);
+    field(original,'Test',forecast.criterion);
+    field(original,'Reconsider if',forecast.reconsider);
+    if(forecast.intervention)original.append(hint('An intervention may have changed the result. The unobserved alternative is still unknown.'));
+    form.append(original);
+  }
+  if(version)formData.source=forecast.source;
+  const source=add(form,'source','Participant or source','text',125);
+  source.required=true;
+  source.readOnly=version;
+  if(version)form.append(hint('Use the same recorded attribution only for that participant. Previous statements stay intact.'));
+  if(assess||check){
+    add(form,'outcome',check?'Finding on this report':'Your assessment','select');
+    form.append(hint(check?'Describe who checked what. A recorded check does not establish independence.':
+      'For a match or mismatch, include the observation or result. Keep changed conditions and missing evidence visible.'));
+  }
+  const prompts={Forecast:'What do you expect?',Observation:'What was observed?',Action:'What was done?',
+    Result:'What result was reported?',Assessment:'What held, what changed and what still needs checking?',
+    'Result check':'What did you check and how?',Retraction:'Why withdraw this forecast?'};
+  const words=add(form,'text',prompts[kind],'textarea',2000);
+  words.required=true;
+  if(kind==='Forecast'){
+    add(form,'conditions','If these conditions hold (optional)');
+    add(form,'due','Review on · UTC (optional)','date');
+    const detail=disclosure('Reason, test, review event and confidence');
+    add(detail,'reason','Why do you expect this?');
+    add(detail,'horizon','Review event or time window');
+    add(detail,'criterion','What would count as a match?');
+    add(detail,'reconsider','What would change your mind?');
+    add(detail,'confidence','Confidence in words','text',120);
+    const pct=add(detail,'probability','Or a probability (%)','number');
+    pct.step='any';pct.min='0';pct.max='100';
+    detail.append(hint('Leave both blank if unknown. The save date is recorded separately.'));
+    form.append(detail);
+  }else{
+    add(form,'conditions','Actual conditions or differences (optional)');
+    if(kind==='Observation'||kind==='Action')add(form,'occurred_on','Occurred on (optional)','date');
+    if(kind==='Observation')add(form,'observed','Observed at · UTC (optional)','datetime-local').step='1';
+    if(kind==='Action'){
+      const label=el('label','ch-pin'),input=el('input');
+      input.name='intervention';input.type='checkbox';input.checked=!!formData.intervention;
+      input.oninput=()=>{formData.intervention=input.checked;measure();};
+      label.append(input,el('span','','This action may have changed the outcome'));
+      form.append(label);
+    }
+  }
+  if(items.length>anchors.length)form.append(hint('Choose roles for any additional evidence. Unused choices stay out of the note.'));
+  else if(kind!=='Retraction')form.append(hint('To add evidence, choose a statement or revision on the timeline first.'));
+  const roles=formData.roles??={};
+  function assign(line,item,i){
+    if(i<anchors.length)return;
+    const list=kind==='Forecast'?['Grounds','Condition','Counterevidence']:
+      assess||check?(item.note?['Evidence examined']:[]):
+      ['Grounds',...(item.note&&chronicleIsForecast(item)?['Forecast addressed']:[]),
+        ...(kind==='Action'&&item.note&&item.kind==='Decision'?['Decision acted on']:[])];
+    if(!list.length){line.append(hint('Choose a specific statement to use this as evidence.'));return;}
+    const role=el('select');
+    options(role,list,'Leave out');
+    role.required=false;
+    control(line,'Role for '+item.source,role,roles,i);
+  }
+  function build(){
+    const data={occurrence:formData.occurrence};
+    for(const [k,input] of Object.entries(fields))if(input.value.trim())data[k]=input.value.trim();
+    if(data.probability!==undefined)data.probability=Number(data.probability);
+    if(formData.intervention)data.intervention=true;
+    const included=[];
+    data.basis=[];
+    for(const [i,item] of items.entries()){
+      const role=anchors[i]?.role||roles[i];
+      if(!role)continue;
+      included.push(item);
+      data.basis.push({role,pin:item.ref.fingerprint,note:item.note});
+    }
+    const value=chronicleOutlookValue(kind,data);
+    const observed=data.observed&&(data.observed.length===16?data.observed+':00':data.observed)+'Z';
+    return {source:chronicleOutlookPrefix+kind+'|'+source.value.trim(),text:JSON.stringify(value),
+      included,observed_at:observed||null};
+  }
+  function validate(){
+    if(!source.value.trim()||source.value.includes('|')||!words.value.trim())return 'Enter a participant without | and describe the record.';
+    if(fields.confidence?.value.trim()&&fields.probability.value)return 'Use words or a probability for confidence.';
+    const {included}=build();
+    if(included.length>chronicleBasisLimit)return 'Use up to five pins including the forecast. Leave out another choice.';
+    if(assess&&chronicleAssessments.indexOf(fields.outcome.value)<3&&
+      !included.slice(1).some(x=>x.kind==='Result'||x.kind==='Observation'))
+      return 'Choose the observation or result you compared. Go back and use “Assess with this” under its entry.';
+  }
+  return {first:version?words:source,assign,build,validate};
+}
+
+// One forecast at a time, even when a save contains many claims. Every
+// navigation control keeps the full pair of revision and statement IDs.
+function chronicleOutlookPanel(view,report,ui,actions){
+  const {el,button,field,mono,hint,short,disclosure,group}=ui;
+  const {counts,selected:f,filter,page}=report;
+  const root=el('section','ch-outlook');
+  root.setAttribute('aria-label','Forecasts and results');
+  const head=el('div','ch-forecast-head');
+  const heading=el('h3','','Forecasts');
+  heading.tabIndex=-1;
+  head.append(heading);
+  function write(action,caption,forecast,item){
+    const b=button(caption||chronicleOutlookTitles[action],'ch-outlook-write',()=>actions.write(b,action,forecast,item));
+    b.dataset.action=action;return b;
+  }
+  if(report.allowed_actions.includes('stage_forecast_in_workspace'))head.append(write('Forecast'));
+  root.append(head);
+  if(!counts.all){
+    root.append(hint('No explicit forecast in the selected histories through this cutoff.'));
+    return root;
+  }
+  const change=(delta,selector)=>actions.position(delta,selector);
+  const controls=group('Browse forecasts','ch-forecast-filters');
+  for(const [key,label] of [['related','This record'],['attention','To review'],['all','All']]){
+    const b=button(label+' · '+counts[key],'',()=>change({filter:key,page:0},'.ch-forecast-filters [aria-pressed=true]'));
+    b.setAttribute('aria-pressed',String(filter===key));
+    controls.append(b);
+  }
+  root.append(controls);
+  const list=el('div','ch-forecast-list');
+  const same=(a,b)=>a?.ref.fingerprint===b?.ref.fingerprint&&a?.statement===b?.statement;
+  const rowName=item=>view.rows.find(r=>r.key===chronicleWork(item.ref))?.caption;
+  const identity=item=>[rowName(item),'Rev '+item.ref.revision,item.recorded_at.slice(0,10),
+    item.statement&&item.statement.slice(7,15)].filter(Boolean).join(' · ');
+  if(report.entries.length>1||filter!=='related'||!same(report.entries[0],f)||report.more||page){
+    for(const item of report.entries){
+      const b=button('','ch-forecast-row',()=>actions.visit(item));
+      b.dataset.forecastId=chroniclePointKey(item.ref.fingerprint,item.statement);
+      b.append(el('strong','',item.source),el('span','ch-outlook-status',item.status),
+        el('span','ch-forecast-line',short(item.text)),mono(identity(item)));
+      if(same(item,f))b.setAttribute('aria-current','true');
+      list.append(b);
+    }
+    if(!report.entries.length)list.append(hint(filter==='attention'?'No pending forecasts in this selection.':'No exact connection to this record.'));
+    function shift(n){change({filter,page:n},'.ch-forecast-row');}
+    if(page)list.append(button('Previous forecasts','',()=>shift(page-1)));
+    if(report.more)list.append(button('More forecasts','',()=>shift(page+1)));
+    root.append(list);
+  }
+  root.append(hint('All selected histories · '+report.review_day_utc+' UTC · Other work may contain more evidence.'));
+  if(!f)return root;
+
+  const selected=el('article','ch-forecast-detail');
+  selected.dataset.statement=f.statement;
+  selected.dataset.revision=f.ref.fingerprint;
+  selected.tabIndex=-1;
+  const title=el('div','ch-forecast-head');
+  title.append(el('strong','',f.source),el('span','ch-outlook-status',f.status));
+  selected.append(title,mono(identity(f)));
+  const pair=el('div','ch-outlook-pair'),then=el('div','ch-expectation'),now=el('div','ch-finding');
+  field(then,'Forecast',f.text);
+  field(then,'Conditions',f.conditions);
+  field(then,'Review', [f.due,f.horizon].filter(Boolean).join(' · '));
+  field(then,'Test',f.criterion);
+  field(then,'Confidence',f.probability!==undefined?f.probability+'%':f.confidence);
+  const facts=f.response_counts;
+  for(const item of f.recent_reports)field(now,item.kind+' · '+item.source+' · '+item.recorded_at.slice(0,10),short(item.text));
+  field(now,'Reported assessment',f.reported_assessment||(f.conflicting?'Check the different accounts':'None on record'));
+  for(const item of f.positions)field(now,item.source+(f.current_count>1?' · '+item.outcome:''),short(item.text));
+  now.append(hint([facts.observations+' observations',(f.report_count-facts.observations)+' results',
+    f.check_count+' checks',facts.actions+' actions',f.decision_count+' decisions'].join(' · ')));
+  if(f.recheck)now.append(hint('A change still needs review. Check its scope before relying on this forecast.'));
+  if(f.newer_report)now.append(hint('Compare evidence outside the earlier assessment.'));
+  if(f.conflicting)now.append(hint('Accounts differ. No automatic resolution.'));
+  if(f.intervention)now.append(hint('An action may have altered the result. What would have happened without it is unknown.'));
+  if(f.warnings.length)now.append(hint(f.warnings.join(' · ')));
+  if(f.update_count)now.append(hint(f.withdrawn?'Withdrawal recorded. The earlier forecast remains here.':
+    'Another version is on record. Compare it under Linked records.'));
+  now.append(hint('Attributions and checks are reported. Independent verification is unknown.'));
+  pair.append(then,now);
+  selected.append(pair);
+  const detail=disclosure('Why, when and what could change it');
+  field(detail,'Reason',f.reason);
+  field(detail,'Reconsider if',f.reconsider);
+  field(detail,'Recorded',f.recorded_at);
+  if(f.available_at!==f.recorded_at)field(detail,'Prefix available',f.available_at);
+  field(detail,'Work criteria at this save',f.original_criteria.join('\n'));
+  field(detail,'Out of scope',f.original_exclusions.join('\n'));
+  field(detail,'Work author',f.work_author);
+  field(detail,'Successor',f.successor);
+  field(detail,'Revision fingerprint',f.ref.fingerprint);
+  field(detail,'Statement',f.statement);
+  selected.append(detail);
+  if(f.legacy)selected.append(hint('Earlier outlook. No added test, confidence or result is inferred.'));
+  if(view.anchor)selected.append(hint('Forecast snapshot. Other work stops before this save time. Later saves and ties in other works are excluded.'));
+  const time=el('div','ch-forecast-actions');
+  if(!view.anchor||view.anchor.id!==f.ref.fingerprint)
+    time.append(button('At forecast time','ch-forecast-freeze',()=>actions.time(f,false)));
+  if(!view.latest){
+    const message=hint('');
+    message.setAttribute('role','status');
+    const next=button('Reveal next save','ch-forecast-next',()=>{
+      if(!actions.advance(f))message.textContent='No later save in this selection.';
+    });
+    time.append(next,button('Reveal through latest','ch-forecast-latest',()=>actions.time(f,true)),message);
+  }
+  if(actions.find)time.append(button('Find other uses of this forecast','ch-forecast-find',()=>actions.find(f)));
+  if(view.event.id!==f.ref.fingerprint)time.append(button('Open forecast save','',()=>actions.visit(f)));
+  selected.append(time);
+  function link(item,role){
+    const b=button('','ch-go',()=>actions.visit(item));
+    b.append(mono([role,item.source,identity(item)].filter(Boolean).join(' · ')),el('span','',short(item.text)));
+    return b;
+  }
+  if(f.basis.length){
+    const block=el('div','ch-f-basis');
+    for(const source of f.basis){
+      if(source.point)block.append(link(source.point,source.role+(source.pin_scope==='whole_revision'?' · Whole revision':'')));
+      else{
+        const b=button(source.role+' · Check source','',()=>actions.source(f,source.link_index));
+        block.append(view.anchor?hint(source.role+' · Unchecked in this snapshot'):b);
+      }
+    }
+    selected.append(block);
+  }
+  if(f.can_record){
+    const menu=disclosure('Record a response or another forecast');
+    menu.classList.add('ch-forecast-menu');
+    const bar=el('div','ch-forecast-actions');
+    for(const action of ['Observation','Result','Action','Assessment','Alternative to',...(f.can_revise?['Revises','Retraction']:[])])
+      bar.append(write(action,null,f));
+    menu.append(hint('To check or assess a particular result, use its entry below. Changes go to your Workspace draft.'),bar);
+    selected.append(menu);
+  }
+  const updates=el('div','ch-forecast-updates');
+  const label=el('h4','','Linked records · '+f.related_count);
+  label.tabIndex=-1;
+  updates.append(label);
+  if(!f.related_count)updates.append(hint('No linked response in these histories. Absence does not establish a result.'));
+  for(const entry of f.responses){
+    const item=el('article','ch-forecast-entry');
+    item.dataset.relation=entry.relation;
+    const top=el('div','ch-forecast-head');
+    top.append(mono(entry.relation),el('strong','',entry.source));
+    item.append(top,mono(identity(entry)));
+    if(entry.outcome){
+      field(item,entry.relation==='Assessment'?'Assessment':'Reported finding',entry.outcome);
+      if(!entry.current)item.append(hint('Earlier position by this source in this work'));
+    }
+    item.append(el('div','ch-value',entry.text));
+    field(item,'Conditions',entry.conditions);
+    if(chronicleIsForecast(entry)){
+      field(item,'Review',[entry.due,entry.horizon].filter(Boolean).join(' · '));
+      field(item,'Test',entry.criterion);
+      field(item,'Confidence',entry.probability!==undefined?entry.probability+'%':entry.confidence);
+    }
+    if(entry.relation==='Decision'){
+      field(item,entry.role,entry.application);
+      item.append(hint(entry.active?'Recorded dependency':'Historical use'));
+      if(entry.indirect?.length){
+        const downstream=disclosure('Decisions using this judgment · '+entry.indirect.length+(entry.more_indirect?'+':''));
+        downstream.append(hint('Check the scope of each use. These decisions have not been changed.'));
+        for(const use of entry.indirect)downstream.append(link(use,use.application||use.role));
+        if(entry.more_indirect)downstream.append(hint('Open the decision and find uses of that statement for more.'));
+        item.append(downstream);
+      }
+    }
+    if(entry.target)field(item,'Concerns '+(entry.target.source||'whole revision'),short(entry.target.text));
+    if(entry.intervention)item.append(hint('May have changed the outcome'));
+    if(entry.order&&!['recorded_after','later_in_work'].includes(entry.order))
+      item.append(hint('A later event cannot be inferred from these save times.'));
+    if(entry.occurred_on||entry.observed_at)item.append(hint('Occurred '+(entry.occurred_on||'unknown')+
+      ' · Observed '+(entry.observed_at||'unknown')+' · Recorded '+entry.recorded_at));
+    if(entry.evidence?.length){
+      const other=disclosure('Evidence and other targets · '+entry.evidence.length);
+      for(const pin of entry.evidence)other.append(pin.point?link(pin.point,pin.role):hint(pin.role+' · Unchecked here'));
+      item.append(other);
+    }
+    const bar=el('div','ch-forecast-actions');
+    bar.append(button('Open record','ch-forecast-visit',()=>actions.visit(entry),'Open record · '+entry.source+' · Rev '+entry.ref.revision));
+    if(actions.find&&['Observation','Result','Decision'].includes(entry.relation))
+      bar.append(button('Find uses in other work','ch-forecast-find-entry',()=>actions.find(entry)));
+    if(f.can_record&&['Observation','Result'].includes(entry.relation)){
+      bar.append(write('Result check','Check report',f,entry),write('Assessment','Assess with this',f,entry));
+    }
+    if(f.can_record&&entry.relation==='Change to evidence')bar.append(write('Assessment','Reassess with this',f,entry));
+    item.append(bar);
+    updates.append(item);
+  }
+  function turn(offset){change({offset},'.ch-forecast-updates h4');}
+  if(f.offset)updates.append(button('Previous records','',()=>turn(f.offset-chronicleForecastPage)));
+  if(f.more)updates.append(button('More records','',()=>turn(f.offset+chronicleForecastPage)));
+  selected.append(updates);
+  root.append(selected);
+  return root;
+}

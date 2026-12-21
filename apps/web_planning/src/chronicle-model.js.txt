@@ -41,11 +41,15 @@ function chronicleCollection(tracks){
   const events=tracks.flatMap(t=>t.model.events);
   if(new Set(events.map(e=>e.id)).size!==events.length)throw Error('refresh_required');
   const instants=[...new Set(events.map(e=>e.available))].sort();
-  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer}){
+  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer,frozen=null}){
     if(at!==null&&!chronicleDay(at)&&!instants.includes(at))throw Error('invalid_cut');
     if(revision!==null&&(tracks.length!==1||!Number.isInteger(revision)||revision<1||
         revision>tracks[0].model.count||at!==null&&at<tracks[0].model.events[revision-1].available.slice(0,at.length)))throw Error('invalid_cut');
     const cutoff=at??(revision===null?instants.at(-1):tracks[0].model.events[revision-1].available);
+    // A forecast snapshot stops at its own save, even if later saves
+    // tie. A simultaneous save in another work has no proven precedence.
+    const anchor=frozen&&events.find(e=>e.id===frozen);
+    if(frozen&&(!anchor||anchor.available!==at||revision!==null&&anchor.n!==revision))throw Error('invalid_cut');
     const day=at?.slice(0,10);
     const rows=[],reports=[];
     for(const track of tracks){
@@ -57,6 +61,13 @@ function chronicleCollection(tracks){
       if(at!==null){
         const first=list.findIndex(e=>e.available.slice(0,at.length)>at);
         if(first>=0)end=Math.min(first,end);
+      }
+      if(anchor){
+        if(model.key===anchor.work)end=Math.min(end,anchor.n);
+        else{
+          const first=list.findIndex(e=>e.available>=anchor.r.recorded_at);
+          if(first>=0)end=Math.min(end,first);
+        }
       }
       const visible=list.slice(0,end);
       if(visible.length){
@@ -70,7 +81,7 @@ function chronicleCollection(tracks){
         // The save-order ceiling and a delayed predecessor can place an
         // observation beyond the visible prefix even if its own clock ties
         // or precedes the cutoff. Keep only the observation here.
-        for(const s of e.statements)if(s.occurred_on&&s.occurred_on<=day){
+        for(const s of e.statements)if(s.kind==='Observation'&&s.occurred_on&&s.occurred_on<=day){
           reports.push({ref:chronicleRef(e.r),source_ref:s.source_ref,source:s.source,text:s.text,available:e.available,
             occurred_on:s.occurred_on,observed_at:s.observed_at,recorded_at:e.r.recorded_at,
             within_day_unknown:at.length>10&&s.occurred_on===day});
@@ -178,7 +189,7 @@ function chronicleCollection(tracks){
         include(via,via.links[carried.index]);
       }
     }
-    return {at,cutoff,revision,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,byId,inputs,outputs,
+    return {at,cutoff,revision,anchor,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,byId,inputs,outputs,
       latest:at===null&&(revision===null||revision===tracks[0].model.count),canAdd:tracks.length<6,linked:new Set(inputs.keys()),
       baseline:basis||sources.find(edge=>edge.role!=='Context only'&&edge.from.work===event?.work)?.from.n||(event?.n-1),
       following,
@@ -186,7 +197,19 @@ function chronicleCollection(tracks){
       reports:reports.filter(s=>!project||included.has(chronicleWork(s.ref))),
       lookBack:!!(lookBack&&day)};
   }
-  return {read,instants};
+  // Only a request to advance inspects the next prefix. Give ties
+  // across works a single position, never a sort-derived causal order.
+  function next(view){
+    const candidates=tracks.map(({model})=>{
+      const n=view.rows.find(row=>row.key===model.key)?.through.n||0;
+      return model.events[n];
+    }).filter(Boolean);
+    if(!candidates.length)return;
+    const first=candidates.reduce((a,b)=>a.available<=b.available?a:b);
+    const at=first.available<view.cutoff?view.cutoff:first.available;
+    return {at,revision:tracks.length===1?first.n:null};
+  }
+  return {read,instants,next};
 }
 
 // This is the same selection used by the reader. No retained grant, picker
@@ -232,7 +255,7 @@ function chronicleEvidence(view,lookup){
       goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
       direct_checks:follow?.filter(reply=>reply.role!=='Review'&&(chronicleReview(reply.role)||reply.evidence_role==='Change target')),
       linked_decisions:follow?.filter(reply=>reply.role==='Decision'),applicability:'unverified',
-      action:edge?'inspect_revision':preview?'review_conditions':status==='checking'?null:
+      action:edge?'inspect_revision':preview?'review_conditions':view.anchor?'review_selected_histories':status==='checking'?null:
         status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
   });
 }
@@ -244,6 +267,7 @@ function chronicleGroups(view,evidence){
     const {via,declaration:s}=view.evidence[index];
     if(!s?.basis)continue;
     if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
+      outlook:s.version===4?chronicleDescriptions(s):undefined,
       attribution:s.source,text:s.text,open_question:s.open,questions_raised:s.open?chroniclePrompts(s):undefined,
       question_actions:s.updates?.map(u=>({question:u.question,action:u.action,wording:u.wording,evidence:u.evidence,cited:u.cite})),
       outcome:s.outcome,declared_effect:s.effect&&chroniclePublicEffect(s.effect),recorded_at:via.r.recorded_at,
@@ -304,8 +328,8 @@ function chronicleEpisodes(view){
 function chronicleReports(view,lens){
   const outlook=lens==='Outlook';
   const common=['Result','Recheck','Correction','Objection','Withdrawal','Condition change','Verification','Review'];
-  const roles=outlook?['Outlook','Observation',...common]:['Reuse',...common];
-  const selected=view.event.statements.filter(s=>outlook?s.kind==='Outlook':roles.includes(s.kind));
+  const roles=outlook?['Outlook','Forecast','Observation','Action','Result check','Assessment','Retraction',...common]:['Reuse',...common];
+  const selected=view.event.statements.filter(s=>outlook?chronicleIsForecast(s):roles.includes(s.kind));
   const reports={};
   for(const [index,edge] of view.uses.entries()){
     if(!edge.declared||!roles.includes(edge.role))continue;
@@ -323,9 +347,10 @@ function chronicleStatementUses(view,statement){
 function chronicleCanFindUses(view,lookup){
   return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
 }
-function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact){
+function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact,visibleOutlook){
   const {event:e,active}=view;
-  const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
+  const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded',
+    forecast_save:view.anchor?chronicleRef(view.anchor.r):undefined,other_works_strictly_before:view.anchor?.r.recorded_at};
   const result={view:'chronicle',read_only:true,perspective,position,focus_project:view.project,direct_only:view.direct,
     scope:view.scoped.map(row=>({project_id:row.project,work_id:row.last.r.work_id,name:row.name,
       role:row.role,through:chronicleRef(row.through.r),last_shown:chronicleRef(row.last.r),
@@ -352,6 +377,10 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
       work_id:row.through.r.work_id,use_indices:indices}));
   }
   if(perspective==='Outlook'||perspective==='Capability')result.review=chronicleReports(view,perspective);
+  if(perspective==='Outlook'){
+    result.outlook=visibleOutlook??chronicleOutlook(view,{},canDraft&&!offline);
+    result.allowed_actions.push(...result.outlook.allowed_actions);
+  }
   const evidence=chronicleEvidence(view,lookup);
   const unpinned=chronicleUnpinned(e);
   const reverse=lookup?.index===null;
@@ -368,7 +397,9 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const decisions=groups.filter(s=>s.kind==='Decision'),reviews=groups.filter(s=>s.kind==='Review');
   const updates=groups.filter(s=>s.kind==='Follow-up');
   if(updates.length)result.question_updates=updates;
-  const changes=groups.filter(s=>!['Decision','Review','Follow-up'].includes(s.kind));
+  const changes=groups.filter(s=>!s.outlook&&!['Decision','Review','Follow-up'].includes(s.kind));
+  const outlookNotes=groups.filter(s=>s.outlook);
+  if(outlookNotes.length)result.outlook_links=outlookNotes;
   const unassigned=chronicleUnassigned(view);
   if(unassigned.length)result.decisions_without_roles=unassigned;
   if(decisions.length)result.decisions=decisions;
@@ -422,8 +453,9 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     sources:r.sources.map(s=>({source_ref:s.source_ref,source:chronicleProvenance(s),text:chronicleQuestion(e,s)?.question??chronicleSummary(s),
       kind:s.why_included,trust:s.trust_class,observed_at:s.external_ref?.observed_at??null,
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
-    statements:e.statements.map(({kind,source_ref,detail})=>({kind,source_ref,detail,
-      pinned_use_indices:chronicleStatementUses(view,source_ref)})),
+    statements:e.statements.map(s=>({kind:s.kind,source_ref:s.source_ref,detail:s.detail,
+      outlook:outlookFields(s),outcome:s.version===4?s.outcome:undefined,
+      pinned_use_indices:chronicleStatementUses(view,s.source_ref)})),
     follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
     handoff:chronicleHandoff(h),
     handoff_as_of:h?.as_of,first_available_at:h?.first_available_at,review_trigger:h?.next_review,

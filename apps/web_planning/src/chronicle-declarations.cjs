@@ -12,9 +12,18 @@ const chronicleDecisionPrefix='augnes.chronicle.v2|';
 // v3 adds opt-in question and decision changes. Old clients retain
 // the entire selected note. No other work is located or opened by an ID.
 const chronicleUpdatePrefix='augnes.chronicle.v3|';
+// A v4 declaration names an expectation or one attributed response. No
+// reading of an older note can supply a confidence or a missing relationship.
+const chronicleOutlookPrefix='augnes.chronicle.v4|';
+const chronicleAssessments=['Match','Partial match','Mismatch','Conditions changed',
+  'Insufficient observations','Conflicting evidence','Cannot assess'];
+const chronicleResultChecks=['Supports report','Disputes report','Inconclusive'];
+const chronicleForecastFields={reason:'Reason',conditions:'Conditions',due:'Review on (UTC)',
+  horizon:'Review event or window',criterion:'Test',reconsider:'Reconsider if',confidence:'Confidence',probability:'Probability'};
+const chronicleIsForecast=s=>s?.kind==='Forecast'||s?.kind==='Outlook';
 const chronicleQuestionActions=['Continue','Await evidence','Defer','Partial answer','Resolve','Withdraw','Replace','Reword','Reopen'];
 const chronicleEvidenceStages=['Requested','Received','Checked','Meets condition','Does not meet condition'];
-const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix);
+const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix)||id?.startsWith(chronicleOutlookPrefix);
 const chroniclePrompts=s=>s.open?[s.open,...(s.additional||[])]:[];
 const chronicleShortQuestion=id=>'Q'+(Number(id.at(-1))+1)+' · '+id.slice(7,15);
 // The default review has no effect on the declared basis. A writer can
@@ -38,6 +47,11 @@ function chronicleEffectText(effect){
     effect.wording].filter(Boolean).join(' · ');
 }
 function chronicleDescriptions(s){
+  if(s.version===4)return [...Object.entries(chronicleForecastFields).filter(([key])=>s[key]!==undefined)
+    .map(([key,name])=>name+' · '+s[key]+(key==='probability'?'%':'')),
+    ...(s.intervention?['May have changed the outcome']:[]),
+    ...(s.occurred_on?['Occurred · '+s.occurred_on]:[]),
+    ...(s.observed_at?['Observed · '+s.observed_at]:[])];
   return [...(s.effect?[chronicleEffectText(s.effect)]:[]),...chroniclePrompts(s).map(q=>'Question raised · '+q),
     ...(s.updates||[]).map(u=>[u.action,chronicleShortQuestion(u.question),
       u.wording,u.evidence,u.cite&&'Evidence pinned'].filter(Boolean).join(' · '))];
@@ -59,6 +73,7 @@ function chronicleRelation(kind,basis,outcome){
 function chronicleDecision(note){
   const id=note.compatibility_source_ref?.external_id;
   if(!chronicleStructured(id)||note.trust_class!=='user_declaration')return null;
+  if(id.startsWith(chronicleOutlookPrefix))return chronicleOutlookDeclaration(note,id);
   const modern=id.startsWith(chronicleUpdatePrefix);
   const [,kind,source,...extra]=id.split('|');
   const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
@@ -144,6 +159,8 @@ function chronicleDecision(note){
     observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleSummary(note){
+  if(note.compatibility_source_ref?.external_id?.startsWith(chronicleOutlookPrefix))
+    return chronicleDecision(note)?.text||'Unverified outlook note · inspect the saved text in Workspace';
   return chronicleStructured(note.compatibility_source_ref?.external_id)?
     chronicleDecision(note)?.text||'Unverified decision note · inspect the saved text in Workspace':note.bounded_summary;
 }
@@ -158,6 +175,67 @@ function chronicleComparison(note){
 }
 function chronicleDay(day){
   return /^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day+'T');
+}
+
+// Keep the wire representation deterministic. Unknown, duplicate or edited
+// keys do not acquire links. The complete JSON consumes one normal note.
+function chronicleOutlookValue(kind,data){
+  const {text,occurrence,conditions,outcome}=data;
+  const basis=data.basis.map(({role,pin,note})=>({role,pin,note}));
+  const value={text,basis,occurrence,conditions};
+  if(kind==='Forecast'){
+    const {reason,due,horizon,criterion,reconsider,confidence,probability}=data;
+    return {...value,reason,due,horizon,criterion,reconsider,confidence,probability};
+  }
+  if(kind==='Observation'||kind==='Action')value.occurred_on=data.occurred_on;
+  if(kind==='Action')value.intervention=data.intervention;
+  if(kind==='Assessment'||kind==='Result check')value.outcome=outcome;
+  return value;
+}
+function chronicleOutlookDeclaration(note,id){
+  const [,kind,source,...extra]=id.split('|');
+  const words=(s,n)=>typeof s==='string'&&s.trim()&&[...s].length<=n;
+  if(id.length>256||extra.length||!words(source,125)||/[\r\n]/.test(source)||
+    !words(note.bounded_summary,2000))return null;
+  let data;
+  try{data=JSON.parse(note.bounded_summary);}catch{return null;}
+  if(!words(data?.text,2000)||!Array.isArray(data.basis)||data.basis.length>chronicleBasisLimit||
+    typeof data.occurrence!=='string'||!/^[a-f0-9]{24}$/.test(data.occurrence))return null;
+  const seal=v=>typeof v==='string'&&/^sha256:[0-9a-f]{64}$/.test(v);
+  const seen=new Set();
+  for(const b of data.basis){
+    if(!seal(b?.pin)||b.note!==undefined&&!seal(b.note))return null;
+    const key=b.pin+'/'+(b.note||'');
+    if(seen.has(key))return null;
+    seen.add(key);
+  }
+  const value=chronicleOutlookValue(kind,data);
+  if(JSON.stringify(value)!==note.bounded_summary)return null;
+  for(const key of ['reason','conditions','horizon','criterion','reconsider','confidence'])
+    if(value[key]!==undefined&&!words(value[key],key==='confidence'?120:400))return null;
+  for(const day of [value.due,value.occurred_on])
+    if(day!==undefined&&(typeof day!=='string'||!chronicleDay(day)))return null;
+  const {basis,probability,outcome}=value;
+  const anchor=(i,role)=>basis[i]?.role===role&&basis[i].note;
+  if(kind==='Forecast'){
+    if(probability!==undefined&&(!Number.isFinite(probability)||probability<0||probability>100||value.confidence!==undefined))return null;
+    if(!basis.every((b,i)=>['Grounds','Condition','Counterevidence'].includes(b.role)||
+      i===0&&b.note&&['Revises','Alternative to'].includes(b.role)))return null;
+  }else if(kind==='Retraction'){
+    if(basis.length!==1||!anchor(0,'Withdraws'))return null;
+  }else if(!anchor(0,'Forecast addressed'))return null;
+  else if(kind==='Result check'||kind==='Assessment'){
+    const check=kind==='Result check';
+    if(check?(!chronicleResultChecks.includes(outcome)||!anchor(1,'Report checked')):
+      (!chronicleAssessments.includes(outcome)||chronicleAssessments.indexOf(outcome)<3&&basis.length<2))return null;
+    if(!basis.slice(check?2:1).every(b=>b.role==='Evidence examined'&&b.note))return null;
+  }else if(['Observation','Action','Result'].includes(kind)){
+    if(value.intervention!==undefined&&value.intervention!==true)return null;
+    if(!basis.every(b=>b.role==='Grounds'||b.note&&
+        (b.role==='Forecast addressed'||kind==='Action'&&b.role==='Decision acted on')))return null;
+  }else return null;
+  return {...value,version:4,kind,source,source_ref:note.source_ref,detail:false,pin:null,
+    occurred_on:value.occurred_on??null,observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleDeclaration(note){
   const value=note.compatibility_source_ref?.external_id;

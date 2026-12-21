@@ -1,0 +1,190 @@
+// Local projection only. The main Chronicle check supplies the product code.
+import assert from 'node:assert/strict';
+
+export function checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration:parse,chronicleCollection,
+  chronicleAgent,chronicleImpact,chronicleOutlook:read,chronicleOutlookValue:wire}){
+  let nonce=0;
+  function entry(kind,source,data,version=4,observed_at=null){
+    const value=version===4?wire(kind,{basis:[],occurrence:(++nonce).toString(16).padStart(24,'0'),...data}):data;
+    return {trust_class:'user_declaration',source_ref:seal(700000+ ++nonce),
+      compatibility_source_ref:{external_id:'augnes.chronicle.v'+version+'|'+kind+'|'+source},
+      external_ref:{observed_at},bounded_summary:JSON.stringify(value),why_included:'Unclassified / needs review'};
+  }
+  const key=(r,i=0)=>r.fingerprint+'/'+r.sources[i].source_ref;
+  const pin=(r,i=0,role='Forecast addressed')=>({role,pin:r.fingerprint,note:r.sources[i].source_ref});
+  const evidence=r=>pin(r,0,'Evidence examined');
+  const project=(rows,r,options={})=>chronicleCollection(rows.map(track)).read({selected:r.fingerprint,...options});
+  const items=(v,k)=>Array.from({length:4},(_,i)=>read(v,{key:k,offset:i*6}).selected.responses).flat();
+  const challenge=(v,k,relation)=>items(v,k).find(x=>x.relation===relation);
+  const exact=(v,r,i=0)=>read(v,{key:key(r,i)},true,'2026-10-25').selected;
+
+  // Keep unknown or edited JSON opaque. A zero probability is meaningful.
+  const bare=entry('Forecast','A',{text:'Short claim',probability:0});
+  assert.equal(parse(bare).probability,0);
+  assert.equal(parse(entry('Forecast','A',{text:'No confidence'})).probability,undefined);
+  const raw=JSON.parse(bare.bounded_summary);
+  for(const bad of [{...raw,unknown:'yes'},{...raw,confidence:'also qualitative'},{...raw,probability:-1},
+    {...raw,probability:101},{...raw,probability:'60'},{...raw,occurrence:0},{...raw,basis:[null]},
+    {...raw,occurrence:'truncated'},{...raw,text:' '},{...raw,text:'n'.repeat(2000)},{...raw,basis:'not a list'}])
+    assert.equal(parse({...bare,bounded_summary:JSON.stringify(bad)}),null);
+  for(const bad of [{...bare,trust_class:'imported_unverified'},{...bare,bounded_summary:'{'},
+    {...bare,bounded_summary:bare.bounded_summary.replace('{','{"text":"Forged",')},
+    entry('Forecast','A|B',{text:'test'}),entry('Forecast','A',{text:'test',due:'2026-02-29'}),
+    entry('Forecast','A',{text:'test',basis:[{role:'Revises',pin:seal(89)}]}),
+    entry('Forecast','A',{text:'test',basis:Array.from({length:6},(_,i)=>({role:'Grounds',pin:seal(i)}))}),
+    entry('Observation','A',{text:'No target'}),entry('New kind','A',{text:'unknown'})])
+    assert.equal(parse(bad),null);
+
+  const a=chain(41,4),b=chain(42,4),c=chain(43,6),d=chain(44,2),other=chain(45,2);
+  for(const [rows,days] of [[a,[7,9,16,19]],[b,[10,11,12,20]],[c,[11,12,13,14,15,18]],[d,[9,17]],[other,[12,14]]])
+    rows.forEach((r,i)=>{r.recorded_at=at(days[i]);});
+  a[0].sources=[note(404,'Observation','Gate','Condition P'),note(405,'Observation','Test','Condition Q')];
+  a[1].sources=[entry('Forecast','Lia',{text:'Open by noon',due:'2026-10-11',criterion:'Ride',conditions:'No outage',
+    reason:'Prior run',reconsider:'Breakdown',horizon:'Before noon',probability:65,basis:[pin(a[0],0,'Condition')]}),
+    entry('Forecast','Model',{text:'Open by noon',confidence:'Uncertain',basis:[pin(a[0],1,'Grounds')]}),
+    entry('Forecast','Lia',{text:'Open by noon'})];
+  const f=pin(a[1]),g=pin(a[1],1),target=key(a[1]);
+  for(const n of [entry('Result','X',{text:'Whole only',basis:[{role:f.role,pin:f.pin}]}),
+    entry('Assessment','Y',{text:'Unfounded',outcome:'Match',basis:[f]}),
+    entry('Assessment','Y',{text:'Same evidence twice',outcome:'Partial match',basis:[f,g,g]}),
+    entry('Result check','Y',{text:'Unfounded',outcome:'Supports report',basis:[f]}),
+    entry('Action','Y',{text:'Duplicate',basis:[f,f]}),entry('Action','Y',{text:'test',basis:[f],intervention:'true'})])
+    assert.equal(parse(n),null);
+  a[2].sources=[entry('Forecast','Lia',{text:'Open after a ride',basis:[{...f,role:'Revises'}],conditions:'Retest',confidence:'Low'})];
+  a[3].sources=[entry('Retraction','Lia',{text:'No matching lift',basis:[pin(a[2],0,'Withdraws')]})];
+  b[0].sources=[entry('Decision','Counter',{text:'Wait to print',basis:[{...f,role:'Condition',scope:'North only'}]},2),
+    entry('Decision','Counter',{text:'Use south',basis:[{...g,role:'Support'}]},2)];
+  b[1].sources=[entry('Action','Staff',{text:'Post an extra guide',occurred_on:'2026-10-11',basis:[g,pin(b[0],1,'Decision acted on')],intervention:true})];
+  b[2].sources=[entry('Decision','Field',{text:'Hold shift change',basis:[{...pin(b[0],0,'Prior decision'),scope:'Shift 1'}]},2)];
+  b[3].sources=[entry('Retraction','Lia',{text:'Another work',basis:[{...g,role:'Withdraws'}]})];
+  c[0].sources=[entry('Observation','Tester',{text:'Only inspection',basis:[f,g],occurred_on:'2026-10-08'},
+    4,'2026-10-10T09:50:00Z')];
+  c[1].sources=[entry('Result','Lia',{text:'Ride report',basis:[f,pin(c[0],0,'Grounds')]})];
+  c[2].sources=[entry('Result check','Lia',{text:'My own log',outcome:'Supports report',basis:[f,pin(c[1],0,'Report checked')]})];
+  c[3].sources=[entry('Assessment','Checker',{text:'Only one leg',outcome:'Partial match',basis:[f,evidence(c[1])]})];
+  c[4].sources=[entry('Correction','Tester',{text:'Wrong lift',basis:[pin(a[0],0,'Change target')]},2)];
+  c[5].sources=[entry('Assessment','Checker',{text:'Identity unresolved',outcome:'Insufficient observations',
+    basis:[f,evidence(c[4])]})];
+  d[0].sources=[entry('Forecast','Team',{text:'Different alternative',basis:[{...f,role:'Alternative to'}]})];
+  d[1].sources=[entry('Assessment','Another reviewer',{text:'Two journeys required',outcome:'Mismatch',basis:[f,evidence(c[0])]})];
+  other[0].sources=[entry('Result','Someone',{text:'No access to other claim',basis:[pin(d[0])]})];
+  other[1].sources=[entry('Result check','Someone',{text:'Matched text only',outcome:'Supports report',basis:[g,pin(other[0],0,'Report checked')]})];
+
+  const rows=[a,b,c,d],snapshot=project(rows,a[1],{at:at(9),frozen:a[1].fingerprint});
+  const snap=chronicleAgent(snapshot,'Outlook',undefined,false,null,true);
+  assert.equal(snapshot.search.length,2);
+  assert.equal(snap.outlook.counts.all,3);
+  assert.equal(snap.outlook.selected.source,'Lia');
+  assert.equal(snap.outlook.selected.status,'Awaiting observation');
+  assert.equal(snap.outlook.selected.probability,65);
+  assert.equal(snap.outlook.selected.basis[0].point.text,'Condition P');
+  assert(!snap.outlook.selected.can_record&&!snap.outlook.selected.can_revise);
+  assert.equal(snap.position.forecast_save.fingerprint,a[1].fingerprint);
+  assert.doesNotMatch(JSON.stringify(snap),/Different alternative|Wrong lift|Only inspection|Checker|Wait to print|Ride report/);
+  assert.throws(()=>project(rows,a[1],{at:at(11),frozen:a[1].fingerprint}));
+  const hindsight=project(rows,a[1],{at:at(9),frozen:a[1].fingerprint,lookBack:true});
+  assert.equal(hindsight.reports.length,1);
+  assert.equal(hindsight.reports[0].observed_at,'2026-10-10T09:50:00Z');
+  assert.equal(exact(hindsight,a[1]).report_count,0);
+  const single=project([a.slice(0,2)],a[1]);
+  assert.equal(read(single,{},false,'2026-10-10').selected.status,'Awaiting observation');
+  assert.equal(read(single,{},false,'2026-10-11').selected.status,'Review due');
+  const at14=project(rows,a[1],{at:at(14)}),r14=exact(at14,a[1]);
+  assert.equal(r14.reported_assessment,'Partial match');
+  assert.equal(r14.status,'Assessment recorded');
+  assert(!r14.open);
+  assert.equal(r14.positions[0].text,'Only one leg');
+  assert.equal(r14.recent_reports[0].text,'Ride report');
+  assert.equal(r14.decision_count,1);
+  assert.equal(challenge(at14,target,'Decision').application,'North only');
+  assert.equal(challenge(at14,target,'Decision').indirect[0].application,'Shift 1');
+  assert.equal(challenge(at14,target,'Alternative forecast').order,'tied_across_work');
+  assert.equal(r14.report_count,2);
+  assert.equal(r14.check_count,1);
+  assert.equal(challenge(at14,target,'Result check').work_author,c[2].author_ref);
+  assert.equal(challenge(at14,target,'Observation').evidence[0].point.statement,g.note);
+  assert.equal(chronicleAgent(at14,'Outlook').review.outcome,'unverified');
+  assert.equal(chronicleAgent(at14,'Outlook').outlook.verification,'independent_verification_unknown');
+  const second=exact(at14,a[1],1);
+  assert.equal(second.report_count,1);assert.equal(second.check_count,0);
+  assert.equal(second.assessment_count,0);
+  assert.equal(second.confidence,'Uncertain');
+  assert.equal(second.status,'Intervention reported');
+  assert.equal(second.response_counts.actions,1);
+  assert.equal(second.reported_assessment,undefined);
+  assert.equal(exact(at14,a[1],2).related_count,0);
+  const after=project(rows,c[4],{at:at(15)});
+  assert.equal(read(after).counts.related,1);
+  assert.equal(read(after).selected.statement,f.note);
+  assert.equal(exact(after,a[1]).status,'Recheck evidence');
+  assert(!exact(after,a[1],1).recheck);
+  assert.equal(exact(after,a[1]).decision_count,1);
+  assert.equal(exact(after,a[1]).response_counts.observations,1);
+  const final=project(rows,a[1]),all=exact(final,a[1]);
+  assert(all.conflicting&&all.recheck&&all.more&&!all.can_revise);
+  assert.equal(all.current_count,2);
+  assert.equal(all.reported_assessment,undefined);
+  assert.equal(challenge(final,target,'Revised forecast').text,'Open after a ride');
+  assert.equal(exact(final,a[2]).status,'Withdrawn');
+  assert.equal(exact(final,a[2]).basis[0].point.text,'Open by noon');
+  assert(!exact(final,a[1],1).withdrawn);
+  assert(exact(final,a[1],1).warnings.includes('Check withdrawal attribution'));
+  const revised=exact(project([a,b,c],a[1]),a[1]);
+  assert.equal(revised.recheck,false);
+  assert.equal(revised.reported_assessment,'Insufficient observations');
+  assert.equal(exact(project([...rows,other],a[1]),a[1],1).warnings.includes('Check report target'),true);
+  const impacts=chronicleImpact(final,null,true,true,0);
+  assert(impacts.cases.some(i=>i.decision.statement===b[0].sources[0].source_ref&&i.change.kind==='Assessment'));
+  assert(!impacts.cases.some(i=>i.decision.statement===b[0].sources[1].source_ref&&i.change.kind==='Assessment'));
+  const reduced=project([c],c[1]);
+  assert.equal(read(reduced).counts.all,0);
+  assert(!JSON.stringify(chronicleAgent(reduced,'Outlook')).includes(a[1].fingerprint));
+  const restored=project(JSON.parse(JSON.stringify(rows)),a[1]);
+  assert.equal(JSON.stringify(read(restored)),JSON.stringify(read(final)));
+  assert.throws(()=>track([a[0],a[2]]));
+  assert.throws(()=>track([{...a[1],predecessor:null}]));
+  const earlier=project([a,b],a[1]);
+  assert.equal(exact(earlier,a[1]).status,'Revised');
+  assert.equal(exact(earlier,a[1]).reported_assessment,undefined);
+  assert.equal(read(project([a],a[1])).selected.basis.length,1);
+  assert.equal(read(project([b,a],a[1]),{},true).selected.can_revise,false);
+
+  const legacy=chain(46,3);
+  legacy[0].sources=[note(501,'Outlook','Legacy','Maybe tomorrow')];
+  legacy[1].sources=[note(502,'Result','Witness','Opened',legacy[0].fingerprint)];
+  legacy[2].sources=[legacy[0].sources[0]];
+  const old=project([legacy],legacy[0],{at:at(6),frozen:legacy[0].fingerprint});
+  assert.equal(old.search.length,1);
+  assert(!JSON.stringify(read(old)).includes('Opened'));
+  const unassigned=read(project([legacy],legacy[0])).selected;
+  assert.equal(unassigned.legacy,true);
+  assert.equal(unassigned.response_counts.revision_only,1);
+  assert.equal(unassigned.report_count,0);
+  assert.equal(unassigned.probability,undefined);
+  assert.equal(unassigned.reported_assessment,undefined);
+  const repeated=chain(47,3,9);
+  repeated[0].sources=[bare];repeated[1].sources=[entry('Result','Team',{text:'Later same time',basis:[pin(repeated[0])]})];
+  repeated[2].recorded_at=at(7);
+  repeated[2].sources=[entry('Result','Team',{text:'Clock moved back',basis:[pin(repeated[0])]})];
+  assert.equal(exact(project([repeated],repeated[0]),repeated[0]).report_count,2);
+  const sameWork=chronicleCollection([track(repeated)]);
+  let before=sameWork.read({at:at(9),frozen:repeated[0].fingerprint});
+  before=sameWork.read(sameWork.next(before));
+  assert.equal(before.search.length,2);
+  assert.equal(before.event.r,repeated[1]);
+  assert.equal(sameWork.read(sameWork.next(before)).event.r,repeated[2]);
+  const calendar=chronicleCollection([track(repeated),track(d)]);
+  const strict=calendar.read({at:at(9),frozen:repeated[0].fingerprint});
+  const skewed=calendar.read(calendar.next(strict));
+  assert.equal(skewed.event.r.recorded_at,at(7));
+  assert(!skewed.tied); // Availability ties here. The save clocks do not.
+  const sameTime=calendar.read({...calendar.next(strict),selected:repeated[0].fingerprint});
+  assert.equal(sameTime.search.length,4);
+  assert(sameTime.tied);
+  assert.equal(calendar.next(sameTime).at,at(17));
+  for(const perspective of ['Progress','Lineage','Outlook','Capability']){
+    const v=project([repeated,d],repeated[0],{at:at(9),frozen:repeated[0].fingerprint});
+    assert.doesNotMatch(JSON.stringify(chronicleAgent(v,perspective)),/Later same time|Clock moved back|Different alternative/);
+  }
+  console.log(JSON.stringify({chronicle_forecasts:'pass',synthetic:true,shared_observation:true,legacy_unassigned:true}));
+}

@@ -86,6 +86,14 @@ try{
     await checkFestivalChronicle({local,page,navigate,wait,settled,set});
     assert.deepEqual(exceptions,[]);
   }
+  if(process.argv.includes('--outlook')){
+    await local.close();local=null;
+    const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');
+    const {checkOutlook}=await import('./browser-web-planning-outlook.mjs');
+    local=await startLocal({root:path.join(root,'outlook'),bindings:festivalBindings()});
+    await checkOutlook({local,page,navigate,wait,settled,set});
+    assert.deepEqual(exceptions,[]);
+  }
   if(process.argv.includes('--decisions')){
     await local.close();local=null;
     const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');

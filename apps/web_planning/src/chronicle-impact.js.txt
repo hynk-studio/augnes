@@ -5,7 +5,9 @@ function chronicleAdoption(link){
   return link.role==='Decision'&&link.basisRole&&link.basisRole!=='Context only';
 }
 function chronicleAmendment(link){
-  return link.declared&&(link.basisRole==='Change target'||['Correction','Objection'].includes(link.role));
+  return link.declared&&(['Change target','Revises','Withdraws'].includes(link.basisRole)||
+    link.role==='Assessment'&&link.basisRole==='Forecast addressed'||
+    link.role==='Result check'&&link.basisRole==='Report checked'||['Correction','Objection'].includes(link.role));
 }
 function chronicleReviewPins(item){
   return [item.decision,item.basis,item.change].map((point,i)=>({

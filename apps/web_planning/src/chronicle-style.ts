@@ -423,4 +423,53 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-omit .ch-pin .ch-value { display:block; }
 .ch-omit .ch-pin:has(input:checked), .ch-question-list .ch-pin:has(input:checked) { background:var(--chosen); }
 .ch-decision-editor [hidden] { display:none !important; }
+.ch-outlook {
+  container-type:inline-size; grid-column:1/-1; min-width:0; padding:1rem 1.2rem;
+  background:var(--sheet); border:1px solid var(--line);
+}
+.ch-forecast-head, .ch-forecast-filters, .ch-forecast-actions { display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; }
+.ch-forecast-head { justify-content:space-between; }
+.ch-forecast-head h3, .ch-outlook .ch-hint { margin-block:.4rem; }
+.ch-forecast-head > *, .ch-forecast-actions > * { min-width:0; }
+.ch-forecast-filters { border-bottom:1px solid var(--line); }
+#work-chronicle .ch-outlook button { min-height:44px; white-space:normal; }
+#work-chronicle .ch-forecast-filters button[aria-pressed=true] {
+  color:var(--selected); box-shadow:inset 0 -3px var(--selected); font-weight:650;
+}
+#work-chronicle .ch-forecast-row {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .75rem; align-items:center;
+  width:100%; text-align:left; border-bottom:1px solid var(--line); padding:.75rem .5rem;
+}
+.ch-forecast-row .ch-code, .ch-forecast-line { grid-column:1/-1; }
+.ch-forecast-line { color:var(--ink); font-weight:400; }
+#work-chronicle .ch-forecast-row[aria-current] { background:var(--chosen); color:var(--selected); }
+.ch-forecast-detail { border-top:1px solid var(--line); padding-top:.75rem; scroll-margin-top:3rem; }
+.ch-outlook-status { background:var(--soft); color:var(--trace); font-weight:600; font-size:.82rem; padding:.3rem .55rem; }
+.ch-outlook-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; margin:.8rem 0; }
+.ch-expectation, .ch-finding, .ch-outlook-original { padding:.8rem 1rem; background:var(--soft); border-left:3px solid var(--trace); }
+.ch-finding { border-color:var(--observation); }
+.ch-outlook .ch-field, .ch-outlook-original .ch-field { margin:0; }
+.ch-outlook .ch-field + .ch-field, .ch-outlook-original .ch-field + .ch-field { margin-top:.55rem; }
+.ch-forecast-actions { margin-top:.4rem; }
+.ch-forecast-actions button, .ch-outlook .ch-more > summary { text-align:left; }
+.ch-forecast-menu { padding:.7rem .85rem; background:var(--chosen); }
+.ch-forecast-menu summary { font-weight:650; }
+.ch-forecast-updates h4 { margin-block:1rem .6rem; scroll-margin-top:3rem; }
+.ch-forecast-entry { padding:.85rem 0 .6rem; border-top:1px solid var(--line); }
+.ch-forecast-entry > .ch-value { margin:.45rem 0; }
+.ch-forecast-entry .ch-forecast-head { justify-content:start; gap:.65rem; }
+.ch-forecast-entry .ch-forecast-head .ch-code { color:var(--trace); font-weight:600; }
+.ch-outlook .ch-more .ch-value { font:inherit; }
+.ch-outlook-editor :is(select,input,textarea) { min-width:0; }
+.ch-outlook-editor :is(input,textarea)[readonly] { color:var(--muted); }
+@container (max-width:34rem) {
+  .ch-outlook-pair { grid-template-columns:minmax(0,1fr); }
+  #work-chronicle .ch-outlook button { font-size:.84rem; padding-inline:.42rem; }
+  .ch-forecast-filters { gap:.1rem; }
+  .ch-expectation, .ch-finding { padding:.65rem .8rem; }
+}
+@media(max-width:30rem){
+  .ch-outlook { padding:.7rem; }
+  #work-chronicle .ch-forecast-row { grid-template-columns:minmax(0,1fr); justify-items:start; }
+}
 `;
