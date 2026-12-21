@@ -437,33 +437,81 @@ granularity. Check the actual window yourself.
   Compare the report separately. The link does not change the finding
   or establish which author knew of the change. Search for
   further uses of an exact statement at Latest. The timeline still shows
-  the whole save. A participant can revise or withdraw their own forecast
-  in its original work. Equal attribution labels within that work are
-  treated as one source. They cannot authenticate a person's identity.
-  Compare conflicting accounts, including positions on the same revision.
+  the whole save. Compare conflicting accounts, including positions on
+  the same revision.
 
-The optional `augnes.chronicle.v4|kind|attribution` user declaration reuses
-the note and selection contract. Its canonical JSON holds the text, an
-occurrence marker, optional fields and up to five role-bearing pins.
-Addressing a forecast, checking a report or examining a statement requires
-its authored revision fingerprint and statement reference. Carrying a note
-forward preserves its first occurrence. A reviewer can examine several
-changes across successive saves. Each reviewer's examinations stay
-separate. Earlier outlooks receive no inferred fields. A revision-wide
-reference alone cannot assign a result to an individual claim.
+#### Participants and changes of opinion
+
+Every new assessment or report check starts a separate position.
+**My statement**, **Self-report**, **Attributed account** and **Successor**
+describe how the writer presents this statement. A rebuttal names an
+earlier statement and adds a separate position. A self-report remains
+a reported finding. A different label does not establish independence.
+The work, project author, name, model and occurrence marker do not
+identify the speaker. A continuation records the sign-in method and
+principal for that update alone. It keeps the existing selection intact.
+
+At Latest, open **Change my forecast**, **Change my assessment** or
+**Change my result check** in the original Workspace. Verify the statement
+and its pins, confirm that it is yours, enter the reason and review the
+draft before saving. A name can change. This declaration of continuity
+leaves the speaker’s identity unverified. An attributed account has no personal edit action.
+A reader of shared work can respond from a separate authorized Workspace.
+A grant to report on that work does not authorize editing its statements.
+
+* **Revise** advances that position. An assessment can carry examinations
+  of exact evidence along its valid revisions. Cite a matching report or
+  observation again to make a comparison.
+* **Replace** starts the evidence review over for this position.
+* **Withdraw** retires only this position and records the reason. A
+  withdrawal cannot restart a retired position. Other current positions
+  keep their own evidence. A change stays open until all current
+  assessments have examined it.
+* Earlier words, reported findings and reasons remain in **Linked
+  records**. The list distinguishes current, superseded, withdrawn and
+  unapplied entries. Compare the status in **To review** and **Agent view**
+  at the same cutoff. A later edit cannot change an earlier snapshot.
+
+#### Storage and compatibility
+
+The optional `augnes.chronicle.v5|kind|attribution` declaration is one
+ordinary selected note. Its canonical JSON includes `voice`, text, a
+per-composition occurrence marker and up to five role-bearing pins.
+Each statement pin binds the first authored revision fingerprint and
+`source_ref`. The seal includes the work. An assessment pins its forecast.
+A check also pins the exact report addressing it. A rebuttal uses
+`Rebuts`. An edit names its current predecessor with `Revises`,
+`Replaces` or `Withdraws` and, after the first step, pins the
+`Original statement` separately. The `change` field binds the expected
+previous save, explicit confirmation and reason. For withdrawal the text
+itself is the reason. A carried note keeps its first occurrence.
+
+The reader rebuilds the projection from the authorized history prefix.
+A wrong target, unresolved input, changed voice or stale base cannot
+advance a position. Competing edits on a single save leave the previous
+position current. Resolve them with one fresh edit. Ordinary save tickets,
+conflict review, replay and access checks still apply. Earlier v1 and v4
+statements retain their original form. Earlier assessments and checks
+stand separately. A v4 change lacks explicit confirmation and remains
+visible as unapplied. Respond separately without assigning an earlier
+speaker an identity. A revision-wide reference alone cannot assign a
+result to an individual claim.
 
 The same limits apply to the whole draft, including eight selected
 materials, 2,000 characters per note and 12,000 bytes of selected context.
 **Check fit** accounts for explicit omissions. Readers of the destination
 can read the saved words and pins. A pin confers no access. Earlier
-clients can carry an unclassified note unchanged. No migration or separate
-store is required. The reader rebuilds links at the selected cutoff.
-Agent view shares the same pages, warnings and draft options. The original
-`review.outcome` remains `unverified`.
+clients can carry a v5 note unchanged as unclassified text. No migration
+or separate store is required. Agent view shares the same pages,
+warnings and draft options. The original `review.outcome` remains
+`unverified`.
 
-Run `node --import tsx scripts/browser-web-planning-projects.mjs --outlook`
-in the same isolated browser environment for a fresh save, recovery,
-cross-work recheck, keyboard, touch and replay exercise.
+Run `node scripts/test-web-planning-chronicle.mjs` for the model and
+the frozen v4 comparison. In the same isolated browser environment, run
+`node --import tsx scripts/browser-web-planning-projects.mjs --outlook`
+for the forecast, recovery, cross-work recheck, keyboard, touch and replay
+exercise. Use `--opinions` for participant declarations, editing, races,
+shared access, export and fresh-session comparison with Agent view.
 
 ### Account overview
 

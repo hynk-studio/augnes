@@ -202,11 +202,11 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     }
     field(full,reverse?'Decision on this save':'Decision',o.decision);
     if(main?.outcome)field(origin,'Recorded outcome',main.outcome);
-    if(main?.outlook)for(const text of chronicleDescriptions({...main.outlook,version:4}))origin.append(hint(text));
+    if(main?.outlook)for(const text of chronicleDescriptions(main.outlook))origin.append(hint(text));
     field(full,'Context',o.conditions.context);
     for(const note of o.sources){
       field(full,note.kind+' · '+note.source,note.text);
-      if(note.outlook)for(const text of chronicleDescriptions({...note.outlook,version:4}))full.append(hint(text));
+      if(note.outlook)for(const text of chronicleDescriptions(note.outlook))full.append(hint(text));
       field(full,'Occurred on',note.occurred_on);
       field(full,'Reported observation time',note.observed_at);
       full.append(mono(note.trust.replaceAll('_',' ')+' · '+note.source_ref));
@@ -233,6 +233,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       if(warning)line.append(hint(warning));
       if(otherUse&&!lookup.statement)field(line,'Uses',pinLabel(update));
       if(update.decision)field(line,'Recorded decision',update.decision);
+      if(update.outlook?.action)line.append(hint('Declared · '+update.outlook.action+' · Check its status in Outlook'));
       if(update.outcome)field(line,'Recorded outcome',update.outcome);
       if(update.open_question)field(line,'Asked on that save',update.open_question);
       if(update.evidence_role)field(line,'Role',[update.evidence_role,update.application].filter(Boolean).join(' · '));
@@ -321,6 +322,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     header.append(mono(label));
     if(decision.retained||decision.text!==view.event.title)header.append(el('h3','',decision.text));
     for(const text of decision.outlook||[])header.append(hint(text));
+    if(decision.position)header.append(hint(chronicleStanding(decision.position)));
     if(decision.declared_effect)field(header,'Declared terms',chronicleEffectText(decision.declared_effect));
     for(const question of decision.questions_raised||[])field(header,'Asked on this save',question);
     for(const u of decision.question_actions||[])field(header,chronicleShortQuestion(u.question),

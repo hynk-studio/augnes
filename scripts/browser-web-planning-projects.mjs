@@ -94,6 +94,14 @@ try{
     await checkOutlook({local,page,navigate,wait,settled,set});
     assert.deepEqual(exceptions,[]);
   }
+  if(process.argv.includes('--opinions')){
+    await local.close();local=null;
+    const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');
+    const {checkOpinions}=await import('./browser-web-planning-opinions.mjs');
+    local=await startLocal({root:path.join(root,'opinions'),bindings:festivalBindings()});
+    await checkOpinions({local,page,navigate,wait,settled});
+    assert.deepEqual(exceptions,[]);
+  }
   if(process.argv.includes('--decisions')){
     await local.close();local=null;
     const {festivalBindings}=await import('./web-planning-chronicle-fixture.mjs');

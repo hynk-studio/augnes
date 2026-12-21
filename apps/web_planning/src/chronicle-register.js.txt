@@ -50,7 +50,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     const {change,state,open,outcome}=check;
     const status=open?'Review suggested':state==='already_linked'?'Already cited':
       state==='check_scope'?'Check scope':state==='earlier_change'?'Earlier change':'Reviewed';
-    const row=route([status,change.kind,change.source,'Rev '+change.ref.revision,
+    const row=route([status,change.kind,change.position&&chronicleStanding(change.position),change.source,'Rev '+change.ref.revision,
       outcome].filter(Boolean).join(' · ')+' →','ch-register-check',()=>actions.review(file,basis,change));
     parent.append(row);
   }
@@ -73,7 +73,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
       field(line,'Reported finding',basis.original.outcome);
-      if(basis.original.outlook)for(const text of chronicleDescriptions({...basis.original.outlook,version:4}))line.append(hint(text));
+      if(basis.original.outlook)for(const text of chronicleDescriptions(basis.original.outlook))line.append(hint(text));
       line.append(route('Inspect record →','',()=>actions.inspect(basis)));
     }else if(basis.action==='review_selected_histories'){
       line.append(hint(snapshotNotice));

@@ -231,7 +231,7 @@ function chroniclePreviewSource(original){
   return {id:original.ref.fingerprint,work:chronicleWork(original.ref),n:original.ref.revision,
     r:{...original.ref,recorded_at:original.recorded_at},available:original.available_at,
     label:original.event,title:original.revision_summary,statements:original.sources.filter(s=>s.introduced)
-      .map(s=>s.outlook?{...s,...s.outlook,version:4}:s)};
+      .map(s=>s.outlook?{...s,...s.outlook}:s)};
 }
 function chronicleOtherResponses(view,lookup,allRows=false){
   const {original,reference}=lookup.preview,from=chroniclePreviewSource(original);
@@ -277,7 +277,8 @@ function chronicleGroups(view,evidence){
     const {via,declaration:s}=view.evidence[index];
     if(!s?.basis)continue;
     if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
-      outlook:s.version===4?chronicleDescriptions(s):undefined,
+      outlook:chronicleOutlookStatement(s)?chronicleDescriptions(s):undefined,
+      position:chronicleOutlookStatement(s)?chroniclePosition(chronicleOutlookIndex(view).opinions.get(s),view):undefined,
       attribution:s.source,text:s.text,open_question:s.open,questions_raised:s.open?chroniclePrompts(s):undefined,
       question_actions:s.updates?.map(u=>({question:u.question,action:u.action,wording:u.wording,evidence:u.evidence,cited:u.cite})),
       outcome:s.outcome,declared_effect:s.effect&&chroniclePublicEffect(s.effect),recorded_at:via.r.recorded_at,
@@ -466,7 +467,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
       kind:s.why_included,trust:s.trust_class,observed_at:s.external_ref?.observed_at??null,
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
     statements:e.statements.map(s=>({kind:s.kind,source_ref:s.source_ref,detail:s.detail,
-      outlook:outlookFields(s),outcome:s.version===4?s.outcome:undefined,
+      outlook:outlookFields(s),outcome:chronicleOutlookStatement(s)?s.outcome:undefined,
       pinned_use_indices:chronicleStatementUses(view,s.source_ref)})),
     follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
     handoff:chronicleHandoff(h),

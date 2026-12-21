@@ -5,7 +5,7 @@ function chronicleAdoption(link){
   return link.role==='Decision'&&link.basisRole&&link.basisRole!=='Context only';
 }
 function chronicleAmendment(link){
-  return link.declared&&(['Change target','Revises','Withdraws'].includes(link.basisRole)||
+  return link.declared&&(['Change target','Revises','Replaces','Withdraws','Rebuts'].includes(link.basisRole)||
     link.role==='Assessment'&&link.basisRole==='Forecast addressed'||
     link.role==='Result check'&&link.basisRole==='Report checked'||['Correction','Objection'].includes(link.role));
 }
@@ -43,6 +43,17 @@ function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=f
   // Both inputs must resolve to the same admitted source. A whole-save
   // reference overlapping one statement still needs a scope check.
   if(link.ref.fingerprint!==basis.ref.fingerprint||link.note&&change.target&&link.note!==change.target)return;
+  if(change.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(change.ref.fingerprint),change.statement);
+    // An unsuccessful amendment is visible in Outlook history. It cannot
+    // turn into a new finding for a decision citing the original.
+    if(position?.status==='unapplied')return;
+    if(position)change={...change,position};
+  }
+  if(basis.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(basis.ref.fingerprint),basis.statement);
+    if(position)basis={...basis,position};
+  }
   const match=link.note===change.target?(link.note?'statement':'whole_revision'):'scope_overlap';
   const included=s.basis.find(item=>item.role!=='Context only'&&item.pin===change.ref.fingerprint&&item.note===change.statement);
   const when=use.narrowed||use.adopted||decision;

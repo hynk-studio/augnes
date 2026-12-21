@@ -58,9 +58,14 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   async function draft(action,fields,{omit=false,invalid=false}={}){
     const linked=action==='Result check'||action==='Assessment'&&!invalid;
     if(!linked&&action!=='Forecast')await click('.ch-forecast-menu summary');
+    if(action==='Revises')await click('.ch-forecast-menu summary','Change my forecast');
     await click((linked?'.ch-forecast-entry':'.ch-outlook')+' [data-action="'+action+'"]');
     await expect(at(form),'editor '+action);
-    if(action==='Revises')assert.equal(await c.eval("document.querySelector('.ch-outlook-editor [name=source]').readOnly"),true);
+    if(action==='Revises'){
+      assert.equal(await c.eval("document.querySelector('.ch-outlook-editor [name=source]').readOnly"),false);
+      assert.equal(await c.eval("document.querySelector('.ch-outlook-editor [name=confirm]').checked"),false);
+      await click(form+' [name=confirm]');
+    }
     if(fields.criterion)await click(form+' summary','Reason');
     for(const [name,value] of Object.entries(fields)){
       const input=form+' '+(name==='role'?'.ch-basis-edit select':'[name="'+name+'"]');
@@ -88,7 +93,7 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
     assert.equal(head.revision,n);
     return head;
   }
-  const name=(s,kind,who)=>s.compatibility_source_ref.external_id==='augnes.chronicle.v4|'+kind+'|'+who;
+  const name=(s,kind,who)=>[4,5].some(v=>s.compatibility_source_ref.external_id==='augnes.chronicle.v'+v+'|'+kind+'|'+who);
   const statement=(r,kind,who)=>r.sources.find(s=>name(s,kind,who));
   const data=s=>JSON.parse(s.bounded_summary);
   const words='The lift should be back by noon.';
@@ -123,7 +128,7 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert.equal(Date.parse(observation.external_ref.observed_at),Date.parse('2026-10-15T10:30:00Z'));
   await clock(17);
   await fresh(8,true);await open();await select('Service');
-  await draft('Result check',{source:'Witness',text:'I checked my own count.',outcome:'Supports report'},{omit:true});
+  await draft('Result check',{voice:'Self-report',source:'Witness',text:'I checked my own count.',outcome:'Supports report'},{omit:true});
   await open();await select('Service');
   const partial={source:'Review',text:'The inspection alone is supported.',outcome:'Partial match'};
   await draft('Assessment',partial,{invalid:'Choose the observation or result'});
@@ -139,10 +144,13 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   await click('.ch-forecast-respond');
   await expect(at('.ch-forecast-menu[open] summary:focus'),'jump to recording');
   await click('.ch-forecast-menu summary');
-  await draft('Revises',{text:'Wait for the witnessed ride.',horizon:'Before reopening'});
+  await draft('Revises',{why:'The car ran empty.',text:'Wait for the witnessed ride.',horizon:'Before reopening'});
   const v10=await persist(10),revision=statement(v10,'Forecast','Service');
   assert.equal(data(revision).basis[0].note,service.source_ref);
   assert.equal(data(revision).basis[0].role,'Revises');
+  assert.equal(data(revision).basis[0].pin,v7.fingerprint);
+  assert.deepEqual(data(revision).change,{expected:v9.fingerprint,confirm:'my-statement',why:'The car ran empty.'});
+  assert.equal(data(statement(v9,'Result check','Witness')).voice,'Self-report');
   await clock(19);
   const used=(note,suffix)=>({label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
     source:'augnes.chronicle.v4|Action|Shift '+suffix,

@@ -75,6 +75,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
       entry.append(hint(provenance+(declared?.occurred_on?' · Occurred '+declared.occurred_on:'')+(observed?' · Reported observation '+observed:'')));
+      if(chronicleOutlookStatement(declared)){
+        const position=chronicleStandingAt(projection(),event,note.source_ref);
+        if(position)entry.append(hint(chronicleStanding(position)));
+        if(!comparison)for(const text of chronicleDescriptions(declared))entry.append(hint(text));
+      }
       if(comparison){
         if(declared?.basis){
           entry.append(hint(declared.basis.map(item=>[item.role,item.scope].filter(Boolean).join(' · ')).join(' / ')));
@@ -368,6 +373,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const people=disclosure('People and attribution');
     field(people,'Work author',e.attribution.author_ref);
     field(people,'Successor',e.attribution.successor);
+    field(people,'Sign-in recorded for the update only',e.attribution.successor_authentication?.replaceAll('_',' '));
     field(people,'Return contributor',e.attribution.return_contributor);
     field(people,'Material contributor',e.attribution.material_contributor);
     field(people,'Decision authority as reported',e.handoff?.decision_authority);
@@ -1277,6 +1283,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     field(record,'Work',r.work_id);
     field(record,'Work author',e.attribution.author_ref);
     field(record,'Successor',e.attribution.successor);
+    field(record,'Sign-in recorded for the update only',e.attribution.successor_authentication?.replaceAll('_',' '));
     field(record,'Return contributor',e.attribution.return_contributor);
     field(record,'Contributor of the reviewed material',e.attribution.material_contributor);
     field(record,'Recorded at',r.recorded_at);

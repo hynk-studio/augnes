@@ -187,13 +187,33 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       if(!s||event.id!==point.ref.fingerprint)throw Error('refresh_required');
       anchors.push({ref:point.ref,note:s.source_ref,text:s.text,source:s.source,kind:s.kind,choice:trackChoice(event),role});
     }
-    const version=action==='Revises'||action==='Retraction';
-    if(version&&!forecast?.can_revise)return;
-    if(forecast)anchor(forecast,action==='Retraction'?'Withdraws':
-      ['Revises','Alternative to'].includes(action)?action:'Forecast addressed');
-    if(report)anchor(report,action==='Result check'?'Report checked':'Evidence examined');
-    const optional=action==='Retraction'?[]:[...chosen.values()].filter(i=>!anchors.some(a=>key(a)===key(i)));
-    compose(trigger,'outlook',null,[...anchors,...optional],null,null,{action,anchors,forecast,version,reports});
+    const edit=chronicleEdits.includes(action),reply=action==='Rebuts',withdraw=action==='Withdraws';
+    const target=edit||reply?report??forecast:null;
+    if(edit&&!target?.position?.can_update||reply&&!target?.position?.can_rebut)return;
+    const kind=target?(chronicleIsForecast(target)?withdraw?'Retraction':'Forecast':target.kind):
+      action==='Alternative to'?'Forecast':action;
+    if(forecast&&(!target||report))anchor(forecast,action==='Alternative to'?action:'Forecast addressed');
+    if(target){
+      if(kind==='Result check'){
+        const checked=target.evidence.find(b=>b.role==='Report checked')?.point;
+        if(!checked)throw Error('refresh_required');
+        anchor(checked,'Report checked');
+      }
+      anchor(target,action);
+      if(edit&&target.position.original)anchor(target.position.original,'Original statement');
+    }else if(report)anchor(report,action==='Result check'?'Report checked':'Evidence examined');
+    const optional=withdraw?[]:[...chosen.values()].filter(i=>!anchors.some(a=>key(a)===key(i)));
+    // Offer the previous report again, but require an explicit choice to
+    // cite it in a new comparison. Never copy the previous finding.
+    if(target&&kind==='Assessment'&&!withdraw)for(const b of target.evidence){
+      const point=b.point;
+      if(b.role!=='Evidence examined'||!point||!reports.has(chroniclePointKey(point.ref.fingerprint,point.statement)))continue;
+      if([...anchors,...optional].some(item=>item.ref.fingerprint===point.ref.fingerprint&&item.note===point.statement))continue;
+      optional.push({ref:point.ref,note:point.statement,source:point.source,text:point.text,kind:point.kind,
+        choice:trackChoice({work:chronicleWork(point.ref),r:point.ref})});
+    }
+    compose(trigger,'outlook',null,[...anchors,...optional],null,null,
+      {action,anchors,forecast,edit,kind,target,withdraw,reports,expected:origin.head.fingerprint});
   }
   function compose(trigger,mode='decision',subject,evidence,file,focus,outlook){
     const decision=mode==='decision',amend=mode==='change',follow=mode==='follow-up';
@@ -227,7 +247,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       for(const entry of list)input.append(el('option','',entry));
       input.required=true;
     }
-    form.append(el('h2','',outlook?chronicleOutlookTitles[outlook.action]:decision?'Write a decision':amend?'Record a change':follow?'Update questions':'Review a decision'),
+    form.append(el('h2','',outlook?chronicleOutlookTitle(outlook.action,outlook.target):decision?'Write a decision':amend?'Record a change':follow?'Update questions':'Review a decision'),
       mono(['Workspace draft',tracks()[0].name,'Work '+origin.head.work_id.slice(0,6),'Rev '+origin.head.revision].filter(Boolean).join(' · ')),
       hint(origin.head.definition.goal),
       hint('Your words, roles and pins will be visible to readers of this work. The originals stay in their own work. No access is shared.'));
@@ -253,7 +273,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       const reviewed=subject&&[subject.decision,subject.basis,subject.change][i];
       if(reviewed?.outlook){
         field(line,'Recorded finding',reviewed.outcome);
-        for(const text of chronicleDescriptions({...reviewed.outlook,version:4}))line.append(hint(text));
+        for(const text of chronicleDescriptions(reviewed.outlook))line.append(hint(text));
       }
       if(subject&&i===0&&subject.current_version){
         field(line,'Current wording',subject.current_text);
@@ -266,6 +286,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         if(subject.change.effect)field(line,'Prior decision update',chronicleEffectText(subject.change.effect));
       }
       const more=disclosure('Verify the pin');
+      if(outlook)field(more,'Work',item.ref.work_id);
       field(more,'Revision fingerprint',item.ref.fingerprint);
       field(more,'Statement',item.note||'Whole revision');
       if(subject&&i===2&&subject.change.target)field(more,'Statement targeted by the change',subject.change.target);

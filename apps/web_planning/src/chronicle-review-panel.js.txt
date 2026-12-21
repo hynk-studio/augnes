@@ -82,8 +82,9 @@ function chronicleReviewPanel(view,impact,ui,actions){
       line.append(go);
     }
     if(p.outlook){
+      if(p.position)line.append(hint(chronicleStanding(p.position)));
       field(line,'Recorded finding',p.outcome);
-      for(const text of chronicleDescriptions({...p.outlook,version:4}))line.append(hint(text));
+      for(const text of chronicleDescriptions(p.outlook))line.append(hint(text));
     }
   }
   function indirectUses(item,summary,content,key){

@@ -15,6 +15,14 @@ const chronicleUpdatePrefix='augnes.chronicle.v3|';
 // A v4 declaration names an expectation or one attributed response. No
 // reading of an older note can supply a confidence or a missing relationship.
 const chronicleOutlookPrefix='augnes.chronicle.v4|';
+// A voice is a declaration about this statement, never an account ID.
+// The only continuity is a confirmed, exact link to a previous statement.
+const chronicleOpinionPrefix='augnes.chronicle.v5|';
+const chronicleVoices=['My statement','Self-report','Attributed account','Successor'];
+const chronicleEdits=['Revises','Replaces','Withdraws'];
+const chronicleOpinionLink=s=>s.basis?.find(b=>chronicleEdits.includes(b.role)||b.role==='Rebuts');
+const chronicleOutlookId=id=>id?.startsWith(chronicleOutlookPrefix)||id?.startsWith(chronicleOpinionPrefix);
+const chronicleOutlookStatement=s=>s?.version===4||s?.version===5;
 const chronicleAssessments=['Match','Partial match','Mismatch','Conditions changed',
   'Insufficient observations','Conflicting evidence','Cannot assess'];
 const chronicleResultChecks=['Supports report','Disputes report','Inconclusive'];
@@ -23,7 +31,7 @@ const chronicleForecastFields={reason:'Reason',conditions:'Conditions',due:'Revi
 const chronicleIsForecast=s=>s?.kind==='Forecast'||s?.kind==='Outlook';
 const chronicleQuestionActions=['Continue','Await evidence','Defer','Partial answer','Resolve','Withdraw','Replace','Reword','Reopen'];
 const chronicleEvidenceStages=['Requested','Received','Checked','Meets condition','Does not meet condition'];
-const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix)||id?.startsWith(chronicleOutlookPrefix);
+const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix)||chronicleOutlookId(id);
 const chroniclePrompts=s=>s.open?[s.open,...(s.additional||[])]:[];
 const chronicleShortQuestion=id=>'Q'+(Number(id.at(-1))+1)+' · '+id.slice(7,15);
 // The default review has no effect on the declared basis. A writer can
@@ -47,11 +55,18 @@ function chronicleEffectText(effect){
     effect.wording].filter(Boolean).join(' · ');
 }
 function chronicleDescriptions(s){
-  if(s.version===4)return [...Object.entries(chronicleForecastFields).filter(([key])=>s[key]!==undefined)
-    .map(([key,name])=>name+' · '+s[key]+(key==='probability'?'%':'')),
-    ...(s.intervention?['May have changed the outcome']:[]),
-    ...(s.occurred_on?['Occurred · '+s.occurred_on]:[]),
-    ...(s.observed_at?['Observed · '+s.observed_at]:[])];
+  if(chronicleOutlookStatement(s)){
+    const action=s.action??chronicleOpinionLink(s)?.role;
+    return [
+      s.voice?'Declared · '+s.voice:'Earlier attribution · identity unknown',
+      ...(action?['Declared action · '+action]:[]),
+      ...(s.change||s.change_reason?['Reason for change · '+(s.change?.why??s.change_reason??s.text)]:[]),
+      ...Object.entries(chronicleForecastFields).filter(([key])=>s[key]!==undefined)
+      .map(([key,name])=>name+' · '+s[key]+(key==='probability'?'%':'')),
+      ...(s.intervention?['May have changed the outcome']:[]),
+      ...(s.occurred_on?['Occurred · '+s.occurred_on]:[]),
+      ...(s.observed_at?['Observed · '+s.observed_at]:[])];
+  }
   return [...(s.effect?[chronicleEffectText(s.effect)]:[]),...chroniclePrompts(s).map(q=>'Question raised · '+q),
     ...(s.updates||[]).map(u=>[u.action,chronicleShortQuestion(u.question),
       u.wording,u.evidence,u.cite&&'Evidence pinned'].filter(Boolean).join(' · '))];
@@ -73,7 +88,7 @@ function chronicleRelation(kind,basis,outcome){
 function chronicleDecision(note){
   const id=note.compatibility_source_ref?.external_id;
   if(!chronicleStructured(id)||note.trust_class!=='user_declaration')return null;
-  if(id.startsWith(chronicleOutlookPrefix))return chronicleOutlookDeclaration(note,id);
+  if(chronicleOutlookId(id))return chronicleOutlookDeclaration(note,id);
   const modern=id.startsWith(chronicleUpdatePrefix);
   const [,kind,source,...extra]=id.split('|');
   const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
@@ -159,7 +174,7 @@ function chronicleDecision(note){
     observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleSummary(note){
-  if(note.compatibility_source_ref?.external_id?.startsWith(chronicleOutlookPrefix))
+  if(chronicleOutlookId(note.compatibility_source_ref?.external_id))
     return chronicleDecision(note)?.text||'Unverified outlook note · inspect the saved text in Workspace';
   return chronicleStructured(note.compatibility_source_ref?.external_id)?
     chronicleDecision(note)?.text||'Unverified decision note · inspect the saved text in Workspace':note.bounded_summary;
@@ -179,10 +194,17 @@ function chronicleDay(day){
 
 // Keep the wire representation deterministic. Unknown, duplicate or edited
 // keys do not acquire links. The complete JSON consumes one normal note.
-function chronicleOutlookValue(kind,data){
+function chronicleOutlookValue(kind,data,version=4){
   const {text,occurrence,conditions,outcome}=data;
   const basis=data.basis.map(({role,pin,note})=>({role,pin,note}));
   const value={text,basis,occurrence,conditions};
+  if(version===5){
+    value.voice=data.voice;
+    if(data.change){
+      const {expected,confirm,why}=data.change;
+      value.change={expected,confirm,why};
+    }
+  }
   if(kind==='Forecast'){
     const {reason,due,horizon,criterion,reconsider,confidence,probability}=data;
     return {...value,reason,due,horizon,criterion,reconsider,confidence,probability};
@@ -209,7 +231,8 @@ function chronicleOutlookDeclaration(note,id){
     if(seen.has(key))return null;
     seen.add(key);
   }
-  const value=chronicleOutlookValue(kind,data);
+  const modern=id.startsWith(chronicleOpinionPrefix),version=modern?5:4;
+  const value=chronicleOutlookValue(kind,data,version);
   if(JSON.stringify(value)!==note.bounded_summary)return null;
   for(const key of ['reason','conditions','horizon','criterion','reconsider','confidence'])
     if(value[key]!==undefined&&!words(value[key],key==='confidence'?120:400))return null;
@@ -217,24 +240,47 @@ function chronicleOutlookDeclaration(note,id){
     if(day!==undefined&&(typeof day!=='string'||!chronicleDay(day)))return null;
   const {basis,probability,outcome}=value;
   const anchor=(i,role)=>basis[i]?.role===role&&basis[i].note;
+  // Targets and predecessors share the existing five-pin allowance. The
+  // work and statement must resolve at read time. No locator grants access.
+  const index=kind==='Assessment'?1:kind==='Result check'?2:0;
+  const action=modern&&basis[index]?.role;
+  const edit=chronicleEdits.includes(action),reply=action==='Rebuts';
+  let start=index;
+  if(modern){
+    if(!chronicleVoices.includes(value.voice))return null;
+    if(edit||reply){
+      if(!['Assessment','Result check','Forecast','Retraction'].includes(kind)||!basis[start++].note)return null;
+      if(edit&&anchor(start,'Original statement'))start++;
+    }
+    // Withdrawal uses the statement itself for the reason. No replacement
+    // outcome or evidence may be smuggled into a withdrawal.
+    if(edit){
+      if(value.voice==='Attributed account'||value.change?.confirm!=='my-statement'||!seal(value.change.expected))return null;
+      if(action==='Withdraws'){
+        if(kind==='Forecast'||basis.length!==start||value.change.why!==undefined||outcome!==undefined||
+           value.conditions!==undefined)return null;
+      }else if(!words(value.change.why,400))return null;
+    }else if(value.change!==undefined)return null;
+  }
   if(kind==='Forecast'){
     if(probability!==undefined&&(!Number.isFinite(probability)||probability<0||probability>100||value.confidence!==undefined))return null;
-    if(!basis.every((b,i)=>['Grounds','Condition','Counterevidence'].includes(b.role)||
-      i===0&&b.note&&['Revises','Alternative to'].includes(b.role)))return null;
+    if(!basis.every((b,i)=>i<start||['Grounds','Condition','Counterevidence'].includes(b.role)||
+      i===0&&b.note&&(b.role==='Alternative to'||!modern&&b.role==='Revises')))return null;
   }else if(kind==='Retraction'){
-    if(basis.length!==1||!anchor(0,'Withdraws'))return null;
+    if(!anchor(0,'Withdraws')||basis.length!==(modern?start:1))return null;
   }else if(!anchor(0,'Forecast addressed'))return null;
   else if(kind==='Result check'||kind==='Assessment'){
     const check=kind==='Result check';
-    if(check?(!chronicleResultChecks.includes(outcome)||!anchor(1,'Report checked')):
-      (!chronicleAssessments.includes(outcome)||chronicleAssessments.indexOf(outcome)<3&&basis.length<2))return null;
-    if(!basis.slice(check?2:1).every(b=>b.role==='Evidence examined'&&b.note))return null;
+    if(check&&!anchor(1,'Report checked'))return null;
+    if(action!=='Withdraws'&&(check?!chronicleResultChecks.includes(outcome):
+      !chronicleAssessments.includes(outcome)||chronicleAssessments.indexOf(outcome)<3&&basis.length<=start))return null;
+    if(!basis.slice(start).every(b=>b.role==='Evidence examined'&&b.note))return null;
   }else if(['Observation','Action','Result'].includes(kind)){
     if(value.intervention!==undefined&&value.intervention!==true)return null;
     if(!basis.every(b=>b.role==='Grounds'||b.note&&
         (b.role==='Forecast addressed'||kind==='Action'&&b.role==='Decision acted on')))return null;
   }else return null;
-  return {...value,version:4,kind,source,source_ref:note.source_ref,detail:false,pin:null,
+  return {...value,version,kind,source,source_ref:note.source_ref,detail:false,pin:null,
     occurred_on:value.occurred_on??null,observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleDeclaration(note){

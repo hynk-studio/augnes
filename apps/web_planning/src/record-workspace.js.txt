@@ -203,7 +203,8 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const details=recordElement('dl');
       const statement=chronicleDeclaration(note),attribution=chronicleProvenance(note);
       if(statement?.occurred_on)details.append(recordPair('Reported occurrence',statement.occurred_on));
-      if(attribution)details.append(recordPair('Attributed source',attribution===revision.author_ref?'Project author':attribution));
+      if(attribution)details.append(recordPair(statement?'Declared source':'Attributed source',
+        !statement&&attribution===revision.author_ref?'Project author':attribution));
       if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
       if(material)details.append(recordPair('Saved selection',material.kind));
       if(note.external_ref?.observed_at)details.append(recordPair('Observed',null,note.external_ref.observed_at));
@@ -212,7 +213,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       aside.append(details);
       if(statement?.basis){
         const authored=!material||material.kind==='authored';
-        const heading=statement.version===4?[statement.kind,statement.outcome].filter(Boolean).join(' · '):
+        const heading=chronicleOutlookStatement(statement)?[statement.kind,statement.outcome].filter(Boolean).join(' · '):
           statement.kind==='Decision'?'Recorded basis':statement.kind==='Review'?'Recorded review · '+statement.outcome:
           statement.kind==='Follow-up'?'Question update':'Change target';
         aside.append(recordElement('strong',authored?heading:'Source note · no new adoption'));

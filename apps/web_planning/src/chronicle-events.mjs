@@ -141,7 +141,9 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     const nextNote=added.find(n=>n.why_included==='Next check');
     const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||
       update?.next_action||(nextNote&&summary(nextNote));
-    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
+    // A continuation binds the submitting sign-in to its report only.
+    // It carries the prior source selection without claiming its voices.
+    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,successor_authentication:update?.authentication,
       return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
     return {r,n:r.revision,id:r.fingerprint,work:chronicleWork(r),available,label,lane,title,links,next,judgment,comparison,
       handoff,attribution,origin,added,statements,followUps,carried,decisionKind,decisionText};
@@ -187,19 +189,23 @@ export function chronicleEdge(from,to,link){
 // A report check is about the report. A decision used as evidence
 // in that check has not itself been reviewed.
 export function chronicleReview(role,basis){
+  if(['Revises','Replaces','Withdraws','Rebuts'].includes(basis))return true;
   if(role==='Assessment')return basis==='Forecast addressed';
   if(role==='Result check')return basis==='Report checked';
-  if(role==='Retraction')return basis==='Withdraws';
-  if(role==='Forecast')return basis==='Revises';
   return ['Correction','Withdrawal','Condition change','Objection','Verification','Review','Recheck','Prior review','Initial use'].includes(role);
 }
 
 // Attachment-free fields only. Neither the pin nor any other work's
 // identity may escape before a separate authorized match.
 function outlookFields(s){
-  if(s?.version!==4)return;
+  if(s?.version!==4&&s?.version!==5)return;
   const {reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at}=s;
-  return {reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at};
+  // A preview may not contain the target or its intervening history.
+  // Describe intent only. Do not include raw pins or the expected head.
+  const action=s.basis?.find(b=>['Revises','Replaces','Withdraws','Rebuts'].includes(b.role))?.role??s.action;
+  return {version:s.version,voice:s.voice,actor:'unverified',action,
+    change_reason:s.change?s.change.why??s.text:s.change_reason,
+    reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at};
 }
 
 export function chronicleReference(edge,event){

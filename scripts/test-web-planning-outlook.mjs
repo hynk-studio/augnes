@@ -1,12 +1,13 @@
 // Local projection only. The main Chronicle check supplies the product code.
 import assert from 'node:assert/strict';
+import { checkOpinionHistory } from './test-web-planning-opinions.mjs';
 
 export function checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration:parse,chronicleCollection,
   chronicleAgent,chronicleImpact,chronicleOutlook:read,chronicleOutlookValue:wire,
   chronicleRegister,chroniclePreview,chronicleEdge,chronicleProvenance}){
   let nonce=0;
   function entry(kind,source,data,version=4,observed_at=null){
-    const value=version===4?wire(kind,{basis:[],occurrence:(++nonce).toString(16).padStart(24,'0'),...data}):data;
+    const value=version>=4?wire(kind,{basis:[],occurrence:(++nonce).toString(16).padStart(24,'0'),...data},version):data;
     return {trust_class:'user_declaration',source_ref:seal(700000+ ++nonce),
       compatibility_source_ref:{external_id:'augnes.chronicle.v'+version+'|'+kind+'|'+source},
       external_ref:{observed_at},bounded_summary:JSON.stringify(value),why_included:'Unclassified / needs review'};
@@ -19,6 +20,9 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   const challenge=(v,k,relation)=>items(v,k).find(x=>x.relation===relation);
   const exact=(v,r,i=0)=>read(v,{key:key(r,i)},true,'2026-10-25').selected;
 
+  const own=(kind,who,data)=>entry(kind,who,{voice:'My statement',...data},5);
+  const change=(base,why)=>({expected:base.fingerprint,confirm:'my-statement',why});
+  checkOpinionHistory({chain,at,seal,track,chronicleCollection,chronicleImpact,entry,own,change,pin,key,evidence,project,exact,parse,read,chronicleAgent});
   // Keep unknown or edited JSON opaque. A zero probability is meaningful.
   const bare=entry('Forecast','A',{text:'Short claim',probability:0});
   assert.equal(parse(bare).probability,0);
@@ -40,7 +44,7 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   for(const [rows,days] of [[a,[7,9,16,19]],[b,[10,11,12,20]],[c,[11,12,13,14,15,18]],[d,[9,17]],[other,[12,14]]])
     rows.forEach((r,i)=>{r.recorded_at=at(days[i]);});
   a[0].sources=[note(404,'Observation','Gate','Condition P'),note(405,'Observation','Test','Condition Q')];
-  a[1].sources=[entry('Forecast','Lia',{text:'Open by noon',due:'2026-10-11',criterion:'Ride',conditions:'No outage',
+  a[1].sources=[own('Forecast','Lia',{text:'Open by noon',due:'2026-10-11',criterion:'Ride',conditions:'No outage',
     reason:'Prior run',reconsider:'Breakdown',horizon:'Before noon',probability:65,basis:[pin(a[0],0,'Condition')]}),
     entry('Forecast','Model',{text:'Open by noon',confidence:'Uncertain',basis:[pin(a[0],1,'Grounds')]}),
     entry('Forecast','Lia',{text:'Open by noon'})];
@@ -51,8 +55,9 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
     entry('Result check','Y',{text:'Unfounded',outcome:'Supports report',basis:[f]}),
     entry('Action','Y',{text:'Duplicate',basis:[f,f]}),entry('Action','Y',{text:'test',basis:[f],intervention:'true'})])
     assert.equal(parse(n),null);
-  a[2].sources=[entry('Forecast','Lia',{text:'Open after a ride',basis:[{...f,role:'Revises'}],conditions:'Retest',confidence:'Low'})];
-  a[3].sources=[entry('Retraction','Lia',{text:'No matching lift',basis:[pin(a[2],0,'Withdraws')]})];
+  a[2].sources=[own('Forecast','Lia',{text:'Open after a ride',change:change(a[1],'Inspection alone is insufficient'),basis:[{...f,role:'Revises'}],conditions:'Retest',confidence:'Low'})];
+  a[3].sources=[own('Retraction','Lia',{text:'No matching lift',change:change(a[2]),
+    basis:[pin(a[2],0,'Withdraws'),pin(a[1],0,'Original statement')]})];
   b[0].sources=[entry('Decision','Counter',{text:'Wait to print',basis:[{...f,role:'Condition',scope:'North only'}]},2),
     entry('Decision','Counter',{text:'Use south',basis:[{...g,role:'Support'}]},2)];
   b[1].sources=[entry('Action','Staff',{text:'Post an extra guide',occurred_on:'2026-10-11',basis:[g,pin(b[0],1,'Decision acted on')],intervention:true})];
@@ -62,10 +67,10 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
     4,'2026-10-10T09:50:00Z')];
   c[1].sources=[entry('Result','Lia',{text:'Ride report',basis:[f,pin(c[0],0,'Grounds')]})];
   c[2].sources=[entry('Result check','Lia',{text:'My own log',outcome:'Supports report',basis:[f,pin(c[1],0,'Report checked')]})];
-  c[3].sources=[entry('Assessment','Checker',{text:'Only one leg',outcome:'Partial match',basis:[f,evidence(c[1])]})];
+  c[3].sources=[own('Assessment','Checker',{text:'Only one leg',outcome:'Partial match',basis:[f,evidence(c[1])]})];
   c[4].sources=[entry('Correction','Tester',{text:'Wrong lift',basis:[pin(a[0],0,'Change target')]},2)];
-  c[5].sources=[entry('Assessment','Checker',{text:'Identity unresolved',outcome:'Insufficient observations',
-    basis:[f,evidence(c[4])]})];
+  c[5].sources=[own('Assessment','Checker renamed',{text:'Identity unresolved',outcome:'Insufficient observations',
+    change:change(c[4],'The serial number is wrong'),basis:[f,pin(c[3],0,'Revises'),evidence(c[4])]})];
   d[0].sources=[entry('Forecast','Team',{text:'Different alternative',basis:[{...f,role:'Alternative to'}]})];
   d[1].sources=[entry('Assessment','Another reviewer',{text:'Two journeys required',outcome:'Mismatch',basis:[f,evidence(c[0])]})];
   other[0].sources=[entry('Result','Someone',{text:'No access to other claim',basis:[pin(d[0])]})];
@@ -175,7 +180,7 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(exact(final,a[2]).status,'Withdrawn');
   assert.equal(exact(final,a[2]).basis[0].point.text,'Open by noon');
   assert(!exact(final,a[1],1).withdrawn);
-  assert(exact(final,a[1],1).warnings.includes('Check withdrawal attribution'));
+  assert(exact(final,a[1],1).warnings.includes('Earlier update · authorship unconfirmed'));
   const revised=exact(project([a,b,c],a[1]),a[1]);
   assert.equal(revised.recheck,false);
   assert.equal(revised.reported_assessment,'Insufficient observations');
@@ -250,14 +255,16 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
 
   // Withdraw a forecast used as a condition of another. Keep the
   // judgment intact and its finding visible while reopening the review.
-  const nested=chain(50,15);
-  nested[0].sources=[bare];
+  const nested=chain(50,16);
+  nested[0].sources=[own('Forecast','A',{text:'Short claim',probability:0})];
   nested[1].sources=[entry('Forecast','B',{text:'Conditioned on A',basis:[pin(nested[0],0,'Condition')]})];
   const n=pin(nested[1]),state=i=>exact(project([nested.slice(0,i)],nested[1]),nested[1]);
   nested[2].sources=[entry('Decision','Desk',{text:'Open both gates',basis:[pin(nested[1],0,'Condition')]},2)];
   nested[3].sources=[entry('Result','Log',{text:'One car passed',basis:[n]})];
-  const compare=(more=[],outcome='Match')=>entry('Assessment','Checker',{text:'Compared passenger log',
-    conditions:'Dry day',outcome,basis:[n,evidence(nested[3]),...more]});
+  const compare=(more=[],outcome='Match',i,prev)=>own('Assessment','Checker',{text:'Compared passenger log',
+    conditions:'Dry day',outcome,change:i?change(nested[i-1],'Consider new information'):undefined,
+    basis:[n,...(i?[pin(nested[prev],0,'Revises')]:[]),...(prev>4?[pin(nested[4],0,'Original statement')]:[]),
+      ...(outcome==='Insufficient observations'?[]:[evidence(nested[3])]),...more]});
   nested[4].sources=[compare([evidence(nested[2])])];
   const initial=project([nested.slice(0,5)],nested[2]);
   assert.equal(chronicleAgent(initial,'Outlook').scope[0].last_judgment.direct_review,undefined);
@@ -265,24 +272,29 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(basisReview.change.outcome,'Match');
   assert.equal(basisReview.change.outlook.conditions,'Dry day');
   assert(!state(5).open);
-  nested[5].sources=[entry('Retraction','A',{text:'Withdraw A',basis:[pin(nested[0],0,'Withdraws')]})];
+  nested[5].sources=[own('Retraction','A',{text:'Withdraw A',change:change(nested[4]),basis:[pin(nested[0],0,'Withdraws')]})];
   assert.equal(state(6).status,'Recheck evidence');
   assert.equal(state(6).reported_assessment,'Match');
-  assert.equal(state(6).responses.find(x=>x.relation==='Change to evidence').target.statement,bare.source_ref);
+  assert.equal(state(6).responses.find(x=>x.relation==='Change to evidence').target.statement,nested[0].sources[0].source_ref);
   for(let i=6;i<10;i++)nested[i].sources=[entry('Correction','Correction '+i,{text:'Affected condition '+i,
     basis:[pin(nested[3],0,'Change target')]},2)];
-  nested[10].sources=[compare(nested.slice(5,8).map(evidence),'Insufficient observations')];
-  nested[11].sources=[compare(nested.slice(8,10).map(evidence),'Partial match')];
+  // Five examinations across two explicit revisions. The last batch
+  // has room for two after the forecast, predecessor and original.
+  nested[10].sources=[compare(nested.slice(5,8).map(evidence),'Insufficient observations',10,4)];
+  nested[11].sources=[compare(nested.slice(8,10).map(evidence),'Insufficient observations',11,10)];
   assert(state(11).recheck);
   assert(!state(12).recheck);
-  assert.equal(state(12).reported_assessment,'Partial match');
+  nested[12].sources=[compare([],'Partial match',12,11)];
+  assert.equal(state(13).reported_assessment,'Partial match');
+  assert(!state(13).recheck);
   const check=outcome=>entry('Result check','Checker',{text:'Read log',basis:[n,pin(nested[3],0,'Report checked')],outcome});
-  nested[12].sources=[check('Inconclusive')];
-  nested[13].sources=[compare()];
-  assert(state(14).inconclusive_check&&state(14).open);
-  nested[14].sources=[check('Disputes report')];
-  assert.equal(state(15).status,'Conflicting evidence');
-  assert.equal(state(15).recent_check.outcome,'Disputes report');
+  nested[13].sources=[check('Inconclusive')];
+  nested[14].sources=[compare([],'Match',14,12)];
+  assert(state(15).inconclusive_check&&state(15).open);
+  nested[15].sources=[check('Disputes report')];
+  assert.equal(state(16).status,'Conflicting evidence');
+  assert.equal(state(16).current_check_count,2);
+  assert.equal(state(16).recent_check.outcome,'Disputes report');
   // An unacknowledged older objection is worth checking without
   // claiming it arrived after the forecast. Preserve the distinction.
   const prior=chain(52,7);
