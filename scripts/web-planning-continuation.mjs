@@ -121,6 +121,32 @@ export async function listenerClosed(port,{ms=3000,settleMs=3000,socketFactory=(
     try{if(signal.aborted)abort();else socket.connect(port,'127.0.0.1');}catch(e){error=e;socket.destroy();}
   }),'cleanup.debug-listener',ms,{settleMs,clock});
 }
+// A last notification can still be in flight when the last command
+// returns. End observation with acknowledgements inside the existing close
+// budget. A failed command or a late close cannot qualify as successful cleanup.
+export async function closeDevelopmentCdp(c, operationSettled, clock=globalThis) {
+  c.handlers.length=0;
+  if(c.ws.readyState===WebSocket.CLOSED) return true;
+  await bounded(async () => {
+    try {
+      if(operationSettled && c.ws.readyState===WebSocket.OPEN && c.pending.size===0) {
+        await Promise.all([c.send('Network.disable'), c.send('Runtime.disable')]);
+      }
+    } finally {
+      await c.close();
+    }
+  }, 'cleanup.cdp', 3000, {cancel:()=>c.close(),settleMs:3000,clock});
+  return c.ws.readyState===WebSocket.CLOSED;
+}
+
+// Both the close operation and the final observation must agree. A listener
+// may have seen CLOSED before the transport finished its queued work.
+export function finalCdpObservation(c, state) {
+  if(!c)return {state,closed:null};
+  const closed=c.ws.readyState===WebSocket.CLOSED;
+  return {state:closed?state:'unresolved',closed};
+}
+
 export async function withDevelopmentFixture(output,allowUnsandboxed,fn,hooks={}){
   const root=hooks.root??process.env.AUGNES_CANONICAL_TEMP_ROOT;requireValue(root,'owned_root_required');const owned=new Set();let local,browser,c,debug,error,value,external=0,exceptions=0,stage='worker.initialize',primaryStage;
   const resources={worker:'not-created',browser:'not-created',listener:'not-created',cdp:'not-created',operations:'not-created'};
@@ -142,10 +168,16 @@ export async function withDevelopmentFixture(output,allowUnsandboxed,fn,hooks={}
     stage='operation';value=await fn({c,local,root,login,traffic});resources.operations='observed-settled';requireValue(external===0&&local.externalRequests()===0&&exceptions===0,'unexpected_browser_or_external_activity');
   }catch(e){error=e;primaryStage=stage;if(resources.operations==='unresolved'&&e.settlement!=='unresolved')resources.operations='observed-settled';}
   finally{
-    const started_at=new Date().toISOString();const attempt=async(name,f)=>{try{return await f();}catch(e){cleanupFailures.push({check_id:name,...diagnostic(e)});return false;}};
+    const started_at=new Date().toISOString();
+    const attempt=async(name,f)=>{
+      try{return await f();}
+      catch(e){
+        cleanupFailures.push({...diagnostic(e),check_id:e?.check_id??name,settlement:e?.settlement??null});
+        return false;
+      }
+    };
     if(c){
-      c.handlers.length=0;
-      const closed=await attempt('cleanup.cdp',async()=>{if(c.ws.readyState!==WebSocket.CLOSED)await bounded(()=>c.close(),'cleanup.cdp',3000,{cancel:()=>c.ws.close(),settleMs:3000});return c.ws.readyState===WebSocket.CLOSED;});
+      const closed=await attempt('cleanup.cdp',()=>closeDevelopmentCdp(c,stage==='operation'&&resources.operations==='observed-settled'));
       if(closed)resources.cdp='observed-settled';
     }
     if(browser){await attempt('cleanup.browser',()=>terminateOwnedProcessTree(browser));if(browser.exited&&browser.closed)resources.browser='observed-settled';}
@@ -153,7 +185,9 @@ export async function withDevelopmentFixture(output,allowUnsandboxed,fn,hooks={}
     if(workerDisposed)resources.worker='observed-settled';
     const debugClosed=resources.listener!=='not-created'?await attempt('cleanup.debug-listener',()=>listenerClosed(debug)):null;
     if(debugClosed)resources.listener='observed-settled';
-    const report={started_at,finished_at:new Date().toISOString(),resources,worker_disposed:workerDisposed,browser_exit_observed:browser?.exited??null,browser_streams_closed:browser?.closed??null,debug_listener_closed:debugClosed,cdp_closed:c?c.ws.readyState===WebSocket.CLOSED:null,owned_browser_records:owned.size,failures:cleanupFailures,primary_error:error?{stage:primaryStage,...diagnostic(error),settlement:error.settlement??null}:null,operation_succeeded:!error,recovery:{root,worker_root:path.join(root,'runtime'),browser_pid:browser?.pid??null,debug_port:debug??null},additional_process_observation:'not collected; registry/owned exit and listener evidence are not arbitrary descendant absence',traffic};
+    const cdp=finalCdpObservation(c,resources.cdp);
+    resources.cdp=cdp.state;
+    const report={started_at,finished_at:new Date().toISOString(),resources,worker_disposed:workerDisposed,browser_exit_observed:browser?.exited??null,browser_streams_closed:browser?.closed??null,debug_listener_closed:debugClosed,cdp_closed:cdp.closed,owned_browser_records:owned.size,failures:cleanupFailures,primary_error:error?{stage:primaryStage,...diagnostic(error),settlement:error.settlement??null}:null,operation_succeeded:!error,recovery:{root,worker_root:path.join(root,'runtime'),browser_pid:browser?.pid??null,debug_port:debug??null},additional_process_observation:'not collected; registry/owned exit and listener evidence are not arbitrary descendant absence',traffic};
     try{requireCleanup(report);report.complete=true;}catch(e){report.complete=false;if(!error){error=e;primaryStage='fixture.cleanup';}}
     try{await (hooks.writeReport??writeJson)(path.join(output,'cleanup.json'),report);}
     catch(e){cleanupFailures.push({stage:'fixture.report',...diagnostic(e)});report.complete=false;if(!error){error=e;primaryStage='fixture.report';}}
@@ -174,6 +208,7 @@ async function childOperation(operation,requestFile,output,allowUnsandboxed){
       await login();await selectFiles(c,[spec.input_export],'#import-file');await click(c,'import');await wait(()=>c.eval(`saved?.revision===${spec.expected.revision}&&!busy`),'reconstruction.accepted');progress.reconstruction_accepted=true;
       const history=await c.eval("api('/api/work/'+work+'/history')");check='history.input-equality';requireValue(canonical(history.revisions)===canonical(admitted.chain),check);const current=history.revisions.at(-1);
       let prior;if(operation==='save'){prior=validateCheckpoint(JSON.parse(await readRegular(path.join(spec.bundle,'checkpoint.json'),300000)),spec.expected,bundle_binding);}
+      check='read.saved-context-fields';
       const checkpoint=await readAuthenticatedContext(c,current,history.revisions,spec.expected,output,bundle_binding,prior?.bundle_id??randomUUID());
       if(operation==='read'){await writeJson(path.join(output,'checkpoint-draft.json'),checkpoint);return {operation,checkpoint_hash:checkpoint.binding_hash,observed_at:checkpoint.observed_at};}
       check='save.stable-binding';requireValue(checkpoint.binding_hash===prior.binding_hash,check);
