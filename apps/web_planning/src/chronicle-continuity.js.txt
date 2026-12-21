@@ -82,6 +82,9 @@ function chronicleUpdateQuestions(file,batch){
         if(link)(q.proofs??=[]).push({event,link,record});
       }
     }
+    // Replace permanently retires this slot. Keep later attempts in the
+    // history without turning a rejected edit into an actionable predecessor.
+    if(q.state==='replaced')continue;
     if(conflict){q.state='conflict';q.after=event.id;continue;}
     if(u.action==='Replace')q.replacement=chronicleAddQuestion(file,step,5+i,u.wording,q.group,q.id);
     if(u.action==='Reword')q.text=u.wording;
@@ -158,7 +161,7 @@ function chroniclePreviewFile(view,file,lookup){
   return {...file,questions,counts:chronicleQuestionSummary({questions})};
 }
 function chronicleQuestionConflicts(q){
-  if(q.state!=='conflict')return;
+  if(q.state!=='conflict'&&!(q.state==='replaced'&&q.history.at(-1).conflict))return;
   return q.history.filter(step=>step.ref.revision===q.history.at(-1).ref.revision&&step.conflict);
 }
 function chronicleQuestionInfo(q,full=false,view,lookup){
@@ -175,7 +178,7 @@ function chronicleQuestionInfo(q,full=false,view,lookup){
   }
   return {id,text,state,after,replaces,replacement,evidence:report?.evidence,
     active:chronicleQuestionOpen(q),check_status:chronicleQuestionNeedsCheck(q),
-    raised:history[0],latest:state==='conflict'?undefined:step(history.at(-1)),
+    raised:history[0],latest:state==='conflict'?undefined:step(history.findLast(item=>!item.conflict)),
     conflicts:chronicleQuestionConflicts(q)?.map(step),steps:history.length,
     reported_on:report?.ref,answer_evidence:step(report)?.evidence_reference,check_timing:q.checkTiming,
     alerts:alerts&&[...alerts.values()],more_alerts:!!q.moreAlerts,

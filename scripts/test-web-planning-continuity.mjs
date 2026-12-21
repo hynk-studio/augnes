@@ -72,6 +72,57 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(read(7,q2).state,'deferred');
   assert.equal(read(7,q3).replacement,q4);
   assert.equal(read(7,q4).replaces,q3);
+  // A draft against the old slot can arrive after Replace. Even a retry
+  // based on that rejected save cannot fork the successor or revive its parent.
+  {
+    const stale=follow(3040,[action(q3,three,'Resolve',{evidence:'Checked'})]);
+    const pending=save(chain(71,8)[7],22,stale);
+    const retry=(n,op,extra)=>follow(n,[{question:q3,after:pending.fingerprint,action:op,...extra}]);
+    const reopenOld=retry(3041,'Reopen'),fork=retry(3042,'Replace',{wording:'A different question?'});
+    const resolveNew=follow(3043,[action(q4,partial,'Resolve')]);
+    for(const attempts of [[reopenOld],[fork],[fork,reopenOld],[reopenOld,fork]]){
+      const next=save(chain(71,9)[8],23,...attempts,resolveNew);
+      const projection=chronicleCollection([track([...work.slice(0,7),pending,next]),track(origin)]);
+      const view=projection.read({selected:work[0].fingerprint});
+      const list=chronicleRegister(view,true,null,{}).entries;
+      const index=list.findIndex(item=>item.decision.source==='Night');
+      const file=chronicleRegister(view,true,null,{index}).entries[0];
+      const parent=file.questions.find(q=>q.id===q3),child=file.questions.find(q=>q.id===q4);
+      assert.equal(parent.state,'replaced');
+      assert.equal(parent.after,partial.source_ref);
+      assert.equal(parent.latest.action,'Replace');
+      assert.equal(parent.replacement,q4);
+      assert.equal(parent.evidence,undefined);
+      assert.equal(parent.conflicts.length,attempts.length);
+      assert.equal(parent.history.filter(s=>s.conflict).length,1+attempts.length);
+      assert.equal(child.replaces,q3);
+      assert.equal(child.state,'resolved');
+      assert.equal(file.question_counts.total,4);
+      assert.equal(file.question_counts.active,1);
+      const entries=chronicleAgent(view,'Progress',null,false,null,true).decision_register.entries;
+      const current=entries.find(item=>item.decision.source==='Night');
+      assert.equal(current.questions.find(q=>q.id===q3).state,'replaced');
+      assert.equal(current.question_counts.active,1);
+      const earlier=projection.read({at:at(22),selected:work[0].fingerprint});
+      const before=chronicleRegister(earlier,true,null,{}).entries.find(item=>item.decision.source==='Night');
+      assert.equal(before.questions.find(q=>q.id===q3).state,'replaced');
+      assert.equal(before.questions.find(q=>q.id===q4).state,'open');
+      assert.equal(before.question_counts.active,2);
+    }
+  }
+  // Reword can leave a live conflict with no conflicting step on the
+  // latest revision. The editor must still receive an iterable list.
+  {
+    const competing=save(chain(71,8)[7],22,follow(3044,[action(q4,partial,'Continue')]),
+      follow(3045,[action(q4,partial,'Resolve')]));
+    const rename=follow(3046,[{question:q4,after:competing.fingerprint,action:'Reword',wording:'Which shift?'}]);
+    const view=chronicleCollection([track([...work.slice(0,7),competing,save(chain(71,9)[8],23,rename)]),track(origin)]).read({});
+    const entry=chronicleRegister(view,true,null,{}).entries.find(f=>f.decision.source==='Night');
+    const current=entry.questions.find(q=>q.id===q4);
+    assert.equal(current.text,'Which shift?');
+    assert.equal(current.state,'conflict');
+    assert(Array.isArray(current.conflicts));
+  }
   // An explicit check applies to the question, change and answer up
   // through that save. A second objection remains for the next reader.
   const receiptCheck=write(3031,'Follow-up','Inspection desk',[
