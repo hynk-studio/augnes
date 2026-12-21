@@ -37,7 +37,8 @@ export async function forestFestival(local){
     const {ticket}=await ok(session,route(head,'ticket'),{...draft,expected:binding(head)});
     const {saved}=await ok(session,route(head,'save'),{...draft,ticket});
     assert.equal(saved.revision,head.revision+1);
-    records[id]=task.head=saved;
+    records[id]??=saved;
+    task.head=saved;
     return saved;
   }
   await clock(1);
@@ -97,6 +98,6 @@ export async function forestFestival(local){
   const grant_id=randomUUID();
   await ok(guest,route(shared,'continuation/create'),{grant_id,expected:binding(shared),recipient:local.env.OWNER_EMAIL,
     obligation:'Read only this shift report.',expires:instant(15),max_updates:0,confirm:'share-this-work-history'});
-  return {projects,records,other,grant_id,owner,clock,
+  return {projects,records,other,grant_id,owner,clock,save,create,
     revoke:()=>ok(guest,route(shared,'continuation/revoke'),{grant_id})};
 }

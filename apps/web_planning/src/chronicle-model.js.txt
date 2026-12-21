@@ -2,121 +2,13 @@ function chronicleNote(kind,day,pin,source,text,observed_at=null,detail=false){
   return {label:kind==='Correction'?'Changed assumption / user correction':kind==='Objection'?'Rejection reason':'Unclassified / needs review',
     provenance:'user_declaration',text,observed_at,source:chroniclePrefix+[kind,day||'-',pin||'-',source].join('|')+(detail?'|detail':'')};
 }
-function chronicleRef(r){
-  return {workspace_id:r.workspace_id,project_id:r.project_id,work_id:r.work_id,revision:r.revision,fingerprint:r.fingerprint};
-}
-function chronicleWork(r){return r.project_id+'/'+r.work_id;}
-function chronicleQuestion(event,note){
-  return event.followUps.find(q=>q.ref.source_ref===note.source_ref);
-}
-
 function chronicleModel(head,chain,questionOccurrences=[]){
-  const same=(ref,r)=>ref&&r&&ref.work_id===r.work_id&&ref.revision===r.revision&&ref.fingerprint===r.fingerprint;
-  if(!Array.isArray(chain)||!same(head,chain.at(-1))||!chain.every((r,i)=>
+  if(!Array.isArray(chain)||!chronicleSame(head,chain.at(-1))||!chain.every((r,i)=>
     r.workspace_id===head.workspace_id&&r.project_id===head.project_id&&r.author_ref===head.author_ref&&
     r.work_id===head.work_id&&r.revision===i+1&&r.predecessor===(chain[i-1]?.fingerprint??null)))
     throw Error('refresh_required');
 
-  const appeared=new Set(),verified=new Set(questionOccurrences.map(pair=>pair.join('/')));
-  const questions=new Map();
-  let available=null,previousQuestions=[];
-  const events=chain.map((r,i)=>{
-    const exchange=r.exchange,use=r.return_use,review=r.return_reassessment;
-    const judgment=review||use,update=r.continuation,prior=chain[i-1];
-    // A carried comparison, inherited method or repeated observation is not
-    // another judgment, another discovery or another participant's work.
-    const comparison=same(r.relations?.review?.target,prior)?r.relations.review:null;
-    const origin=i===0?r.relations?.origin:null;
-    const handoff=update?.handoff,request=r.contribution_request;
-    const added=r.sources.filter(note=>!prior?.sources.some(old=>old.source_ref===note.source_ref));
-    const fresh=added.filter(note=>{
-      const material=r.relations?.materials.find(m=>m.source_ref===note.source_ref);
-      return !appeared.has(note.source_ref)&&(!material||material.kind==='authored');
-    });
-    const statements=fresh.map(chronicleDeclaration).filter(Boolean).sort((a,b)=>Number(a.detail)-Number(b.detail));
-    const followUps=[],introduced=[];
-    for(const [index,note] of r.sources.entries()){
-      if(!verified.has(r.revision+'/'+index)){
-        const carried=previousQuestions.find(q=>q.ref.source_ref===note.source_ref);
-        if(carried)followUps.push(carried);
-        continue;
-      }
-      const question={...JSON.parse(note.bounded_summary),ref:{work_id:r.work_id,revision:r.revision,
-        fingerprint:r.fingerprint,source_ref:note.source_ref}};
-      followUps.push(question);
-      introduced.push(question);
-      questions.set(r.revision+'/'+note.source_ref,question);
-    }
-    previousQuestions=followUps;
-    for(const note of added)appeared.add(note.source_ref);
-    if(!available||r.recorded_at>available)available=r.recorded_at;
-    // Canonical sources are sorted by seal, not by the author's emphasis.
-    const main=statements[0];
-    const subject=statements.filter(s=>!s.detail);
-    const idea=fresh.find(s=>s.why_included==='New candidate');
-    const correction=fresh.find(s=>s.why_included==='Changed assumption / user correction'&&s.trust_class==='user_declaration');
-    const label=review?'Reassessment':use?'Return decision':comparison?'Comparison':
-      exchange?.kind==='return'?'Return':exchange?'Request':request?'Contribution brief':
-      handoff?'Handoff':update?'Continuation':origin?'Branch':introduced.length?'Follow-up question':
-      main?.kind||(correction?'Correction':idea?'Working idea':i?'Revision':'Started');
-    const title=judgment?.rationale||comparison?.rationale||exchange?.message||request?.brief||update?.report||
-      introduced[0]?.question||subject.map(s=>s.text).join('\n')||main?.text||correction?.bounded_summary||idea?.bounded_summary||r.definition.goal;
-    const lane=judgment||comparison||handoff?.kind==='decision'||label==='Decision'?2:exchange||request||update?1:0;
-    const links=[];
-    function link(role,ref,project=r,detail={}){
-      if(!ref)return;
-      const target=project.project_id===r.project_id&&project.author_ref===r.author_ref&&ref.revision<r.revision&&
-        same(ref,chain[ref.revision-1])?ref.revision:null;
-      links.push({role,ref:{project_id:project.project_id,work_id:ref.work_id,revision:ref.revision,
-        fingerprint:ref.fingerprint},target,author:project.author_ref,note:ref.source_ref,...detail});
-    }
-    if(exchange?.kind==='request')link('Request basis',prior);
-    link('Original request',exchange?.basis);
-    const original=use?.original&&{kind:'return',index:use.index,file:use.original.file};
-    link('Returned work',use?.returned,r,{selection:original});
-    link('Original request',use?.request);
-    link('Request basis',use?.request_basis);
-    link('Source at review',use?.source_head);
-    link('Prior review',review?.previous);
-    link('Initial use',review?.use);
-    const evidence=review?.evidence;
-    link('Selected evidence',evidence?.ref,r,{selection:evidence?.file&&{kind:evidence.kind,index:evidence.index,file:evidence.file}});
-    link('Evidence at review',review?.evidence.source_head);
-    link('Compared source',comparison?.source);
-    link('Compared target',comparison?.target);
-    link('Branch origin',origin?.source);
-    for(const m of r.relations?.materials??[]){
-      if(!m.from||prior?.relations?.materials.some(p=>p.source_ref===m.source_ref&&
-        p.from?.source_ref===m.from.source_ref&&same(p.from,m.from)))continue;
-      link('Note '+m.kind,m.from);
-    }
-    for(const m of r.relations?.file_materials??[]){
-      if(!m.from||prior?.relations?.file_materials?.some(p=>p.file.name===m.file.name&&
-        p.file.digest===m.file.digest&&same(p.from,m.from)))continue;
-      if(original&&same(m.from,use.returned)&&use.output?.name===m.file.name&&use.output.digest===m.file.digest)
-        link('File '+m.kind,m.from,r,{selection:original,output:m.file});
-      else link('File '+m.kind,m.from,r,{file:m.file});
-    }
-    if(request?.workspace_id===r.workspace_id)link('Disclosed request',request?.request,request);
-    const contribution=exchange?.contributor?.project;
-    link('Returned from',contribution?.work,contribution);
-    link('Candidate',handoff?.candidate);
-    link('Acceptance',handoff?.acceptance);
-    link('Decision · handoff',handoff?.decision);
-    for(const q of introduced){
-      if(q.previous&&questions.has(q.previous.revision+'/'+q.previous.source_ref))link('Previous question',q.previous);
-      link('Question basis',q.basis,r,{note:q.source_ref??undefined});
-    }
-    for(const s of statements)if(s.pin){
-      links.push({role:s.kind,ref:{fingerprint:s.pin},declared:s.source_ref,target:null});
-    }
-    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||
-      update?.next_action||added.find(n=>n.why_included==='Next check')?.bounded_summary;
-    const attribution={author_ref:r.author_ref,successor:update?.principal_ref,
-      return_contributor:exchange?.contributor?.principal_ref,material_contributor:use?.contributor?.principal_ref};
-    return {r,n:r.revision,id:r.fingerprint,work:chronicleWork(r),available,label,lane,title,links,next,judgment,comparison,
-      handoff,attribution,origin,added,statements,followUps};
-  });
+  const events=chronicleEvents(chain,questionOccurrences,chronicleDeclaration);
 
   // The revision cutoff remains available for a single chain, even at ties.
   function read(cut,selected){
@@ -140,21 +32,6 @@ function chroniclePeriods(list){
   }
   return periods;
 }
-function chronicleFamily(role){
-  if(['Branch origin','Compared source','Compared target','Joint task','Handoff','Acceptance','Candidate','Decision · handoff'].includes(role))return 'Work';
-  if(['Disclosed request','Returned from'].includes(role))return 'Contribution';
-  return 'Evidence';
-}
-function chronicleFile(event,link){
-  if(!link.file&&!link.selection)return;
-  const match=(a,b)=>a&&a.name===b.name&&a.digest===b.digest&&a.role===b.role&&a.bytes===b.bytes;
-  const selection=link.selection??{kind:'file',index:event.r.files?.findIndex(f=>match(f,link.file)),file:link.file};
-  const {kind,index,file}=selection;
-  const actual=kind==='file'?event.r.files?.[index]:kind==='return'&&event.r.exchange?.kind==='return'?
-    event.r.exchange.artifacts[index]?.file:null;
-  return match(actual,file)?selection:null;
-}
-
 // A timestamp is a shared position. Revision order is local to a work. Array
 // order among different rows at one position has no causal meaning.
 function chronicleCollection(tracks){
@@ -167,7 +44,7 @@ function chronicleCollection(tracks){
   function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer}){
     if(at!==null&&!chronicleDay(at)&&!instants.includes(at))throw Error('invalid_cut');
     if(revision!==null&&(tracks.length!==1||!Number.isInteger(revision)||revision<1||
-        revision>tracks[0].model.count||at!==null&&at!==tracks[0].model.events[revision-1].available))throw Error('invalid_cut');
+        revision>tracks[0].model.count||at!==null&&at<tracks[0].model.events[revision-1].available.slice(0,at.length)))throw Error('invalid_cut');
     const cutoff=at??(revision===null?instants.at(-1):tracks[0].model.events[revision-1].available);
     const day=at?.slice(0,10);
     const rows=[],reports=[];
@@ -190,7 +67,9 @@ function chronicleCollection(tracks){
       // Later evidence travels alone. No later goal, decision, links or
       // other note in the envelope may enter the historical selection.
       if(lookBack&&day)for(const e of list.slice(end)){
-        if(e.r.recorded_at.slice(0,at.length)<=at)continue;
+        // The save-order ceiling and a delayed predecessor can place an
+        // observation beyond the visible prefix even if its own clock ties
+        // or precedes the cutoff. Keep only the observation here.
         for(const s of e.statements)if(s.occurred_on&&s.occurred_on<=day){
           reports.push({ref:chronicleRef(e.r),source_ref:s.source_ref,source:s.source,text:s.text,available:e.available,
             occurred_on:s.occurred_on,observed_at:s.observed_at,recorded_at:e.r.recorded_at,
@@ -212,14 +91,8 @@ function chronicleCollection(tracks){
       rows.find(row=>!project||row.project===project)?.last;
     const inputs=new Map(),outputs=new Map();
     for(const to of visible)for(const link of to.links){
-      const ref=link.ref,from=byId.get(ref.fingerprint);
-      if(!from||from===to||from.work===to.work&&from.n>=to.n)continue;
-      const selection=chronicleFile(from,link);
-      if(!link.declared&&(ref.project_id!==from.r.project_id||ref.work_id!==from.r.work_id||
-          ref.revision!==from.n||link.author!==from.r.author_ref||
-          link.note&&!from.r.sources.some(s=>s.source_ref===link.note)||selection===null))continue;
-      const edge={from,to,role:link.role,family:chronicleFamily(link.role),declared:link.declared,note:link.note,
-        selection,output:link.output,clockConflict:from.r.recorded_at>to.r.recorded_at};
+      const from=byId.get(link.ref.fingerprint),edge=chronicleEdge(from,to,link);
+      if(!edge)continue;
       if(!inputs.has(to.id))inputs.set(to.id,[]);
       if(!outputs.has(from.id))outputs.set(from.id,[]);
       inputs.get(to.id).push(edge);
@@ -232,6 +105,12 @@ function chronicleCollection(tracks){
     const sources=inputs.get(event?.id)??[];
     const uses=(outputs.get(event?.id)??[]).filter(({to})=>!project||to.r.project_id===project||to.work===event?.work);
     for(const edge of sources)connected.add(edge.from.id);
+    for(const {n,index} of event?.carried??[]){
+      const via=rows.find(r=>r.key===event.work).visible[n-1];
+      connected.add(via.id);
+      const edge=inputs.get(via.id)?.find(s=>s.link===via.links[index]);
+      if(edge)connected.add(edge.from.id);
+    }
     for(const edge of uses)connected.add(edge.to.id);
     const scoped=rows.filter(row=>!project||row.project===project).flatMap(row=>{
       if(!direct)return [row];
@@ -270,7 +149,31 @@ function chronicleCollection(tracks){
       else first.set(other.work,other);
     }
     const following=[...first.values(),...more];
-    return {at,cutoff,revision,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,linked:new Set(inputs.keys()),
+    const searchable=new Set(search);
+    // Count first occurrences, not every save which kept the same binding.
+    const unresolved=search.filter(e=>e.links.length!==(inputs.get(e.id)?.length??0));
+    const pending=lookup=>unresolved.filter(e=>lookup?.index===null||!lookup?.preview||lookup.via!==e||
+      e.links.length-(inputs.get(e.id)?.length??0)>1);
+    const evidence=[];
+    function include(via,link){
+      const index=via.links.indexOf(link);
+      const edge=inputs.get(via.id)?.find(edge=>edge.link===link);
+      const declaration=via.statements.find(s=>s.source_ref===link.declared);
+      const row=edge&&rows.find(row=>row.key===edge.from.work);
+      const reviews=edge?(outputs.get(edge.from.id)??[]).filter(reply=>
+        reply.to!==via&&(chronicleReview(reply.role)||reply.role==='Decision')&&
+        (reply.to.work===edge.from.work||searchable.has(reply.to))).reverse():[];
+      evidence.push({via,link,index,edge,declaration,row,reviews});
+    }
+    if(event){
+      for(const link of event.links)include(event,link);
+      for(const carried of event.carried){
+        const via=active.visible[carried.n-1];
+        include(via,via.links[carried.index]);
+      }
+    }
+    return {at,cutoff,revision,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,
+      latest:at===null&&(revision===null||revision===tracks[0].model.count),canAdd:tracks.length<6,linked:new Set(inputs.keys()),
       baseline:basis||sources.find(edge=>edge.from.work===event?.work)?.from.n||(event?.n-1),
       following,
       tied:event&&visible.some(e=>e.work!==event.work&&e.r.recorded_at===event.r.recorded_at),
@@ -282,23 +185,123 @@ function chronicleCollection(tracks){
 
 // This is the same selection used by the reader. No retained grant, picker
 // cache, raw envelope, file body or generated advice belongs in this preview.
-function chronicleAgent(view,perspective,baseline,offline=false){
+function chronicleUnpinned(event){
+  return event.r.sources.map(chronicleDeclaration).filter(s=>s?.kind==='Citation'&&!s.pin&&
+    !event.r.relations?.materials.some(m=>m.source_ref===s.source_ref&&m.from));
+}
+function chronicleOtherResponses(view,lookup){
+  const {original}=lookup.preview;
+  return view.search.flatMap(event=>{
+    if(event===lookup.via)return [];
+    return event.links.filter(link=>link.declared&&link.ref.fingerprint===original.ref.fingerprint)
+      .map(link=>({event,role:link.role,reference:chronicleResponse({...link,to:event,family:chronicleFamily(link.role),
+        clockConflict:original.recorded_at>event.r.recorded_at,
+        prefixConflict:original.available_at>event.r.recorded_at,
+        tied:original.recorded_at===event.r.recorded_at})}));
+  }).reverse().sort((a,b)=>Number(chronicleReview(b.role))-Number(chronicleReview(a.role)));
+}
+function chronicleEvidence(view,lookup){
+  return view.evidence.map(({via,link,index,edge,row,reviews,declaration})=>{
+    const result=lookup?.via===via&&lookup.index===index?lookup:null;
+    const preview=result?.preview;
+    const reference=edge?chronicleReference(edge,edge.from):preview?.reference;
+    const status=edge?'in_timeline':preview?'in_preview':result?.state||'not_checked';
+    const newer=edge?row.through.n-edge.from.n:preview?.newer_revisions;
+    const follow=edge?reviews.map(chronicleResponse):preview&&[
+      ...preview.direct_responses,...chronicleOtherResponses(view,result).map(item=>item.reference)
+    ];
+    const changes=edge?chronicleChanges(edge.from,row.through):preview;
+    return {via:chronicleRef(via.r),retained:via!==view.event,link_index:index,role:link.role,
+      basis:link.declared?'declared_pin':'saved_reference',declaration:link.declared,attribution:declaration?.source,
+      status,reference,newer_revisions:newer,through:edge?chronicleRef(row.through.r):preview?.through.ref,
+      goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
+      direct_checks:follow?.filter(reply=>chronicleReview(reply.role)),
+      linked_decisions:follow?.filter(reply=>reply.role==='Decision'),applicability:'unverified',
+      action:edge?'inspect_revision':preview?'review_conditions':status==='checking'?null:
+        status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
+  });
+}
+// A reading group is a local view of existing edges. The same source
+// can belong to several episodes. Nothing is persisted or adopted here.
+function chronicleEpisodes(view){
+  const groups=new Map();
+  for(const [i,{to}] of view.uses.entries()){
+    if(!groups.has(to.work))groups.set(to.work,{row:view.rows.find(row=>row.key===to.work),members:new Set(),indices:[]});
+    const group=groups.get(to.work);
+    group.members.add(to);group.indices.push(i);
+  }
+  return [...groups.values()];
+}
+
+// These indices point into uses on this same projection. An Observation
+// can inform a forecast without being its predicted outcome. A Recheck
+// may uphold or challenge a claim. Never infer either verdict.
+function chronicleReports(view,lens){
+  const outlook=lens==='Outlook';
+  const roles=outlook?['Outlook','Observation','Result','Recheck','Correction','Objection']:
+    ['Reuse','Result','Recheck','Correction','Objection'];
+  const selected=view.event.statements.filter(s=>outlook?s.kind==='Outlook':roles.includes(s.kind));
+  const reports={};
+  for(const [index,edge] of view.uses.entries()){
+    if(!edge.declared||!roles.includes(edge.role))continue;
+    (reports[edge.role]??=[]).push(index);
+  }
+  return {recorded:selected.map(s=>s.source_ref),reports,
+    ...(outlook?{forecast:selected.length?'recorded':'not_recorded',outcome:'unverified'}:
+      {independent_reproduction:'unverified',successor_transfer:'unverified',lasting_change:'unverified'})};
+}
+function chronicleCanFindUses(view,lookup){
+  return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
+}
+function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false){
   const {event:e,active}=view;
-  const position={at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
+  const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded'};
   const result={view:'chronicle',read_only:true,perspective,position,focus_project:view.project,direct_only:view.direct,
     scope:view.scoped.map(row=>({project_id:row.project,work_id:row.last.r.work_id,name:row.name,
       role:row.role,through:chronicleRef(row.through.r),last_shown:chronicleRef(row.last.r),
       summary:row.last.title,next_action:row.last.next||null,
       last_judgment:row.judgment?{ref:chronicleRef(row.judgment.r),kind:row.judgment.label,summary:row.judgment.title,
         direct_review:row.challenge&&{ref:chronicleRef(row.challenge.to.r),role:row.challenge.role}}:null})),
-    later_reports:view.reports,allowed_actions:['inspect',...(e?.n>1?['compare']:[]),...(offline?[]:['open_in_workspace'])],
+    later_reports:view.reports,allowed_actions:['inspect',...(e?.n>1?['compare']:[]),...(offline?[]:[active?.role?.startsWith('shared_')?'open_shared_work':'open_in_workspace'])],
     unknown:['Personal awareness','Current applicability','Independent verification','Long-term capability']};
   if(!e)return {...result,selected:null,allowed_actions:[]};
   const {r,judgment:j,handoff:h}=e;
-  const edge=(link,target)=>({family:link.family,role:link.role,ref:chronicleRef(target.r),event:target.label,
-    recorded_at:target.r.recorded_at,source_recorded_later:link.clockConflict||undefined,basis:link.declared?'declared_pin':'saved_reference',
-    note:link.note,declaration:link.declared,material:link.selection,output:link.output});
-  return {...result,through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
+  if(perspective==='Lineage'&&view.following.length>1){
+    result.episodes=chronicleEpisodes(view).map(({row,indices})=>({grouping:'automatic',project_id:row.project,
+      work_id:row.through.r.work_id,use_indices:indices}));
+  }
+  if(perspective==='Outlook'||perspective==='Capability')result.review=chronicleReports(view,perspective);
+  const evidence=chronicleEvidence(view,lookup);
+  const unpinned=chronicleUnpinned(e);
+  const reverse=lookup?.index===null;
+  const preview=lookup?.preview;
+  // A statement identifies the displayed note. The author's pin binds
+  // the source revision as a whole, even when its first note is prominent.
+  if(evidence.some(item=>item.basis==='declared_pin')||view.uses.some(edge=>edge.declared)||
+      preview?.reference.basis==='declared_pin')result.declared_pin_scope='whole_revision';
+  if(reverse||preview||lookup?.state==='checking')result.allowed_actions.push('close_check');
+  if(!preview&&!reverse&&unpinned.length)result.allowed_actions.push('search_selection');
+  if(view.latest&&canDraft){
+    result.allowed_actions.push('stage_note_in_workspace');
+    result.draft_target=preview?.original.ref??chronicleRef(r);
+  }
+  if(chronicleCanFindUses(view,lookup))result.allowed_actions.push('find_other_uses');
+  if(preview&&view.latest&&preview.through.available_at>position.at){
+    position.timeline_through=position.at;
+    position.at=preview.through.available_at;
+  }
+  const references=view.sources.map(link=>chronicleReference(link,link.from));
+  if(preview&&!reverse&&!evidence.some(s=>s.status==='in_preview'&&s.retained))references.push(preview.reference);
+  if(!preview&&!reverse&&evidence.some(s=>s.action==='find_source'))result.allowed_actions.push('find_source');
+  const more=lookup?.state==='more'||reverse&&(lookup.state==='interrupted'||!!lookup.after);
+  if(more)result.allowed_actions.push('continue_search');
+  if(preview&&view.canAdd&&view.latest)result.allowed_actions.push('add_to_timeline');
+  return {...result,reference_state:!evidence.length?'none_recorded':
+      evidence.every(item=>item.reference)?'exact_revisions':'needs_check',
+    evidence,unpinned_citations:unpinned.map(({source_ref,source})=>({source_ref,source,action:'search_selection'})),
+    other_uses:reverse?{status:lookup.state,preview,can_continue:more}:undefined,
+    source_preview:!reverse&&preview?{...preview,also_in_selection:chronicleOtherResponses(view,lookup)
+      .map(item=>item.reference)}:undefined,through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
     recorded_at:r.recorded_at,prefix_available_at:e.available,inter_work_order:view.tied?'unknown_at_same_time':undefined,
     event:e.label,summary:e.title,attribution:e.attribution,goal:r.definition.goal,
     conditions:{criteria:r.definition.success_criteria,exclusions:r.definition.non_goals,
@@ -308,10 +311,10 @@ function chronicleAgent(view,perspective,baseline,offline=false){
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
     statements:e.statements.map(({kind,source_ref,detail})=>({kind,source_ref,detail})),
     follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
-    handoff:h&&{kind:h.kind,source:h.source,decision_authority:h.decision_authority,changed_target:h.changed_target,delivered_to:h.delivered_to},
+    handoff:chronicleHandoff(h),
     handoff_as_of:h?.as_of,first_available_at:h?.first_available_at,review_trigger:h?.next_review,
     decision:j?.decision??h?.outcome??null,rationale:j?.rationale??e.comparison?.rationale??null,
-    next_action:e.next||null,references:view.sources.map(link=>edge(link,link.from)),
-    referenced_by:view.following.map(other=>chronicleRef(other.r)),uses:view.uses.map(link=>edge(link,link.to)),
+    next_action:e.next||null,references,
+    referenced_by:view.following.map(other=>chronicleRef(other.r)),uses:view.uses.map(chronicleResponse),
     compare_with:perspective==='Lineage'&&e.n>1?chronicleRef(active.visible[(baseline??view.baseline)-1].r):undefined};
 }

@@ -1,29 +1,3 @@
-// A Web revision is the event. An optional declaration is still an ordinary
-// selected note, under the existing attribution, history and export budgets.
-// A pin stores only a seal. The sealed revision includes workspace, project,
-// author, work and revision. Never query by seal, or infer a link from prose.
-const chronicleKinds=['Observation','Citation','Decision','Correction','Objection','Recheck','Reuse','Handoff','Joint task','Outlook','Result'];
-const chroniclePrefix='augnes.chronicle.v1|';
-function chronicleDay(day){
-  return /^\d{4}-\d\d-\d\d$/.test(day)&&Number.isFinite(Date.parse(day))&&new Date(day).toISOString().startsWith(day+'T');
-}
-function chronicleDeclaration(note){
-  const value=note.compatibility_source_ref?.external_id;
-  if(!value?.startsWith(chroniclePrefix)||note.trust_class!=='user_declaration')return null;
-  const parts=value.split('|');
-  const [,kind,day,pin,source,context]=parts;
-  if(!(parts.length===5||parts.length===6&&context==='detail')||!chronicleKinds.includes(kind)||!source.trim()||
-      day!=='-'&&(kind!=='Observation'||!chronicleDay(day))||
-      pin!=='-'&&!/^sha256:[0-9a-f]{64}$/.test(pin))return null;
-  return {kind,source,detail:!!context,occurred_on:day==='-'?null:day,observed_at:note.external_ref?.observed_at??null,
-    pin:pin==='-'?null:pin,text:note.bounded_summary,source_ref:note.source_ref};
-}
-function chronicleProvenance(note){
-  const source=note.compatibility_source_ref?.external_id;
-  // A pin may no longer resolve in the selected, currently authorized scope.
-  return source?.startsWith(chroniclePrefix)?chronicleDeclaration(note)?.source||'Unverified note':source;
-}
-
 const recordQuestionLabels={edition:'Source edition',period:'Period',as_of:'As of',region:'Region',unit:'Unit',
   denominator:'Denominator',correction:'Correction'};
 // Both private clients project a revision they have already been allowed to read.
@@ -236,6 +210,12 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       details.append(recordPair('Currentness',note.currentness?.status??'unknown'));
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
+      if(statement?.pin&&!historical&&options.findSource&&(!material||material.kind==='authored')){
+        const find=recordElement('button','Find source in Chronicle');
+        find.type='button';
+        find.onclick=()=>options.findSource(note);
+        aside.append(find);
+      }
       function jump(ref,label){
         const i=sources.findIndex(n=>n.source_ref===ref);
         if(i<0)return;

@@ -1,0 +1,296 @@
+// One optional, read-only preview. Its work is not a seventh timeline
+// track. It never enters a URL, history entry, bookmark or draft.
+function chronicleFinder(host,tracks,project,redraw){
+  let lookup,timer,checkpoint=0;
+  const active=item=>item&&item===lookup&&host.current();
+  function clear(){
+    clearTimeout(timer);
+    lookup?.abort.abort();
+    lookup=null;
+    checkpoint++;
+  }
+  function hide(item,state){
+    if(!active(item))return;
+    clear();
+    lookup={via:item.via,index:item.index,state,abort:new AbortController()};
+    if(item.index===null){
+      // Retry from the preceding page, without retaining the lost work,
+      // grant, title or the continuation that identified this result.
+      lookup.state='interrupted';
+      lookup.resume=item.resume;
+    }
+    redraw('retire');
+  }
+  function expire(ms){
+    clearTimeout(timer);
+    if(ms!==null)timer=setTimeout(()=>host.recheck(),Math.min(ms,30000));
+  }
+  host.sharedPreview=()=>!!lookup?.choice?.grant_id;
+  host.checkPreview=async()=>{
+    const item=lookup;
+    if(!item?.choice)return true;
+    const token=++checkpoint;
+    try{
+      const ms=await host.reader.checkChoice(item.choice,item.at);
+      if(!active(item)||checkpoint!==token)return false;
+      expire(ms);
+      return true;
+    }catch{
+      if(checkpoint===token)hide(item,'unavailable');
+      return false;
+    }
+  };
+  async function find(entry,after=null){
+    const view=project();
+    const {via,index}=entry;
+    const reverse=index===null;
+    if(reverse?(!view.latest||view.event!==via):!view.evidence.some(e=>e.via===via&&e.index===index&&!e.edge))return;
+    const skip=tracks().map(t=>t.model.key).filter(key=>key!==via.work);
+    const track=tracks().find(t=>t.model.key===via.work);
+    const at=view.latest?null:view.cutoff;
+    clear();
+    const item=lookup={via,index,at,state:'checking',abort:new AbortController()};
+    redraw('start');
+    try{
+      // Stop after three account pages. Continuation takes another explicit
+      // action. Page positions grant nothing and are never part of Agent view.
+      for(let page=0;page<3;page++){
+        if(reverse)item.resume=after;
+        const found=await host.reader.find(track,via,index,at,after,item.abort.signal,skip);
+        if(!active(item))return;
+        if(found.preview){
+          const {preview,choice}=found,{ref}=preview.original;
+          const bound=reverse?preview.direction==='response'&&chronicleSame(preview.based_on,via.r):
+            !preview.direction&&ref.fingerprint===entry.link.ref.fingerprint;
+          if(!bound||preview.reference.ref.fingerprint!==ref.fingerprint||
+             preview.at!==at||ref.workspace_id!==via.r.workspace_id||choice.project_id!==ref.project_id||
+             !chronicleSame(choice.ref,preview.through.ref)||choice.ref.work_id!==ref.work_id||
+             tracks().some(t=>t.model.key===chronicleWork(ref)))throw Error('refresh_required');
+          // Re-read permissions after the response. A successful reply
+          // could have spent time in transit or in a suspended browser.
+          // checkChoice includes the editor. A multi-work board must also
+          // pass its normal all-or-nothing check before we expose the match.
+          if(tracks().length>1&&!await host.verify(tracks(),()=>active(item)))return;
+          if(!active(item))return;
+          const ms=await host.reader.checkChoice(choice,at);
+          if(!active(item))return;
+          Object.assign(item,{state:'verified',choice,preview,after:found.next});
+          expire(ms);
+          redraw('result');
+          return;
+        }
+        after=found.next;
+        if(!after)break;
+      }
+      if(!await host.verify(tracks(),()=>active(item))||!active(item))return;
+      Object.assign(item,{state:after?'more':'unavailable',after});
+      redraw('result');
+    }catch{
+      if(active(item)&&await host.verify(tracks(),()=>active(item))&&active(item)){
+        item.state='interrupted';
+        redraw('result');
+      }
+    }
+  }
+  return {find,clear,active,uses:after=>find({via:project().event,index:null},after),get lookup(){return lookup;},
+    interrupt(){if(lookup?.state==='checking')hide(lookup,'interrupted');}};
+}
+
+function chronicleEvidencePanel(view,finder,ui,actions){
+  const {button,el,mono,hint,field,disclosure,short,questionText,orderWarning}=ui;
+  const {lookup}=finder;
+  const data=chronicleEvidence(view,lookup);
+  const box=el('section','ch-evidence');
+  box.setAttribute('aria-label','Source checks');
+  const reverse=lookup?.index===null;
+  if(reverse&&!lookup.preview){
+    const text={checking:'Checking other readable work…',interrupted:'Check interrupted.',
+      more:'More work remains to check.',unavailable:'No further direct uses confirmed with current access.'};
+    const row=el('div','ch-check'),copy=hint(actions.target+' · '+text[lookup.state]);
+    copy.setAttribute('role','status');row.append(copy);
+    if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>finder.uses(lookup.after)));
+    if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>finder.uses(lookup.resume)));
+    const close=ui.closeButton(lookup.state==='checking'?'Cancel':'Close check','ch-close-proof',actions.close);
+    close.dataset.check='-1';row.append(close);
+    box.append(row);return box;
+  }
+  if(lookup?.preview){
+    const {original:o,through,newer_revisions:newer,direct_responses:responses,reference,role,name,archived}=lookup.preview;
+    box.classList.add('ch-preview');
+    const top=el('div','ch-proof-head');
+    const title=el('h3','',reverse?'Direct response · '+reference.role:'Exact revision found');
+    title.tabIndex=-1;
+    const close=ui.closeButton('Close preview','ch-close-proof',actions.close);
+    top.append(title,close);
+    const via=lookup.via;
+    if(reverse)top.append(hint('Directly references '+actions.target));
+    else if(view.evidence.length>1){
+      const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
+      top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
+    }
+    const identity=[name||o.goal,'Work '+o.ref.work_id.slice(0,6),'Rev '+o.ref.revision,o.source].filter(Boolean);
+    const origin=el('div','ch-original');
+    origin.append(mono(identity.join(' · ')),el('div','ch-proof-text',o.summary));
+    const main=o.sources.find(n=>n.source_ref===o.statement);
+    const timing=[main?.occurred_on?'Occurred '+main.occurred_on:null,
+      main?.observed_at?'Observed '+main.observed_at:main?.occurred_on?'Observation time unknown':null,
+      'Saved '+o.recorded_at.slice(0,10)+' UTC'];
+    origin.append(hint(timing.filter(Boolean).join(' · ')));
+    if(role!=='owner')origin.append(mono('Shared work · Read only in Chronicle'));
+    if(archived)origin.append(mono('Archived · Read only'));
+    const warning=orderWarning(reference);
+    if(warning)origin.append(hint(warning));
+    if(!reverse&&reference.material)field(origin,'File · '+reference.material.kind,reference.material.file.digest);
+    if(!reverse)for(const key of reference.required_notes??[]){
+      const required=o.sources.find(n=>n.source_ref===key);
+      if(required)field(origin,'Required note · '+required.source,required.text);
+    }
+    field(origin,reverse?'Response conditions':'Original conditions',o.conditions.criteria.join('\n'));
+    field(origin,'Exclusions',o.conditions.exclusions.join('\n'));
+    field(origin,'Limits',o.conditions.limits);
+    field(origin,'Reported check',o.conditions.reported_check);
+    const full=disclosure('Exact record and fingerprint');
+    field(full,'Revision fingerprint',o.ref.fingerprint);
+    if(reference.basis==='declared_pin')field(full,'Pin scope',reverse?
+      'This use cites the whole selected revision.':'The author pinned the whole revision. Individual notes and files were not singled out.');
+    field(full,'Project',o.ref.project_id);
+    field(full,'Work',o.ref.work_id);
+    field(full,'Author',o.author_ref);
+    if(o.revision_summary!==o.summary)field(full,'Revision summary',o.revision_summary);
+    field(full,'Goal',o.goal);
+    field(full,'Saved at',o.recorded_at);
+    if(o.available_at!==o.recorded_at)field(full,'Complete history available at',o.available_at);
+    field(full,'Next action',o.next_action);
+    for(const q of o.follow_up_questions)field(full,'Question from Rev '+q.ref.revision,questionText(q));
+    if(o.handoff){
+      field(full,'Handoff · '+o.handoff.kind,o.handoff.source);
+      field(full,'Decision authority',o.handoff.decision_authority);
+      field(full,'Changed target',o.handoff.changed_target);
+      field(full,'Delivered to',o.handoff.delivered_to);
+      field(full,'Handoff cutoff',o.handoff_as_of);
+      field(full,'First available',o.first_available_at||'Unknown');
+      if(o.first_available_at>o.handoff_as_of)origin.append(hint('This evidence arrived after the stated handoff cutoff.'));
+      field(full,'Review trigger',o.review_trigger?.at||o.review_trigger?.event);
+    }
+    field(full,reverse?'Decision on this save':'Decision',o.decision);
+    field(full,'Context',o.conditions.context);
+    for(const note of o.sources){
+      field(full,note.kind+' · '+note.source,note.text);
+      field(full,'Occurred on',note.occurred_on);
+      field(full,'Reported observation time',note.observed_at);
+      full.append(mono(note.trust.replaceAll('_',' ')+' · '+note.source_ref));
+    }
+    origin.append(full);
+    const changes=el('div','ch-changes');
+    const {through_conditions:current,nearby_saves:nearby}=lookup.preview;
+    changes.append(el('h4','',newer?newer+' later '+(newer===1?'save':'saves')+' in this work':'No later save in this work'));
+    if(!responses.length)changes.append(hint('No direct follow-up found in this work through the cutoff.'));
+    // A second use in the same work can be a different decision. Keep its
+    // own source, ordering warning and exact revision available to the reader.
+    function response(update){
+      const line=el('div',chronicleReview(update.role)?'ch-review':'ch-reply');
+      const label=[update.role,update.source,'Rev '+update.ref.revision,update.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
+      const detail=el('details','ch-response-ref'),summary=el('summary','',label);
+      summary.setAttribute('aria-label',label+' · Revision details');
+      detail.append(summary);
+      field(detail,'Revision fingerprint',update.ref.fingerprint);
+      field(detail,'Saved at',update.recorded_at);
+      if(update.available_at!==update.recorded_at)field(detail,'Complete history available at',update.available_at);
+      line.append(detail,el('div','ch-value',update.statement||update.summary));
+      const warning=orderWarning(update);
+      if(warning)line.append(hint(warning));
+      if(update.decision)field(line,'Recorded decision',update.decision);
+      return line;
+    }
+    for(const update of responses)changes.append(response(update));
+    if(lookup.preview.more_responses)changes.append(hint('More direct responses are available on the timeline.'));
+    if(reverse&&lookup.preview.other_uses.length){
+      const others=disclosure('Other uses of the selection in this work');
+      for(const item of lookup.preview.other_uses)others.append(response(item));
+      if(lookup.preview.more_uses)others.append(hint('More uses are available on the timeline.'));
+      changes.append(others);
+    }
+    const impacts=reverse?[]:chronicleOtherResponses(view,lookup);
+    if(impacts.length){
+      changes.append(el('h4','','Also in your selection'));
+      const rows=el('div','ch-impacts');
+      ui.pageOf(rows,impacts,({event,role,reference})=>actions.go(event,role,reference.declaration),'',3);
+      changes.append(rows);
+    }
+    if(current){
+      const changesAt=disclosure('Compare '+(lookup.preview.conditions_changed?'changed conditions':'changed goal')+' · Rev '+through.ref.revision);
+      field(changesAt,'Goal',current.goal);
+      field(changesAt,'Conditions',current.criteria.join('\n'));
+      field(changesAt,'Exclusions',current.exclusions.join('\n'));
+      changes.append(changesAt);
+    }
+    if(nearby.length){
+      const more=disclosure('Other saves in this work');
+      more.append(hint('Nearby in save order. No direct link established.'));
+      for(const item of nearby)field(more,['Rev '+item.ref.revision,item.source,item.recorded_at.slice(0,10)].filter(Boolean).join(' · '),item.summary);
+      changes.append(more);
+    }
+    const columns=el('div','ch-proof-grid');
+    columns.append(origin,changes);
+    const bar=el('div','ch-proof-actions');
+    if(view.latest&&view.canAdd){
+      bar.append(button('Open in timeline →','primary ch-follow',()=>actions.add(lookup,true)),
+        button('Add and stay here','ch-include',()=>actions.add(lookup,false)));
+    }else if(!view.latest)bar.append(hint('Return to Latest to add the work. This preview follows the historical cutoff.'));
+    else bar.append(hint('All six timeline rows are in use. The preview keeps them intact.'));
+    if(view.latest&&actions.draft){
+      const b=button('Cite this revision…','ch-copy',()=>actions.draft(b,o));
+      bar.append(b);
+    }
+    if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after)));
+    const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
+      reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
+      reverse?'Check how this work used the selection.':view.latest&&view.canAdd?
+        'Check conditions before reuse. Open in timeline to find other uses.':'Check the conditions before reuse.'].join(' · '));
+    box.append(top,columns,note,bar);
+    return box;
+  }
+  const entries=view.evidence;
+  for(const [i,entry] of entries.entries()){
+    const item=data[i],{declaration,edge,via}=entry;
+    if(edge&&!item.retained){
+      if(actions.lens==='Lineage'||!entry.reviews.length&&!item.conditions_changed)continue;
+      const updates=el('div','ch-check'),summary=el('div');
+      summary.append(el('strong','',item.role+' · '+(edge.from.statements[0]?.source||entry.row.caption)+' · Rev '+edge.from.n));
+      if(item.conditions_changed)summary.append(hint('Source conditions changed. Compare them in Lineage.'));
+      if(entry.reviews.length)ui.relatedChecks(summary,entry,view);
+      updates.append(summary);
+      box.append(updates);
+      continue;
+    }
+    const row=el('div','ch-check'),copy=el('div');
+    const label=[item.role,declaration?.source,item.retained?'Kept from Rev '+via.n:null].filter(Boolean).join(' · ');
+    copy.append(el('strong','',label));
+    if(declaration?.text&&declaration.text!==view.event.title)copy.append(el('div','ch-value',short(declaration.text)));
+    if(edge){
+      if(item.newer_revisions)copy.append(hint('Later saves exist in this source work. Check conditions before reuse.'));
+      row.append(copy,actions.go(edge.from,'Exact revision'));
+      ui.relatedChecks(copy,entry,view);
+      box.append(row);continue;
+    }
+    const text={checking:'Checking readable work…',not_checked:'Reference saved · Original not checked here.',
+      more:'More readable work remains to check.',interrupted:'Check interrupted. No source confirmed.',
+      unavailable:'Cannot confirm this source with current access and time limits.'};
+    const current=hint(text[item.status]);
+    current.setAttribute('role','status');copy.append(current);
+    const check=item.status==='checking'?ui.closeButton('Cancel','',actions.close):
+      button(item.status==='more'?'Continue search':item.status==='not_checked'?'Find source':'Check again',
+        'ch-find'+(i===0?' primary':''),()=>finder.find(entry,item.status==='more'?lookup.after:null));
+    check.dataset.check=i;
+    row.append(copy,check);
+    box.append(row);
+  }
+  for(const s of chronicleUnpinned(view.event)){
+    const row=el('div','ch-check'),copy=el('div');
+    copy.append(el('strong','','Citation · '+s.source),hint('No revision was pinned. A text match alone cannot confirm the source.'));
+    row.append(copy,button('Search selected work','',()=>actions.search(s.source)));
+    box.append(row);
+  }
+  if(!box.childElementCount)return;
+  return box;
+}
