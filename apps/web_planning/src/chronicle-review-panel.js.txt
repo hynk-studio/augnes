@@ -7,9 +7,9 @@ function chronicleReviewPanel(view,impact,ui,actions){
   const targets=queue?[]:view.evidence.filter(e=>e.edge&&chronicleAmendment(e.link));
   if(!queue&&(!impact.cases.length&&!targets.length&&!impact.more_in_preview&&!impact.includes_preview))return;
   const box=el('section','ch-impact'),header=el('div','ch-proof-head');
-  const heading=el('h3','','Review changes');
+  const heading=el('h3','',queue?'Review changes':'Changes for this record');
   heading.tabIndex=-1;header.append(heading);
-  box.setAttribute('aria-label','Review changes');
+  box.setAttribute('aria-label',heading.textContent);
   const labels={check_timing:'Check timing',needs_review:'Review suggested',check_scope:'Check scope',earlier_change:'Earlier change',already_linked:'Already linked',
     reviewed:'Reviewed',conflicting_reviews:'Outcomes differ',deferred:'Deferred',awaiting_evidence:'Evidence requested'};
   const order={recorded_after:'Recorded after the decision.',recorded_before:'Recorded earlier. Awareness is unknown.',
@@ -17,14 +17,46 @@ function chronicleReviewPanel(view,impact,ui,actions){
     same_save:'Same revision. Order is unknown.',tied_across_work:'Same save time across works. Order is unknown.',
     uncertain:'Save clocks and history order differ. Timing is uncertain.'};
   const page=impact.cases;
-  if(impact.more||impact.page){
-    if(impact.page)header.append(button('Previous cases','',()=>actions.page(impact.page-1)));
-    header.append(mono('Page '+(impact.page+1)));
-    if(impact.more)header.append(button('Next cases','',()=>actions.page(impact.page+1)));
-  }
   box.append(header);
+  if(queue)header.append(button('Close','',actions.close));
+  if(impact.more||impact.page){
+    const nav=queue?el('div','ch-case-pages'):header;
+    if(impact.page)nav.append(button('Previous cases','',()=>actions.page(impact.page-1)));
+    nav.append(mono('Page '+(impact.page+1)));
+    if(impact.more)nav.append(button('Next cases','',()=>actions.page(impact.page+1)));
+    if(queue)box.append(nav);
+  }
+  const scan=impact.open_scan;
+  if(queue&&(impact.more||scan)){
+    const tools=el('div','ch-proof-actions');
+    if(impact.more){
+      const next=button('Find next open','ch-next-open',()=>actions.nextOpen());
+      next.title='Look for an open review on up to '+impact.next_open_page_limit+' following pages';
+      tools.append(next);
+    }
+    if(scan)tools.append(button('Back to page '+(scan.after_page+1),'',()=>actions.undoJump()));
+    box.append(tools);
+    if(scan){
+      const range=scan.after_page+1===impact.page?'page '+(impact.page+1):
+        'pages '+(scan.after_page+2)+'–'+(impact.page+1);
+      const result=[scan.found?'Open review on page '+(impact.page+1)+'.':'No open review on '+range+'.'];
+      if(scan.skipped_cases)result.push('Skipped '+scan.skipped_cases+' cases.');
+      if(scan.scope_or_timing_checks)result.push('Earlier changes or scope checks among them · '+scan.scope_or_timing_checks+'.');
+      if(scan.with_open_questions)result.push(scan.with_open_questions===1?
+        'One skipped case still has a question.':scan.with_open_questions+' skipped cases still have questions.');
+      if(!scan.found&&impact.more)result.push('Further pages remain unchecked.');
+      const notice=hint(result.join(' '));
+      notice.setAttribute('role','status');box.append(notice);
+      if(scan.question_pages.length){
+        const pages=el('div','ch-proof-actions');
+        for(const index of scan.question_pages)
+          pages.append(button('Questions on page '+(index+1),'ch-question-page',()=>actions.page(index)));
+        box.append(pages);
+      }
+    }else tools.append(hint('Up to '+impact.next_open_page_limit+' more pages. Scope checks stay in the list.'));
+  }
   const location=impact.selected_works+' selected '+(impact.selected_works===1?'work':'works')+
-    (impact.includes_preview?' and one preview':'')+' · '+(view.latest?'Latest':view.cutoff);
+    (queue?' only':impact.includes_preview?' and one preview':'')+' · '+(view.latest?'Latest':view.cutoff);
   const coverage=[location];
   if(impact.unresolved)coverage.push(impact.unresolved+(queue?' saves with unchecked links':' unchecked references'));
   if(impact.more_in_preview)coverage.push('More replies in the source work');
@@ -32,9 +64,8 @@ function chronicleReviewPanel(view,impact,ui,actions){
   if(queue&&!impact.explicit_decisions)box.append(hint('No explicit decision bases here. Citations and nearby records alone cannot show adoption.'));
   else if(!page.length)box.append(hint(impact.unresolved?'Check the missing sources before assessing impact.':
     'No matching use found here. Only explicitly recorded bases are checked.'));
-  else box.append(hint('Check applicability. Earlier decisions stay on record.'));
+  else if(!queue||page.some(c=>c.open))box.append(hint('Check applicability. Earlier decisions stay on record.'));
   if(queue){
-    box.append(hint('Only the selected timelines were checked.'));
     if(impact.unresolved)box.append(button('Inspect unchecked saves','ch-unchecked-cases',actions.unchecked));
   }else if(impact.includes_preview&&page.length){
     header.append(button('Back to source ↑','',actions.returnToSource));
@@ -57,7 +88,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
     const project=view.rows.find(row=>row.key===chronicleWork(decision.ref))?.caption;
     const description=[change.kind,change.source,'→',queue&&project,decision.source||'Decision','·',item.role].filter(Boolean);
     const outcome=(state==='reviewed'?' · '+last.outcome:'')+(item.outstanding_questions.length?' · Open question':'');
-    summary.append(el('strong','',labels[state]+outcome),mono(description.join(' ')),
+    summary.append(el('strong','',labels[state]+outcome),' ',mono(description.join(' ')),
       el('span','ch-snippet',short(change.text)));
     line.append(summary);
     const content=el('div','ch-case-body');line.append(content);
@@ -107,7 +138,10 @@ function chronicleReviewPanel(view,impact,ui,actions){
   const checks=page.filter(item=>item.open);
   for(const item of checks)box.append(row(item));
   const uncertain=page.filter(item=>['check_scope','earlier_change'].includes(item.state));
+  // An answered review can still leave a factual question. Keep that
+  // question in sight even on a page with other reviews still pending.
   const settled=page.filter(item=>item.state==='reviewed'||item.state==='already_linked');
+  for(const item of settled)if(item.outstanding_questions.length)box.append(row(item));
   function otherCases(items,label,note){
     if(!items.length)return;
     const fold=disclosure(label+' · '+items.length);
@@ -118,7 +152,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
     box.append(fold);
   }
   otherCases(uncertain,'Earlier changes or uncertain scope','Check which conditions applied. No later impact is assumed.');
-  otherCases(settled,'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
+  otherCases(settled.filter(item=>!item.outstanding_questions.length),'Already linked or reviewed','A recorded link establishes use. It does not establish current validity.');
   if(!queue&&view.latest){
     for(const target of new Set(targets.map(e=>e.edge.from))){
       const label=target.statements.length===1?target.statements[0].source:'Rev '+target.n;

@@ -388,6 +388,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   const ui={el,button,closeButton,group,mono,hint,identify,field,disclosure,short,questionText,orderWarning,pageOf,relatedChecks,sourceDetails};
   const jump=button('Quick nav','ch-action',()=>openSearch());
   const projects=button('Projects','ch-action',()=>openProjects());
+  // Reuse the trigger after inspecting a decision so Escape/Close
+  // returns to the same control on the restored timeline.
+  const reviewAll=button('','ch-review-all',()=>showReviewQueue({fromTimeline:true}));
   let beforeAgent;
   const inspect=button('Agent view','ch-action',()=>{
     dismiss();
@@ -584,16 +587,23 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function showReviewQueue(previous){
     dismiss();
-    const box=showPanel(jump,'ch-picker ch-case-queue');
+    const fromTimeline=!!previous?.fromTimeline&&reviewAll.isConnected;
+    const trigger=fromTimeline?reviewAll:jump;
+    const box=showPanel(trigger,'ch-picker ch-case-queue');
     if(!box)return;
     const view=projection();
-    function show(page){
-      panel.queue={page};
-      const current=chronicleImpact(view,null,host.canDraft(),true,page);
-      const list=chronicleReviewPanel(view,current,ui,{page:show,
+    // Jump history stores page numbers, never statements, grants or
+    // inferred dispositions. Recompute the landing page on return.
+    function show(page,jumps=[]){
+      const from=jumps.at(-1);
+      const current=chronicleImpact(view,null,host.canDraft(),true,from??page,from!==undefined);
+      panel.queue={page:current.page,jumps,fromTimeline};
+      const list=chronicleReviewPanel(view,current,ui,{page:show,close:()=>dismiss(true),
+        nextOpen:()=>show(current.page,[...jumps.slice(-31),current.page]),
+        undoJump:()=>show(from,jumps.slice(0,-1)),
         unchecked:()=>{
           const saves=[...view.byId.values()].filter(e=>chronicleUnchecked(view,e));
-          dismiss();openSearch(saves,'Unchecked saves');
+          dismiss();openSearch(saves,'Unchecked saves','',trigger);
         },
         go:(e,role,statement)=>go(e,role,view,statement),
         inspect:(decision,key)=>{
@@ -602,11 +612,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           select(e,false,key);
           focusCase(reading,key);
         }});
-      box.replaceChildren(button('Close','',()=>dismiss(true)),list);
+      box.replaceChildren(list);
       dialog.scrollTop=0;
       list.querySelector('h3').focus({preventScroll:true});
     }
-    show(previous?.page??0);
+    show(previous?.page??0,previous?.jumps);
     if(previous?.key)focusCase(box,previous.key);
   }
   function openSearch(items,title,term='',trigger=jump){
@@ -899,6 +909,12 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       });
       toggle.disabled=!e;
       title.append(toggle);
+    }
+    if(e&&(view.rows.length>1||view.rows[0].visible.some(event=>event.links.some(chronicleAdoption)))){
+      const n=view.rows.length;
+      reviewAll.textContent=n>1?'Review changes in '+n+' works':'Review changes in this work';
+      reviewAll.title='Check all selected histories at this cutoff, including works outside the current focus';
+      title.append(reviewAll);
     }
   }
   function reportPanel(view,count){
