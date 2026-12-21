@@ -109,7 +109,7 @@ function chronicleTermInfo(view,file,lookup,history){
   // A shortcut to the most recent unchecked adoption in this decision.
   // Only use the local review revision, never request a source on display.
   let checkIndex;
-  if(status==='declared')for(const [i,t] of terms.entries()){
+  if(status==='declared'&&!view.snapshot)for(const [i,t] of terms.entries()){
     if(i>=limit||t.origin!=='review'||t.status!=='not_checked')continue;
     if(checkIndex===undefined||terms[checkIndex].via.revision<t.via.revision)checkIndex=i;
   }

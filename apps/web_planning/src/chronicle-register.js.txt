@@ -54,6 +54,11 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       outcome].filter(Boolean).join(' · ')+' →','ch-register-check',()=>actions.review(file,basis,change));
     parent.append(row);
   }
+  const snapshotNotice='Unchecked in this snapshot. Use the calendar cutoff to search outside these histories.';
+  function inspect(pin,read,find){
+    return pin.action==='review_selected_histories'?hint(snapshotNotice):
+      route(pin.original?read:find,'',()=>actions.inspect(pin));
+  }
   function reference(parent,basis,file){
     const line=el('div','ch-register-source');
     line.append(mono([basis.role,basis.origin==='review'?'Added in review':basis.origin==='original'?'Original':null,
@@ -67,7 +72,11 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
+      field(line,'Reported finding',basis.original.outcome);
+      if(basis.original.outlook)for(const text of chronicleDescriptions({...basis.original.outlook,version:4}))line.append(hint(text));
       line.append(route('Inspect record →','',()=>actions.inspect(basis)));
+    }else if(basis.action==='review_selected_histories'){
+      line.append(hint(snapshotNotice));
     }else{
       line.append(hint(basis.status==='unavailable'?'Cannot confirm here. Reason unknown.':'Original not checked here.'));
       const find=route('Find source','ch-register-find',()=>actions.inspect(basis));
@@ -136,7 +145,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(current.childElementCount)box.append(current);
     const last=t.status==='conflict'||t.status==='legacy_unconfirmed';
     if(t.current_basis.length)sources(last?'Last clear basis':report.latest?'Current basis':'Basis at this cutoff',t.current_basis,'ch-current-basis',file);
-    if(t.current_basis.some(b=>!b.original))box.append(hint('Open the basis and find its source to check for later changes.'));
+    if(t.current_basis.some(b=>!b.original&&b.action!=='review_selected_histories'))box.append(hint('Open the basis and find its source to check for later changes.'));
     if(t.inactive_basis.length)sources('No longer applied',t.inactive_basis,'ch-past-basis');
     const trail=history('Original decision and changes · '+(1+file.reviews.length),trail=>{
       const amendments=new Map(t.changes.map(entry=>[entry.statement,entry]));
@@ -177,7 +186,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       const target=evidence.original;
       if(target)field(line,location('Answer evidence',target),target.text);
       else line.append(hint('Answer evidence is pinned. Its original has not been checked here.'));
-      line.append(route(target?'Read answer evidence':'Find answer evidence','',()=>actions.inspect(evidence)));
+      line.append(inspect(evidence,'Read answer evidence','Find answer evidence'));
     }
     if(q.alerts){
       for(const {change} of q.alerts){
@@ -207,13 +216,13 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
         if(step.answer_change){
           const source=step.answer_change.original;
           if(source)field(part,location('Change examined',source),source.text);
-          part.append(route(source?'Read examined change':'Find examined change','',()=>actions.inspect(step.answer_change)));
+          part.append(inspect(step.answer_change,'Read examined change','Find examined change'));
         }
         const pin=step.evidence_reference;
         if(pin){
           if(pin.original)field(part,location('Cited here',pin.original),pin.original.text);
           if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
-          part.append(route(pin.original?'Read evidence':'Find evidence','',()=>actions.inspect(pin)));
+          part.append(inspect(pin,'Read evidence','Find evidence'));
         }
         record(part,'Open',step);trail.append(part);
       }

@@ -41,7 +41,7 @@ function chronicleCollection(tracks){
   const events=tracks.flatMap(t=>t.model.events);
   if(new Set(events.map(e=>e.id)).size!==events.length)throw Error('refresh_required');
   const instants=[...new Set(events.map(e=>e.available))].sort();
-  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer,frozen=null,replaying=false}){
+  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer,frozen=null,replaying=false,through=null}){
     if(at!==null&&!chronicleDay(at)&&!instants.includes(at))throw Error('invalid_cut');
     if(revision!==null&&(tracks.length!==1||!Number.isInteger(revision)||revision<1||
         revision>tracks[0].model.count||at!==null&&at<tracks[0].model.events[revision-1].available.slice(0,at.length)))throw Error('invalid_cut');
@@ -75,6 +75,9 @@ function chronicleCollection(tracks){
           if(first>=0)end=Math.min(end,first);
         }
       }
+      // Returning from a larger selection must not admit another save
+      // at a tied instant, or import an added work into a saved step.
+      if(snapshot&&through)end=Math.min(end,list.findIndex(e=>through.includes(e.id))+1);
       const visible=list.slice(0,end);
       if(visible.length){
         const last=visible.at(-1);
@@ -227,7 +230,8 @@ function chronicleUnpinned(event){
 function chroniclePreviewSource(original){
   return {id:original.ref.fingerprint,work:chronicleWork(original.ref),n:original.ref.revision,
     r:{...original.ref,recorded_at:original.recorded_at},available:original.available_at,
-    label:original.event,title:original.revision_summary,statements:original.sources.filter(s=>s.introduced)};
+    label:original.event,title:original.revision_summary,statements:original.sources.filter(s=>s.introduced)
+      .map(s=>s.outlook?{...s,...s.outlook,version:4}:s)};
 }
 function chronicleOtherResponses(view,lookup,allRows=false){
   const {original,reference}=lookup.preview,from=chroniclePreviewSource(original);

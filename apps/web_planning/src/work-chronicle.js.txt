@@ -2,7 +2,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   let model=chronicleCollection(tracks);
   const origin=tracks[0].model;
   const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
-    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false,frozen:null,replaying:false,forecast:{}};
+    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false,frozen:null,replaying:false,through:null,forecast:{}};
   let trail=[],panel=null;
   const guard=(fn,force=false)=>host.use(fn,force);
   const dialog=body.closest('dialog');
@@ -217,7 +217,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       state.direct=false;
       if(freeze!==undefined){
         state.frozen=freeze?event.id:null;
-        state.replaying=freeze;
+        state.replaying=freeze;state.through=null;
         state.at=freeze?event.available:null;
         state.revision=tracks.length===1?(freeze?event.n:state.calendar?null:origin.count):null;
         state.lookBack=false;
@@ -244,7 +244,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         const next=model.next(view);
         if(!next)return false;
         remember();
-        Object.assign(state,next,{frozen:null,replaying:true,selected:item.ref.fingerprint,lookBack:false,
+        Object.assign(state,next,{frozen:null,replaying:true,through:null,selected:item.ref.fingerprint,lookBack:false,
           focus:null,direct:false,offset:null,baseline:null,forecast:{key:chroniclePointKey(item.ref.fingerprint,item.statement)}});
         draw();showEvent();highlight('.ch-forecast-next');
         return true;
@@ -527,8 +527,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   // disclosure avoids a full replay. Never retain another scope or cutoff.
   let projected;
   function projection(){
-    const {at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying}=state;
-    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying];
+    const {at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying,through}=state;
+    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying,through];
     if(!projected||inputs.some((item,i)=>item!==projected.inputs[i]))
       projected={inputs,view:model.read(state)};
     return {...projected.view,reviewPage};
@@ -933,6 +933,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const source=returnTargets().indexOf(trigger),pinUse=trigger?.dataset?.pinUse;
     const open=finder.lookup?.preview?null:persistentNodes('details').map(node=>node.open);
     return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,frozen:state.frozen,replaying:state.replaying,forecast:state.forecast,
+      through:state.replaying?projection().rows.map(row=>row.through.id):null,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
       source,pinUse,open,queue:panel?.queue,registerPage:registerPosition(),casePage:open?reviewPage:0,
@@ -1011,7 +1012,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function move(at,revision=null,follow=false){
     const before=projection();
     const keep=!follow&&before.event&&before.event!==before.active.last;
-    Object.assign(state,{at,revision,frozen:null,replaying:false,forecast:{},selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
+    Object.assign(state,{at,revision,frozen:null,replaying:false,through:null,forecast:{},selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
     if(at===null)state.lookBack=false;
     trail=[];
     dismiss();
@@ -1158,7 +1159,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(s.within_day_unknown)row.append(hint('Order within the day is unknown.'));
       row.append(button('Go to receipt →','',()=>{
         remember();
-        Object.assign(state,{at:s.available,revision:null,frozen:null,replaying:false,forecast:{},selected:s.ref.fingerprint,lookBack:false,focus:null,
+        Object.assign(state,{at:s.available,revision:null,frozen:null,replaying:false,through:null,forecast:{},selected:s.ref.fingerprint,lookBack:false,focus:null,
           direct:false,baseline:null,offset:null});
         draw();showEvent();
       }));

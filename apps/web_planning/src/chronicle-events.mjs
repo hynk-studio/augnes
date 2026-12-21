@@ -209,7 +209,7 @@ export function chronicleReference(edge,event){
     source_prefix_later:edge.prefixConflict||undefined,inter_work_order:edge.tied?'unknown_at_same_time':undefined,
     basis:edge.declared?'declared_pin':'saved_reference',note:edge.note,declaration:edge.declared,
     source_statement:source?{ref:chronicleRef(edge.from.r),statement:source.source_ref,
-      kind:source.kind,source:source.source,text:source.text,outlook:outlookFields(source)}:undefined,
+      kind:source.kind,source:source.source,text:source.text,outcome:source.outcome,outlook:outlookFields(source)}:undefined,
     evidence_role:edge.link.basisRole,application:edge.link.scope,
     pin_scope:edge.declared?(edge.note?'statement':'whole_revision'):undefined,
     material:edge.selection,output:edge.output,

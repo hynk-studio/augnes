@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 
 export function checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration:parse,chronicleCollection,
-  chronicleAgent,chronicleImpact,chronicleOutlook:read,chronicleOutlookValue:wire}){
+  chronicleAgent,chronicleImpact,chronicleOutlook:read,chronicleOutlookValue:wire,
+  chronicleRegister,chroniclePreview,chronicleEdge,chronicleProvenance}){
   let nonce=0;
   function entry(kind,source,data,version=4,observed_at=null){
     const value=version===4?wire(kind,{basis:[],occurrence:(++nonce).toString(16).padStart(24,'0'),...data}):data;
@@ -266,6 +267,71 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(pair.report_count,3);
   assert.equal(pair.recent_reports[0].text,'Record 6');
   assert.equal(pair.recent_reports[1].text,'Record 4');
+  // A pin on the edition and a pin within it can lead to one and the
+  // same correction. Pagination counts occurrences, not lookup paths.
+  const overlap=chain(53,3);
+  overlap[0].sources=[note(601,'Observation','Scale','Eight people',null)];
+  overlap[1].sources=[entry('Forecast','Reader',{text:'At most eight',basis:[
+    pin(overlap[0],0,'Grounds'),{role:'Condition',pin:overlap[0].fingerprint}]})];
+  overlap[2].sources=[entry('Correction','Scale',{text:'Eight bags',
+    basis:[pin(overlap[0],0,'Change target')]},2)];
+  const related=exact(project([overlap],overlap[1]),overlap[1]);
+  const browse=chain(54,8);
+  for(let i=0;i<7;i++)browse[i].sources=[entry('Forecast','Owner '+i,{text:'Review '+i})];
+  const nonforecast=project([browse],browse[7]);
+  const queue=chronicleAgent(nonforecast,'Outlook').outlook;
+  const next=read(nonforecast,{page:1,filter:'attention'});
+  assert.equal(queue.selected,undefined);
+  assert(queue.more&&next.page===1&&!next.more);
+  assert.deepEqual({corrections:related.related_count,rows:related.responses.length,
+    forward:queue.allowed_actions.includes('page_forecasts'),back:next.allowed_actions.includes('page_forecasts')},
+    {corrections:1,rows:1,forward:true,back:true});
+  const reused=chain(55,6);
+  reused[0].sources=[bare,entry('Forecast','Peer',{text:'Another claim'})];
+  const first=pin(reused[0]),peer=pin(reused[0],1);
+  reused[1].sources=[entry('Result','Log',{text:'Reported',basis:[first,peer,
+    {role:'Grounds',pin:reused[0].fingerprint}]})];
+  reused[2].sources=[entry('Assessment','Observer',{text:'Compared',outcome:'Match',
+    basis:[first,evidence(reused[1])]})];
+  reused[3].sources=[entry('Forecast','Planner',{text:'Use the report',basis:[pin(reused[1],0,'Condition')]})];
+  const third=pin(reused[3]);
+  reused[4].sources=[entry('Observation','Desk',{text:'Saw it',basis:[third]})];
+  reused[5].sources=[entry('Result check','Checker',{text:'Wrong object',outcome:'Disputes report',
+    basis:[first,pin(reused[1],0,'Report checked')]})];
+  const beforeDispute=project([reused.slice(0,5)],reused[0]);
+  const dispute=project([reused],reused[5]);
+  assert(!exact(beforeDispute,reused[0]).recheck);
+  assert.equal(exact(dispute,reused[0]).status,'Conflicting evidence');
+  assert.equal(exact(dispute,reused[0],1).check_count,0);
+  assert(!exact(dispute,reused[0],1).responses.some(r=>r.kind==='Result check'));
+  const dependent=exact(dispute,reused[3]);
+  assert.equal(dependent.check_count,0);
+  assert.equal(dependent.status,'Recheck evidence');
+  assert.equal(dependent.responses.find(r=>r.kind==='Result check').relation,'Change to evidence');
+  // The preview of a decision's exact input must carry the same
+  // assessment finding as the fully included, authorized source.
+  const desk=chain(56,2,10),proof=chain(57,4);
+  proof[0].sources=[bare];
+  proof[1].sources=[entry('Result','Clerk',{text:'Zero',basis:[pin(proof[0])]})];
+  proof[2].sources=[entry('Assessment','Lab',{text:'Compared loads',outcome:'Mismatch',
+    conditions:'Dry',basis:[pin(proof[0]),evidence(proof[1])]})];
+  proof[3].sources=[entry('Correction','Tech',{text:'Wet',basis:[pin(proof[2],0,'Change target')]},2)];
+  desk[0].sources=[entry('Decision','Chair',{text:'Inspect',basis:[pin(proof[2],0,'Verification')]},2)];
+  desk[1].sources=[entry('Forecast','Reader',{text:'New load'})];
+  const cold=project([desk],desk[0]),events=track(proof).model.events;
+  const {via,index,link}=cold.evidence[0];
+  const peek={via,index,preview:chroniclePreview(chronicleEdge(events[2],via,link),events,parse,chronicleProvenance)};
+  const original=chronicleImpact(cold,peek,true).cases[0].basis;
+  const reg=(v,lookup)=>chronicleRegister(v,true,lookup,{index:0}).entries[0].terms.current_basis[0];
+  const historic=project([desk],desk[1],{at:at(10),frozen:desk[1].fingerprint});
+  // A saved step still has a per-work ceiling when another work joins
+  // a later selection. R2 and R3 have identical availability clocks.
+  const stepped=project([proof,desk],proof[0],{at:at(6),replaying:true,through:[proof[1].fingerprint]});
+  assert.deepEqual({outcome:original.outcome,conditions:original.outlook?.conditions,inspected:reg(cold,peek).original.outcome,
+    action:reg(historic).action,ceiling:stepped.search.length},
+    {outcome:'Mismatch',conditions:'Dry',inspected:'Mismatch',action:'review_selected_histories',ceiling:2});
+  assert.equal(reg(cold).action,'find_source');
+  assert.doesNotMatch(JSON.stringify(chronicleAgent(stepped,'Outlook')),/Compared loads|Wet/);
   const actions=chain(51,3);
   actions[0].sources=[bare];
   actions[1].sources=[entry('Action','Staff',{text:'Diverted passengers',basis:[pin(actions[0])],intervention:true})];

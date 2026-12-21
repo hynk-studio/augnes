@@ -20,7 +20,7 @@ function chronicleOutlookIndex(view){
   for(const e of view.byId.values())for(const s of e.statements)if(chronicleIsForecast(s)){
     const id=chronicleForecastKey(e,s);
     const file={id,e,s,basis:[],entries:[],decisions:[],ambiguous:[],reports:new Set(),checks:[],assessments:[],
-      versions:[],interventions:new Set(),scopes:new Set(),issues:new Set()};
+      versions:[],interventions:new Set(),scopes:new Set(),premises:new Set(),issues:new Set()};
     files.set(id,file);
     bucket(related,e.id).add(file);
   }
@@ -38,9 +38,10 @@ function chronicleOutlookIndex(view){
   };
   // Share the lists for a popular source. Never materialize the Cartesian
   // product of every forecast using it and every subsequent correction.
-  function watch(file,event,note){
+  function watch(file,event,note,premise=false){
     const k=chroniclePointKey(event.id,note);
     file.scopes.add(k);
+    if(premise)file.premises.add(k);
     bucket(watches,k).add(file);
     bucket(related,event.id).add(file);
   }
@@ -74,7 +75,7 @@ function chronicleOutlookIndex(view){
           }else earlier.versions.push(receive(earlier,e,s,'Revised forecast'));
         }else receive(earlier,e,s,'Alternative forecast');
         bucket(related,from.id).add(file);
-      }else watch(file,from,link.note);
+      }else watch(file,from,link.note,true);
     }
   }
   for(const [fromId,edges] of view.outputs){
@@ -86,11 +87,14 @@ function chronicleOutlookIndex(view){
       // Changes to the exact input, a report or the assessment are
       // considered separately from changes to its surrounding revision.
       const update=['Revises','Withdraws'].includes(role)||role==='Forecast addressed'&&s.kind==='Assessment';
-      if(update||role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind)){
+      const checked=role==='Report checked'&&s.kind==='Result check';
+      if(checked||update||role==='Change target'&&s.kind!=='Observation'||['Objection','Correction'].includes(s.kind)){
         const change={e,s,relation:'Change to evidence',from:edge.from,note};
+        if(update)change.updates=chroniclePointKey(fromId,note);
+        if(checked)change.reviewedFor=chronicleUseKey(s.basis[0]);
         // A forecast's own revision or assessment already has a row.
         // For another forecast which used it, this is a change to a premise.
-        bucket(changes,chroniclePointKey(fromId,note)+(update?'/premise':'')).add(change);
+        bucket(changes,chroniclePointKey(fromId,note)).add(change);
         if(note)bucket(changes,fromId+'/*').add(change);
       }
       if(!note){
@@ -136,7 +140,7 @@ function chronicleOutlookIndex(view){
         const {from}=edgeFor(e,l);
         // A second forecast sharing one observation does not share the
         // first forecast's grounds, checks, interpretation or corrections.
-        watch(file,from,l.note);
+        watch(file,from,l.note,l.basisRole!=='Report checked');
       }
     }
   }
@@ -199,36 +203,43 @@ function chronicleOutlookIndex(view){
 function chronicleOutlookOrder(a,b){
   return b.e.available.localeCompare(a.e.available)||a.e.work.localeCompare(b.e.work)||b.e.n-a.e.n;
 }
-function chronicleOutlookChanges(index,file){
+function* chronicleOutlookChanges(index,file){
   const groups=new Set();
   for(const scope of file.scopes){
     const prefix=scope.slice(0,scope.indexOf('/')+1);
     const targets=[scope,scope===prefix?prefix+'*':prefix];
-    if(scope!==file.id)targets.push(scope+'/premise');
     for(const k of targets){
       const group=index.changes.get(k);
       if(group)groups.add(group);
     }
   }
-  return groups;
+  // A statement and its whole revision may be pinned together. Both
+  // lookup paths point to the very same change. Never count it twice or
+  // re-open a forecast on account of its own assessment.
+  const seen=new Set();
+  for(const group of groups)for(const change of group){
+    if(seen.has(change)||change.updates===file.id)continue;
+    if(change.reviewedFor&&(change.reviewedFor===file.id||
+        !file.premises.has(chroniclePointKey(change.from.id,change.note))&&
+        !file.premises.has(change.from.id+'/')))continue;
+    seen.add(change);
+    yield change;
+  }
 }
 function chronicleForecastSummary(index,file,today){
   const {e,s,versions,current,issues}=file;
   const outcomes=new Set(current.map(item=>item.s.outcome));
-  const groups=chronicleOutlookChanges(index,file);
   // No implicit acknowledgement: a later assessment has to name the
   // particular correction. Rereading the original or the date will not do.
   const reference=chroniclePoint(e);
   let prior=false;
-  const laterOrUncertain=[...groups].some(g=>{
-    for(const change of g){
-      if(file.examined(chronicleForecastKey(change.e,change.s)))continue;
-      const order=chronicleOrder(chroniclePoint(change.e),reference);
-      if(!['earlier_in_work','recorded_before'].includes(order))return true;
-      prior=true;
-    }
-    return false;
-  });
+  let laterOrUncertain=false;
+  for(const change of chronicleOutlookChanges(index,file)){
+    if(file.examined(chronicleForecastKey(change.e,change.s)))continue;
+    const order=chronicleOrder(chroniclePoint(change.e),reference);
+    if(!['earlier_in_work','recorded_before'].includes(order)){laterOrUncertain=true;break;}
+    prior=true;
+  }
   const recheck=prior||laterOrUncertain;
   const conflicting=outcomes.size>1||file.currentChecks.some(c=>c.s.outcome==='Disputes report')||
     outcomes.has('Conflicting evidence');
@@ -255,7 +266,7 @@ function chronicleForecastSummary(index,file,today){
     update_count:versions.length,withdrawn:retired};
 }
 function chronicleOutlookEntry(item,view){
-  const {e,s,from,note,decision,...fields}=item;
+  const {e,s,from,note,decision,reviewedFor,updates,...fields}=item;
   return {...chronicleOutlookPoint(e,s),...fields,...(decision&&chronicleIndirect(view,decision)),
     target:from?chronicleOutlookPoint(from,chronicleStatementAt(from,note)):undefined,
     target_scope:from?(note?'statement':'whole_revision'):undefined};
@@ -268,7 +279,8 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     if(!chronicleAmendment(l))continue;
     if(!view.inputs.get(view.event.id)?.some(edge=>edge.link===l))continue;
     for(const key of [chroniclePointKey(l.ref.fingerprint,l.note),l.ref.fingerprint+'/'])
-      for(const file of index.watches.get(key)||[])related.add(file);
+      for(const file of index.watches.get(key)||[])
+        if(l.basisRole!=='Report checked'||file.premises.has(key))related.add(file);
     if(!l.note)for(const file of index.related.get(l.ref.fingerprint)||[])
       if([...file.scopes].some(k=>k.startsWith(l.ref.fingerprint+'/')))related.add(file);
   }
@@ -289,11 +301,12 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     includes_preview:false,counts,filter,page,more:(page+1)*size<list.length,
     entries:list.slice(page*size,(page+1)*size),verification:'independent_verification_unknown',
     allowed_actions};
+  if(report.more||page)allowed_actions.push('page_forecasts');
   if(!selected)return report;
   const file=selected;
   const local=editable&&file.e.work===view.rows[0].key&&!file.versions.length;
   const responses=[...file.entries,...file.decisions,...file.ambiguous];
-  for(const group of chronicleOutlookChanges(index,file))for(const item of group)
+  for(const item of chronicleOutlookChanges(index,file))
     responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
       order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
@@ -316,7 +329,6 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   if(!view.latest)allowed_actions.push('reveal_next_save','show_later_records');
   if(view.anchor?.id!==file.e.id)allowed_actions.push(file.e.available===file.e.r.recorded_at?
     'inspect_forecast_snapshot':'inspect_first_complete_prefix');
-  if(report.more||page)allowed_actions.push('page_forecasts');
   if(report.selected.more||offset)allowed_actions.push('page_forecast_records');
   return report;
 }

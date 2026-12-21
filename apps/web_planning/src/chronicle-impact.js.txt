@@ -235,10 +235,7 @@ function* chroniclePairs(view,lookup,entries){
         }
       }else if(lookup?.preview&&lookup.via===via&&lookup.index===index){
         const {original,direct_responses}=lookup.preview;
-        const note=original.sources.find(s=>s.source_ref===link.note);
-        const basis={ref:original.ref,statement:link.note,kind:note?.kind||original.event,
-          source:note?.source,text:note?.text||original.revision_summary,
-          available_at:original.available_at,recorded_at:original.recorded_at};
+        const basis=chronicleBasis(chroniclePreviewSource(original),link);
         const local=chronicleOtherResponses(view,lookup,true).map(item=>item.reference);
         for(const reply of [...direct_responses,...local]){
           if(!chronicleAmendment({declared:reply.declaration,basisRole:reply.evidence_role,role:reply.role}))continue;

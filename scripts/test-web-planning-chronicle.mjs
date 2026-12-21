@@ -821,7 +821,7 @@ changeScope();
 
 checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
 checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleImpact,
-  chronicleOutlook,chronicleOutlookValue});
+  chronicleOutlook,chronicleOutlookValue,chronicleRegister,chroniclePreview,chronicleEdge,chronicleProvenance});
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
 const large=chronicleCollection(long),tied=large.read({at:at(6),selected:long[5].model.events[777].id});
 assert.equal(tied.search.length,6144);

@@ -247,6 +247,39 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   await expect("!$('work-chronicle').open",'back to workspace');
   assert.equal(await c.eval("$('goal').value"),'Do not lose this draft');
   assert.equal((await history()).length,10);
-  console.log(JSON.stringify({chronicle_forecast_browser:'pass',versions:2,shared_observation:true,
+  // A newly included row changes a single-work slider to a calendar.
+  // Back must recover the exact prefix even at one shared timestamp.
+  access.head=v10;
+  await clock(20);
+  const put=(kind,source,text,basis=[],i=1)=>({source:'augnes.chronicle.v4|'+kind+'|'+source,
+    label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    text:JSON.stringify({text,basis,occurrence:i.toString(16).padStart(24,'0')})});
+  const series=(id,kind,text,basis,i)=>save('access',id,'Citation','Archive clock',null,'Inspect the log.',
+    {extra:[put(kind,id,text,basis,i)]});
+  const f=await series('Tied forecast','Forecast','Ready at four',[],11);
+  const pair=[{role:'Forecast addressed',pin:f.fingerprint,note:statement(f,'Forecast','Tied forecast').source_ref}];
+  const firstReport=await series('Tied observation','Observation','Initial signal',pair,12);
+  const secondReport=await series('Tied result','Result','Later signal',pair,13);
+  assert.equal(firstReport.recorded_at,secondReport.recorded_at);
+  await save('crew','Tied citation','Citation','Another account',null,'Read the archive.',
+    {extra:[put('Observation','Another shift','Another signal',pair,14)]});
+  await fresh(13);await open();await select('Tied forecast');
+  await click('.ch-forecast-freeze');
+  await click('.ch-forecast-next');
+  const step=await inspect();
+  assert.equal(step.outlook.selected.report_count,1);
+  assert.equal(step.scope[0].through.fingerprint,firstReport.fingerprint);
+  await click('.ch-forecast-latest');await click('.ch-forecast-find');
+  await expect(at('.ch-preview','Another shift'),'other work at the same time');
+  await click('.ch-include');
+  await expect("document.querySelectorAll('.ch-row-name').length===2",'add row to calendar');
+  assert.equal((await inspect()).outlook.selected.report_count,3);
+  await click('.ch-back');await click('.ch-back');
+  const restoredStep=await inspect();
+  assert.equal(restoredStep.scope.length,1);
+  assert.equal(restoredStep.scope[0].through.fingerprint,firstReport.fingerprint);
+  assert.deepEqual(restoredStep.outlook.selected,step.outlook.selected);
+  assert.doesNotMatch(JSON.stringify(restoredStep),/Another signal|Later signal/);
+  console.log(JSON.stringify({chronicle_forecast_browser:'pass',versions:2,restored_tied_step:true,shared_observation:true,
     cross_project_objection:true,keyboard_cutoff:true,touch_advance:true,storage:'local D1'}));
 }
