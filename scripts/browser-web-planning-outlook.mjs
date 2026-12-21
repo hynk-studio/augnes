@@ -178,6 +178,10 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   await click('.ch-forecast-row[data-forecast-id="'+v7.fingerprint+'/'+service.source_ref+'"]');
   const now=await inspect();
   assert.equal(now.outlook.selected.statement,service.source_ref);
+  await expect(at('.ch-timeline-scope','All 2 statements'),'timeline includes both forecasts');
+  const marker=await c.eval("document.querySelector('.ch-forecast-updates h4').textContent");
+  assert(marker.includes('Service')&&marker.includes(service.source_ref.slice(7,15)));
+  assert(!marker.includes(guide.source_ref.slice(7,15)));
   await click('.ch-forecast-results');
   await expect(at('.ch-finding:focus','No passenger'),'mobile result comparison');
   assert.equal(now.outlook.selected.status,'Recheck evidence');
@@ -313,6 +317,7 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   const only=(await inspect()).outlook;
   assert.equal(only.selected.response_filter,'decisions');
   assert.equal(only.selected.filtered_count,1);
+  await expect(at('.ch-forecast-updates h4:focus','Tied forecast'),'keep the source at the jump');
   assert.equal(only.selected.responses[0].application,'North gate');
   assert.equal(only.selected.responses[0].indirect[0].application,'Day shift only');
   assert(only.allowed_actions.includes('show_all_forecast_records'));

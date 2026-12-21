@@ -471,6 +471,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-forecast-menu summary, .ch-forecast-history > summary { font-weight:650; }
 .ch-outlook .ch-forecast-history > summary { min-height:44px; padding-block:.75rem; color:var(--trace); }
 .ch-forecast-updates h4 { margin-block:1rem .6rem; scroll-margin-top:3rem; }
+.ch-forecast-updates h4 .ch-code { display:block; margin-top:.3rem; font-weight:400; }
+.ch-timeline-scope { grid-column:1/-1; padding-top:.75rem; border-top:2px solid var(--line); color:var(--selected); }
 .ch-forecast-entry { padding:.85rem 0 .6rem; border-top:1px solid var(--line); }
 .ch-forecast-entry > .ch-value { margin:.45rem 0; }
 .ch-forecast-entry .ch-forecast-head { justify-content:start; gap:.65rem; }

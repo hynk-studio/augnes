@@ -291,8 +291,11 @@ function chronicleOutlookPanel(view,report,ui,actions){
   const allTitle='Linked records · '+f.related_count;
   const disclosureNeeded=!decisions&&f.related_count>3;
   const fold=disclosureNeeded?disclosure(allTitle):null;
-  const range=(f.offset+1)+'–'+(f.offset+f.responses.length)+' of '+f.filtered_count;
-  const label=el('h4','',decisions?'Decisions using this forecast · '+range:fold?'Records '+range:allTitle);
+  const range=f.filtered_count>chronicleForecastPage?(f.offset+1)+'–'+(f.offset+f.responses.length)+' of '+f.filtered_count:f.filtered_count;
+  const label=el('h4','',decisions?'Decisions using this forecast · '+range:fold?'Records · '+range:allTitle);
+  // A jump can place the comparison above the viewport. Keep the author
+  // and statement in the focused heading, even for identical claims.
+  if(f.related_count)label.append(mono(f.source+' · '+identity(f)));
   label.tabIndex=-1;
   updates.append(label);
   if(fold){

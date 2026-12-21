@@ -1515,7 +1515,14 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       lenses[lens](article,e,view);
       if(lens==='Outlook'&&!finder.lookup){
         const panel=article.querySelector('.ch-outlook');
-        if(panel)reading.prepend(panel);
+        if(panel){
+          const forecast=visibleOutlook?.selected;
+          if(forecast&&(e.statements.length>1||forecast.ref.fingerprint!==e.id)){
+            const scope=e.statements.length>1?'All '+e.statements.length+' statements':statementLabel(e);
+            const boundary=el('h3','ch-timeline-scope',['Timeline selection',short(name),'Rev '+e.n,scope].filter(Boolean).join(' · '));
+            reading.prepend(panel,boundary);
+          }else reading.prepend(panel);
+        }
       }
       if(r.sources.length){
         const evidence=disclosure('Selected evidence · '+r.sources.length);
