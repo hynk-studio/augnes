@@ -390,6 +390,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);
     assert(study.headers.get('link').includes('<' + review.manifest + '>'));
+    const studyHtmlWithPlot = await study.text();
     const across = (path, init = {}) => server.mf.dispatchFetch(publicOrigin + path, {
       ...init, headers: {Origin:requestOrigin, ...init.headers},
     });
@@ -407,7 +408,6 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {headers:{Cookie:'synthetic=1'}})).status, 403);
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
-    const studyHtmlWithPlot = await study.text();
     for (const claim of draftClaims) {
       assert(studyHtmlWithPlot.includes(`data-claim-id="${claim.id}">${escape(claim.text)}`), 'initial claims carry their review IDs');
     }

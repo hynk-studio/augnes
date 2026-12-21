@@ -112,7 +112,9 @@ export async function startLocal({root,port,production=false,direct=false,access
   if (direct && initialize) await applyDirectLocalMigrations({ root, runtimeConfig, migrationsFolder });
   let externalRequests=0;
   const Runtime=direct?wranglerRequire('miniflare').Miniflare:Miniflare;
-  let runtimeOptions={modules:true,script:built,compatibilityDate:runtimeConfig.compatibility_date,compatibilityFlags:runtimeConfig.compatibility_flags,
+  // Use Miniflare's offline Request.cf fixture, including on setOptions().
+  // The default can fetch cf.json outside the Worker's outboundService.
+  let runtimeOptions={cf:false,modules:true,script:built,compatibilityDate:runtimeConfig.compatibility_date,compatibilityFlags:runtimeConfig.compatibility_flags,
     host:'127.0.0.1',port,...(direct?{https:true,access:access??undefined}:{}),bindings:env,
     d1Databases:{DB:direct?runtimeConfig.d1_databases[0].database_id:'web-planning-local-only'},...(direct?{resourcePersistencePath:path.join(root,'state/v3')}:{d1Persist:path.join(root,'d1')}),
     log:direct?new (wranglerRequire('miniflare').Log)(LogLevel.NONE):new Log(LogLevel.NONE),handleStructuredLogs,outboundService:()=>{externalRequests++;return new Response('External network forbidden',{status:403});}};
