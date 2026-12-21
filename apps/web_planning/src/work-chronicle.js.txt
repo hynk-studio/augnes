@@ -287,9 +287,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(state.agent)reading.scrollIntoView({block:'start'});
   });
   const flip=button('Event ↓','ch-flip',()=>{
-    const toTimeline=flip.dataset.destination==='timeline';
     if(panel)dismiss();
-    if(toTimeline){
+    // Layout can change between the last scroll and this activation.
+    if(atEvent()){
       dialog.scrollTop=0;
       cursor.focus({preventScroll:true});
     }else showEvent();
@@ -336,6 +336,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   let width=0;
   const resize=new ResizeObserver(()=>{
     if(width!==plot.clientWidth){width=plot.clientWidth;center();}
+    trackScroll();
   });
   host.onClear=()=>{resize.disconnect();panel?.cleanup?.();};
   host.onRecheck=()=>{if(panel?.trigger===projects)dismiss(true);};
@@ -875,5 +876,6 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     restore(bookmark.current);
   }else draw();
   width=plot.clientWidth;
+  resize.observe(dialog);
   resize.observe(plot);
 }
