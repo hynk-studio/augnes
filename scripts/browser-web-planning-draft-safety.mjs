@@ -256,6 +256,12 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
       await c.eval("$('goal').focus()");await c.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});await c.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
       assert.equal(await c.eval("document.activeElement.id"),'criteria');
       assert.equal(await c.eval("getComputedStyle(document.activeElement).outlineStyle"),'solid');
+      // The real Tab key activates Chrome's native beforeunload prompt. Leaving
+      // a dirty document through that prompt refocuses it *during* navigation,
+      // racing its access check against destruction. Use the confirmed product
+      // discard after checking the retained draft and the focus ring.
+      await click(c,'new-work');await settled(c);
+      assert(await c.eval("!dirty&&!$('goal').value"));
     });
     await check('H1 error semantics and small-viewport general errors',async()=>{
       await replaceRuntime();await click(c,'new-work');await settled(c);await set(c,'goal','Required criterion');await click(c,'save');

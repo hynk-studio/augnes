@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { cp, lstat, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 // One browser run, one compiled direct Worker and migration set. Every fresh
@@ -50,5 +50,35 @@ export function prepareBrowserDirectStores(ownedRoot, roots, migrate) {
         throw error;
       }
     },
+  };
+}
+
+// Share only a closed, never-used schema within one browser run. Writable
+// runtimes, owner identities, ledgers and each destination's subsequent
+// changes remain independent. The test root owner collects the seed too.
+export function browserStoreCopies(ownedRoot, kind, initialize) {
+  if (kind !== 'state' && kind !== 'd1') throw new Error('invalid_store_kind');
+  const root = path.resolve(ownedRoot);
+  const seed = path.join(root, 'empty-' + kind);
+  let ready;
+  async function build() {
+    await mkdir(seed);
+    await initialize(seed); // includes disposal / Wrangler settlement
+  }
+  return async directory => {
+    if (path.dirname(path.resolve(directory)) !== root || path.resolve(directory) === seed)
+      throw new Error('owned_store_destination_required');
+    await (ready ??= build());
+    const parent = await lstat(directory);
+    if (!parent.isDirectory()) throw new Error('owned_store_destination_required');
+    const target = path.join(directory, kind);
+    await cp(path.join(seed, kind), target, {
+      recursive: true, force: false, errorOnExist: true,
+      async filter(source) {
+        const item = await lstat(source);
+        if (!item.isDirectory() && !item.isFile()) throw new Error('unexpected_store_entry');
+        return true;
+      },
+    });
   };
 }
