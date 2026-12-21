@@ -168,6 +168,13 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   const first=row.refs.find(r=>r.role==='Forecast').index;
   assert.equal(summary.sources[first-1].ref.fingerprint,f.fingerprint);
   const source='.ch-brief-source[data-index="'+first+'"]';
+  // Each expanded reader scrolls independently of the dialog.
+  await click('.ch-brief-plain summary');
+  const readers="Array.from(document.querySelectorAll('.ch-brief details[open] pre'),p=>p.scrollTop)";
+  await c.eval("document.querySelectorAll('.ch-brief pre').forEach((p,i)=>p.scrollTop=140+i*20)");
+  const offsets=await c.eval(readers);
+  assert.equal(offsets.length,2);
+  assert(offsets.every(offset=>offset>0));
   await c.eval(selector(source)+'.scrollIntoView({block:"center"})');
   const scroll=await c.eval("$('work-chronicle').scrollTop");
   await click(source);
@@ -175,6 +182,7 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   await click('.ch-back','Back to handoff');
   await expect(selector(source+':focus'),'restore handoff source');
   assert(Math.abs(await c.eval("$('work-chronicle').scrollTop")-scroll)<=1);
+  assert.deepEqual(await c.eval(readers),offsets,'restore both handoff readers');
   assert.deepEqual(await c.eval("JSON.parse(document.querySelector('.ch-brief .ch-page-agent[open] pre').textContent)"),summary);
   await click('.ch-brief .ch-panel-title button','Close');
   await expect(selector('.ch-brief-open:focus'),'handoff trigger');

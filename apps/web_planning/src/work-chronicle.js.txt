@@ -723,6 +723,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     // including when a tab is restored after a fresh permission check.
     const controls=()=>[...box.querySelectorAll('button,summary')];
     panel.brief=()=>({pages:{...pages},top:dialog.scrollTop,control:controls().indexOf(document.activeElement),
+      readerOffsets:Array.from(box.querySelectorAll('pre'),p=>p.scrollTop),
       expanded:[...box.querySelectorAll('details')].map(d=>d.open)});
     function show(topic){
       const data=chronicleBrief(view,pages,host.today);
@@ -741,7 +742,10 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
         return;
       }
-      if(previous)box.querySelectorAll('details').forEach((d,i)=>{d.open=!!previous.expanded[i];});
+      if(previous){
+        box.querySelectorAll('details').forEach((d,i)=>{d.open=!!previous.expanded[i];});
+        box.querySelectorAll('pre').forEach((p,i)=>{p.scrollTop=previous.readerOffsets[i];});
+      }
       dialog.scrollTop=previous?.top||0;
       (controls()[previous?.control]||heading).focus({preventScroll:true});
     }
