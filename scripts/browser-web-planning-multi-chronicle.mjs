@@ -198,8 +198,18 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await byText('.ch-views button','Progress');
   await byText('.ch-time button','Latest');await selected('R13');
   await agent();
+  // Crossing the two-column breakpoint can move the event below the
+  // fold without a scroll. Its first visible shortcut must go down.
+  await c.send('Emulation.setDeviceMetricsOverride',{width:1366,height:900,deviceScaleFactor:1,mobile:false});
+  await c.eval("$('work-chronicle').scrollTop=0");
+  await byText('.ch-views button','Progress');
+  assert(await c.eval(one('.ch-views')+'.getBoundingClientRect().top<300'));
   await c.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  await c.eval('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))))');
+  assert.equal(await c.eval(one('.ch-flip')+'.textContent'),'Event ↓');
   await click('.ch-flip');
+  assert.equal(await c.eval(one('.ch-flip')+'.textContent'),'Timeline ↑');
+  assert(await c.eval("document.activeElement===document.querySelector('.ch-selected')"));
   await byText('.ch-views button','Lineage');
   assert(await c.eval(one('.ch-views')+'.getBoundingClientRect().top<300'));
   const compare=one('.ch-compare select');
