@@ -24,7 +24,7 @@ function chronicleOutlookIndex(view){
     files.set(id,file);
     bucket(related,e.id).add(file);
   }
-  const index={files,related,watches,changes};
+  const index={files,related,watches,changes,changeRuns:new WeakMap()};
   chronicleForecastIndexes.set(view.byId,index);
   if(!files.size)return index;
   const edgeFor=(e,l)=>view.inputs.get(e.id)?.find(edge=>edge.link===l);
@@ -183,11 +183,16 @@ function chronicleOutlookIndex(view){
     const latest=new Map();
     for(const {e,s} of file.entries){
       if(!['Observation','Result','Result check','Action'].includes(s.kind))continue;
-      const row=latest.get(e.work);
-      if(!row||row.n<e.n)latest.set(e.work,e);
+      const run=chronicleOutlookRun(e),row=latest.get(run);
+      if(!row||row.n<e.n)latest.set(run,e);
     }
-    file.newer=file.current.some(a=>[...latest.values()].some(r=>
-      !['earlier_in_work','recorded_before'].includes(chronicleOrder(chroniclePoint(r),chroniclePoint(a.e)))));
+    file.newer=false;
+    for(const a of file.current)for(const r of latest.values()){
+      const order=chronicleOrder(chroniclePoint(r),chroniclePoint(a.e));
+      if(['later_in_work','recorded_after'].includes(order))file.newer=true;
+      else if(!['earlier_in_work','recorded_before'].includes(order))
+        file.issues.add('Order of evidence and assessment unknown');
+    }
     const observed=file.entries.filter(item=>file.reports.has(chronicleForecastKey(item.e,item.s)));
     const recent=observed.sort(chronicleOutlookOrder);
     // Keep a result account from displacing all direct observations in
@@ -203,7 +208,27 @@ function chronicleOutlookIndex(view){
 function chronicleOutlookOrder(a,b){
   return b.e.available.localeCompare(a.e.available)||a.e.work.localeCompare(b.e.work)||b.e.n-a.e.n;
 }
-function* chronicleOutlookChanges(index,file){
+// Within a work, revision order is definitive. Across works, clocks
+// equal to their prefix availability are monotone. A delayed prefix has
+// uncertain order across works even if a later clock looks normal.
+function chronicleOutlookRun(e){
+  return e.work+(e.available===e.r.recorded_at?'/recorded':'/delayed');
+}
+function chronicleChangeRuns(index,group){
+  let rows=index.changeRuns.get(group);
+  if(rows)return rows;
+  const byRun=new Map();
+  for(const change of group){
+    const key=chronicleOutlookRun(change.e);
+    if(!byRun.has(key))byRun.set(key,[]);
+    byRun.get(key).push(change);
+  }
+  rows=[...byRun.values()];
+  for(const row of rows)row.sort((a,b)=>b.e.n-a.e.n);
+  index.changeRuns.set(group,rows);
+  return rows;
+}
+function* chronicleOutlookChanges(index,file,summary=false){
   const groups=new Set();
   for(const scope of file.scopes){
     const prefix=scope.slice(0,scope.indexOf('/')+1);
@@ -217,13 +242,21 @@ function* chronicleOutlookChanges(index,file){
   // lookup paths point to the very same change. Never count it twice or
   // re-open a forecast on account of its own assessment.
   const seen=new Set();
-  for(const group of groups)for(const change of group){
-    if(seen.has(change)||change.updates===file.id)continue;
-    if(change.reviewedFor&&(change.reviewedFor===file.id||
-        !file.premises.has(chroniclePointKey(change.from.id,change.note))&&
-        !file.premises.has(change.from.id+'/')))continue;
-    seen.add(change);
-    yield change;
+  for(const group of groups){
+    // For the list, the newest applicable, unexamined change in each
+    // run suffices. If it is strictly earlier, so is the rest of the run.
+    // The selected detail still enumerates all changes in original order.
+    const rows=summary?chronicleChangeRuns(index,group):[group];
+    for(const row of rows)for(const change of row){
+      if(seen.has(change)||change.updates===file.id)continue;
+      if(change.reviewedFor&&(change.reviewedFor===file.id||
+          !file.premises.has(chroniclePointKey(change.from.id,change.note))&&
+          !file.premises.has(change.from.id+'/')))continue;
+      if(summary&&file.examined(chronicleForecastKey(change.e,change.s)))continue;
+      seen.add(change);
+      yield change;
+      if(summary)break;
+    }
   }
 }
 function chronicleForecastSummary(index,file,today){
@@ -234,8 +267,7 @@ function chronicleForecastSummary(index,file,today){
   const reference=chroniclePoint(e);
   let prior=false;
   let laterOrUncertain=false;
-  for(const change of chronicleOutlookChanges(index,file)){
-    if(file.examined(chronicleForecastKey(change.e,change.s)))continue;
+  for(const change of chronicleOutlookChanges(index,file,true)){
     const order=chronicleOrder(chroniclePoint(change.e),reference);
     if(!['earlier_in_work','recorded_before'].includes(order)){laterOrUncertain=true;break;}
     prior=true;

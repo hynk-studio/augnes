@@ -332,6 +332,57 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
     {outcome:'Mismatch',conditions:'Dry',inspected:'Mismatch',action:'review_selected_histories',ceiling:2});
   assert.equal(reg(cold).action,'find_source');
   assert.doesNotMatch(JSON.stringify(chronicleAgent(stepped,'Outlook')),/Compared loads|Wet/);
+  // A saved order in one work must not erase an unresolved clock in
+  // another. Later well-ordered rows cannot settle a delayed report.
+  const forecast=chain(61,2),log=chain(62,3);
+  forecast[0].recorded_at=at(8);
+  forecast[1].recorded_at=at(14);
+  forecast[0].sources=[entry('Forecast','Shift',{text:'Cars will run'})];
+  log.forEach((r,i)=>{
+    r.recorded_at=at([11,10,12][i]);
+    r.sources=[entry('Observation','Car '+i,{text:'Car '+i+' moved',basis:[pin(forecast[0])]})];
+  });
+  forecast[1].sources=[entry('Assessment','Inspector',{text:'Observed one car',outcome:'Partial match',
+    basis:[pin(forecast[0]),evidence(log[2])]})];
+  const reportTime=()=>exact(project([forecast,log],forecast[0]),forecast[0]);
+  const delayed=reportTime();
+  assert.equal(delayed.responses.find(r=>r.source==='Car 1').order,'uncertain');
+  assert(delayed.warnings.includes('Order of evidence and assessment unknown'));
+  assert(!delayed.newer_report&&delayed.open);
+  log[1].recorded_at=at(11);
+  assert(!reportTime().open);
+  log[2].recorded_at=at(14);
+  const sameInstant=reportTime();
+  assert(!sameInstant.newer_report&&sameInstant.open);
+  assert(sameInstant.warnings.includes('Order of evidence and assessment unknown'));
+  log[2].recorded_at=at(15);
+  assert(reportTime().newer_report);
+
+  // Forecasts share an exact premise. One has considered the newest
+  // change. Older outstanding changes must remain, including across
+  // independent work and same-clock edits. Details keep every pin.
+  const source=chain(63,1,2),changes=chain(64,4),otherChanges=chain(65,1,7),team=chain(66,2);
+  source[0].sources=[note(921,'Observation','Parts','Counter installed')];
+  const issue=i=>entry('Objection','Issue '+i,{text:'Check counter '+i,basis:[pin(source[0],0,'Change target')]},2);
+  changes.forEach((r,i)=>{r.recorded_at=at([5,4,6,8][i]);r.sources=[issue(i)];});
+  otherChanges[0].sources=[issue(4)];
+  team[0].recorded_at=at(7);team[1].recorded_at=at(10);
+  team[0].sources=['East','West'].map(place=>entry('Forecast',place,
+    {text:'Open',basis:[pin(source[0],0,'Condition')]}));
+  team[1].sources=[entry('Assessment','Inspector',{text:'Request another look',outcome:'Insufficient observations',
+    basis:[pin(team[0]),evidence(changes[3]),evidence(otherChanges[0])]})];
+  const look=()=>project([source,changes,otherChanges,team],team[0]);
+  const initialLook=look();
+  assert.equal(exact(initialLook,team[0]).status,'Recheck evidence');
+  assert.equal(exact(initialLook,team[0]).related_count,6);
+  changes[1].recorded_at=at(5);
+  const known=look();
+  assert.equal(exact(known,team[0]).status,'Check prior change');
+  assert.equal(exact(known,team[0],1).status,'Recheck evidence');
+  assert.equal(exact(known,team[0]).responses.filter(r=>r.examined).length,2);
+  const tied=project([source,changes.slice(0,3),otherChanges,team.slice(0,1)],team[0]);
+  assert.equal(exact(tied,team[0]).status,'Recheck evidence');
+  assert.equal(exact(tied,team[0]).responses[0].order,'tied_across_work');
   const actions=chain(51,3);
   actions[0].sources=[bare];
   actions[1].sources=[entry('Action','Staff',{text:'Diverted passengers',basis:[pin(actions[0])],intervention:true})];
