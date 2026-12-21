@@ -42,7 +42,7 @@ function chronicleFinder(host,tracks,project,redraw){
   };
   async function find(entry,after=null){
     const view=project();
-    if(view.anchor)return;
+    if(view.snapshot)return;
     const {via,index,statement}=entry;
     const reverse=index===null;
     if(reverse?(!view.latest||view.event!==via):!view.evidence.some(e=>e.via===via&&e.index===index&&!e.edge))return;
@@ -378,7 +378,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       ui.sourceDetails(copy,entry,view);
       (group||box).append(row);continue;
     }
-    if(view.anchor){
+    if(view.snapshot){
       copy.append(hint('Unchecked in this snapshot. Use the calendar cutoff to search outside these histories.'));
       row.append(copy);(group||box).append(row);continue;
     }

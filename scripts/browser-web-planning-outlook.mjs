@@ -178,6 +178,8 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   await click('.ch-forecast-row[data-forecast-id="'+v7.fingerprint+'/'+service.source_ref+'"]');
   const now=await inspect();
   assert.equal(now.outlook.selected.statement,service.source_ref);
+  await click('.ch-forecast-results');
+  await expect(at('.ch-finding:focus','No passenger'),'mobile result comparison');
   assert.equal(now.outlook.selected.status,'Recheck evidence');
   assert.equal(now.outlook.selected.reported_assessment,'Partial match');
   assert.equal(now.outlook.selected.check_count,1);
@@ -223,6 +225,8 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert.equal(next.selected.fingerprint,v7.fingerprint);
   assert.equal(next.outlook.selected.report_count,1);
   assert.equal(next.outlook.selected.check_count,0);
+  assert.equal(next.position.titles,'goals_at_cutoff');
+  assert.equal(await c.eval("document.querySelector('.ch-time input').max===document.querySelector('.ch-time input').value"),true);
   assert.doesNotMatch(JSON.stringify(next),/other gate|inspection alone|Wait for the witnessed/);
   await click('.ch-back');
   await expect(at('.ch-forecast-latest'),'restore initial cutoff');

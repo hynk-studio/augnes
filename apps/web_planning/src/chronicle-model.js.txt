@@ -41,7 +41,7 @@ function chronicleCollection(tracks){
   const events=tracks.flatMap(t=>t.model.events);
   if(new Set(events.map(e=>e.id)).size!==events.length)throw Error('refresh_required');
   const instants=[...new Set(events.map(e=>e.available))].sort();
-  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer,frozen=null}){
+  function read({at=null,revision=null,selected,focus=null,direct=false,lookBack=false,prefer,frozen=null,replaying=false}){
     if(at!==null&&!chronicleDay(at)&&!instants.includes(at))throw Error('invalid_cut');
     if(revision!==null&&(tracks.length!==1||!Number.isInteger(revision)||revision<1||
         revision>tracks[0].model.count||at!==null&&at<tracks[0].model.events[revision-1].available.slice(0,at.length)))throw Error('invalid_cut');
@@ -50,6 +50,9 @@ function chronicleCollection(tracks){
     // tie. A simultaneous save in another work has no proven precedence.
     const anchor=frozen&&events.find(e=>e.id===frozen);
     if(frozen&&(!anchor||anchor.available!==at||revision!==null&&anchor.n!==revision))throw Error('invalid_cut');
+    // Current project titles can themselves describe later outcomes.
+    // Use goals inside each admitted prefix while stepping from a forecast.
+    const snapshot=!!anchor||replaying&&at!==null;
     const day=at?.slice(0,10);
     const rows=[],reports=[];
     for(const track of tracks){
@@ -75,7 +78,7 @@ function chronicleCollection(tracks){
       const visible=list.slice(0,end);
       if(visible.length){
         const last=visible.at(-1);
-        rows.push({key:model.key,project:last.r.project_id,name:name||last.r.definition.goal,role,
+        rows.push({key:model.key,project:last.r.project_id,name:snapshot?last.r.definition.goal:name||last.r.definition.goal,role,
           goal:last.r.definition.goal,visible,last,through:last,judgment:visible.findLast(e=>e.lane===2)});
       }
       // Later evidence travels alone. No later goal, decision, links or
@@ -192,7 +195,7 @@ function chronicleCollection(tracks){
         include(via,via.links[carried.index]);
       }
     }
-    return {at,cutoff,revision,anchor,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,byId,inputs,outputs,
+    return {at,cutoff,revision,anchor,snapshot,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,byId,inputs,outputs,
       latest:at===null&&(revision===null||revision===tracks[0].model.count),canAdd:tracks.length<6,linked:new Set(inputs.keys()),
       baseline:basis||sources.find(edge=>edge.role!=='Context only'&&edge.from.work===event?.work)?.from.n||(event?.n-1),
       following,
@@ -258,7 +261,7 @@ function chronicleEvidence(view,lookup){
       goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
       direct_checks:follow?.filter(reply=>reply.role!=='Review'&&(chronicleReview(reply.role,reply.evidence_role)||reply.evidence_role==='Change target')),
       linked_decisions:follow?.filter(reply=>reply.role==='Decision'),applicability:'unverified',
-      action:edge?'inspect_revision':preview?'review_conditions':view.anchor?'review_selected_histories':status==='checking'?null:
+      action:edge?'inspect_revision':preview?'review_conditions':view.snapshot?'review_selected_histories':status==='checking'?null:
         status==='more'?'continue_search':status==='unavailable'?'check_access_or_source':'find_source'};
   });
 }
@@ -353,6 +356,7 @@ function chronicleCanFindUses(view,lookup){
 function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact,visibleOutlook){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded',
+    access:'current',titles:view.snapshot?'goals_at_cutoff':'current_labels',
     forecast_save:view.anchor?chronicleRef(view.anchor.r):undefined,other_works_strictly_before:view.anchor?.available,
     forecast_clock:view.anchor?(view.anchor.available===view.anchor.r.recorded_at?'saved_time':'first_complete_prefix_only'):undefined};
   const result={view:'chronicle',read_only:true,perspective,position,focus_project:view.project,direct_only:view.direct,

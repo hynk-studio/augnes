@@ -448,7 +448,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-forecast-row[aria-current] { background:var(--chosen); color:var(--selected); }
 .ch-forecast-detail { border-top:1px solid var(--line); padding-top:.75rem; scroll-margin-top:.4rem; }
 .ch-forecast-time { border-bottom:1px solid var(--line); }
-.ch-forecast-time .ch-hint:empty { display:none; }
+.ch-forecast-time .ch-hint:empty, .ch-forecast-results { display:none; }
 #work-chronicle .ch-forecast-time button { padding-inline:.55rem; }
 .ch-forecast-time button:first-child { color:var(--selected); }
 .ch-forecast-menu summary { scroll-margin-top:1rem; }
@@ -478,6 +478,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-outlook-editor :is(input,textarea)[readonly] { color:var(--muted); }
 @container (max-width:32rem) {
   .ch-outlook-pair { grid-template-columns:minmax(0,1fr); }
+  #work-chronicle .ch-forecast-time button { padding-inline:.4rem; }
+  .ch-forecast-results { display:inline-flex; align-items:center; }
   #work-chronicle .ch-outlook button { font-size:.84rem; padding-inline:.42rem; }
   .ch-forecast-filters { gap:.1rem; }
   .ch-expectation, .ch-finding { padding:.65rem .8rem; }

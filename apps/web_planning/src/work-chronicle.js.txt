@@ -2,7 +2,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   let model=chronicleCollection(tracks);
   const origin=tracks[0].model;
   const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
-    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false,frozen:null,forecast:{}};
+    zoom:'Day',offset:null,focus:null,direct:false,lookBack:false,lens:'Progress',baseline:null,agent:false,frozen:null,replaying:false,forecast:{}};
   let trail=[],panel=null;
   const guard=(fn,force=false)=>host.use(fn,force);
   const dialog=body.closest('dialog');
@@ -203,7 +203,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const target=reading.querySelector(selector);
       if(!target)return;
       target.focus({preventScroll:true});
-      target.scrollIntoView({block:selector==='.ch-forecast-detail'?'start':'nearest'});
+      if(selector==='.ch-forecast-detail')revealInReading(target);
+      else target.scrollIntoView({block:'nearest'});
     }
     function visit(item,freeze){
       const event=view.byId.get(item.ref.fingerprint);
@@ -216,6 +217,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       state.direct=false;
       if(freeze!==undefined){
         state.frozen=freeze?event.id:null;
+        state.replaying=freeze;
         state.at=freeze?event.available:null;
         state.revision=tracks.length===1?(freeze?event.n:state.calendar?null:origin.count):null;
         state.lookBack=false;
@@ -230,7 +232,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         drawReading();
         highlight(selector);
       },
-      visit:item=>visit(item),
+      reveal:revealInReading,visit:item=>visit(item),
       find:find&&((item)=>{
         visit(item);
         const pending=finder.uses(null,item.statement);
@@ -242,7 +244,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         const next=model.next(view);
         if(!next)return false;
         remember();
-        Object.assign(state,next,{frozen:null,selected:item.ref.fingerprint,lookBack:false,
+        Object.assign(state,next,{frozen:null,replaying:true,selected:item.ref.fingerprint,lookBack:false,
           focus:null,direct:false,offset:null,baseline:null,forecast:{key:chroniclePointKey(item.ref.fingerprint,item.statement)}});
         draw();showEvent();highlight('.ch-forecast-next');
         return true;
@@ -525,8 +527,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   // disclosure avoids a full replay. Never retain another scope or cutoff.
   let projected;
   function projection(){
-    const {at,revision,selected,focus,direct,lookBack,prefer,frozen}=state;
-    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer,frozen];
+    const {at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying}=state;
+    const inputs=[model,at,revision,selected,focus,direct,lookBack,prefer,frozen,replaying];
     if(!projected||inputs.some((item,i)=>item!==projected.inputs[i]))
       projected={inputs,view:model.read(state)};
     return {...projected.view,reviewPage};
@@ -930,7 +932,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const trigger=panel?.trigger||document.activeElement;
     const source=returnTargets().indexOf(trigger),pinUse=trigger?.dataset?.pinUse;
     const open=finder.lookup?.preview?null:persistentNodes('details').map(node=>node.open);
-    return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,frozen:state.frozen,forecast:state.forecast,
+    return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,frozen:state.frozen,replaying:state.replaying,forecast:state.forecast,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
       lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
       source,pinUse,open,queue:panel?.queue,registerPage:registerPosition(),casePage:open?reviewPage:0,
@@ -1009,7 +1011,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   function move(at,revision=null,follow=false){
     const before=projection();
     const keep=!follow&&before.event&&before.event!==before.active.last;
-    Object.assign(state,{at,revision,frozen:null,forecast:{},selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
+    Object.assign(state,{at,revision,frozen:null,replaying:false,forecast:{},selected:keep?state.selected:null,prefer:before.event?.work,offset:null,baseline:null});
     if(at===null)state.lookBack=false;
     trail=[];
     dismiss();
@@ -1087,7 +1089,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const index=calendar?(at===null?length:instants.filter(t=>t.slice(0,at.length)<=at).length):revision;
     const before=index-(!calendar||!at||instants[index-1]===at?1:0);
     // Keep the strict snapshot free of a future revision count.
-    cursor.max=view.anchor?index:length;cursor.value=Math.max(1,index);
+    cursor.max=view.snapshot?index:length;cursor.value=Math.max(1,index);
     cursor.disabled=Number(cursor.max)===1;
     earlier.disabled=before<1;later.disabled=index>=length;
     earlier.dataset.to=before;later.dataset.to=index+1;
@@ -1113,6 +1115,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       title.append(mono((view.latest?'LATEST SAVE · ':'CUTOFF · ')+code(state.revision)+' · '+date(origin.events[state.revision-1].r)),
         el('div','ch-goal',e.r.definition.goal));
     }
+    if(view.snapshot)title.append(el('span','ch-help','Saved goals · Current access'));
     if(view.anchor)title.append(el('span','ch-help',view.anchor.available===view.anchor.r.recorded_at?
       'Forecast snapshot · earlier saves only in other work':'Clocks disagree · first complete history · '+view.anchor.available));
     if(host.decisionBusy?.())title.append(el('span','ch-help','Finish the pending decision in Workspace to add notes.'));
@@ -1155,7 +1158,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(s.within_day_unknown)row.append(hint('Order within the day is unknown.'));
       row.append(button('Go to receipt →','',()=>{
         remember();
-        Object.assign(state,{at:s.available,revision:null,frozen:null,forecast:{},selected:s.ref.fingerprint,lookBack:false,focus:null,
+        Object.assign(state,{at:s.available,revision:null,frozen:null,replaying:false,forecast:{},selected:s.ref.fingerprint,lookBack:false,focus:null,
           direct:false,baseline:null,offset:null});
         draw();showEvent();
       }));

@@ -82,6 +82,15 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(snap.position.forecast_save.fingerprint,a[1].fingerprint);
   assert.doesNotMatch(JSON.stringify(snap),/Different alternative|Wrong lift|Only inspection|Checker|Wait to print|Ride report/);
   assert.throws(()=>project(rows,a[1],{at:at(11),frozen:a[1].fingerprint}));
+  // A current project name can give away a later discovery.
+  const renamed=chronicleCollection(rows.map(r=>({...track(r),name:'Later revelation'})));
+  assert.match(JSON.stringify(chronicleAgent(renamed.read({}),'Progress')),/Later revelation/);
+  for(const v of [renamed.read({at:at(9),frozen:a[1].fingerprint}),renamed.read({at:at(10),replaying:true})]){
+    const record=chronicleAgent(v,'Outlook');
+    assert.equal(record.position.access,'current');
+    assert.equal(record.position.titles,'goals_at_cutoff');
+    assert.doesNotMatch(JSON.stringify(record),/Later revelation/);
+  }
   const hindsight=project(rows,a[1],{at:at(9),frozen:a[1].fingerprint,lookBack:true});
   assert.equal(hindsight.reports.length,1);
   assert.equal(hindsight.reports[0].observed_at,'2026-10-10T09:50:00Z');

@@ -255,7 +255,7 @@ function chronicleOutlookPanel(view,report,ui,actions){
       if(source.point)block.append(link(source.point,source.role+(source.pin_scope==='whole_revision'?' · Whole revision':'')));
       else{
         const b=button(source.role+' · Check source','',()=>actions.source(f,source.link_index));
-        block.append(view.anchor?hint(source.role+' · Unchecked in this snapshot'):b);
+        block.append(view.snapshot?hint(source.role+' · Unchecked in this snapshot'):b);
       }
     }
     selected.append(block);
@@ -269,18 +269,22 @@ function chronicleOutlookPanel(view,report,ui,actions){
     time.append(button('Respond ↓','ch-forecast-respond',()=>{
       menu.open=true;
       const summary=menu.querySelector('summary');
-      summary.focus({preventScroll:true});summary.scrollIntoView({block:'start'});
+      summary.focus({preventScroll:true});actions.reveal(summary);
     }));
     menu.append(hint('To check or assess a particular result, use its entry below. Changes go to your Workspace draft.'),bar);
     selected.append(menu);
   }
+  now.tabIndex=-1;
+  time.append(button('Results ↓','ch-forecast-results',()=>{
+    now.focus({preventScroll:true});actions.reveal(now);
+  }));
   const updates=el('div','ch-forecast-updates');
   const label=el('h4','','Linked records · '+f.related_count);
   label.tabIndex=-1;
   updates.append(label);
   if(countsLine)updates.append(hint(countsLine));
   if(f.related_count)time.append(button('Linked records · '+f.related_count+' ↓','ch-forecast-linked',()=>{
-    label.focus({preventScroll:true});label.scrollIntoView({block:'start'});
+    label.focus({preventScroll:true});actions.reveal(label);
   }));
   if(!f.related_count)updates.append(hint('No linked response in these histories. Absence does not establish a result.'));
   for(const entry of f.responses){
