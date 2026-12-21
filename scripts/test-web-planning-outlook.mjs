@@ -105,6 +105,8 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert(!r14.open);
   assert.equal(r14.positions[0].text,'Only one leg');
   assert.equal(r14.recent_reports[0].text,'Ride report');
+  assert.equal(r14.recent_reports[0].grounds[0].point.statement,c[0].sources[0].source_ref);
+  assert.equal(r14.unexamined_change,undefined);
   assert.equal(r14.decision_count,1);
   assert.equal(challenge(at14,target,'Decision').application,'North only');
   assert.equal(challenge(at14,target,'Decision').indirect[0].application,'Shift 1');
@@ -127,6 +129,10 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(read(after).counts.related,1);
   assert.equal(read(after).selected.statement,f.note);
   assert.equal(exact(after,a[1]).status,'Recheck evidence');
+  const flagged=read(after,{key:target,decisionsOnly:true}).selected.unexamined_change;
+  assert.equal(flagged.statement,c[4].sources[0].source_ref);
+  assert.equal(flagged.target.statement,a[0].sources[0].source_ref);
+  assert.equal(exact(after,a[1],1).unexamined_change,undefined);
   assert(!exact(after,a[1],1).recheck);
   assert.equal(exact(after,a[1]).decision_count,1);
   assert.equal(exact(after,a[1]).response_counts.observations,1);
@@ -135,6 +141,37 @@ export function checkForecastContinuity({chain,seal,at,note,track,chronicleDecla
   assert.equal(all.current_count,2);
   assert.equal(all.reported_assessment,undefined);
   assert.equal(challenge(final,target,'Revised forecast').text,'Open after a ride');
+  // A decision can be behind several pages of evidence. The direct shortcut
+  // must stay on the exact claim, preserve its old position and keep downstream
+  // uses scoped, even when the same revision contains sibling claims.
+  {
+    const focused=read(final,{key:target,offset:6,decisionsOnly:true});
+    assert.equal(focused.selected.response_filter,'decisions');
+    assert.equal(focused.selected.offset,0);
+    assert.equal(focused.selected.filtered_count,1);
+    assert.equal(focused.selected.related_count,all.related_count);
+    assert.deepEqual(Array.from(focused.selected.responses,r=>r.statement),[b[0].sources[0].source_ref]);
+    assert.equal(focused.selected.responses[0].indirect[0].application,'Shift 1');
+    assert(focused.allowed_actions.includes('show_all_forecast_records'));
+    assert(!focused.allowed_actions.includes('page_forecast_records'));
+    assert.equal(read(final,{key:target,offset:6}).selected.offset,6);
+    const initial=read(snapshot,{key:target,decisionsOnly:true});
+    assert.equal(initial.selected.response_filter,'all');
+    assert.equal(initial.selected.decision_count,0);
+    assert(!initial.allowed_actions.includes('show_forecast_decisions'));
+    const many=chain(67,9,11);
+    many.forEach((r,i)=>{r.sources=[entry('Decision','Desk '+i,{text:'Hold slot '+i,
+      basis:[{...f,role:'Condition',scope:'Area '+i}]},2)];});
+    const lots=project([a,many,c],a[1]);
+    const first=read(lots,{key:target,decisionsOnly:true}),last=read(lots,{key:target,decisionsOnly:true,decisionOffset:6});
+    assert.equal(first.selected.filtered_count,9);
+    assert(first.selected.more&&!last.selected.more);
+    assert.equal(first.selected.offset,0);assert.equal(last.selected.offset,6);
+    assert(first.allowed_actions.includes('page_forecast_records')&&last.allowed_actions.includes('page_forecast_records'));
+    const direct=[...first.selected.responses,...last.selected.responses];
+    assert(direct.every(x=>x.relation==='Decision')&&new Set(direct.map(x=>x.application)).size===9);
+    assert(read(lots,{key:target}).allowed_actions.includes('show_forecast_decisions'));
+  }
   assert.equal(exact(final,a[2]).status,'Withdrawn');
   assert.equal(exact(final,a[2]).basis[0].point.text,'Open by noon');
   assert(!exact(final,a[1],1).withdrawn);

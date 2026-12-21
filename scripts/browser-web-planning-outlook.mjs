@@ -192,11 +192,14 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert(now.outlook.selected.responses.some(e=>e.ref.fingerprint===dispatch.fingerprint));
   assert.equal(now.outlook.verification,'independent_verification_unknown');
   assert.equal(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"),true);
-  await c.send('Page.bringToFront');
-  await c.eval("document.querySelector('.ch-forecast-freeze').focus()");
-  await expect(at('.ch-forecast-freeze:focus'),'keyboard target');
-  await c.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
-  await c.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  async function enter(selector){
+    await c.send('Page.bringToFront');
+    await c.eval("document.querySelector("+JSON.stringify(selector)+").focus()");
+    await expect(at(selector+':focus'),'keyboard target');
+    await c.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r'});
+    await c.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+  }
+  await enter('.ch-forecast-freeze');
   await expect(at('.ch-forecast-latest'),'freeze');
   for(const lens of ['Progress','Lineage','Capability','Outlook']){
     await click('.ch-views button',lens);
@@ -280,6 +283,59 @@ export async function checkOutlook({local,page,navigate,wait,settled,set}){
   assert.equal(restoredStep.scope[0].through.fingerprint,firstReport.fingerprint);
   assert.deepEqual(restoredStep.outlook.selected,step.outlook.selected);
   assert.doesNotMatch(JSON.stringify(restoredStep),/Another signal|Later signal/);
+  // The direct dependency is older than the first six results. It and its
+  // user's scope should be reachable together, including on a narrow screen.
+  const decision=(owner,text,ref)=>({source:'augnes.chronicle.v2|Decision|'+owner,
+    label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
+    text:JSON.stringify({text,basis:[ref]})});
+  await clock(21);
+  const signs=await save('access','Standby','Citation','Hold public notice.',null,'Check the original.',{
+    extra:[decision('Sign shop','Prepare signs only.',{...pair[0],role:'Condition',scope:'North gate'})]});
+  const original=signs.sources.find(s=>s.compatibility_source_ref.external_id==='augnes.chronicle.v2|Decision|Sign shop');
+  await clock(22);
+  const witnesses=Array.from({length:6},(_,i)=>put('Observation','Witness '+i,'Latest signal '+i,pair,30+i));
+  await save('access','Queue','Citation','Read the observations.',null,'Review the sign shop.',{
+    extra:[decision('Print desk','Reserve a print slot.',{role:'Prior decision',pin:signs.fingerprint,note:original.source_ref,
+      scope:'Day shift only'}),...witnesses.slice(0,3)]});
+  await save('access','Later','Citation','Further observations.',null,'Review the sign shop.',{extra:witnesses.slice(3)});
+  await fresh(16,true);await set(c,'goal',goal);await open();await select('Tied forecast');
+  const all=await inspect();
+  assert.equal(all.outlook.selected.related_count,9);
+  assert.equal(all.outlook.selected.response_filter,'all');
+  assert(all.outlook.selected.more&&!all.outlook.selected.responses.some(x=>x.relation==='Decision'));
+  assert.equal(await c.eval("document.querySelector('.ch-forecast-history').open"),false);
+  await click('.ch-forecast-linked');
+  await expect(at('.ch-forecast-history[open] h4:focus'),'open long list');
+  await click('.ch-forecast-updates button','More records');
+  assert.equal((await inspect()).outlook.selected.offset,6);
+  await enter('.ch-forecast-decisions');
+  await expect(at('.ch-forecast-updates h4:focus','Decisions using this forecast'),'direct decisions');
+  const only=(await inspect()).outlook;
+  assert.equal(only.selected.response_filter,'decisions');
+  assert.equal(only.selected.filtered_count,1);
+  assert.equal(only.selected.responses[0].application,'North gate');
+  assert.equal(only.selected.responses[0].indirect[0].application,'Day shift only');
+  assert(only.allowed_actions.includes('show_all_forecast_records'));
+  const slot='.ch-forecast-entry details[open] .ch-go';
+  await expect(at(slot,'Reserve a print slot'),'expose scoped downstream use');
+  assert(await c.eval("document.querySelector('.ch-forecast-updates').innerText.includes('Day shift only')"));
+  assert(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"));
+  await c.eval("document.querySelector("+JSON.stringify(slot)+").focus()");
+  await click(slot);
+  await expect(at('.ch-selected','Reserve a print slot'),'visit original user');
+  await click('.ch-back');
+  await expect(at(slot+':focus'),'return to downstream use');
+  assert.deepEqual((await inspect()).outlook.selected,only.selected);
+  await click('.ch-forecast-all');
+  await expect(at('.ch-forecast-history[open] h4:focus'),'restore linked records');
+  assert.equal((await inspect()).outlook.selected.offset,6);
+  await click('.ch-forecast-freeze');
+  assert.equal((await inspect()).outlook.selected.decision_count,0);
+  assert.equal(await c.eval("document.querySelectorAll('.ch-forecast-decisions').length"),0);
+  await click('#chronicle-close');
+  assert.equal(await c.eval("$('goal').value"),goal);
+  assert.equal((await history()).length,16);
   console.log(JSON.stringify({chronicle_forecast_browser:'pass',versions:2,restored_tied_step:true,shared_observation:true,
+    scoped_decisions:true,returned_to_page:true,
     cross_project_objection:true,keyboard_cutoff:true,touch_advance:true,storage:'local D1'}));
 }

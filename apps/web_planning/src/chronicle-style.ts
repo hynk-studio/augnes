@@ -436,7 +436,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-forecast-head > *, .ch-forecast-actions > * { min-width:0; }
 .ch-forecast-filters { border-bottom:1px solid var(--line); }
 #work-chronicle .ch-outlook button { min-height:44px; white-space:normal; }
-#work-chronicle .ch-forecast-filters button[aria-pressed=true] {
+#work-chronicle .ch-forecast-filters button[aria-pressed=true],
+#work-chronicle .ch-forecast-decisions[aria-pressed=true] {
   color:var(--selected); box-shadow:inset 0 -3px var(--selected); font-weight:650;
 }
 #work-chronicle .ch-forecast-row {
@@ -467,7 +468,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-forecast-actions { margin-top:.4rem; }
 .ch-forecast-actions button, .ch-outlook .ch-more > summary { text-align:left; }
 .ch-forecast-menu { padding:.7rem .85rem; background:var(--chosen); }
-.ch-forecast-menu summary { font-weight:650; }
+.ch-forecast-menu summary, .ch-forecast-history > summary { font-weight:650; }
+.ch-outlook .ch-forecast-history > summary { min-height:44px; padding-block:.75rem; color:var(--trace); }
 .ch-forecast-updates h4 { margin-block:1rem .6rem; scroll-margin-top:3rem; }
 .ch-forecast-entry { padding:.85rem 0 .6rem; border-top:1px solid var(--line); }
 .ch-forecast-entry > .ch-value { margin:.45rem 0; }

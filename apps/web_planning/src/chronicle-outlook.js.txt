@@ -342,13 +342,25 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     responses.push({...item,examined:file.examined(chronicleForecastKey(item.e,item.s)),
       order:chronicleOrder(chroniclePoint(item.e),chroniclePoint(file.e))});
   const unique=[...new Set(responses)].sort(chronicleOutlookOrder);
-  const offset=Math.max(0,Math.min(position.offset||0,Math.max(0,Math.ceil(unique.length/size)-1)*size));
+  // Decisions can predate every result on the first page. Keep a separate
+  // cursor so that a visit to the dependent work never loses that page.
+  const decisionsOnly=position.decisionsOnly===true&&file.decisions.length>0;
+  const matches=decisionsOnly?unique.filter(item=>item.relation==='Decision'):unique;
+  const cursor=decisionsOnly?position.decisionOffset:position.offset;
+  const offset=Math.max(0,Math.min(cursor||0,Math.max(0,Math.ceil(matches.length/size)-1)*size));
   const summaryItem=summary(file);
+  // Surface one reason to reopen the comparison, even when a decision
+  // filter or another page is in view. Use only resolved, in-scope pins.
+  const example=summaryItem.recheck&&unique.find(item=>item.relation==='Change to evidence'&&!item.examined&&
+    (summaryItem.prior_changes_only||!['recorded_before','earlier_in_work'].includes(item.order)));
   report.selected={...chronicleOutlookPoint(file.e,file.s),...summaryItem,
     original_criteria:file.e.r.definition.success_criteria,original_exclusions:file.e.r.definition.non_goals,
-    basis:file.basis,offset,related_count:unique.length,more:unique.length>offset+size,
-    responses:unique.slice(offset,offset+size).map(item=>chronicleOutlookEntry(item,view)),
-    recent_reports:file.recent.map(({e,s})=>chronicleOutlookPoint(e,s)),
+    basis:file.basis,offset,related_count:unique.length,more:matches.length>offset+size,
+    response_filter:decisionsOnly?'decisions':'all',filtered_count:matches.length,
+    responses:matches.slice(offset,offset+size).map(item=>chronicleOutlookEntry(item,view)),
+    unexamined_change:example?chronicleOutlookEntry(example,view):undefined,
+    recent_reports:file.recent.map(({e,s,evidence})=>({...chronicleOutlookPoint(e,s),
+      grounds:evidence.filter(b=>b.role==='Grounds'&&b.point)})),
     recent_check:file.currentChecks.length?chronicleOutlookEntry([...file.currentChecks].sort(chronicleOutlookOrder)[0],view):undefined,
     updated_by:file.versions.length===1?chronicleOutlookEntry(file.versions[0],view):undefined,
     positions:file.current.slice(0,2).map(({e,s})=>chronicleOutlookPoint(e,s)),
@@ -361,6 +373,7 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   if(!view.latest)allowed_actions.push('reveal_next_save','show_later_records');
   if(view.anchor?.id!==file.e.id)allowed_actions.push(file.e.available===file.e.r.recorded_at?
     'inspect_forecast_snapshot':'inspect_first_complete_prefix');
+  if(file.decisions.length)allowed_actions.push(decisionsOnly?'show_all_forecast_records':'show_forecast_decisions');
   if(report.selected.more||offset)allowed_actions.push('page_forecast_records');
   return report;
 }

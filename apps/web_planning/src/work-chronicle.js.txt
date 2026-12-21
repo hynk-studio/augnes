@@ -203,7 +203,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const target=reading.querySelector(selector);
       if(!target)return;
       target.focus({preventScroll:true});
-      if(selector==='.ch-forecast-detail')revealInReading(target);
+      if(selector==='.ch-forecast-detail'||selector==='.ch-forecast-updates h4')revealInReading(target);
       else target.scrollIntoView({block:'nearest'});
     }
     function visit(item,freeze){
@@ -227,6 +227,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       else if(item.statement)focusStatement(item.statement);
     }
     const panel=chronicleOutlookPanel(view,report,ui,{
+      expanded:state.forecast.expanded,
+      disclose:expanded=>{state.forecast={...state.forecast,expanded};},
       position:(delta,selector)=>{
         state.forecast={...state.forecast,...delta};
         drawReading();
