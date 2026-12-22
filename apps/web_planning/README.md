@@ -1078,7 +1078,22 @@ no access to your other projects.
 
 The current installation decides whether it accepts new project owners. If
 enrollment is paused, existing owners and invited participants can still
-sign in. When a place is available, choose **Start a private project**.
+sign in. When a place is available, choose **Start a project** and join
+with a verified email. On sites with a public directory, choose how to start.
+
+- **Private project** (default) opens the saved workspace. You can use
+  **Manage public listing** later.
+- **Public project** saves the same private plan and opens a blank public
+  page editor. Give the page a public name and introduction. Choose any
+  history entries and links to share. Use **Preview as a visitor** to
+  review them, then **Publish listing** to make the page visible in Explore.
+  Leaving before publication keeps the project unlisted.
+
+Neither choice publishes your plan, work history or original files
+automatically. A public page grants no editing or file access. Invitations,
+public requests and [external indexing](#search-visibility-and-owner-enrollment)
+have their own controls. Sites without a directory retain private creation.
+
 You can read public research and browse listings without signing in.
 Applying to a call, accepting an invitation or returning a file uses no
 project-owner place.

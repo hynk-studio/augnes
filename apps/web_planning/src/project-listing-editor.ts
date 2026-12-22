@@ -172,11 +172,12 @@ export function listingPage(access:Access,csrf:string,state:OwnerListing,feedbac
   <link rel="stylesheet" href="/style.css">
   ${archived?'':`<script src="${workspaceAssetRoot}${listingEditorFile}" defer></script>`}</head>
   <body><a class="skip" href="#listing-management">Skip to content</a>
-  <header><a class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a>${appearanceButton}<a href="${escape(access.signout)}">Sign out</a></header>
+  <header><a id="listing-back" class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a>${appearanceButton}<a href="${escape(access.signout)}">Sign out</a></header>
   <main id="listing-management" tabindex="-1">
   <div class="recipient-work"><h1>Manage public listing</h1>
-    <div class="project-line"><p>${listing?'Your project is listed in':'Your project is not listed in'} <a href="/public-projects">Public projects</a>.</p>
+    <div class="project-line"><p>${listing?'Listed in':'Not listed in'} <a href="/public-projects">Public projects</a></p>
       ${archived || preview?'':'<a href="#listing-confirm">Jump to review</a>'}</div>
+    ${!listing && !archived?'<p>Your private workspace is saved. Only the details you choose here will appear on the public page. You can return to your project without publishing.</p>':''}
     ${listing && publicUrl?`<a class="listing-address" href="${escape(publicUrl)}">${escape(publicUrl)}</a>`:''}
     ${feedback?`<p class="callout" role="alert">${invalid && feedback.field?`<strong>${escape(fieldName(feedback.field))}</strong> · `:''}${escape(feedback.message)}</p>`:''}
     ${unsaved?unsavedEntry(unsaved):''}

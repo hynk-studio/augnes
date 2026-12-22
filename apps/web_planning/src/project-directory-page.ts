@@ -104,6 +104,6 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
     ${data.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
   </section>` : ''}
   ${showResearch ? morePublicResearch : ''}
-  ${canStartProject ? '<p><a href="/projects">Sign in with email to start your own private project</a></p>' : ''}
+  ${canStartProject ? '<p><a href="/projects">Sign in with email to start a project</a></p>' : ''}
   </main>${publicFooter()}${staticNavigation}</body></html>`;
 }

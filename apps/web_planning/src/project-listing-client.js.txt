@@ -3,6 +3,18 @@
   const byId=id=>document.getElementById(id);
   const form=byId('listing-editor');
   if(!form)return;
+  // Keep the intended return link through preview, publish and withdrawal.
+  // Fragments stay in this tab and never enter the public listing.
+  const resume=location.hash;
+  if(resume==='#template=news-watch'||/^#work=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(resume)){
+    const back=byId('listing-back');
+    back.hash=resume;
+    if(resume==='#template=news-watch')back.textContent='Continue to News Watch';
+    // Buttons named "action" shadow the form's action property.
+    for(const editor of document.querySelectorAll('#listing-management form')){
+      editor.setAttribute('action',editor.getAttribute('action')+resume);
+    }
+  }
   const limit=Number(form.dataset.limit), preview=byId('listing-preview');
   const notice=byId('listing-notice');
   const resources=byId('listing-resources'), history=byId('listing-history');

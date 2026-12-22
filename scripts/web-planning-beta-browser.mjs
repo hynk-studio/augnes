@@ -28,6 +28,7 @@ const digest = value => 'sha256:' + createHash('sha256').update(value).digest('h
 async function createRequest(page) {
   await click(page, '#beta-join');
   await ready(page, 'document.querySelector("#project-name")?.checkVisibility()', 'ordinary project creation form after enrollment');
+  assert(await page.eval('document.querySelector("#project-private").checked'), 'publishing is opt-in');
   await fill(page, {'#project-name':'Workshop desk', '#project-purpose':goal, '#project-judgment':'The entrance needs checking.',
     '#project-source':'Workshop coordinator', '#project-unfinished':'Entrance confirmation', '#project-next':'Ask for a corrected notice.'});
   await click(page, '#project-submit');
@@ -211,16 +212,59 @@ async function checkArchiveAndStorage(page, db, name) {
   console.log('storage refusal preserved selected files and edits, independent archive states retained the exact revision');
 }
 
+async function checkPublicPage(owner, server, privateName, privateGoal) {
+  async function anonymousProjects() {
+    const response = await server.mf.dispatchFetch(origin + '/public-projects.json');
+    assert.equal(response.status, 200);
+    return (await response.json()).projects;
+  }
+  await ready(owner, 'document.querySelector("#listing-editor")?.checkVisibility()', 'owner listing after creation');
+  assert.deepEqual(await owner.eval('[document.querySelector("#listing-name").value,document.querySelector("#listing-purpose").value]'), ['', '']);
+  assert.deepEqual(await anonymousProjects(), [], 'creation alone lists nothing');
+  const name = 'Open meeting review', purpose = 'Share selected calendar findings.';
+  await fill(owner, {'#listing-name':name, '#listing-purpose':purpose});
+  await click(owner, '#listing-editor button[value=preview]');
+  await ready(owner, 'document.querySelector("#listing-preview")?.checkVisibility()', 'private visitor preview');
+  assert.equal(await owner.eval('document.querySelector("#listing-back").hash'), '#template=news-watch');
+  assert.deepEqual(await anonymousProjects(), [], 'preview is private');
+  await click(owner, '#listing-editor button[value=save]');
+  await ready(owner, 'Boolean(document.querySelector(".listing-address"))', 'published public address');
+  const projects = await anonymousProjects();
+  assert.deepEqual(projects.map(item=>item.name), [name]);
+  const detail = await server.mf.dispatchFetch(origin + projects[0].project_json_url);
+  assert.equal(detail.status, 200);
+  assert.equal(detail.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  const page = await detail.json();
+  assert.equal(page.purpose, purpose);
+  assert.deepEqual(page.history, []);
+  assert.deepEqual(page.resources, []);
+  for (const text of [privateName,privateGoal,'Research coordinator','The meeting time needs checking.',excluded])
+    assert(!JSON.stringify([projects,page]).includes(text), 'only selected material is visible');
+  await click(owner, '#listing-management details > summary', 'Withdraw from the directory');
+  await click(owner, '#listing-management button', 'Withdraw listing');
+  await ready(owner, 'Boolean(document.querySelector("#listing-editor")) && !document.querySelector(".listing-address")', 'withdrawn');
+  assert.deepEqual(await anonymousProjects(), []);
+  await click(owner, '#listing-back');
+  await ready(owner, 'document.querySelector("#news-watch-dialog")?.open', 'return to the chosen template');
+  await click(owner, '#news-watch-close');
+}
+
 async function checkSecondProject(owner, recipient, server, primaryURL) {
   await ready(owner,'document.querySelector("#project-creation summary")?.checkVisibility()','member can create another project');
   if (!await owner.eval('document.querySelector("#project-creation").open')) await click(owner,'#project-creation summary');
   const secondName = 'Research updates', secondGoal = 'Verify the research meeting time.';
+  await click(owner, '#project-public');
+  await click(owner, '#project-templates > summary');
+  await fill(owner, {'#project-template':'news-watch'});
   await fill(owner,{'#project-name':secondName,'#project-purpose':secondGoal,'#project-judgment':'The meeting time needs checking.',
     '#project-source':'Research coordinator','#project-unfinished':'Time confirmation','#project-next':'Request the corrected time.'});
   await click(owner,'#project-submit');
-  await ready(owner,'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")','second project first work saved');
+  await checkPublicPage(owner,server,secondName,secondGoal);
   const secondURL = await owner.eval('location.href');
   assert.notEqual(secondURL,primaryURL);
+  // Opening the plan after template setup adds a work fragment to the project URL.
+  await click(owner, '#continue-project');
+  await ready(owner,'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")','second project first work saved');
   assert.equal(await owner.eval('document.querySelector("#goal").value'),secondGoal);
   await checkArchiveAndStorage(owner,server.db,secondName);
   const secondNotice = 'Research meeting at 13:00. Confirmation pending.\r\n';
@@ -369,6 +413,7 @@ try {
     code:await readFile(path.join(artifact,'worker.js'),'utf8'), runtimeConfig:config, migrationsFolder:path.join(artifact,'migrations'),
     bindings:{PROJECT_ENTRY_MODE:'admitted-private-v1', PROJECT_ADMITTED_EMAILS:'[]', PUBLIC_SUCCESSION_MODE:'verified-email-home-v1',
       PARTICIPATION_MODE:'verified-recipient-v1', PUBLIC_BETA_MODE:'capped-email-v1', BETA_ENROLLMENT:'open', BETA_AUTHOR_LIMIT:'1',
+      PUBLIC_PROJECT_DIRECTORY_MODE:'owner-listed-v1',
       PUBLIC_RECIPIENT_ORIGIN:origin, WORKOS_CLIENT_ID:fixtureClientId, WORKOS_ISSUER:fixtureIssuer, WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()}});
   await server.setOptions({outboundService:request => provider.fetch(request)});
   browser = await startBetaBrowser(root, origin, provider, {participantTools});
