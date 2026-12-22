@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { planCanonicalChange, PERMANENT_BROWSER_PHASE_IDS } from "./canonical-change-planner.mjs";
-import { GUIDE_BRIEF_COMPONENT_TEST, RECIPIENT_CHECK_IDS } from "./canonical-verification-selection.mjs";
+import { GUIDE_BRIEF_COMPONENT_TEST, RECIPIENT_CHECK_IDS, readVerificationSelection } from "./canonical-verification-selection.mjs";
 import { buildPhasePlan, resolveVerificationPlan, routeRegisteredMac } from "./run-local-canonical-verification.mjs";
 import { validateCanonicalOwnerTargetedChange } from "./validate-canonical-docs-change.mjs";
 
@@ -140,10 +141,94 @@ try {
   assert.equal(plan(docs).plan, "documentation-only");
   assert.throws(() => plan(docs, review(docs, ["unit"])), { code: "invalid_verification_selection" });
   assert.deepEqual(resolveVerificationPlan({ cwd, mode: "full", baseSha, headSha }).planner_browser_phase_ids, PERMANENT_BROWSER_PHASE_IDS);
+  checkCompactReview();
   checkRegisteredWindowsRouting();
-  console.log("PASS exact-target selection, mandatory coverage, protected source, suite containment, static, Full and registered Windows routing");
+  console.log("PASS inline and compact exact-target selection, mandatory coverage, protected source, suite containment, static, Full and registered Windows routing");
 } finally {
   rmSync(cwd, { recursive: true, force: true });
+}
+
+function checkCompactReview() {
+  const schema = "augnes.verification-selection.v2";
+  const manifest = "scripts/local-canonical-change-owners.v1.json";
+  const baseSha = commit({ [manifest]: readFileSync(new URL("../" + manifest, import.meta.url)) });
+  const paths = Array.from({ length: 80 }, (_, i) => "scripts/consumer-검토-" + i + ".mjs");
+  const headSha = commit({ ...Object.fromEntries(paths.map(file => [file, "export {};\n"])),
+    [client]: "function show(value) { return value.label; }\n", [recipientTest]: "check(3);\n" });
+  const target = { cwd, baseSha, headSha };
+  const tree = git("rev-parse", headSha + "^{tree}");
+  const pending = resolveVerificationPlan({ ...target, mode: "changed" });
+  const route = routeRegisteredMac({ ...target, mode: "changed", plan: pending });
+  assert.equal(route.status, "review_required");
+  assert.deepEqual(route.executed_phases, []);
+  const obligations = [...paths.map(file => "unknown_or_unmatched_owner:" + file),
+    "inspect_recipient_view_transport_and_grants:" + client, "select_registered_recipient_checks:" + recipientTest].sort();
+  assert.deepEqual(route.review_obligations, obligations);
+  assert(Buffer.byteLength(JSON.stringify(obligations)) > 4096);
+  const hash = items => createHash("sha256").update(JSON.stringify([schema, baseSha, headSha, tree, items])).digest("hex");
+  const binding = route.review_obligations_binding;
+  assert.deepEqual(binding, { count: 82, sha256: hash(obligations) });
+  const selection = { schema, base: baseSha, head: headSha, tree, checks: ["web-continuation-client"],
+    reason: "Check the reviewed recipient consumers.", resolved_review_obligations: binding };
+  const file = path.join(cwd, ".git", "selection.json");
+  const compact = JSON.stringify(selection);
+  assert(Buffer.byteLength(compact) < 512);
+  writeFileSync(file, JSON.stringify({ ...selection, schema: "augnes.verification-selection.v1", resolved_review_obligations: obligations }));
+  assert.throws(() => readVerificationSelection(file), /invalid verification selection file/u);
+  const padded = compact + " ".repeat(4096 - Buffer.byteLength(compact));
+  writeFileSync(file, padded);
+  const parsed = readVerificationSelection(file);
+  writeFileSync(file, padded + "\n");
+  assert.throws(() => readVerificationSelection(file), /invalid verification selection file/u);
+  const changed = resolveVerificationPlan({ ...target, mode: "changed", selection: parsed });
+  assert.equal(changed.selected_plan, "owner-targeted");
+  assert.deepEqual(changed.planner_targeted_phase_ids, [...prefix, ...RECIPIENT_CHECK_IDS]);
+  assert.deepEqual(changed.verification_selection, selection);
+  const full = resolveVerificationPlan({ ...target, mode: "full", selection: parsed });
+  assert.equal(full.selected_plan, "full-canonical");
+  assert.deepEqual(full.planner_browser_phase_ids, PERMANENT_BROWSER_PHASE_IDS);
+  const [validator] = buildPhasePlan({ ...target, mode: "changed", selectedPlan: changed.selected_plan,
+    targetedPhaseIds: changed.planner_targeted_phase_ids, selection: changed.verification_selection });
+  const data = validator.args[validator.args.indexOf("--selection-data") + 1];
+  const forwarded = JSON.parse(Buffer.from(data, "base64url"));
+  assert.deepEqual(forwarded, selection);
+  assert.doesNotThrow(() => validateCanonicalOwnerTargetedChange({ ...target, selection: forwarded }));
+  const invalid = { code: "invalid_verification_selection" };
+  for (const value of [null, obligations, {}, { ...binding, count: 81 }, { ...binding, count: "82" },
+    { ...binding, sha256: binding.sha256.toUpperCase() }, { ...binding, extra: true },
+    { ...binding, sha256: hash(obligations.slice(1)) }, { ...binding, sha256: hash([...obligations.slice(1), "different"]) }]) {
+    assert.throws(() => planCanonicalChange({ ...target, eventName, selection: { ...selection, resolved_review_obligations: value } }), invalid);
+  }
+  for (const override of [{ schema: "augnes.verification-selection.v1" }, { checks: [] }, { reason: "" },
+    { tree: baseSha }, { resolved_review_obligations: undefined }, { review_obligations: obligations }]) {
+    assert.throws(() => planCanonicalChange({ ...target, eventName, selection: { ...selection, ...override } }), invalid);
+  }
+  // Identical obligation names do not transfer a review across an edit.
+  const next = commit({ [recipientTest]: "check(4);\n" });
+  const revised = { ...target, eventName, headSha: next };
+  assert.deepEqual(planCanonicalChange(revised).review_obligations, obligations);
+  assert.throws(() => planCanonicalChange({ ...revised, selection: { ...selection, head: next,
+    tree: git("rev-parse", next + "^{tree}") } }), invalid);
+
+  // A matching digest must not make an inadmissible list selectable.
+  function propose(files) {
+    git("checkout", "--quiet", "--detach", baseSha);
+    const head = commit(Object.fromEntries(files.map(name => [name, "export {};\n"])));
+    const tree = git("rev-parse", head + "^{tree}");
+    const items = files.map(name => "unknown_or_unmatched_owner:" + name).sort();
+    const sha256 = createHash("sha256").update(JSON.stringify([schema, baseSha, head, tree, items])).digest("hex");
+    return { ...target, eventName, headSha: head, selection: { ...selection, head, tree,
+      resolved_review_obligations: { count: items.length, sha256 } } };
+  }
+  const control = propose(["scripts/opaque\u007f.mjs"]);
+  const manual = planCanonicalChange({ ...control, selection: null });
+  assert.deepEqual(manual.review_obligations, ["unknown_or_unmatched_owner:scripts/opaque\u007f.mjs"]);
+  assert.equal(manual.review_obligations_binding, undefined);
+  assert.throws(() => planCanonicalChange(control), invalid);
+  const oversized = propose(Array.from({ length: 250 }, (_, i) => "scripts/" + "x".repeat(128) + i + ".mjs"));
+  for (const proposal of [null, oversized.selection]) {
+    assert.throws(() => planCanonicalChange({ ...oversized, selection: proposal }), /summary exceeds the bounded output size/u);
+  }
 }
 
 function checkRegisteredWindowsRouting() {

@@ -9,7 +9,7 @@ import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources } from "
 import { createPrivateReviewExport, inspectPrivateReviewExport } from "./local-canonical-review-export.mjs";
 import { digest, freezeInputContract } from "./local-canonical-inputs.mjs";
 import { beginBrowserUse } from "./local-canonical-browser-identity.mjs";
-import { RECIPIENT_CHECK_IDS, selectionDigest } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_CHECK_IDS, reviewObligationsBinding, selectionDigest } from "./canonical-verification-selection.mjs";
 import { buildPhasePlan } from "./run-local-canonical-verification.mjs";
 
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
@@ -403,11 +403,12 @@ for (const [label, mutate, issue] of [
     const use = beginBrowserUse(file, { consumer: "web-planning", env: {}, emit() {} });
     use.version("Fixture/1.0"); use.version("Fixture/1.0", "cdp");
     const observation = use.finish();
-    receipt.phases = definitions.map(def => ({ ...structuredClone(baseReceipt.phases[0]), id: def.id,
+    const phaseRow = def => ({ ...structuredClone(baseReceipt.phases[0]), id: def.id,
       command: def.display, cwd_scope: def.cwdScope, exclusive: def.exclusive, browser: def.browser,
       base_sha: def.base_sha, head_sha: def.head_sha, environment_fingerprint: "a".repeat(64),
       browser_use: def.browser ? [observation] : [], cleanup: { completed: true, remaining_owned_processes: 0,
-        termination_reason: "natural_exit", exit_observed: true, streams_closed: true, listener_residue_count: def.browser ? 0 : null } }));
+        termination_reason: "natural_exit", exit_observed: true, streams_closed: true, listener_residue_count: def.browser ? 0 : null } });
+    receipt.phases = definitions.map(phaseRow);
     const resources = ["codex-preferences", "user-instructions", "auth-location", "git-config", "node-executable", "browser-executable"]
       .map(id => ({ id, file, classification: "execution", ...(id === "browser-executable" ? { readOnlyExecutable: true } : {}) }));
     const inputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding: {
@@ -434,11 +435,16 @@ for (const [label, mutate, issue] of [
     }
     // A scoped receipt binds the commands actually run and keeps every
     // remaining obligation in the planner. Neither receipt mode can upgrade it.
-    for (const mode of ["changed", "full"]) {
+    const obligations = ["inspect_recipient_view_transport_and_grants:apps/web_planning/src/continuation-client.js.txt"];
+    const inline = { ...selection, resolved_review_obligations: obligations };
+    const compact = { ...selection, schema: "augnes.verification-selection.v2",
+      resolved_review_obligations: reviewObligationsBinding({ baseSha: base, headSha: head, treeSha: tree }, obligations) };
+    for (const [mode, proposal] of [["changed", selection], ["changed", compact], ["full", null], ["full", inline], ["full", compact]]) {
       const full = mode === "full";
       const sample = structuredClone(receipt);
       const check = full ? "dependencies-root" : "web-continuation-client";
-      const plan = full ? buildPhasePlan({ mode, selectedPlan: "full-canonical", baseSha: base, headSha: head }) : definitions;
+      const plan = buildPhasePlan({ mode, selectedPlan: full ? "full-canonical" : "owner-targeted",
+        baseSha: base, headSha: head, targetedPhaseIds: full ? [] : ids, selection: proposal });
       const observed = plan.filter(def => def.id === check || def.id === "targeted-change-validator");
       const requirement = { changed_path: full ? "package-lock.json" : "apps/web_planning/src/continuation-client.js.txt",
         observation: full ? "Observe the Darwin native package installation" : "Check the installed client integration on macOS",
@@ -447,24 +453,26 @@ for (const [label, mutate, issue] of [
       Object.assign(sample.evidence, { mode, selected_plan: full ? "full-canonical" : "owner-targeted", mac_scope_only: true,
         mac_requirement: requirement, deciding: false, transferable: false, planner_browser_phase_ids: browserIds,
         planner_targeted_phase_ids: full ? [] : ids });
-      if (full) delete sample.evidence.verification_selection;
+      if (proposal) sample.evidence.verification_selection = structuredClone(proposal);
+      else delete sample.evidence.verification_selection;
       sample.dependencies.policy = "mac_scoped_clean_npm_ci_for_selected_checks";
       sample.dependencies.installed_trees = full ? "replaced_from_lockfiles_by_npm_ci" : "no_dependency_tree_required";
-      sample.phases = observed.map(def => structuredClone(receipt.phases.find(row => row.id === def.id)));
+      sample.phases = observed.map(phaseRow);
       const binding = { ...receipt.inputs.binding, mac_requirement_sha256: digest(requirement),
         phase_inventory: digest(observed), phase_environment_fingerprints: observed.map(def => ({ id: def.id, fingerprint: "a".repeat(64) })) };
-      if (full) delete binding.selection_sha256;
+      if (proposal) binding.selection_sha256 = selectionDigest(proposal);
+      else delete binding.selection_sha256;
       const scopedInputs = freezeInputContract({ pathKind: "canonical-conservative-v1", resources, binding });
       scopedInputs.check();
       sample.inputs = scopedInputs.snapshot();
       sample.attempt.contract_fingerprint = sample.inputs.fingerprint;
       sample.attempt.mac_scope_sha256 = digest({ requirement: binding.mac_requirement_sha256,
         phase_ids: observed.map(def => def.id) });
-      if (full) sample.attempt.selection_sha256 = null;
+      sample.attempt.selection_sha256 = binding.selection_sha256 ?? null;
       const other = plan.filter(def => def.id !== "targeted-change-validator" && !def.id.startsWith("dependencies-") && def.id !== check).map(def => def.id);
       const expectedMacRoute = { status: "use_focused_mac_evidence", mac_requirement: requirement, other_checks: other };
       const scopeContext = { ...context, expectedMacRoute, expectedBrowserPhaseIds: browserIds,
-        expectedSelection: full ? null : selection, expectedSelectedPlan: sample.evidence.selected_plan,
+        expectedSelection: proposal, expectedSelectedPlan: sample.evidence.selected_plan,
         expectedTargetedPhaseIds: sample.evidence.planner_targeted_phase_ids,
         expectedDefinitions: observed, expectedPhaseIds: observed.map(def => def.id) };
       const read = (value, options = scopeContext) => inspectReceiptForDecision(finalizeReceipt(value), options);
@@ -475,6 +483,12 @@ for (const [label, mutate, issue] of [
       assert.deepEqual(result.observed_checks, [check]);
       assert.deepEqual(result.other_checks, other);
       assert.equal(result.dimensions.current_merge_applicability, "requires_other_evidence");
+      if (proposal === compact) {
+        const altered = structuredClone(sample);
+        altered.evidence.verification_selection.resolved_review_obligations.count++;
+        assert(read(altered).issues.includes("receipt_verification_selection_mismatch"));
+        assert(read(sample, { ...scopeContext, expectedSelection: inline }).issues.includes("receipt_verification_selection_mismatch"));
+      }
       for (const mutate of [value => { delete value.evidence.mac_scope_only; },
         value => { value.evidence.deciding = value.evidence.transferable = true; },
         value => { value.evidence.mac_requirement.observation += " altered"; },
