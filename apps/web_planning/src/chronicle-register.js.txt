@@ -1,0 +1,290 @@
+// Overview first. A detail view and its local Agent view always use the
+// same file, selection, page and cutoff, including after a return trip.
+function chronicleRegisterPanel(box,report,position,ui,actions){
+  const {el,field,hint,mono,button,short,disclosure}=ui;
+  const {filter,page,index,offset=0}=position;
+  const heading=el('h2','',report.latest?'Decisions & questions':'Decisions as of '+report.through.slice(0,10)),bar=el('div','ch-panel-title');
+  heading.tabIndex=-1;
+  bar.append(heading,button('Close','',actions.close));
+  const summary=hint(report.selected_works+' selected '+(report.selected_works===1?'work':'works')+
+    ' · '+report.timeline_through.replace('T',' ').replace('.000Z',' UTC')+
+    (report.revision?' · Through Rev '+report.revision:'')+
+    (report.preview_through?' · Preview through '+report.preview_through.replace('T',' ').replace('.000Z',' UTC'):'')+
+    (report.preview_truncated?' · More replies in source work':''));
+  box.replaceChildren(bar,summary);
+  const agent=disclosure('Agent view for this page');
+  agent.classList.add('ch-page-agent');
+  agent.append(el('pre','',JSON.stringify(report,null,2)));
+  // Pointer and touch activation do not always focus a native button.
+  // Save the precise return target before a trip to another revision.
+  function route(label,css,act){
+    const b=button(label,css,()=>{b.focus({preventScroll:true});return act();});
+    return b;
+  }
+  function location(label,point){
+    return [label,point.source||point.attribution,'Rev '+point.ref.revision,point.recorded_at.slice(0,10)].filter(Boolean).join(' · ');
+  }
+  function history(title,render){
+    const trail=disclosure(title);
+    trail.classList.add('ch-register-history');
+    trail.populate=()=>{
+      if(trail.childElementCount===1)render(trail);
+    };
+    trail.ontoggle=()=>{if(trail.open)trail.populate();};
+    return trail;
+  }
+  function record(parent,label,point){
+    const line=route(location(label,point),'ch-register-link',()=>actions.open(point));
+    parent.append(line);
+    const detail=disclosure('Exact record');
+    field(detail,'Saved',point.recorded_at);
+    field(detail,'Revision fingerprint',point.ref.fingerprint);
+    field(detail,'Statement',point.statement||'Whole revision');
+    parent.append(detail);
+  }
+  function change(file,q){
+    const act=route(q?'Update question…':'Ask a question…','ch-follow-question',()=>actions.update(act,file,q));
+    return act;
+  }
+  function checkpoint(parent,file,basis,check){
+    const {change,state,open,outcome}=check;
+    const status=open?'Review suggested':state==='already_linked'?'Already cited':
+      state==='check_scope'?'Check scope':state==='earlier_change'?'Earlier change':'Reviewed';
+    const row=route([status,change.kind,change.position&&chronicleStanding(change.position),change.source,'Rev '+change.ref.revision,
+      outcome].filter(Boolean).join(' · ')+' →','ch-register-check',()=>actions.review(file,basis,change));
+    parent.append(row);
+  }
+  const snapshotNotice='Unchecked in this snapshot. Use the calendar cutoff to search outside these histories.';
+  function inspect(pin,read,find){
+    return pin.action==='review_selected_histories'?hint(snapshotNotice):
+      route(pin.original?read:find,'',()=>actions.inspect(pin));
+  }
+  function reference(parent,basis,file){
+    const line=el('div','ch-register-source');
+    line.append(mono([basis.role,basis.origin==='review'?'Added in review':basis.origin==='original'?'Original':null,
+      'Rev '+basis.via.revision].filter(Boolean).join(' · ')));
+    field(line,'Applies to',basis.scope);
+    if(basis.narrowed){
+      if(basis.original_scope!==basis.previous_scope)field(line,'At adoption',basis.original_scope||'Unspecified');
+      field(line,'Before scope change',basis.previous_scope||'Unspecified');
+      field(line,'Scope changed · Rev '+basis.narrowed.ref.revision,basis.narrowed.text);
+    }
+    if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
+    if(basis.original){
+      field(line,location('Source',basis.original),basis.original.text);
+      field(line,'Reported finding',chronicleReportedOutcome(basis.original));
+      if(basis.original.outlook)for(const text of chronicleDescriptions(basis.original.outlook))line.append(hint(text));
+      line.append(route('Inspect record →','',()=>actions.inspect(basis)));
+    }else if(basis.action==='review_selected_histories'){
+      line.append(hint(snapshotNotice));
+    }else{
+      line.append(hint(basis.status==='unavailable'?'Cannot confirm here. Reason unknown.':'Original not checked here.'));
+      const find=route('Find source','ch-register-find',()=>actions.inspect(basis));
+      find.setAttribute('aria-description',[basis.role,basis.scope,'Rev '+basis.via.revision].filter(Boolean).join(' · '));
+      line.append(find);
+    }
+    for(const check of basis.checks||[])checkpoint(line,file,basis,check);
+    if(basis.more_checks)line.append(hint('Further checks may be needed. Open the source on the timeline.'));
+    parent.append(line);
+  }
+  function sources(title,list,css,file){
+    const panel=disclosure(title+' · '+list.length);
+    panel.classList.add(css);
+    for(const use of list)reference(panel,use,file);
+    box.append(panel);
+  }
+  function terms(file){
+    const {decision,terms:t}=file;
+    const current=el('div','ch-terms-state');
+    if(t.status==='withdrawn')current.append(el('strong','ch-needs','Decision withdrawn by author'));
+    if(t.status==='conflict'){
+      current.append(el('strong','ch-needs','Conflicting changes · showing last uncontested terms'));
+      for(const point of t.conflicts)field(current,point.source,point.text);
+    }
+    if(t.check_legacy_review)field(current,'Past review · check what changed',t.check_legacy_review.text);
+    const conditions=t.current_basis.filter(b=>b.role==='Condition'&&b.scope);
+    const pending=t.current_basis.flatMap(basis=>(basis.checks||[]).filter(c=>c.open).map(c=>[basis,c]));
+    if(conditions.length){
+      current.append(mono(t.status==='conflict'||t.check_legacy_review?'Last clear conditions':
+        report.latest?'Recorded conditions':'Conditions at this cutoff'));
+      const list=el('ul','ch-applied');
+      for(const b of conditions)list.append(el('li','',b.scope));
+      current.append(list);
+    }
+    if(pending.length){
+      const [basis,check]=pending[0];
+      checkpoint(current,file,basis,check);
+      field(current,'Change to check',check.change.text);
+      if(pending.length>1)current.append(hint('More changes to review under each basis.'));
+    }
+    if(t.version){
+      const version=t.version;
+      const compact=version.text.length>240||version.source.length>70;
+      const action=chronicleEffects[version.effect.mode];
+      if(compact){
+        current.append(mono(location(action,{...version,source:''})));
+        const lead=version.text.split(/(?<=[.!?])\s|\n/,1)[0];
+        const reason=disclosure('Review and reasons · '+short(lead));
+        reason.classList.add('ch-read-reason');
+        field(reason,'Source or attribution',version.source);
+        field(reason,'Reason',version.text);
+        record(reason,'Open review',version);
+        current.append(reason);
+      }else{
+        current.append(mono(location(action,version)));
+        field(current,'Reason',version.text);
+      }
+    }
+    const suggestion=t.current_basis[t.suggested_check_index];
+    if(suggestion&&!pending.length){
+      const context=suggestion.scope&&suggestion.scope.length<=40?suggestion.scope:
+        suggestion.role+' from Rev '+suggestion.via.revision;
+      const label='Check for changes · '+context+' →';
+      current.append(route(label,'ch-check-addition',()=>actions.inspect(suggestion)));
+    }
+    if(current.childElementCount)box.append(current);
+    const last=t.status==='conflict'||t.status==='legacy_unconfirmed';
+    if(t.current_basis.length)sources(last?'Last clear basis':report.latest?'Current basis':'Basis at this cutoff',t.current_basis,'ch-current-basis',file);
+    if(t.current_basis.some(b=>!b.original&&b.action!=='review_selected_histories'))box.append(hint('Open the basis and find its source to check for later changes.'));
+    if(t.inactive_basis.length)sources('No longer applied',t.inactive_basis,'ch-past-basis');
+    const trail=history('Original decision and changes · '+(1+file.reviews.length),trail=>{
+      const amendments=new Map(t.changes.map(entry=>[entry.statement,entry]));
+      field(trail,'Original wording',decision.text);
+      record(trail,'Original decision',decision);
+      for(const item of file.original_basis)reference(trail,item);
+      for(const point of file.reviews){
+        const edit=amendments.get(point.statement);
+        field(trail,point.outcome,point.text);
+        if(edit)field(trail,edit.applied?'Recorded change':'Check this change',chronicleEffectText(edit.effect));
+        else trail.append(hint('No basis update recorded here.'));
+        record(trail,'Open review',point);
+      }
+    });
+    box.append(trail);
+  }
+  function answerSource(parent,label,point){
+    field(parent,location(label,point),point.text);
+    if(point.trial)field(parent,'Reported trial',chronicleTrialCitation(point.trial));
+  }
+  function question(file,q){
+    const line=el('section','ch-question');
+    line.append(mono([chronicleShortQuestion(q.id),'Since '+q.raised.recorded_at.slice(0,10),
+      q.raised.attribution].join(' · ')),el('h4','',q.text));
+    const state=el('strong','',chronicleQuestionLabels[q.state]);
+    if(q.active||q.check_status)state.className='ch-needs';
+    line.append(state);
+    if(q.evidence){
+      const report=q.evidence==='Received'?'Received · contents and applicability unconfirmed here':q.evidence;
+      field(line,'Evidence reported · Rev '+q.reported_on.revision,report);
+    }
+    if(q.alerts)line.append(el('strong','ch-needs','Check the answer again · evidence changed'));
+    if(q.check_timing)line.append(hint('Check dates. The recorded history of the evidence appears later than its use.'));
+    const retired=q.state==='replaced'&&q.conflicts?.length;
+    if(q.steps>1&&q.latest)field(line,(retired?'Last applied · ':'Latest entry · ')+q.latest.attribution,q.latest.reason);
+    for(const step of q.conflicts||[])field(line,(retired?'Not applied · ':'Check ')+step.action+' · '+step.attribution,step.reason);
+    if(q.replacement||q.replaces){
+      const id=q.replacement||q.replaces;
+      line.append(hint((q.replacement?'Replaced by ':'Replaces ')+chronicleShortQuestion(id)));
+    }
+    if(q.answer_evidence){
+      const evidence=q.answer_evidence;
+      const target=evidence.original;
+      if(target)answerSource(line,'Answer evidence',target);
+      else line.append(hint('Answer evidence is pinned. Its original has not been checked here.'));
+      line.append(inspect(evidence,'Read answer evidence','Find answer evidence'));
+    }
+    if(q.alerts){
+      for(const {change} of q.alerts){
+        field(line,change.kind,change.text);
+        if(file.can_follow_up){
+          const respond=route('Record check · '+(change.source||change.kind)+'…','ch-answer-check',
+            ()=>actions.update(respond,file,q,change));
+          line.append(respond);
+        }
+        if(actions.contains(change))record(line,'Check change',change);
+        else{
+          field(line,location('Preview',change),change.ref.fingerprint);
+          field(line,'Statement',change.statement);
+        }
+      }
+      if(q.more_alerts)line.append(hint('Inspect the evidence for further recorded changes.'));
+    }
+    if(file.can_follow_up&&q.state!=='replaced')line.append(change(file,q));
+    const trail=history('Question history · '+q.steps,trail=>{
+      field(trail,'Question identifier',q.id);
+      for(const step of q.history){
+        const part=el('div','ch-question-step');
+        part.append(mono(location(step.action,step)));
+        if(step.conflict&&q.replacement&&step.ref.revision>q.latest.ref.revision)
+          part.append(hint('Not applied. This question had already been replaced.'));
+        field(part,step.conflict?'Conflicting update':'Wording',step.wording);
+        field(part,'Reason',step.reason);
+        field(part,'Evidence report',step.evidence);
+        if(step.answer_change){
+          const source=step.answer_change.original;
+          if(source)field(part,location('Change examined',source),source.text);
+          part.append(inspect(step.answer_change,'Read examined change','Find examined change'));
+        }
+        const pin=step.evidence_reference;
+        if(pin){
+          if(pin.original)answerSource(part,'Cited here',pin.original);
+          if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
+          part.append(inspect(pin,'Read evidence','Find evidence'));
+        }
+        record(part,'Open',step);trail.append(part);
+      }
+    });
+    line.append(trail);box.append(line);
+  }
+  const nav=el('div','ch-proof-actions');
+  box.append(nav);
+  if(!report.latest)nav.append(button('Return to latest','ch-current-date',()=>actions.latest(report.entries[0]?.decision,index!==undefined)));
+  if(index===undefined){
+    const only=filter==='open';
+    const toggle=button('Needs attention','ch-filter-questions',()=>actions.show({filter:only?'all':'open',page:0}));
+    toggle.setAttribute('aria-pressed',String(only));
+    toggle.title='Open questions, uncertain answers and unresolved edits';
+    nav.append(toggle);
+    if(page)nav.append(button('Previous decisions','',()=>actions.show({filter,page:page-1})));
+    nav.append(mono(report.total+' decisions · Page '+(page+1)));
+    if(report.more)nav.append(button('More decisions','',()=>actions.show({filter,page:page+1})));
+    if(!report.total)box.append(hint('No matching questions or decisions in these histories.'));
+    for(const [i,file] of report.entries.entries()){
+      const d=file.decision,n=file.question_counts;
+      const buttonLine=button('','ch-decision-row',()=>actions.show({filter,page,index:page*6+i}));
+      buttonLine.append(mono(file.project+' · '+location('',d)),el('strong','',short(file.terms.text)));
+      const status={withdrawn:'Withdrawn',conflict:'Check changes',legacy_unconfirmed:'Check legacy terms'}[file.terms.status];
+      const labels=[n.active?n.active+' open':n.total?'No open questions':'No questions recorded',n.check&&n.check+' to check',status||
+        (file.terms.version&&'Amended · Rev '+file.terms.version.ref.revision)].filter(Boolean);
+      buttonLine.append(el('span',n.active||n.check?'ch-needs':'ch-hint',labels.join(' · ')+' →'));
+      box.append(buttonLine);
+    }
+    box.append(hint('Question status and review outcomes are separate. Use Review changes to check for corrections.'));
+  }else{
+    const file=report.entries[0];
+    nav.append(button('← All decisions','ch-decisions-back',()=>actions.show({filter,page,focus:index-page*6})));
+    const d=file.decision;
+    box.append(mono(file.project+' · '+location('Original',d)));
+    if(file.terms.text!==d.text)box.append(mono(report.latest?'Revised wording':'Revised wording at this cutoff'));
+    box.append(el('h3','',file.terms.text));
+    terms(file);
+    if(file.issues.length)box.append(hint('Some updates could not be matched. Check the saved statements.'));
+    const caption=el('div','ch-proof-head');
+    const prompts=el('h3','','Questions · '+file.question_counts.active+' open');
+    prompts.tabIndex=-1;
+    if(file.question_counts.total)nav.append(button('Questions · '+file.question_counts.active+' open ↓','ch-jump-questions',()=>{
+      prompts.focus({preventScroll:true});prompts.scrollIntoView({block:'start'});
+    }));
+    caption.append(prompts);
+    if(file.can_follow_up)caption.append(change(file));
+    box.append(caption);
+    if(!file.questions.length)box.append(hint('No questions recorded here.'));
+    for(const q of file.questions)question(file,q);
+    const more=el('div','ch-proof-actions');
+    if(offset)more.append(button('Previous questions','',()=>actions.show({filter,page,index,offset:offset-6})));
+    if(file.more_questions)more.append(button('More questions','',()=>actions.show({filter,page,index,offset:offset+6})));
+    box.append(more,hint('Reported answers and reviews do not grant approval or establish independent verification.'));
+  }
+  box.append(agent);
+  return heading;
+}

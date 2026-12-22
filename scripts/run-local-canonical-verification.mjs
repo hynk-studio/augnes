@@ -50,7 +50,7 @@ import {
 import { runCanonicalChild } from "./canonical-child-runner.mjs";
 import { preflightRuntimeOutputObserver } from "./local-canonical-companion-observer.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, hasResolvedReview, readVerificationSelection, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { admitIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { admitVerificationContext, assertVerificationContext, verificationAnchorRoot, inspectVerificationCompanionPreservation, observeReviewedRevisionSettlementState } from "./local-canonical-verification-context.mjs";
@@ -376,6 +376,14 @@ export function isPostExecutionIdentityValid({
   );
 }
 
+function reviewDetails(plan) {
+  return {
+    ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}),
+    ...(plan.review_obligations ? { review_obligations: plan.review_obligations } : {}),
+    ...(plan.review_obligations_binding ? { review_obligations_binding: plan.review_obligations_binding } : {}),
+  };
+}
+
 export function resolveVerificationPlan({
   mode,
   baseSha,
@@ -409,7 +417,7 @@ export function resolveVerificationPlan({
     cwd, selection,
   });
   if (mode === "full" && selection && (result.environment_policy !== DEPENDENCY_ENVIRONMENT_POLICY ||
-      !result.verification_selection?.resolved_review_obligations?.length)) {
+      !hasResolvedReview(result.verification_selection))) {
     throw new Error("Full accepts a resolved consumer review under the accepted dependency policy");
   }
   return {
@@ -423,8 +431,7 @@ export function resolveVerificationPlan({
       mode === "full" && result.plan !== "full-canonical"
         ? "full_mode_explicitly_expands_narrow_plan"
         : result.reason,
-    ...(result.required_product_plan ? { required_product_plan: result.required_product_plan } : {}),
-    ...(result.review_obligations ? { review_obligations: result.review_obligations } : {}),
+    ...reviewDetails(result),
     planner_change_count: result.change_count,
     planner_changed_paths: result.changed_paths,
     planner_full_reasons: result.full_reasons,
@@ -531,8 +538,7 @@ export function routeRegisteredMac({ mode, plan, baseSha, headSha, requirement =
   const route = { environment_policy: plan.environment_policy, selected_plan: plan.selected_plan,
     base: baseSha, head: headSha, valid_deciding_evidence: false, executed_phases: [] };
   if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(plan.planner_plan)) {
-    return { ...route, status: "review_required", review_obligations: plan.review_obligations,
-      ...(plan.required_product_plan ? { required_product_plan: plan.required_product_plan } : {}) };
+    return { ...route, status: "review_required", ...reviewDetails(plan) };
   }
   const phases = buildPhasePlan({ mode, selectedPlan: plan.selected_plan, baseSha, headSha,
     targetedPhaseIds: plan.planner_targeted_phase_ids, browserPhaseIds: plan.planner_browser_phase_ids,
@@ -622,8 +628,7 @@ export async function executeLocalCanonicalVerification({
   }
   if ([VERIFIER_REVIEW_PLAN, CONSUMER_REVIEW_PLAN].includes(declared?.plan.selected_plan)) {
     const result = { selected_plan: declared.plan.selected_plan, base: requestedBaseSha, head: requestedHeadSha,
-      ...(declared.plan.required_product_plan ? { required_product_plan: declared.plan.required_product_plan } : {}),
-      ...(declared.plan.review_obligations ? { review_obligations: declared.plan.review_obligations } : {}),
+      ...reviewDetails(declared.plan),
       status: "review_required", valid_deciding_evidence: false, executed_phases: [] };
     console.log(JSON.stringify(result));
     return { exitCode: 2, ...result };

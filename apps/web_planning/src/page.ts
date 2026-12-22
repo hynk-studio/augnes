@@ -1,6 +1,6 @@
 import { appearanceButton, appearanceHead } from './web-appearance';
 import { canonical, type Payload, type Revision, type WorkRef } from "./contract";
-import { editorIdentity, type Access } from "./access";
+import { editorIdentity, sharedHomeEnabled, type Access } from "./access";
 import { LEGACY_HISTORY_FILES } from "./files";
 import { directoryEnabled } from "./project-directory";
 import { localSetup, localTransfer } from './public-shell';
@@ -19,7 +19,7 @@ export function fileRelationsView(p:Payload):string {
 function relationsView(p:Payload,availability:Record<string,string>={},reviewSource?:Revision):string {
   const r=p.relations;if(!r)return "";
   return `${r.origin?`<section><h3>Independent direction</h3><p>${escape(r.origin.reason)}</p><details><summary>Exact starting work and selection</summary><p>${escape(refText(r.origin.source))}</p><p>${escape(availability[r.origin.source.fingerprint]??"Recorded origin; availability not checked in this preview.")}</p>${list(r.origin.selection)}</details>${r.origin.starting_review?`<h4>Inherited starting judgment</h4><p>${escape(r.origin.starting_review.rationale)}</p><p>Next unresolved matter: ${escape(r.origin.starting_review.next_question||"None supplied")}</p><details><summary>Original judgment attribution and dispositions</summary><p>Recorded on ${escape(refText(r.origin.starting_review.target))} against ${escape(refText(r.origin.starting_review.source))}; inherited context, not a new branch judgment.</p>${list(r.origin.starting_review.dispositions.map(d=>d.disposition.replaceAll("_"," ")+": "+(d.rationale||"No rationale supplied")+" · "+d.source_ref))}</details>`:""}</section>`:""}
-    ${r.materials.length?`<details><summary>Material provenance and required context</summary>${r.materials.map(m=>`<p>Note ${p.sources.findIndex(s=>s.source_ref===m.source_ref)+1}: <strong>${escape(m.kind)}</strong>${m.from?` from ${escape(refText(m.from))}; material ${escape(m.from.source_ref)}`:" in this work"}. Required notes: ${m.dependencies.map(d=>p.sources.findIndex(s=>s.source_ref===d)+1).join(", ")||"none explicitly linked"}. ${m.from && availability[canonical(m.from)]?escape(availability[canonical(m.from)])+` <button type="button" data-note-origin="${escape(JSON.stringify(m.from))}">Inspect recorded source note</button>`:""}</p>`).join("")}<p>Adaptation is newly authored interpretation, not unchanged source material or independent verification. Links record declared dependencies; unstated natural-language dependencies are not detected.</p></details>`:""}
+    ${r.materials.length?`<details><summary>Material provenance and required context</summary>${r.materials.map(m=>`<p>Note ${p.sources.findIndex(s=>s.source_ref===m.source_ref)+1}: <strong>${escape(m.kind)}</strong>${m.from?` from ${escape(refText(m.from))}; material ${escape(m.from.source_ref)}`:" in this work"}. Required notes: ${m.dependencies.map(d=>p.sources.findIndex(s=>s.source_ref===d)+1).join(", ")||"none explicitly linked"}.${m.from && availability[canonical(m.from)]?" "+escape(availability[canonical(m.from)])+` <button type="button" data-note-origin="${escape(JSON.stringify(m.from))}">Inspect recorded source note</button>`:""}</p>`).join("")}<p>Adaptation is newly authored interpretation, not unchanged source material or independent verification. Links record declared dependencies; unstated natural-language dependencies are not detected.</p></details>`:""}
     ${r.review?`<section class="incorporation-review"><h3>Last comparison judgment</h3><p>${escape(r.review.rationale)}</p><p>Next unresolved matter: ${escape(r.review.next_question||"None supplied; this does not establish that all questions are resolved.")}</p><ul>${r.review.dispositions.map(d=>`<li>${reviewSource?.sources.find(s=>s.source_ref===d.source_ref)?`<p class="note-text">${escape(reviewSource.sources.find(s=>s.source_ref===d.source_ref)!.bounded_summary)}</p>`:""}<strong>${escape(d.disposition.replaceAll("_"," "))}</strong>: ${escape(d.rationale||(d.disposition==="not_selected"?"No rationale supplied; unselected does not mean refuted or rejected.":"No rationale supplied."))}<details><summary>Compared material binding</summary><code>${escape(d.source_ref)}</code></details></li>`).join("")}</ul><details><summary>Exact comparison source and target</summary><p>Source: ${escape(refText(r.review.source))}</p><p>Target before incorporation: ${escape(refText(r.review.target))}</p><p>${escape(availability[r.review.source.fingerprint]??"Recorded comparison; availability not checked in this preview.")}</p></details><p>The source branch remains independent. Incorporation grants no truth, completion or execution authority.</p></section>`:""}`;
 }
 export function renderPreview(p:Payload,target?:Revision):string {
@@ -75,6 +75,15 @@ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
   </nav>
   ${appearanceButton}<a id="signout" href="${escape(a.signout)}">Sign out</a></header>
 ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner · Sites authentication is unverified</p>':""}
+<dialog id="work-chronicle" aria-labelledby="chronicle-title"${sharedHomeEnabled(a.env)?' data-shared':''}>
+  <div class="ch-bar">
+    <button id="chronicle-close" type="button" autofocus>← Workspace</button>
+    <strong id="chronicle-title">Chronicle</strong>
+    <span class="ch-project">${escape(a.projectName || "Private workspace")}</span>
+    <span id="chronicle-actions"></span>
+  </div>
+  <div id="chronicle-content"></div>
+</dialog>
 <div class="layout" id="private-view"><nav aria-label="Saved work"><details id="work-navigation" open><summary>Browse saved work</summary><div class="nav-heading"><h2 id="project-work-heading" tabindex="-1">Your work</h2><button id="new-work">New work</button></div>
 <button id="new-story">Story &amp; Worldbuilding</button><details id="work-search-tools"><summary>Find work by a phrase</summary><form id="work-search"><label for="work-search-query">Find work by a remembered phrase</label><input id="work-search-query" type="search" required maxlength="256" aria-describedby="search-help"><p id="search-help" class="hint">Exact text, including case, in saved goals and current selected notes. Earlier notes, files and drafts are not searched.</p><button type="submit">Find work</button></form><p id="search-state" role="status"></p><ul id="search-results"></ul><button id="search-more" hidden>Continue search</button></details>${managed?`<label id="work-state-label" hidden>Show work
 <select id="work-state" aria-controls="work-list"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select></label>`:''}<p id="list-state" role="status">Reading saved work…</p><button id="refresh-list">Refresh work list</button><ul id="work-list"></ul><button id="more-work" hidden>More work</button></details></nav>
@@ -91,6 +100,7 @@ ${managed?`<div id="work-usage" hidden></div>
 <h1 class="intro">Project workspace</h1>
 <p id="status" role="status" aria-live="polite" tabindex="-1">Select saved work or start a new draft.</p><section id="erase-recovery" class="callout" hidden aria-label="Erasure reconciliation"><p id="erase-outcome" role="status"></p><button type="button" id="erase-reconcile">Read exact work state</button></section><section id="search-view" hidden aria-label="Matched saved basis" tabindex="-1"></section><section id="editor" hidden aria-labelledby="editor-title"><div class="editor-heading"><div><h1 id="editor-title" tabindex="-1">New work</h1><span id="saved-label">Not saved</span></div></div>
 <nav id="work-sections" aria-label="This work">
+  <button type="button" id="open-chronicle" hidden aria-controls="work-chronicle" aria-haspopup="dialog">Chronicle</button>
   <button type="button" id="saved-context" hidden>Saved context &amp; changes</button>
   <button type="button" data-jump="edit-title">Edit</button>
   <button type="button" data-jump="files-title">Files</button>

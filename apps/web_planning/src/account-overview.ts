@@ -39,8 +39,8 @@ export interface AccountOverview {
 
 function unavailable():OverviewPage { return {available:false,items:[],next:null}; }
 
-async function ownedOverview(owner:Access,cursor:string):Promise<OverviewPage> {
-  const page=await projectSummaries(owner,cursor);
+async function ownedOverview(owner:Access,cursor:string,projection:'heads'|'overview'):Promise<OverviewPage> {
+  const page=await projectSummaries(owner,cursor,projection);
   const items=page.items.map((project):AccountOverviewItem=>{
     const projectUrl='/?project='+project.project_id;
     const work=project.continuation_work_id;
@@ -97,7 +97,7 @@ async function requestsOverview(home:SharedHomeAccess,cursor:string,publicAudien
 // Each page selects rows for this principal on this ingress. The account read
 // issues no grant; every link reopens its ordinary role-specific entry.
 export async function readAccountOverview(request:Request, environment:Environment, principal:Principal,
-  section?:unknown, cursor?:unknown):Promise<AccountOverview> {
+  section?:unknown, cursor?:unknown,projection:'heads'|'overview'='overview'):Promise<AccountOverview> {
   const selection=overviewSelection(section,cursor);
   const after=selection.cursor ?? '';
   const env={...environment,DB:boundedDatabase(environment.DB)};
@@ -116,7 +116,7 @@ export async function readAccountOverview(request:Request, environment:Environme
   if(wants('owned')) {
     const mayList=privateOwner || home?.mayManageProjects ||
       (beta && home && (await betaEnrollment(env,env.DB,home.principalHash)).status==='enrolled');
-    sections.owned=mayList ? await ownedOverview(privateOwner ?? await authorize(request,env,principal,undefined,true),after) : unavailable();
+    sections.owned=mayList ? await ownedOverview(privateOwner ?? await authorize(request,env,principal,undefined,true),after,projection) : unavailable();
   }
   if(wants('shared'))sections.shared=home ? await sharedOverview(home,after) : unavailable();
   if(wants('requests')) {

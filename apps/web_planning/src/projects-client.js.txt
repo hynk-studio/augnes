@@ -345,6 +345,6 @@ p('project-create').onsubmit=async e=>{
   }}
   finally{busy=false;updateCreation();}
 };
-window.addEventListener('beforeunload',e=>{if(!denied&&(pending||filter&&projectDraft)){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(!denied&&(pending||projectDraft)){e.preventDefault();e.returnValue='';}});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 projects().catch(report);

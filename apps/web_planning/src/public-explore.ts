@@ -7,7 +7,7 @@ import { escape } from './page';
 import { projectDiscovery } from './public-project';
 import { sharedPageMeta } from './public-project-page';
 import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems, publicSearch } from './project-directory-page';
+import { directoryItems, directorySearchLabel, publicSearch } from './project-directory-page';
 import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
 
 function querySuffix(params:URLSearchParams):string {
@@ -48,11 +48,12 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
-  const label=open && hasDirectory?'Project name, purpose or keywords':hasDirectory?'Search published studies or listed projects':'Search published studies';
+  const label=open && hasDirectory?directorySearchLabel:hasDirectory?'Search studies, projects or open questions':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
-export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,start?:string|null):string {
+export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,
+  enrollment?:{ start_url:string|null; message:string }|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
@@ -80,7 +81,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <main class="public-entry" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
-  ${start?`<p class="public-actions"><a class="action-link" href="${escape(start)}">Start a private project</a>
+  ${enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a private project</a>
     Sign in with a verified email to join. Places are limited.</p>`:''}
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
@@ -88,7 +89,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>`:''}
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
-    ${query || (open && !directory)?'<a href="/explore">Clear search</a>':''}</div>
+    ${query || open?'<a href="/explore">Clear search</a>':''}</div>
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     ${open ? '' : studyList}${projectResults}
@@ -114,6 +115,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
+    ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   </main>${publicFooter()}</body></html>`;
 }

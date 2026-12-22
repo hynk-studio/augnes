@@ -1,0 +1,304 @@
+{
+  "writer": "5097a222a8643a70aac196cacca5a32293cd4877",
+  "scope": {
+    "workspace_id": "10000000-0000-4000-8000-000000000001",
+    "project_id": "10000000-0000-4000-8000-000000000002",
+    "author_ref": "Desk"
+  },
+  "work": "10000000-0000-4000-8000-000000000003",
+  "definition": {
+    "goal": "Open the west lift",
+    "success_criteria": [
+      "Complete a ride"
+    ],
+    "non_goals": []
+  },
+  "tests": {
+    "assessment_same": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "assessment_different": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "assessment-reverse_same": [
+      0,
+      1,
+      5,
+      6
+    ],
+    "assessment-reverse_different": [
+      0,
+      1,
+      5,
+      7
+    ],
+    "check_same": [
+      0,
+      1,
+      8,
+      9
+    ],
+    "check_different": [
+      0,
+      1,
+      8,
+      10
+    ],
+    "check-reverse_same": [
+      0,
+      1,
+      11,
+      12
+    ],
+    "check-reverse_different": [
+      0,
+      1,
+      11,
+      13
+    ],
+    "examine_same": [
+      0,
+      1,
+      14,
+      15,
+      16
+    ],
+    "examine_different": [
+      0,
+      1,
+      14,
+      15,
+      17
+    ],
+    "examine-reverse_same": [
+      0,
+      1,
+      14,
+      18,
+      19
+    ],
+    "examine-reverse_different": [
+      0,
+      1,
+      14,
+      18,
+      20
+    ],
+    "revise_same": [
+      0,
+      21
+    ],
+    "revise_different": [
+      0,
+      22
+    ],
+    "withdraw_same": [
+      0,
+      23
+    ],
+    "withdraw_different": [
+      0,
+      24
+    ],
+    "control_same": [
+      0,
+      1,
+      5
+    ],
+    "control_different": [
+      0,
+      1,
+      25
+    ]
+  },
+  "records": [
+    {
+      "fingerprint": "sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245",
+      "revision": 1,
+      "source_ref": "sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed",
+      "source": "augnes.chronicle.v4|Forecast|Desk",
+      "text": "{\"text\":\"Open at noon\",\"basis\":[],\"occurrence\":\"000000000000000000000001\"}"
+    },
+    {
+      "fingerprint": "sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23",
+      "revision": 2,
+      "source_ref": "sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4",
+      "source": "augnes.chronicle.v4|Result|Log",
+      "text": "{\"text\":\"One car moved\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"}],\"occurrence\":\"000000000000000000000002\"}"
+    },
+    {
+      "fingerprint": "sha256:94bc26b0936dd28a84e2e627bef2c3d1fc78a88bcf355f451921de01e9d75513",
+      "revision": 3,
+      "source_ref": "sha256:3a9c1628a79f1222c10c7c3f546738858a5ea000a87d665a5dc15687151709be",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"No ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000003\",\"outcome\":\"Mismatch\"}"
+    },
+    {
+      "fingerprint": "sha256:0f5cadd2f1926c1e235d21734ab3fff53bdae069d66b56db39ed1b2c739f03f5",
+      "revision": 4,
+      "source_ref": "sha256:139fd585c4a8a64960a4f9dd5dd184f5c1575af83c71e2736e725f623d2e74ee",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Full ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Match\"}"
+    },
+    {
+      "fingerprint": "sha256:b52efd9f18e9a374ecdce391415c1943d1edb84dc0c932dd6ebc4fe254025cc6",
+      "revision": 4,
+      "source_ref": "sha256:4b6c87fbb245fa07369158e8de54d5915b5616d5039de7c52e0edc25ca630bb5",
+      "source": "augnes.chronicle.v4|Assessment|Peer",
+      "text": "{\"text\":\"Full ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Match\"}"
+    },
+    {
+      "fingerprint": "sha256:99fc378f44aad5e50391945ec64e41723c2874722d7aaa749004af4ed5e7bbe9",
+      "revision": 3,
+      "source_ref": "sha256:69181f0611564d62e153a6647a4ea171ed79fe187a64b968380a791653423265",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Full ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000003\",\"outcome\":\"Match\"}"
+    },
+    {
+      "fingerprint": "sha256:a914f38fda472aac3b0e50e2cfef1f3c52db5ac71aac681c589ab2461dd20026",
+      "revision": 4,
+      "source_ref": "sha256:01d5da1a4a7f266b383f86ae27fa6f4036a9a1344f230a8ec4999bb9c0fafa93",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"No ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Mismatch\"}"
+    },
+    {
+      "fingerprint": "sha256:640f5a9f3e4c9f36f321ef5ec70144c06b0ad1f87307d4f88672c50df53ac18e",
+      "revision": 4,
+      "source_ref": "sha256:a27442706cdd9153a74a9ed9ecf1cc06245f8f3fc2e3c09efab20991eac26ffc",
+      "source": "augnes.chronicle.v4|Assessment|Peer",
+      "text": "{\"text\":\"No ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Mismatch\"}"
+    },
+    {
+      "fingerprint": "sha256:e1c4295e98c871e80d846c5be7fb6f75959b64b58cb0e0481660ce86278ac488",
+      "revision": 3,
+      "source_ref": "sha256:0b697b16fb9b26691f6b7511395014373ef1d933a28c6da679208cfac46b2ecd",
+      "source": "augnes.chronicle.v4|Result check|Desk",
+      "text": "{\"text\":\"Wrong car\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000003\",\"outcome\":\"Disputes report\"}"
+    },
+    {
+      "fingerprint": "sha256:7664ae24d18996ebad5a2401109dc1047764614287605bf7ebc085cedde1f656",
+      "revision": 4,
+      "source_ref": "sha256:c7d4862092a084fe0cc520411f1073292627fce36eed4263da32c305b772f337",
+      "source": "augnes.chronicle.v4|Result check|Desk",
+      "text": "{\"text\":\"Saw it\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Supports report\"}"
+    },
+    {
+      "fingerprint": "sha256:4c42dd7c4a746e993d7d159234483fe2a9aa3667221cfb40d6a1401fb82f170f",
+      "revision": 4,
+      "source_ref": "sha256:f1f5f9be9d1eca64ec6dfa0d888487ce59f7b1d697227d37dcd585b92b5d5143",
+      "source": "augnes.chronicle.v4|Result check|Peer",
+      "text": "{\"text\":\"Saw it\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Supports report\"}"
+    },
+    {
+      "fingerprint": "sha256:7eebac73f378c3337f698af35cafcf3f539886f05af1e5085b81592c01112ad5",
+      "revision": 3,
+      "source_ref": "sha256:70fb5c16e8f764ad95a9ce9178cc050f7e5813a464fa9899d7db1803e1c03ddd",
+      "source": "augnes.chronicle.v4|Result check|Desk",
+      "text": "{\"text\":\"Saw it\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000003\",\"outcome\":\"Supports report\"}"
+    },
+    {
+      "fingerprint": "sha256:086d6e326dfe171fcf970014d09dca3abadb20b554bebb0accf49bdbbc854e84",
+      "revision": 4,
+      "source_ref": "sha256:b1f2bb7083a7367569382b57b81221d4e8d6f7f8763fa605e36cb14ce0c7aeaa",
+      "source": "augnes.chronicle.v4|Result check|Desk",
+      "text": "{\"text\":\"Wrong car\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Disputes report\"}"
+    },
+    {
+      "fingerprint": "sha256:bd22674f17a166317e4409c853d2c3f9293a1dfbf5d0bf7265db70f03ffb34c9",
+      "revision": 4,
+      "source_ref": "sha256:8c3aa81797613357a7de97bcf847d7a99116ca7d0f37cd91a87c578ff6405322",
+      "source": "augnes.chronicle.v4|Result check|Peer",
+      "text": "{\"text\":\"Wrong car\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Report checked\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Disputes report\"}"
+    },
+    {
+      "fingerprint": "sha256:706287843438118cd1fbdbcbe4482f06cbfe2ce9fec6a862b08aed70df8c4951",
+      "revision": 3,
+      "source_ref": "sha256:881732650ba8c6f2da6d095c1133cf8747455e01fb3cf80ed3927ead4e31e24b",
+      "source": "augnes.chronicle.v2|Objection|Gate",
+      "text": "{\"text\":\"Check log\",\"basis\":[{\"role\":\"Change target\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}]}"
+    },
+    {
+      "fingerprint": "sha256:8bacb3a49ad07175cf923519e6eb8c12fa7b5276d68e2e50d6cac12cca4a1765",
+      "revision": 4,
+      "source_ref": "sha256:de1573beb5c8a33db64d815cc7a605f6c8ef06412c3456feda4971e88c48b731",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Read log\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:63644786ef235c180875afc307b6cf4b4c1fc210626820444a7b285892ccee24",
+      "revision": 5,
+      "source_ref": "sha256:112360bdeacc7b85b73046de1e53575727a84aafa83406a22d77ab5b8e50017d",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Read objection\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:706287843438118cd1fbdbcbe4482f06cbfe2ce9fec6a862b08aed70df8c4951\",\"note\":\"sha256:881732650ba8c6f2da6d095c1133cf8747455e01fb3cf80ed3927ead4e31e24b\"}],\"occurrence\":\"000000000000000000000005\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:b826fd2990ea2f309d185c785fda5591e25d4a4faa4235e49888c49b238db3f6",
+      "revision": 5,
+      "source_ref": "sha256:1a39784128a4c852507a0b2e64e2686b6e1628412cfc674b9b4dbf6d007f3aed",
+      "source": "augnes.chronicle.v4|Assessment|Peer",
+      "text": "{\"text\":\"Read objection\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:706287843438118cd1fbdbcbe4482f06cbfe2ce9fec6a862b08aed70df8c4951\",\"note\":\"sha256:881732650ba8c6f2da6d095c1133cf8747455e01fb3cf80ed3927ead4e31e24b\"}],\"occurrence\":\"000000000000000000000005\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:28eb0d72601c87a143997f950b06afc90175bd6b869882360cca3d698e47264f",
+      "revision": 4,
+      "source_ref": "sha256:a675e9857eddae93d0fa1f07a67a744f5eb7a1326d4d35e41efe33c5ae22dcd7",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Read objection\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:706287843438118cd1fbdbcbe4482f06cbfe2ce9fec6a862b08aed70df8c4951\",\"note\":\"sha256:881732650ba8c6f2da6d095c1133cf8747455e01fb3cf80ed3927ead4e31e24b\"}],\"occurrence\":\"000000000000000000000004\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:97d2371118b6ee2ad18328b04595b6fc420e7e2213ce0d87c9fce327ec930a51",
+      "revision": 5,
+      "source_ref": "sha256:00331223366bc68d0c2b9f8efe6f766bee1bef3baee73a36ff0954b48932898f",
+      "source": "augnes.chronicle.v4|Assessment|Desk",
+      "text": "{\"text\":\"Read log\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000005\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:48e1175fc5a89ab5632e392c9c50fe70d39dc209866e590949c57a272b07593d",
+      "revision": 5,
+      "source_ref": "sha256:5a0642656c1783c61b1bbf7f4811af0346e383d680bf6ad796d9de3ba4445f52",
+      "source": "augnes.chronicle.v4|Assessment|Peer",
+      "text": "{\"text\":\"Read log\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000005\",\"outcome\":\"Insufficient observations\"}"
+    },
+    {
+      "fingerprint": "sha256:2278ec3c56a5632662b802650f919dd574d5aed24067063ef5e5df44b009cfdb",
+      "revision": 2,
+      "source_ref": "sha256:5817281d4b65aabecd9da60674a410be1427f62b8fccf758c4c47cae12fa2825",
+      "source": "augnes.chronicle.v4|Forecast|Desk",
+      "text": "{\"text\":\"Open at one\",\"basis\":[{\"role\":\"Revises\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"}],\"occurrence\":\"000000000000000000000002\"}"
+    },
+    {
+      "fingerprint": "sha256:1cba7e2f48e556dee07c55801f348c2ff9f425075b2fbec8948282b513a298a9",
+      "revision": 2,
+      "source_ref": "sha256:7c1aa5c746c80b46f389ce6783a3e682035c5af8cd81a5ded8199ddfb0e6492b",
+      "source": "augnes.chronicle.v4|Forecast|Peer",
+      "text": "{\"text\":\"Open at one\",\"basis\":[{\"role\":\"Revises\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"}],\"occurrence\":\"000000000000000000000002\"}"
+    },
+    {
+      "fingerprint": "sha256:320ed5715ccaee5ddb144f9e699e3add093e90cbd05cc8cdece63597327d8443",
+      "revision": 2,
+      "source_ref": "sha256:e8486d71ff773e3cfbe10ba79bf2169b89e75360789061277af3ddb10f34ec3d",
+      "source": "augnes.chronicle.v4|Retraction|Desk",
+      "text": "{\"text\":\"Wrong site\",\"basis\":[{\"role\":\"Withdraws\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"}],\"occurrence\":\"000000000000000000000002\"}"
+    },
+    {
+      "fingerprint": "sha256:ec70935100c97a888662fb45c32c7d9e305b1356f46e1204b88003ccac440b54",
+      "revision": 2,
+      "source_ref": "sha256:f3bf6f60eac2bcfef5e8482630152119852f0b51939196cdc75fdb7a58839009",
+      "source": "augnes.chronicle.v4|Retraction|Peer",
+      "text": "{\"text\":\"Wrong site\",\"basis\":[{\"role\":\"Withdraws\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"}],\"occurrence\":\"000000000000000000000002\"}"
+    },
+    {
+      "fingerprint": "sha256:80ab200db094c22f293eb8e6800f5ba57973ce9c3e9c0ea653611a6121641ef5",
+      "revision": 3,
+      "source_ref": "sha256:ed997e221e91db9214ce22be2680b2328eb3451aeec5b2a316df441ed62b4a50",
+      "source": "augnes.chronicle.v4|Assessment|Peer",
+      "text": "{\"text\":\"Full ride\",\"basis\":[{\"role\":\"Forecast addressed\",\"pin\":\"sha256:4ea089ba687d3fb2af2dc7c6547dfc73bba6f4289e004f919232d2222d67b245\",\"note\":\"sha256:76bf30a4855f0a53941167a45430726118f4ee06752d260f6ded74d5a68b43ed\"},{\"role\":\"Evidence examined\",\"pin\":\"sha256:ea263fe48948ec44ac1f148370e212bd5e04ee0872b44ede04d2f39078046f23\",\"note\":\"sha256:543d7c5b91ad8a38c3b9b9d3dec98ead4b81b92a9959fd3295802b27093488f4\"}],\"occurrence\":\"000000000000000000000003\",\"outcome\":\"Match\"}"
+    }
+  ]
+}

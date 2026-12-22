@@ -30,6 +30,7 @@ export async function inspectReturn(s:Store,id:string,input:Record<string,unknow
   if (references) return {scope: "direct_recorded_references", source: {ref, index, file: origin.original.file},
     items: revisions.map(returnReferenceView), next};
   return {decision_scope:"original_return_choices",request:exchangeView(origin.request),returned:exchangeView(origin.returned),request_basis:snapshot(origin.basis),current:snapshot(head),
+    recorded_at:{basis:origin.basis.recorded_at,request:origin.request.recorded_at,returned:origin.returned.recorded_at,current:head.recorded_at},
     selection:{returned:ref,index,source_head:reference(head),original:origin.original},
     decisions:revisions.map(decisionView),next};
 }

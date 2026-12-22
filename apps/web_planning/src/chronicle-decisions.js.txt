@@ -1,0 +1,427 @@
+function chronicleTarget(line,subject,field){
+  const target=subject.change.target_statement;
+  if(!target||subject.basis.statement===target.statement)return;
+  field(line,'Statement affected · '+target.source,target.text);
+}
+
+// A private, temporary selection. Reading a preview never adds an item.
+// Labels and locators stay here. Only the writer's chosen roles, scopes and
+// immutable seals can enter the ordinary Workspace note.
+function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
+  const {el,button,hint,short,mono,field,disclosure}=ui;
+  const chosen=new Map(),bar=el('div','ch-basket');
+  const message=hint(''),summary=button('','ch-show-picks',inspect),write=button('Write decision…','primary ch-write',()=>compose(write));
+  const change=button('Record change…','ch-amend',()=>compose(change,'change'));
+  const reset=button('Clear','ch-reset-picks',()=>{clear();update();onChoice();returnFocus();});
+  bar.append(summary,write,change,reset,message);
+  message.setAttribute('role','status');
+  let timer,visible=false,generation=0;
+  const forms=new Map();
+  const key=item=>item.ref.fingerprint+'/'+(item.note||'');
+  function clear(){
+    clearTimeout(timer);generation++;
+    chosen.clear();forms.clear();
+  }
+  const pointer=({project_id,grant_id,ref})=>({project_id,grant_id:grant_id??null,ref:{
+    work_id:ref.work_id,fingerprint:ref.fingerprint,revision:ref.revision}});
+  function heads(items){
+    const unique=new Map();
+    for(const item of items){
+      const choice=pointer(item.choice),id=chronicleWork({...choice.ref,project_id:choice.project_id});
+      const previous=unique.get(id);
+      if(previous&&(!chronicleSame(previous.ref,choice.ref)||choice.grant_id!==previous.grant_id))
+        throw Error('refresh_required');
+      unique.set(id,choice);
+    }
+    return [...unique.values()];
+  }
+  function trackChoice(e){
+    const track=tracks().find(t=>t.model.key===e.work);
+    return {project_id:e.r.project_id,grant_id:track.grant_id,ref:track.model.head};
+  }
+  function expire(ms){
+    clearTimeout(timer);
+    if(ms!==null)timer=setTimeout(()=>host.recheck(),Math.min(ms,30000));
+  }
+  // The basket can outlive a single preview or a timeline row. Verify
+  // those grants independently. A removed row is never a permission cache.
+  host.sharedSelection=()=>[...chosen.values()].some(item=>item.choice.grant_id);
+  host.checkSelection=async()=>{
+    const token=++generation;
+    if(!chosen.size||host.offline)return true;
+    try{
+      const editor={project_id:origin.head.project_id,ref:origin.head};
+      const ms=await host.reader.confirm(heads([{choice:editor},...chosen.values()]));
+      if(token!==generation||!host.current())return false;
+      expire(ms);return true;
+    }catch(error){if(token===generation)host.failed(error);return false;}
+  };
+  function refresh(pick){
+    const active=chosen.has(pick.dataset.pick);
+    pick.setAttribute('aria-pressed',String(active));
+    pick.textContent=(active?'✓ Chosen · ':'Choose · ')+pick.dataset.label;
+  }
+  function update(error=''){
+    const n=chosen.size;
+    bar.hidden=!visible||!n;change.hidden=n!==1;
+    summary.title='Inspect or remove chosen evidence';
+    summary.textContent=bar.hidden?'':n===1?'1 chosen':n+' / '+chronicleBasisLimit+' chosen';
+    message.textContent=bar.hidden?'':error;
+    for(const pick of bar.closest('dialog')?.querySelectorAll('.ch-pick')??[])refresh(pick);
+  }
+  function returnFocus(){
+    bar.closest('dialog')?.querySelector('.ch-selected')?.focus({preventScroll:true});
+  }
+  function inspect(){
+    const box=open(summary,'ch-picker ch-picked');
+    if(!box)return;
+    const head=el('div','ch-panel-title'),done=button('Back to selection','',()=>close(true));
+    head.append(el('h2','','Chosen evidence'),done);
+    box.append(head,hint('Only the items you include when writing a decision or change will enter the draft.'));
+    for(const [id,spec] of chosen){
+      const line=el('div','ch-basis-edit'),more=disclosure('Exact revision');
+      field(line,[spec.source,'Rev '+spec.ref.revision].join(' · '),spec.text);
+      field(line,'Reported trial',spec.trialCitation);
+      field(more,'Revision fingerprint',spec.ref.fingerprint);
+      field(more,'Statement',spec.note||'Whole revision');
+      const remove=button('Remove','',()=>{
+        chosen.delete(id);line.remove();update();onChoice();
+        if(chosen.size)done.focus({preventScroll:true});
+        else{clearTimeout(timer);close();returnFocus();}
+      });
+      line.append(more,remove);box.append(line);
+    }
+    done.focus({preventScroll:true});
+  }
+  function pick(spec){
+    const id=key(spec);
+    const b=button('','ch-pick',()=>{
+      if(chosen.has(id))chosen.delete(id);
+      else{
+        if(chosen.size>=chronicleBasisLimit){
+          update('Selection full. Remove an item to choose another.');
+          bar.scrollIntoView({block:'nearest'});return;
+        }
+        chosen.set(id,{...spec});
+      }
+      if(!chosen.size)clearTimeout(timer);
+      update();onChoice();
+      // Keep the clicked line in reach as the selection bar appears.
+      b.scrollIntoView({block:'nearest'});
+      if(spec.choice.grant_id)return host.checkSelection();
+    });
+    b.dataset.pick=id;
+    b.dataset.label=short(spec.source||'Rev '+spec.ref.revision);
+    b.title=spec.text;
+    refresh(b);return b;
+  }
+  function choices(box,ref,items,choice,title){
+    if(!visible)return;
+    const group=items.length>1?disclosure('Choose evidence from this revision'):box;
+    if(group!==box)box.append(group);
+    for(const item of items){
+      if(items.length>1)group.append(hint(short(item.text)));
+      group.append(pick({...item,ref,choice}));
+    }
+    const whole=pick({ref,choice,source:'Whole revision',text:title});
+    if(items.length===1){
+      const extra=disclosure('Choose the whole revision instead');
+      extra.append(whole);group.append(extra);
+    }else group.append(whole);
+  }
+  function statementChoice(s){
+    return {note:s.source_ref,source:s.source,text:s.text,kind:s.kind,
+      trialCitation:chronicleTrialCitation(chronicleTrialReport(s))};
+  }
+  function eventChoices(box,e){
+    choices(box,chronicleRef(e.r),e.statements.map(statementChoice),trackChoice(e),e.title);
+  }
+  function previewChoices(box,item,update){
+    if(!visible)return;
+    const o=item.preview.original;
+    if(update){
+      const text=update.statement||update.summary;
+      choices(box,update.ref,update.declaration?[{note:update.declaration,source:update.source,text,kind:update.role,
+        trialCitation:chronicleTrialCitation(update.trial)}]:[],item.choice,text);
+      return;
+    }
+    const items=o.sources.filter(s=>s.introduced).map(statementChoice);
+    // A selected native file or a carried note can appear next to a
+    // different, newly declared statement on the same revision.
+    if(items.length===1&&items[0].note!==o.statement){
+      const extra=disclosure('Other statement on this revision');
+      extra.append(hint(items[0].text),pick({...items[0],ref:o.ref,choice:item.choice}));box.append(extra);
+      choices(box,o.ref,[],item.choice,o.revision_summary);
+    }else choices(box,o.ref,items,item.choice,o.revision_summary);
+  }
+
+  function review(trigger,item,lookup,file){
+    if(!item.can_record||!visible)return;
+    const evidence=[item.decision,item.basis,item.change].map((p,i)=>{
+      const track=tracks().find(t=>t.model.key===chronicleWork(p.ref));
+      const choice=track?trackChoice({work:track.model.key,r:p.ref}):lookup?.choice;
+      if(!choice||choice.project_id!==p.ref.project_id||choice.ref.work_id!==p.ref.work_id)throw Error('refresh_required');
+      return {source:p.source,text:p.text,note:p.statement,ref:p.ref,role:chronicleReviewRoles[i],choice,
+        trialCitation:chronicleTrialCitation(p.trial)};
+    });
+    compose(trigger,'review',item,evidence,file);
+  }
+  function questions(trigger,file,focus,change,lookup){
+    if(!visible||file.event.work!==origin.key)return;
+    const {event,s}=file;
+    const decision={ref:chronicleRef(event.r),note:s.source_ref,text:s.text,source:s.source,
+      choice:trackChoice(event),role:'Decision followed'};
+    const items=[decision];
+    if(change){
+      const track=tracks().find(t=>t.model.key===chronicleWork(change.ref));
+      const choice=track?trackChoice({work:track.model.key}):lookup?.choice;
+      if(!choice||choice.project_id!==change.ref.project_id||choice.ref.work_id!==change.ref.work_id)
+        throw Error('refresh_required');
+      items.push({ref:change.ref,note:change.statement,source:change.source,text:change.text,
+        choice,role:'Answer change examined'});
+    }
+    compose(trigger,'follow-up',null,items,file,focus);
+  }
+  // The same basket, exact authorized heads and Workspace preflight
+  // protect both kinds of draft. A forecast never edits the source work.
+  function outlook(trigger,action,forecast,report,reports){
+    if(!visible)return;
+    const anchors=[];
+    function anchor(point,role){
+      const track=tracks().find(t=>t.model.key===chronicleWork(point.ref));
+      const event=track?.model.events[point.ref.revision-1];
+      const s=event?.statements.find(item=>item.source_ref===point.statement);
+      if(!s||event.id!==point.ref.fingerprint)throw Error('refresh_required');
+      anchors.push({ref:point.ref,note:s.source_ref,text:s.text,source:s.source,kind:s.kind,choice:trackChoice(event),role});
+    }
+    const edit=chronicleEdits.includes(action),reply=action==='Rebuts',withdraw=action==='Withdraws';
+    const target=edit||reply?report??forecast:null;
+    if(edit&&!target?.position?.can_update||reply&&!target?.position?.can_rebut)return;
+    const kind=target?(chronicleIsForecast(target)?withdraw?'Retraction':'Forecast':target.kind):
+      action==='Alternative to'?'Forecast':action;
+    if(forecast&&(!target||report))anchor(forecast,action==='Alternative to'?action:'Forecast addressed');
+    if(target){
+      if(kind==='Result check'){
+        const checked=target.evidence.find(b=>b.role==='Report checked')?.point;
+        if(!checked)throw Error('refresh_required');
+        anchor(checked,'Report checked');
+      }
+      anchor(target,action);
+      if(edit&&target.position.original)anchor(target.position.original,'Original statement');
+    }else if(report)anchor(report,action==='Result check'?'Report checked':'Evidence examined');
+    const optional=withdraw?[]:[...chosen.values()].filter(i=>!anchors.some(a=>key(a)===key(i)));
+    // Offer the previous report again, but require an explicit choice to
+    // cite it in a new comparison. Never copy the previous finding.
+    if(target&&kind==='Assessment'&&!withdraw)for(const b of target.evidence){
+      const point=b.point;
+      if(b.role!=='Evidence examined'||!point||!reports.has(chroniclePointKey(point.ref.fingerprint,point.statement)))continue;
+      if([...anchors,...optional].some(item=>item.ref.fingerprint===point.ref.fingerprint&&item.note===point.statement))continue;
+      optional.push({ref:point.ref,note:point.statement,source:point.source,text:point.text,kind:point.kind,
+        choice:trackChoice({work:chronicleWork(point.ref),r:point.ref})});
+    }
+    compose(trigger,'outlook',null,[...anchors,...optional],null,null,
+      {action,anchors,forecast,edit,kind,target,withdraw,reports,expected:origin.head.fingerprint});
+  }
+  function trial(trigger,view){
+    compose(trigger,'trial',null,[],null,null,null,view);
+  }
+  function compose(trigger,mode='decision',subject,evidence,file,focus,outlook,trialView){
+    const decision=mode==='decision',amend=mode==='change',follow=mode==='follow-up';
+    const proof=follow&&focus&&chosen.size===1?[...chosen.values()][0]:subject?.change;
+    const items=evidence||[...chosen.values()];
+    const checking=follow&&items.length>1;
+    if(amend&&items.length!==1)return;
+    // Keep unsent words with the same explicit selection. Removing
+    // and choosing a source again requires a fresh role and scope.
+    const id=[mode,trialView?.event.id,outlook?.action,outlook?.anchors.length,...items.map(key),focus?.id,proof&&key(proof)].join('|');
+    if(!forms.has(id))forms.set(id,{});
+    const formData=forms.get(id);
+    if(subject||follow||outlook||trialView)formData.occurrence??=Array.from(crypto.getRandomValues(new Uint8Array(12)),
+      b=>b.toString(16).padStart(2,'0')).join('');
+    const box=open(trigger,'ch-picker ch-decision-editor');
+    if(!box)return;
+    const form=el('form','ch-compose'),warning=hint(''),count=hint('');
+    const fit=hint('');
+    fit.setAttribute('role','status');
+    const attribution=el('input'),words=el('textarea'),question=el('input');
+    warning.setAttribute('role','alert');
+    function control(parent,text,input,owner,name,limit){
+      const label=el('label','',text);
+      input.value=owner[name]||'';
+      if(limit)input.maxLength=limit;
+      input.oninput=()=>{owner[name]=input.value;measure();};
+      label.append(input);parent.append(label);
+    }
+    function options(input,list,placeholder){
+      const blank=el('option','',placeholder);blank.value='';input.append(blank);
+      for(const entry of list)input.append(el('option','',entry));
+      input.required=true;
+    }
+    form.append(el('h2','',trialView?'Record a trial':outlook?chronicleOutlookTitle(outlook.action,outlook.target):decision?'Write a decision':amend?'Record a change':follow?'Update questions':'Review a decision'),
+      mono(['Workspace draft',tracks()[0].name,'Work '+origin.head.work_id.slice(0,6),'Rev '+origin.head.revision].filter(Boolean).join(' · ')),
+      hint(origin.head.definition.goal),
+      hint('Your words, roles and pins will be visible to readers of this work. The originals stay in their own work. No access is shared.'));
+    const kind=el('select'),outcome=el('select');
+    if(decision)form.append(hint('Returning to the same selection restores your unsent wording until you clear the selection or leave Chronicle.'));
+    if(amend){
+      options(kind,chronicleChangeKinds,'Select a change');
+      control(form,'Type of change',kind,formData,'kind');
+      form.append(hint('This statement addresses the selected source. Other work and earlier records stay intact.'));
+    }
+    if(subject){
+      form.append(hint('Only this use and this change are under review. Other cases stay open.'));
+      if(chosen.size)form.append(hint('Your other choices are outside this review. Adding it will clear the temporary selection.'));
+    }
+    if(checking)form.append(hint('Record your check for this question only. Other changes and the decision stay as recorded.'));
+    const forecastEditor=outlook&&chronicleOutlookEditor({form,formData,items,outlook,ui,control,options,measure});
+    const trialEditor=trialView&&chronicleTrialEditor({form,formData,view:trialView,trackChoice,ui,measure});
+    const list=el('div','ch-basis-list');
+    form.append(list);
+    for(const [i,item] of items.entries()){
+      const line=el('div','ch-basis-edit'),role=el('select'),scope=el('input');
+      line.append(mono([outlook?outlook.anchors[i]?.role||'Optional · '+(item.kind||'Whole revision'):subject||follow?item.role:amend?'Change target':i+1,item.source,'Rev '+item.ref.revision].filter(Boolean).join(' · ')),
+        el('div','ch-value',item.text));
+      field(line,'Reported trial',item.trialCitation);
+      const reviewed=subject&&[subject.decision,subject.basis,subject.change][i];
+      if(reviewed?.outlook){
+        field(line,'Recorded finding',reviewed.outcome);
+        for(const text of chronicleDescriptions(reviewed.outlook))line.append(hint(text));
+      }
+      if(subject&&i===0&&subject.current_version){
+        field(line,'Current wording',subject.current_text);
+        field(line,'Last amendment · Rev '+subject.current_version.ref.revision,subject.current_version.text);
+      }
+      if(subject&&i===1)field(line,subject.role,subject.application||'No scope specified');
+      if(subject&&i===2){
+        chronicleTarget(line,subject,field);
+        field(line,'Changed scope',subject.change.application);
+        if(subject.change.effect)field(line,'Prior decision update',chronicleEffectText(subject.change.effect));
+      }
+      const more=disclosure('Verify the pin');
+      if(outlook)field(more,'Work',item.ref.work_id);
+      field(more,'Revision fingerprint',item.ref.fingerprint);
+      field(more,'Statement',item.note||'Whole revision');
+      if(subject&&i===2&&subject.change.target)field(more,'Statement targeted by the change',subject.change.target);
+      line.append(more);
+      if(decision){
+        options(role,chronicleBasisRoles,'Select a role');
+        control(line,'Role for '+(i+1),role,item,'role');
+        control(line,'Applies to (optional)',scope,item,'scope',140);
+      }
+      if(outlook)forecastEditor.assign(line,item,i);
+      if(amend)control(line,'What changes (optional)',scope,formData,'scope',140);
+      list.append(line);
+    }
+    if(subject){
+      options(outcome,chronicleOutcomes,'Select an outcome');
+      control(form,'Review outcome',outcome,formData,'outcome');
+      form.append(hint('Defer and Request evidence keep this check open. All outcomes remain in history.'));
+    }
+    const readEffect=subject?chronicleTermEditor({form,formData,file,subject,ui,measure}):null;
+    if(!outlook&&!trialEditor){
+      attribution.required=words.required=true;
+      words.rows=4;
+      control(form,'Source or attribution',attribution,formData,'source',125);
+      control(form,decision?'Decision and reasons':amend?'Change and reasons':follow?'Update and reasons':'Review and reasons',words,formData,'text',2000);
+      control(form,'Still to check (optional)',question,formData,'open',240);
+    }
+    const questionData=outlook||trialEditor?null:amend?()=>({open:question.value.trim()||undefined}):
+      chronicleQuestionEditor({form,formData,file,focus,review:subject,proof,ui,measure,checking});
+    const omit=new Set(),earlier=host.carriedNotes?.()||[];
+    const selection=disclosure('Adjust selected context'),notice=hint('');
+    if(earlier.length){
+      selection.classList.add('ch-omit');
+      selection.append(hint('Choose saved notes to leave out of this draft. Chronicle can still read their earlier revisions. Required and unsaved notes stay selected.'));
+      for(const n of earlier){
+        const option=el('label','ch-pin'),check=el('input'),description=el('span');
+        check.type='checkbox';
+        check.oninput=()=>{if(check.checked)omit.add(n.id);else omit.delete(n.id);measure();};
+        description.append(mono('Leave out note '+n.number+' · '+n.kind+' · '+n.source),el('span','ch-value',short(n.text)));
+        option.append(check,description);selection.append(option);
+      }
+      form.append(selection,notice);
+    }
+    const buttons=el('div','ch-panel-title'),save=el('button','primary',outlook||trialEditor?'Add to Workspace draft':'Add '+mode+' to draft');
+    save.type='submit';
+    buttons.append(button('Back to selection','',()=>close(true)));
+    if(host.capacity)buttons.append(button('Check fit','',()=>prepare(true)));
+    buttons.append(save);
+    form.append(count,fit,warning,buttons);
+    box.replaceChildren(form);
+    function build(){
+      if(outlook||trialEditor)return {...(trialEditor||forecastEditor).build(),excluded:[...omit].join(',')};
+      const {open,additional,updates}=questionData();
+      const cite=follow&&updates?.some(u=>u.cite);
+      const included=cite?[...items,{...proof,role:'Answer evidence'}]:items;
+      const basis=subject?chronicleReviewPins(subject):included.map(item=>({
+        role:amend?'Change target':item.role,pin:item.ref.fingerprint,note:item.note,
+        scope:follow?undefined:(amend?formData.scope:item.scope)?.trim()||undefined}));
+      // Keep ordinary single-question decisions and first reviews portable
+      // with v2. Re-review in v3 explicitly preserves untouched questions.
+      const effect=readEffect?.();
+      const modern=follow||additional||updates||effect||subject?.reviews.length||
+        subject&&['Revise conditions','Revise in part','Withdraw'].includes(outcome.value);
+      const type=amend?kind.value:subject?'Review':follow?'Follow-up':'Decision';
+      const source=(modern?chronicleUpdatePrefix:chronicleDecisionPrefix)+type+'|'+attribution.value.trim();
+      const text=JSON.stringify({text:words.value.trim(),basis,open,
+        outcome:subject?outcome.value:undefined,occurrence:formData.occurrence,additional,updates,effect});
+      return {source,text,included,excluded:[...omit].join(',')};
+    }
+    function measure(){
+      fit.textContent=warning.textContent='';
+      notice.textContent=omit.size?'Adding this note will remove '+omit.size+' saved '+(omit.size===1?'note':'notes')+' from this draft.':'';
+      const {text}=build();
+      count.textContent=[...text].length.toLocaleString('en-US')+' / 2,000 characters including pins · '+
+        new TextEncoder().encode(text).byteLength.toLocaleString('en-US')+' bytes of note text';
+    }
+    measure();
+    form.onsubmit=event=>{event.preventDefault();prepare(false);};
+    async function prepare(inspect){
+      if(!form.reportValidity())return;
+      const {source,text,included,excluded,observed_at=null}=build();
+      if(outlook){
+        const problem=forecastEditor.validate();
+        if(problem){warning.textContent=problem;return;}
+      }
+      const entry=JSON.parse(text);
+      if(entry.updates?.length>5){
+        warning.textContent='Choose up to five questions to update in one note. Keep the rest unchanged.';return;
+      }
+      if(follow&&!entry.updates&&!entry.open){
+        warning.textContent='Choose a question action or add a new question.';return;
+      }
+      if(!outlook&&!trialEditor&&(!attribution.value.trim()||attribution.value.includes('|')||!words.value.trim())){
+        warning.textContent='Describe your reasons and enter an attribution without the | separator.';return;
+      }
+      if(decision&&!items.some(item=>item.role&&item.role!=='Context only')){
+        warning.textContent='Choose at least one basis for this decision. Context alone is a reference.';return;
+      }
+      if(!chronicleDecision({bounded_summary:text,compatibility_source_ref:{external_id:source},trust_class:'user_declaration'})){
+        warning.textContent=trialEditor?'Fill each visible field, omit | from attribution and keep the whole note within 2,000 characters.':
+          'Check every role and keep the whole note within 2,000 characters.';return;
+      }
+      const note={text,source,label:'Unclassified / needs review',provenance:'user_declaration',observed_at};
+      const current=()=>{
+        const next=build();
+        return form.isConnected&&text===next.text&&source===next.source&&observed_at===(next.observed_at??null)&&excluded===next.excluded;
+      };
+      if(inspect){
+        fit.textContent='Checking this note with the current draft…';
+        let message;
+        try{message=await host.capacity(note,omit);}
+        catch{message='Capacity could not be checked. Review the draft in Workspace.';}
+        if(current()){
+          fit.textContent=message;
+          if(earlier.length&&message.startsWith('Review the draft'))selection.open=true;
+        }
+        return;
+      }
+      host.use(()=>{
+        if(current())host.draft(note,warning,heads(included),omit);
+        else warning.textContent='Your text changed during the check. Review it and add it again.';
+      },true);
+    }
+    (trialEditor?.first||forecastEditor?.first||form.querySelector('select')||attribution).focus({preventScroll:true});
+  }
+  return {bar,clear,pointer,outlook,trial,get size(){return chosen.size;},eventChoices,previewChoices,review,questions,show(isLatest){visible=isLatest&&host.canDraft();update();}};
+}

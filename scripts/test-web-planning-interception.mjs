@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, symlink, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { prepareBrowserDirectStores } from './web-planning-browser-stores.mjs';
+import { browserStoreCopies, prepareBrowserDirectStores } from './web-planning-browser-stores.mjs';
 import { createServer } from 'node:net';
 import { createWebPlanningBrowserObservation, settleWebPlanningBrowser } from './web-planning-browser-observation.mjs';
 import assert from 'node:assert/strict';
@@ -189,17 +189,18 @@ export async function checkWebPlanningInterceptionDiagnostics() {
 // Constructed download protocol controls, paired with the retained real Chrome
 // byte-read failure and focused four-file run. These are not historical replay.
 export async function checkWebPlanningDownloadCompletion() {
-  const other=()=>{},client={handlers:[other],async send(method,params){
+  const other=()=>{},client={handlers:[other],mainDocument:{frame_id:'own'},async send(method,params){
     assert.equal(method,'Browser.setDownloadBehavior');assert.equal(params.eventsEnabled,true);
   }};
   const emit=(method,params)=>client.handlers.forEach(fn=>fn({method,params}));
-  const begin=(guid,name)=>emit('Browser.downloadWillBegin',{guid,suggestedFilename:name});
+  const begin=(guid,name,frameId='own')=>emit('Browser.downloadWillBegin',{guid,suggestedFilename:name,frameId});
   const progress=(guid,state)=>emit('Browser.downloadProgress',{guid,state});
   let checks=0;
   await downloadBrowserFiles(client,'constructed-downloads',['a.txt','b.txt'],async predicate=>{
     assert.equal(predicate(),false,'file creation/in-progress is not completion');checks++;
     progress('foreign','completed');assert.equal(predicate(),false,'unmatched GUID cannot settle an expected name');checks++;
-    progress('a','completed');assert.equal(predicate(),false,'every requested download must complete');checks++;
+    begin('other-b','b.txt','another');progress('other-b','completed');
+    progress('a','completed');assert.equal(predicate(),false,'every requested download must complete in the right frame');checks++;
     progress('b','completed');assert.equal(predicate(),true);checks++;
   },async()=>{begin('a','a.txt');begin('b','b.txt');progress('a','inProgress');},'constructed pair');
   assert.deepEqual(client.handlers,[other]);
@@ -267,8 +268,42 @@ async function checkDirectStorePreparation() {
   }
 }
 
+async function checkClosedCopies() {
+  const root = await mkdtemp(path.join(tmpdir(), 'augnes-browser-copy-'));
+  try {
+    const first = path.join(root, 'a'), second = path.join(root, 'b');
+    await mkdir(first); await mkdir(second);
+    for (const kind of ['d1', 'state']) {
+      let calls = 0;
+      const copy = browserStoreCopies(root, kind, async seed => {
+        calls++;
+        await mkdir(path.join(seed,kind));
+        await writeFile(path.join(seed,kind,'ledger'), 'ready');
+      });
+      await assert.rejects(copy(path.dirname(root)), /owned_store_destination/);
+      await Promise.all([copy(first), copy(second)]);
+      assert.equal(calls, 1);
+      await writeFile(path.join(first,kind,'ledger'), 'updated');
+      await assert.rejects(copy(first), {code:'ERR_FS_CP_EEXIST'});
+      assert.equal(await readFile(path.join(second,kind,'ledger'),'utf8'), 'ready');
+      assert.equal(await readFile(path.join(first,kind,'ledger'),'utf8'), 'updated');
+      await assert.rejects(browserStoreCopies(root,kind,async()=>assert.fail())(second),{code:'EEXIST'});
+    }
+    await mkdir(path.join(root,'test'));
+    const badCopy=browserStoreCopies(path.join(root,'test'),'d1', async seed=>{
+      await symlink(first,path.join(seed,'d1'),'dir');
+    });
+    const other=path.join(root,'test','c');
+    await mkdir(other);
+    await assert.rejects(badCopy(other), /unexpected_store_entry/);
+  } finally {
+    await rm(root, {recursive:true,force:true});
+  }
+}
+
 export async function checkWebPlanningBrowserObservation() {
   await checkDirectStorePreparation();
+  await checkClosedCopies();
   const events=[];let now=0,totalCpu={user:10,system:2};
   const observation=createWebPlanningBrowserObservation({now:()=>now,cpu:previous=>previous?{user:totalCpu.user-previous.user,system:totalCpu.system-previous.system}:{...totalCpu},report:v=>events.push(v),maximumStages:2});
   assert.equal(await observation.stage('constructed operation',async()=>{now=8;totalCpu.user+=3;return 42;}),42);

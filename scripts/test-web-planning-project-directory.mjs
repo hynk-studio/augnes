@@ -211,8 +211,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const emailApplicantBindings = { PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'paused',
       REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
       PUBLIC_PROJECT_REQUEST_ORIGIN: publicOrigin, PROJECT_ADMITTED_EMAILS: '[]' };
-    const usePublic = variables => server.setOptions({ script: recipient.code, bindings: variables });
-    const usePrivate = () => server.setOptions({ script: server.code, bindings: server.env });
+    // Each host already has one complete esbuild entry. Hand that same code
+    // to workerd on every switch without asking Miniflare to rediscover its
+    // module graph. Clear the initial inline script, but keep the D1 binding.
+    const bundled = contents => ({ script: undefined, modules: [{ type: 'ESModule', path: 'directory.mjs', contents }] });
+    const usePublic = variables => server.setOptions({ ...bundled(recipient.code), bindings: variables });
+    const usePrivate = () => server.setOptions({ ...bundled(server.code), bindings: server.env });
     const visit = route => server.mf.dispatchFetch(new URL(route, publicOrigin).href);
     async function checkEntryStatus(expected) {
       const entry = await success(await visit('/public-entry.json'));
@@ -227,6 +231,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
       const targets = html => [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
+      assert.equal(targets(main)[0], expected === 'open' ? '/explore?open=1' : '/explore',
+        'the primary action leads to selectable work, including when intake is empty or unknown');
       const activities = main.match(/<ul class="entry-routes"[^>]*>([^]*?)<\/ul>/)[1];
       assert.deepEqual(targets(activities), [entry.evidence_review.study + '#review-study', entry.news_watch.html]);
       for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, entry.featured_example.url,
@@ -260,7 +266,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       ...publicBindings, PUBLIC_BETA_MODE: 'capped-email-v1', BETA_ENROLLMENT: 'open',
       BETA_AUTHOR_LIMIT: '1', PUBLIC_RECIPIENT_ORIGIN: publicOrigin,
     };
-    const enterOwnerHost = (overrides = {}) => server.setOptions({ script: recipient.code, outboundService: agent.fetch,
+    const enterOwnerHost = (overrides = {}) => server.setOptions({ ...bundled(recipient.code), outboundService: agent.fetch,
       bindings: { ...betaBindings, ...overrides } });
     const openEmailBeta = { ...emailApplicantBindings, BETA_ENROLLMENT: 'open' };
     await enterOwnerHost(openEmailBeta);
@@ -274,6 +280,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const discover = await success(await visit('/public-entry.json'));
     assert.equal(discover.requester_enrollment.availability,'available');
     assert.equal(discover.requester_enrollment.start_url,'/projects');
+    await checkEntryStatus('none_listed');
+    const ownerSignIn = await (await visit('/projects')).text();
+    assert(ownerSignIn.includes(discover.requester_enrollment.message));
+    assert(!ownerSignIn.includes('rel="canonical"'));
     const manifestResponse = await visit(discover.discovery.sitemap);
     assert.match(manifestResponse.headers.get('content-type'),/^application\/xml/);
     const map = await manifestResponse.text();
@@ -306,8 +316,18 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(await (await server.mf.dispatchFetch(publicOrigin+path,{method:'HEAD'})).text(),'');
       assert.notEqual((await server.mf.dispatchFetch(searchable.PUBLIC_RECIPIENT_LEGACY_ORIGIN+path)).status,200);
     }
+    await enterOwnerHost({...searchable,BETA_ENROLLMENT:'paused'});
+    assert.equal((await visit('/')).headers.get('x-robots-tag'),'index, follow');
+    assert.equal(await (await visit('/sitemap.xml')).text(),map);
+    const returning = await visit('/apply/'+randomUUID());
+    assert.equal(returning.status,200);
+    assert.equal(returning.headers.get('x-robots-tag'),'noindex, nofollow');
+    const instructions = await returning.text();
+    assert(instructions.includes('To check an earlier offer, use the email you applied with.'));
+    assert(!instructions.includes('rel="canonical"') && !instructions.includes('>Start a private project</a>'));
     await enterOwnerHost(openEmailBeta);
     assert.notEqual((await visit('/sitemap.xml')).status,200);
+    assert.equal((await success(await visit('/public-entry.json'))).requester_enrollment.start_url,'/projects');
     passed('discovery: public pages, canonical links, owner entry, sitemap, assistant guide and alias isolation');
     const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
@@ -435,6 +455,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('Assistant catalogue discovers scoped capabilities on one route, separates local setup and reflects both optional OAuth resources');
     const study = await visit(review.study);
     assert(study.headers.get('link').includes('<' + review.manifest + '>'));
+    const studyHtmlWithPlot = await study.text();
     const across = (path, init = {}) => server.mf.dispatchFetch(publicOrigin + path, {
       ...init, headers: {Origin:requestOrigin, ...init.headers},
     });
@@ -452,7 +473,6 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await across(review.manifest, {headers:{Cookie:'synthetic=1'}})).status, 403);
     assert.equal((await across(review.manifest, {method:'OPTIONS', headers:{'Access-Control-Request-Headers':'Authorization'}})).status, 403);
     const firstHome = await (await visit('/')).text();
-    const studyHtmlWithPlot = await study.text();
     for (const claim of draftClaims) {
       assert(studyHtmlWithPlot.includes(`data-claim-id="${claim.id}">${escape(claim.text)}`), 'initial claims carry their review IDs');
     }
@@ -628,14 +648,21 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(!noMatch.includes('id="public-research"') && !noMatch.includes(createProjectAction));
       assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
     }
+    const openEmpty = await (await visit('/explore?open=1')).text();
+    assert(openEmpty.match(/<div class="search-tools">([\s\S]*?)<\/form>([\s\S]*?)<\/div>/)?.[2].includes('href="/explore"'),
+      'the open filter alone can be cleared without typing a query');
     const noRequests = await (await visit(entry.open_requests.html)).text();
     assert(noRequests.includes(entry.open_requests.message) && noRequests.includes('id="public-research"'));
     const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start your own private project<\/a>/)?.[1];
     assert.equal(projectEntry, '/projects');
+    assert((await (await visit(projectEntry)).text()).includes(entry.requester_enrollment.message));
     for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
       await enterOwnerHost({ ...openEmailBeta, ...config });
-      assert.equal((await success(await visit(entryLink))).requester_enrollment.start_url,null);
-      assert(!(await (await visit('/explore')).text()).includes('>Start a private project</a>'));
+      const notice = (await success(await visit(entryLink))).requester_enrollment;
+      assert.equal(notice.start_url,null);
+      assert.equal(notice.availability,config.BETA_ENROLLMENT === 'paused' ? 'paused' : 'unavailable');
+      const explore = await (await visit('/explore')).text();
+      assert(explore.includes(notice.message) && !explore.includes('>Start a private project</a>'));
       const unavailable = await (await visit(directoryLink)).text();
       assert(unavailable.includes('id="public-research"') && !unavailable.includes(createProjectAction));
       if (config.WORKOS_CLIENT_ID === '') {
@@ -645,6 +672,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       if (config.BETA_ENROLLMENT === 'paused') {
         const paused = await (await visit(entryLink)).json();
         assert.equal(paused.requester_enrollment.status, 'paused');
+        assert((await (await visit(projectEntry)).text()).includes(paused.requester_enrollment.message));
         assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
         assert((await (await visit(paused.news_watch.html)).text()).includes(paused.requester_enrollment.message),
           'the public draft and home explain the same paused owner enrollment');
@@ -690,7 +718,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(filled.status,'check_after_sign_in');
     assert.equal(filled.availability,'full');
     assert.equal(filled.start_url,null);
-    assert(!(await (await visit('/explore')).text()).includes('>Start a private project</a>'));
+    for (const path of ['/explore','/projects','/']) {
+      const page = await (await visit(path)).text();
+      assert(page.includes(filled.message) && !page.includes('>Start a private project</a>'),path);
+    }
     assert(full.includes('id="public-research"') && !full.includes(createProjectAction));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
@@ -765,6 +796,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(card.open_question, 'One independent replay.');
     assert.equal(card.request_json_url,card.request_url+'.json');
     assert.equal(card.request_title,'Replay the recipe');
+    assert.deepEqual(names(await search(publicOrigin,card.request_title)),[publicA.name]);
+    assert.deepEqual(names((await catalogue('?open=1&q=OPENREFINE+the+recipe')).directory),[publicA.name],
+      'a name and live question can match different query terms');
+    assert.deepEqual(names(await search(publicOrigin,'independent replay')),[],'a hidden brief detail is not the card question');
     assert(openHtml.indexOf(publicA.purpose)>0 && openHtml.indexOf(publicA.purpose)<openHtml.indexOf(card.request_title));
     assert(!openHtml.includes(card.open_question), 'detailed work instructions belong in the brief');
     assert(openHtml.includes(publicA.name) && openHtml.includes(requests.directory.projects[0].request_url));
@@ -813,7 +848,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     // This simulates the separately verified ingress; it makes no hosted or real-identity claim.
     const requestHandler = await bundleWebPlanning();
-    await server.setOptions({ script: requestHandler.code, bindings: {
+    await server.setOptions({ ...bundled(requestHandler.code), bindings: {
       ...server.env, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites',
     } });
     const application = await server.mf.dispatchFetch(applyUrl, {
@@ -847,6 +882,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
     assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
+    assert.deepEqual(names(await search(server.origin,card.request_title)),[],'closed questions leave the index immediately');
     const closedProject = await success(await server.mf.dispatchFetch(server.origin + discovered.project_json_url));
     assert.equal(closedProject.open_request, null);
     assert.equal(closedProject.result_url, publicA.result_url);
@@ -908,7 +944,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const restore = await ownerForm(server, c, 'save');
     assert.equal((await restore.submit({...publicC, publication_id: ''})).status, 303);
     const movedBindings = { ...server.env, PUBLIC_RECIPIENT_ORIGIN: new URL(publicC.result_url).origin };
-    await server.setOptions({ script: server.code, bindings: movedBindings });
+    await server.setOptions({ ...bundled(server.code), bindings: movedBindings });
     const moved = await directory(server.origin);
     assert.deepEqual(names(moved).sort(), [publicB.name, publicC.name].sort());
     assert.equal(moved.projects.find(p => p.name === publicC.name).result_url, null);
@@ -921,7 +957,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const nextResult = 'https://replay.example.org/records/method.csv';
     assert.equal((await editMoved.submit({ ...publicC, result_url: nextResult, publication_id: '' })).status, 303);
     assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, nextResult);
-    await server.setOptions({ script: server.code, bindings: { ...movedBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: new URL(nextResult).origin } });
+    await server.setOptions({ ...bundled(server.code), bindings: { ...movedBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: new URL(nextResult).origin } });
     assert.equal((await search(server.origin, publicC.name)).projects[0].result_url, null);
     const withdrawMoved = await ownerForm(server, c, 'withdraw');
     assert.equal((await withdrawMoved.submit()).status, 303);
@@ -999,7 +1035,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     passed('directory: a fresh verified beta fixture account enrolls and publishes and withdraws its own private project from the ordinary editor');
 
     const sites = await bundleWebPlanning(path.join(webRoot, 'src/worker.ts'));
-    const enterApplicantHost = (overrides = {}) => server.setOptions({ script: sites.code, bindings: {
+    const enterApplicantHost = (overrides = {}) => server.setOptions({ ...bundled(sites.code), bindings: {
       ...betaBindings, APP_ORIGIN: requestOrigin, SITES_INGRESS_MODE: 'verified-private-sites', ...overrides,
     } });
     // This beta member owns just the newly created project. A valid public

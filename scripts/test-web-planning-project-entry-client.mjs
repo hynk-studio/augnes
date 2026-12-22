@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 export async function checkProjectEntryClient(){
   const source=await readFile(new URL('../apps/web_planning/src/projects-client.js.txt',import.meta.url),'utf8');
-  const elements=new Map(),calls=[],responses=[],locations=[],planReads=[];
+  const elements=new Map(),events=new Map(),calls=[],responses=[],locations=[],planReads=[];
   let beta=false,received=false,listedProjects=[],canCreate,focused;
   const element=id=>{if(!elements.has(id))elements.set(id,{value:id==='project-name'?'   ':'test '+id,disabled:false,hidden:false,textContent:'',children:[],
     hasAttribute:name=>id==='project-entry'&&((name==='data-beta-author'&&beta)||(name==='data-received-work'&&received)),setAttribute(name,value){this[name]=value;},
@@ -16,7 +16,7 @@ export async function checkProjectEntryClient(){
     append(...items){for(const child of items){child.parent=this;this.children.push(child);}}});return elements.get(id);};
   element('project-entry').append(element('projects'));
   const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,location:{assign:url=>locations.push(url)},
-    window:{addEventListener(){}},document:{querySelector:()=>({content:'csrf'}),getElementById:element,
+    window:{addEventListener:(name,fn)=>events.set(name,fn)},document:{querySelector:()=>({content:'csrf'}),getElementById:element,
       createElement:tag=>Object.assign(element(crypto.randomUUID()),{tag})},
     fetch:async(path,options)=>{
       if(path==='/api/project/continuation')return new Promise(resolve=>{
@@ -28,6 +28,14 @@ export async function checkProjectEntryClient(){
   });
   new vm.Script(source).runInContext(context);
   await vm.runInContext('projects()',context);
+  function warnsOnLeave(){
+    let warned=false;
+    events.get('beforeunload')({preventDefault(){warned=true;}});
+    return warned;
+  }
+  assert.equal(warnsOnLeave(),false);
+  element('project-create').oninput({target:element('project-name')});
+  assert.equal(warnsOnLeave(),true,'a private draft without usage filters needs an exit warning');
   element('project-criterion').value='   ';
   responses.push(422);
   await element('project-create').onsubmit({preventDefault(){}});
@@ -51,6 +59,7 @@ export async function checkProjectEntryClient(){
   assert.equal(JSON.stringify(calls.at(-1)),frozen);
   assert.equal(vm.runInContext('pending',context),null);
   assert.deepEqual(locations,['/?project=11111111-1111-4111-8111-111111111111']);
+  assert.equal(warnsOnLeave(),false,'a confirmed project can open without a stale draft warning');
   console.log('project entry UI state: validation correctable; unknown creation retains exact operation; acknowledged selection is explicit');
 
   const chooseTemplate=value=>{

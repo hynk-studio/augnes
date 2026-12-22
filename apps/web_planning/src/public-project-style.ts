@@ -80,6 +80,29 @@ export const projectStyle = `
 .project-participation dl { margin-block: 1rem; }
 .project-source p:first-child { margin-top: 0; }
 .public-request .project-section { margin-top: var(--gap); padding-bottom: 0; }
+.question-reading {
+  margin-block: 1.35rem; padding: var(--inset); background: var(--sheet);
+  border-block-start: 3px solid var(--trace); scroll-margin-block: 1rem;
+}
+.reading-heading .record-context { margin: 0 0 .4rem; }
+.reading-notes {
+  display: grid; grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);
+  gap: 1rem var(--inset); padding-block: .65rem 1.25rem;
+}
+.reading-notes > div + div { padding-inline-start: var(--inset); border-inline-start: 1px solid var(--line); }
+.reading-notes h3:first-child { color: var(--trace); margin-top: 0; }
+.reading-notes > div + div h3:first-child { color: var(--selected); }
+.question-reading .note-text { margin-block: 0; }
+.question-reading details { margin-block: 0 .6rem; }
+.reading-links, .question-reading .step-sources {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 1.25rem;
+  margin: 0; overflow-wrap: anywhere;
+}
+.question-reading a { display: inline-block; padding-block: .55rem; text-decoration: none; font-weight: 600; }
+.question-reading a:is(:hover,:focus-visible) { text-decoration: underline; text-underline-offset: .2em; }
+.reading-links { border-top: 1px solid var(--line); padding-top: .35rem; margin-top: .35rem; }
+.reading-links > a + a { margin-inline-start: auto; }
+.public-request details code { overflow-wrap: anywhere; }
 @container page (width <= 52rem) {
   .project-intro, .project-section { grid-template-columns: minmax(0,1fr); gap: 1.2rem; }
   .project-section > div:first-child p { max-width: 65ch; }
@@ -87,6 +110,9 @@ export const projectStyle = `
   .project-card .public-actions small { margin-inline-start: 0; }
 }
 @container page (width <= 38rem) {
+  .reading-notes { grid-template-columns: minmax(0,1fr); }
+  .reading-notes > div + div { padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); }
+  .reading-links > a + a { margin-inline-start: 0; }
   .public-directory .search-tools { margin-block: .75rem; gap: 0; }
   .public-directory .search-tools p { margin-block: .1rem; }
   .public-directory .search-tools p a { display: inline-flex; align-items: center; min-height: 36px; }

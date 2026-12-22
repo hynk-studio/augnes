@@ -107,6 +107,7 @@ function rememberDecisionHead(id,head,refused=false){
   if(seen===null||(head&&seen?.revision>head.revision))return;
   if(head&&seen?.revision===head.revision&&(!refused||seen.refused||seen.fingerprint!==head.fingerprint))return;
   decisionHeads.set(id,head&&{...binding(head),refused});
+  if(saved?.work_id===id&&superseded(saved)&&$('work-chronicle')?.open)closeChronicle();
   if(reassessmentView&&(superseded(reassessmentView.consumer.ref)||superseded(reassessmentView.selection?.evidence.source_head)))
     retireReassessment();
   if(returnView&&(superseded(returnView.current.ref)||superseded(returnDestination())))

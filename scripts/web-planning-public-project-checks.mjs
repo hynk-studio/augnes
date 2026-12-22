@@ -109,12 +109,45 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const {applicant}=linkedRead.project.return_routes;
   assert.equal(applicant.offer_and_status_url,linkedRead.intake.url);
   assert.deepEqual(linkedRead.project.related_history,now.related_history);
+  const review=path+'/v/1/review/'+linked.id, reviewJson=review+'.json';
+  assert.deepEqual(linkedRead.project.review,{url:review,json_url:reviewJson,entry});
+  assert.deepEqual(now.next_actions.find(a=>a.action==='read_question_evidence'),
+    {action:'read_question_evidence',url:review,json_url:reviewJson});
+  assert(page.includes('href="'+review+'"'));
+  const exact=await read(reviewJson), reading=await read(review);
+  assert.equal(exact.schema,'augnes.question-evidence.v1');
+  assert.equal(exact.url,review);
+  assert.equal(exact.json_url,reviewJson);
+  assert.equal(exact.project.revision,now.revision);
+  assert.deepEqual(exact.project.related_history,now.related_history);
+  assert.equal(exact.request.publication_fingerprint,selected.source.publication_fingerprint);
+  assert.equal(exact.request.request_json_url,brief+'.json');
+  assert.deepEqual(exact.entry,entry);
+  assert.deepEqual(exact.resources,[source]);
+  assert(reading.includes('href="'+reviewJson+'"') && reading.includes('href="'+brief+'#request-terms"'));
+  const evidenceHead=await get(review,server.origin,{method:'HEAD'});
+  assert.equal(await evidenceHead.text(),'');
+  assert.equal(evidenceHead.headers.get('link'),`<${reviewJson}>; rel="alternate"; type="application/json"`);
+  assert.equal((await get(reviewJson,server.origin,{method:'POST'})).status,405);
+  for(const mismatch of [review.replace(linked.id,linkOnly.id),reviewJson.replace('/v/1/','/v/2/'),
+    reviewJson.replace(card.id,randomUUID()),review+'?edition=1']) {
+    const denied=await get(mismatch);
+    assert.equal(denied.status,404);
+    assert(!(await denied.text()).includes(entry.limits));
+  }
   assert.deepEqual(linkedRead.project.return_routes,now.open_request.return_routes);
   assert(!linkedRead.project.return_routes.agent);
   assert.deepEqual(linkedRead.project.resources,[source]);
   const linkedPage=await get(brief);
   const linkedHtml=await linkedPage.text();
   assert(linkedHtml.includes(source.url) && linkedHtml.includes('href="'+url+'"'));
+  assert(linkedHtml.includes('href="'+review+'"'));
+  for(const html of [linkedHtml,reading]) {
+    for(const text of [entry.question,entry.work,entry.observation,entry.decision,entry.limits,entry.next_question,
+      'href="#resource-r1"','id="resource-r1"',source.terms,source.url])assert(html.includes(text),text);
+  }
+  for(const text of ['First model','Draft',linkOnly.id,project.project_id,'recipe.txt','designated-reader@example.test'])
+    for(const output of [reading,JSON.stringify(exact),linkedHtml,JSON.stringify(linkedRead)])assert(!output.includes(text),text);
   for(const text of ['My participation application','Check my application','Open my recipient grant','Send return'])
     assert(applicant.after_approval.includes(text) && page.includes(text) && linkedHtml.includes(text));
   const scripts=[...linkedHtml.matchAll(/<script (data-appearance|data-reading)>([\s\S]*?)<\/script>/g)];
@@ -123,12 +156,14 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const policy=linkedPage.headers.get('content-security-policy').split(';').map(s=>s.trim());
   assert.deepEqual(policy.filter(s=>s.startsWith('script-src')),['script-src '+allowed.join(' ')]);
   assert(policy.includes("default-src 'none'") && policy.includes("form-action 'none'"));
+  passed('question evidence: same selected entry on brief and revision, exact source and public scope, read-only routes');
   passed('project overview: read-only preview, owner selection, material limits, public scope, ordering and direct evidence');
 
   await usePublic(publicBindings);
   const mirrored=await read(json,publicOrigin);
   assert.equal(mirrored.assistant_connections.json,'/assistant-connections.json');
   assert.equal(mirrored.open_request.intake.url,publicBindings.PUBLIC_PROJECT_REQUEST_ORIGIN+'/apply/'+linked.id);
+  assert.deepEqual((await read(reviewJson,publicOrigin)).entry,entry);
   assert.equal((await read(brief+'.json',publicOrigin)).project.project_json_url,json);
   const grant={id:card.id,revision:1};
   const searchBindings={...publicBindings,PUBLIC_RECIPIENT_ORIGIN:publicOrigin,PUBLIC_SEARCH_ORIGIN:publicOrigin,
@@ -141,8 +176,8 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert(approvedMap.includes('<loc>'+publicOrigin+path+'</loc>'));
   for(const value of [linked.id,linkOnly.id,project.project_id,saved.work_id,source.url,original.name])
     assert(!approvedMap.includes(value));
-  for(const route of [json,brief,other,path+'?utm_source=friend','/public-projects','/explore?q=stream'])
-    assert.equal(await robots(route),'noindex, nofollow',route);
+  for(const route of [json,brief,review,reviewJson,other,path+'?utm_source=friend','/public-projects','/explore?q=stream'])
+    for(const method of ['GET','HEAD'])assert.equal(await robots(route,method),'noindex, nofollow',route);
   const others=(await read('/public-projects.json',publicOrigin)).projects.filter(item=>item.id!==card.id);
   assert(others.length);
   assert.equal(await robots('/explore'),'noindex, nofollow');
@@ -166,11 +201,21 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert.equal(hidden.history.at(-1).finding,'owner_checked');
   assert(!(await read(path,publicOrigin)).includes(source.url));
   assert(!JSON.stringify(await read(brief+'.json',publicOrigin)).includes(source.url));
+  const filtered=await read(reviewJson,publicOrigin);
+  assert.deepEqual(filtered.entry.resources,[]);
+  assert.deepEqual(filtered.resources,[]);
+  for(const output of [JSON.stringify(filtered),await read(review,publicOrigin),await read(brief,publicOrigin)])
+    for(const text of [source.url,source.label,source.directions,'#resource-r1'])assert(!output.includes(text));
   await usePublic({...publicBindings,PUBLIC_PROJECT_DIRECTORY_MODE:''});
   assert([401,403,404].includes((await get(path,publicOrigin)).status));
   await usePrivate();
   const legacyEdit=await edit(1,{...original,name:'Stream house study'});
   assert.deepEqual((await legacyEdit.json()).listing.overview,overview);
+  assert.equal((await get(review)).status,404);
+  assert.equal((await get(reviewJson)).status,404);
+  const updated=(await read(brief+'.json')).project.review;
+  assert.equal(updated.url,review.replace('/v/1/','/v/2/'));
+  assert.equal((await read(updated.json_url)).project.revision,2);
   assert.equal((await read(json)).revision,2);
   await usePublic(searchBindings);
   assert.equal(await robots(path),'noindex, nofollow');
@@ -179,15 +224,35 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const relinked=await edit(2,{...original,publication_id:linkOnly.id});
   assert.equal((await relinked.json()).listing.overview.history[0].request_focus,undefined);
   assert(!('related_history' in await read(json)));
-  const changed={...original,publication_id:linkOnly.id,overview:{...overview,resources:[{...source,url:'https://drawings.example.org/v3'}]}};
+  assert.equal((await get(updated.url)).status,404);
+  assert(!('review' in (await read(other+'.json')).project));
+  assert.equal((await get(path+'/v/3/review/'+linkOnly.id)).status,404);
+  const chosen={...overview.history[1],limits:'',date:'',observation:'Only one sample.'};
+  const changed={...original,publication_id:linkOnly.id,overview:{...overview,history:[{...chosen,request_focus:true},entry],
+    resources:[{...source,url:'https://drawings.example.org/v3'}]}};
   assert.equal((await edit(3,changed)).status,200);
   assert(!('project' in await read(brief+'.json')));
   assert.equal((await read(other+'.json')).project.project_url,path);
+  const next=(await read(other+'.json')).project.review;
+  const replacement=await read(next.json_url), changedReading=await read(next.url);
+  assert.deepEqual(replacement.entry,chosen);
+  assert.deepEqual(replacement.resources,[]);
+  assert(changedReading.includes('&lt;em&gt;Draft&lt;/em&gt;') && !changedReading.includes('<em>Draft</em>'));
+  for(const output of [JSON.stringify(replacement),changedReading])
+    for(const text of [source.label,entry.limits,entry.observation,entry.title])assert(!output.includes(text),text);
   assert(!JSON.stringify(await read(json)).includes(source.url));
   assert(!((await read(other)).includes(source.url)));
+  await projectOk(session,linkOnly.intake,{operation_id:randomUUID(),expected_version:1,enabled:false});
+  assert.equal((await get(next.json_url)).status,404);
+  assert(!('project' in await read(other+'.json')));
+  await projectOk(session,linkOnly.intake,{operation_id:randomUUID(),expected_version:2,enabled:true});
+  assert.deepEqual((await read(next.json_url)).entry,chosen);
   await projectOk(session,'/api/work/'+saved.work_id+'/public-requests/revoke',{publication_id:linkOnly.id});
   const tombstone=await read(other+'.json');
   assert.equal(tombstone.status,'withdrawn');
+  assert.equal((await get(next.json_url)).status,404);
+  assert.equal((await get(next.url)).status,404);
+  passed('question evidence: paired visibility, removed links, listing revision, relink without focus, withdrawal and unrelated sources');
   assert(!('project' in tombstone));
   const kept=await read(json);
   assert.equal(kept.open_request,null);

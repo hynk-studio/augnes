@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { CANONICAL_REPOSITORY_ID } from "./canonical-repository-identity.mjs";
 import { INTEGRATION_BASE_CONTRACT, LEGACY_INTEGRATION_BASE_CONTRACT, validAdmittedIntegrationBase } from "./local-canonical-integration-base.mjs";
 import { requiresCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, selectionDigest } from "./canonical-verification-selection.mjs";
+import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, RECIPIENT_CHECKS, targetedDependencies, hasResolvedReview, selectionDigest } from "./canonical-verification-selection.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { VERIFICATION_CONTEXT_CONTRACT } from "./local-canonical-verification-context.mjs";
 import { VERIFICATION_CAPACITY_CONTRACT, verificationCapacityLimit } from "./local-canonical-capacity.mjs";
@@ -459,7 +459,7 @@ export function inspectReceiptForDecision(receipt, options = {}) {
   const frozenSelection = receipt?.inputs?.binding?.selection_sha256;
   const recipientRows = phases.filter(phase => RECIPIENT_CHECK_IDS.includes(phase?.id));
   if (selection || frozenSelection || expectedSelection || recipientRows.length) {
-    const reviewedFull = mode === "full" && selectedPlan === "full-canonical" && expectedSelection?.resolved_review_obligations?.length;
+    const reviewedFull = mode === "full" && selectedPlan === "full-canonical" && hasResolvedReview(expectedSelection);
     if ((mode !== "changed" && !reviewedFull) || receipt?.receipt_version !== 4 || !selection || !expectedSelection ||
         digest(selection) !== digest(expectedSelection) || frozenSelection !== selectionDigest(expectedSelection) ||
         !Array.isArray(expectedDefinitions) || receipt.inputs?.binding?.phase_inventory !== digest(expectedDefinitions) ||

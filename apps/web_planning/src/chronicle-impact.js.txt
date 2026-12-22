@@ -1,0 +1,377 @@
+// Read only edges admitted at this cutoff. A case binds one decision, one
+// use in it and one targeted change. A revision may contain many of each.
+// Never infer an application, outcome or indirect change from a text match.
+function chronicleAdoption(link){
+  return link.role==='Decision'&&link.basisRole&&link.basisRole!=='Context only';
+}
+function chronicleAmendment(link){
+  return link.declared&&(['Change target','Revises','Replaces','Withdraws','Rebuts'].includes(link.basisRole)||
+    link.role==='Assessment'&&link.basisRole==='Forecast addressed'||
+    link.role==='Result check'&&link.basisRole==='Report checked'||['Correction','Objection'].includes(link.role));
+}
+function chronicleReviewPins(item){
+  return [item.decision,item.basis,item.change].map((point,i)=>({
+    role:chronicleReviewRoles[i],pin:point.ref.fingerprint,note:point.statement}));
+}
+function chronicleCaseKey(pins){
+  return pins.map(pin=>pin.pin+'/'+(pin.note||'')).join('|');
+}
+function chroniclePoint(event,s){
+  return {ref:chronicleRef(event.r),statement:s?.source_ref,kind:s?.kind||event.label,
+    source:s?.source,text:s?.text||event.title,recorded_at:event.r.recorded_at,available_at:event.available,
+    outcome:s?.outcome,outlook:outlookFields(s),trial:chronicleTrialReport(s),open_question:s?.open};
+}
+function chronicleChangePoint(response){
+  return {ref:response.ref,statement:response.declaration,kind:response.role,
+    source:response.source,text:response.statement,recorded_at:response.recorded_at,
+    available_at:response.available_at,open_question:response.open_question,
+    outlook:response.outlook,outcome:response.outcome,
+    target:response.note,target_statement:response.source_statement,target_scope:response.pin_scope,application:response.application};
+}
+function chronicleOrder(change,decision){
+  const a=change.ref,b=decision.ref;
+  if(chronicleWork(a)===chronicleWork(b))
+    return a.revision===b.revision?'same_save':a.revision<b.revision?'earlier_in_work':'later_in_work';
+  if(change.recorded_at===decision.recorded_at)return 'tied_across_work';
+  if(change.recorded_at!==change.available_at||decision.recorded_at!==decision.available_at)return 'uncertain';
+  return change.recorded_at<decision.recorded_at?'recorded_before':'recorded_after';
+}
+
+function chronicleCase(view,reviews,claim,basis,change,canDraft,lookup,summary=false){
+  const {via,link,declaration:s,use,file}=claim;
+  const decision=chroniclePoint(via,s);
+  // Both inputs must resolve to the same admitted source. A whole-save
+  // reference overlapping one statement still needs a scope check.
+  if(link.ref.fingerprint!==basis.ref.fingerprint||link.note&&change.target&&link.note!==change.target)return;
+  if(change.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(change.ref.fingerprint),change.statement);
+    // An unsuccessful amendment is visible in Outlook history. It cannot
+    // turn into a new finding for a decision citing the original.
+    if(position?.status==='unapplied')return;
+    if(position)change={...change,position};
+  }
+  if(basis.outlook){
+    const position=chronicleStandingAt(view,view.byId.get(basis.ref.fingerprint),basis.statement);
+    if(position)basis={...basis,position};
+  }
+  const match=link.note===change.target?(link.note?'statement':'whole_revision'):'scope_overlap';
+  const included=s.basis.find(item=>item.role!=='Context only'&&item.pin===change.ref.fingerprint&&item.note===change.statement);
+  const when=use.narrowed||use.adopted||decision;
+  const active=use.active&&!file.withdrawn;
+  const item={decision,basis,role:use.role,application:use.scope,change,match,
+    original_application:use.initial,previous_application:use.before,adoption:use.adopted,scope_update:use.narrowed,
+    in_use:active,retired:use.retired,decision_status:chronicleTermStatus(file),
+    current_text:file.wording,current_version:file.versions.at(-1)?.entry,conflicting_edits:file.conflict,
+    order:chronicleOrder(change,when),compared_to:use.narrowed?'scope_update':use.adopted?'adoption':'decision',awareness:'unknown',applicability:'unverified',
+    change_already_linked_as:included?.role};
+  const key=chronicleCaseKey(chronicleReviewPins(item));
+  const history=reviews.get(key)||[];
+  // Re-adoption and a new local scope start a new application. Preserve
+  // earlier outcomes, but never settle that application with an old reply.
+  const qualifies=r=>r.ref.revision>when.ref.revision||r.statement===when.statement;
+  const current=history.filter(r=>r.ref.revision===history.at(-1).ref.revision&&qualifies(r));
+  const latest=current.at(-1);
+  // Two independent clocks can disagree even after the histories are
+  // complete. Record the claim, but never settle the case by that order.
+  const timing=[];
+  if(basis.available_at>when.recorded_at)timing.push(use.adopted?'basis_after_adoption':'basis_after_decision');
+  if(basis.available_at>change.recorded_at)timing.push('basis_after_change');
+  if(latest&&[basis,change,decision].some(p=>p.available_at>latest.recorded_at))timing.push('input_after_review');
+  if(timing.length)item.order='uncertain';
+  // Save order in this work suffices. The order of two declarations
+  // in one revision, or two clocks across works, never breaks a tie.
+  const conflict=current.some(r=>r.outcome!==latest.outcome||file.conflict?.some(entry=>entry.statement===r.statement));
+  const before=order=>['recorded_before','earlier_in_work'].includes(order);
+  const earlier=before(item.order);
+  const crossedScope=use.narrowed&&earlier&&!before(chronicleOrder(change,use.adopted||decision));
+  const state=conflict?'conflicting_reviews':!active?'historical_use':timing.includes('input_after_review')?'check_timing':
+    latest?.outcome==='Request evidence'?'awaiting_evidence':latest?.outcome==='Defer'?'deferred':
+    latest?'reviewed':history.length?'recheck_scope':included?'already_linked':match==='scope_overlap'?'check_scope':
+    crossedScope?'recheck_scope':
+    earlier?'earlier_change':'needs_review';
+  const open=['needs_review','recheck_scope','check_timing','conflicting_reviews','awaiting_evidence','deferred'].includes(state);
+  if(summary)return {change,state,open,order:item.order,outcome:conflict?undefined:latest?.outcome};
+  const questions=[...chroniclePreviewFile(view,file,lookup).questions.values()].filter(q=>q.group===key);
+  const recent=history.slice(-Math.max(current.length,3)).map(r=>
+    qualifies(r)?r:{...r,earlier_application:true});
+  return {...item,state,open,
+    timing_conflicts:timing,outstanding_questions:questions.filter(chronicleQuestionOpen).map(q=>q.text),
+    questions_to_check:questions.filter(chronicleQuestionNeedsCheck).map(q=>q.text),
+    questions:questions.map(q=>chronicleQuestionInfo(q,false,view,lookup)),
+    reviews:recent,earlier_reviews:history.length>recent.length,
+    ...chronicleIndirect(view,file),
+    can_record:Boolean(use.active&&canDraft&&view.latest&&via.work===view.rows[0].key)};
+}
+function chronicleBasis(event,link){
+  return chroniclePoint(event,event.statements.find(s=>s.source_ref===link.note));
+}
+
+// A change examined in a review is only a use if the deciding work
+// adopted that precise statement. Match its authored occurrence. An
+// ordinary review can point back to the use but never adds another one.
+function chronicleClaim(view,via,link,reviewed=false){
+  if(!chronicleAdoption(link)&&link.basisRole!=='Change examined'&&
+     !(reviewed&&link.basisRole==='Basis under review'))return;
+  const s=via.statements.find(s=>s.source_ref===link.declared);
+  const file=chronicleContinuity(view).owners.get(s);
+  const use=file?.uses.get(chroniclePointKey(link.ref.fingerprint,link.note));
+  if(!use||use.link!==link&&!(reviewed&&link.basisRole==='Basis under review'))return;
+  return {via:file.event,link,declaration:file.s,use,file};
+}
+// The extra row answers only "is there another selected use?". Nothing
+// here enumerates other works or expands the impact join on initial draw.
+function chronicleIndirect(view,file,limit=3){
+  const indirect=[];
+  for(const use of chronicleDownstream(view,file)){
+    if(indirect.length===limit)return {indirect,more_indirect:true};
+    indirect.push(use);
+  }
+  return {indirect,more_indirect:false};
+}
+function* chronicleDownstream(view,file){
+  const seen=new Set();
+  // One hop only. A successor may have pinned the original decision or
+  // a particular accepted edit. Crossing this hop cannot change its state.
+  for(const {event,s} of [file,...file.versions])for(const edge of view.outputs.get(event.id)||[]){
+    if(edge.note!==s.source_ref)continue;
+    const claim=chronicleClaim(view,edge.to,edge.link);
+    if(!claim||claim.file===file||seen.has(claim.file)||!claim.use.active||claim.file.withdrawn)continue;
+    seen.add(claim.file);
+    const point=chroniclePoint(claim.via,claim.declaration);
+    yield {...point,role:claim.use.role,application:claim.use.scope,uses_statement:s.source_ref};
+  }
+}
+function* chroniclePriors(view,claim,from){
+  if(claim.use.role!=='Prior decision')return;
+  for(const s of from.statements){
+    if(claim.link.note&&s.source_ref!==claim.link.note)continue;
+    const file=chronicleContinuity(view).versions.get(chroniclePointKey(from.id,s.source_ref));
+    if(file)yield {file,point:chroniclePoint(from,s)};
+  }
+}
+function chroniclePriorChange(version,point){
+  return {...version.entry,kind:'Decision update',target:point.statement,target_scope:'statement',
+    target_statement:point,application:version.s.effect.scope||version.s.effect.remaining};
+}
+// Opening a decision also checks uses introduced on *other* revisions
+// of that decision. No raw seal or unadmitted source leaves this list.
+function chronicleRelatedEntries(view){
+  const entries=[],seen=new Set(),files=new Set(),amended=new Set();
+  for(const entry of view.evidence){
+    const {link,via,declaration}=entry;
+    const file=chronicleContinuity(view).owners.get(declaration);
+    if(file)files.add(file);
+    if(declaration?.effect&&file&&!amended.has(declaration)){
+      amended.add(declaration);
+      const version=file.versions.find(v=>v.s===declaration);
+      if(version)entries.push({version,file});
+    }
+    const claim=chronicleClaim(view,via,link,true);
+    if(!claim&&!chronicleAmendment(link))continue;
+    entries.push({...entry,claim});
+    seen.add(link);
+  }
+  for(const file of files)for(const use of file.uses.values()){
+    const {link,event:via}=use;
+    if(seen.has(link))continue;
+    seen.add(link);
+    const edge=view.inputs.get(via.id)?.find(e=>e.link===link);
+    entries.push({via,link,edge,index:via.links.indexOf(link),claim:chronicleClaim(view,via,link)});
+  }
+  return entries;
+}
+// Index admitted edges only in memory, on explicit request. Iterate the
+// many-to-many join without allocating the Cartesian product. Ties are
+// for display only. Never discard an uncertain scope to shorten the list.
+function* chronicleQueue(view){
+  const sources=new Map(),changes=[],prior=new Map();
+  for(const [id,edges] of view.outputs){
+    const claims=[],byNote=new Map();
+    for(const edge of edges){
+      const claim=chronicleClaim(view,edge.to,edge.link);
+      if(claim){
+        const use={claim,basis:chronicleBasis(edge.from,edge.link)};
+        claims.push(use);
+        if(!byNote.has(edge.note))byNote.set(edge.note,[]);
+        byNote.get(edge.note).push(use);
+        for(const {file,point} of chroniclePriors(view,claim,edge.from)){
+          if(!prior.has(file))prior.set(file,[]);
+          prior.get(file).push({...use,point});
+        }
+      }else if(chronicleAmendment(edge.link))changes.push(edge);
+    }
+    if(claims.length)sources.set(id,{claims,byNote});
+  }
+  for(const [file,uses] of prior)for(const version of file.versions)
+    changes.push({to:version.event,version,uses});
+  changes.sort((a,b)=>b.to.available.localeCompare(a.to.available));
+  for(const change of changes){
+    if(change.version){
+      for(const {claim,basis,point} of change.uses)if(change.to.n>basis.ref.revision)
+        yield [claim,basis,chroniclePriorChange(change.version,point)];
+      continue;
+    }
+    const group=sources.get(change.from.id);
+    if(!group)continue;
+    const uses=change.note?[group.byNote.get(change.note)||[],group.byNote.get(undefined)||[]]:[group.claims];
+    const update=chronicleChangePoint(chronicleResponse(change));
+    for(const bucket of uses)for(const {claim,basis} of bucket)yield [claim,basis,update];
+  }
+}
+function* chroniclePairs(view,lookup,entries){
+  for(const entry of entries){
+    if(entry.version){
+      for(const {event,s} of [entry.file,...entry.file.versions]){
+        if(event.n>=entry.version.event.n)break;
+        for(const use of view.outputs.get(event.id)||[]){
+          if(use.note&&use.note!==s.source_ref)continue;
+          const other=chronicleClaim(view,use.to,use.link);
+          if(!other||other.use.role!=='Prior decision')continue;
+          const basis=chronicleBasis(event,use.link);
+          yield [other,basis,chroniclePriorChange(entry.version,chroniclePoint(event,s))];
+        }
+      }
+      continue;
+    }
+    const {via,index,edge,claim,link}=entry;
+    if(claim){
+      if(edge){
+        const basis=chronicleBasis(edge.from,link);
+        for(const {file,point} of chroniclePriors(view,claim,edge.from))
+          for(const version of file.versions)if(version.event.n>edge.from.n)
+            yield [claim,basis,chroniclePriorChange(version,point)];
+        for(const reply of view.outputs.get(edge.from.id)||[]){
+          if(!chronicleAmendment(reply.link))continue;
+          yield [claim,basis,chronicleChangePoint(chronicleResponse(reply))];
+        }
+      }else if(lookup?.preview&&lookup.via===via&&lookup.index===index){
+        const {original,direct_responses}=lookup.preview;
+        const basis=chronicleBasis(chroniclePreviewSource(original),link);
+        const local=chronicleOtherResponses(view,lookup,true).map(item=>item.reference);
+        for(const reply of [...direct_responses,...local]){
+          if(!chronicleAmendment({declared:reply.declaration,basisRole:reply.evidence_role,role:reply.role}))continue;
+          yield [claim,basis,chronicleChangePoint(reply)];
+        }
+      }
+    }else if(chronicleAmendment(link)){
+      // A lookup may be initiated from either side. Match the other
+      // selected uses against the admitted preview, even at six rows.
+      const preview=!edge&&lookup?.preview&&lookup.via===via&&lookup.index===index;
+      if(!edge&&!preview)continue;
+      const from=edge?.from||chroniclePreviewSource(lookup.preview.original);
+      const matched=edge||chronicleEdge(from,via,link);
+      if(!matched)continue;
+      const update=chronicleChangePoint(chronicleResponse(matched));
+      const uses=edge?view.outputs.get(from.id):chronicleOtherResponses(view,lookup,true).map(item=>item.edge);
+      for(const use of uses||[]){
+        const other=chronicleClaim(view,use.to,use.link);
+        if(other)yield [other,chronicleBasis(from,use.link),update];
+      }
+    }
+  }
+}
+
+const chroniclePageSize=6,chronicleScanPages=10;
+function chronicleCandidateId(claim,basis,change){
+  return chronicleCaseKey(chronicleReviewPins({decision:chroniclePoint(claim.via,claim.declaration),basis,change}));
+}
+// Only a selected record can expose the same pair through both its
+// decision and a retained review. Queue edges are already unique.
+function* chronicleSelectedPairs(view,lookup,entries){
+  const seen=new Set();
+  for(const pair of chroniclePairs(view,lookup,entries)){
+    const [claim,,change]=pair;
+    if(claim.link.note&&change.target&&claim.link.note!==change.target)continue;
+    const key=chronicleCandidateId(...pair);
+    if(seen.has(key))continue;
+    seen.add(key);
+    yield pair;
+  }
+}
+function chroniclePageOf(view,key,lookup=null){
+  let index=0;
+  for(const pair of chronicleSelectedPairs(view,lookup,chronicleRelatedEntries(view))){
+    if(chronicleCandidateId(...pair)===key)return Math.floor(index/chroniclePageSize);
+    index++;
+  }
+  return 0;
+}
+// A bounded shortcut inside one decision. Only look for changes to its
+// active, readable uses. The full queue remains the pagination authority.
+function chronicleTermChecks(view,use,lookup){
+  const {event:via,link}=use;
+  const edge=view.inputs.get(via.id)?.find(e=>e.link===link);
+  const index=via.links.indexOf(link);
+  const preview=!edge&&lookup?.via===via&&lookup.index===index&&lookup.preview;
+  if(!edge&&!preview?.reference)return;
+  const claim=chronicleClaim(view,via,link);
+  if(!claim)return;
+  const checks=[];
+  const {reviews}=chronicleContinuity(view);
+  const entries=[{via,link,edge,index,claim}];
+  let more=!!preview&&(preview.more_responses||use.role==='Prior decision');
+  for(const pair of chronicleSelectedPairs(view,lookup,entries)){
+    if(checks.length===chroniclePageSize){more=true;break;}
+    const check=chronicleCase(view,reviews,...pair,false,lookup,true);
+    if(check)checks.push(check);
+  }
+  return {checks,more_checks:more};
+}
+function chronicleUnchecked(view,e){
+  return e.links.some(link=>(chronicleClaim(view,e,link)||chronicleAmendment(link))&&
+    !view.inputs.get(e.id)?.some(edge=>edge.link===link));
+}
+function chronicleImpact(view,lookup,canDraft=false,all=false,page=0,seekOpen=false){
+  if(!all&&lookup?.index===null)return;
+  const relevant=all?[]:chronicleRelatedEntries(view);
+  if(!all&&!relevant.length)return;
+  const preview=lookup?.index!==null&&lookup?.preview;
+  let unresolved=0,decisions=0;
+  if(all){
+    for(const row of view.rows)for(const e of row.visible){
+      decisions+=e.statements.filter(s=>s.kind==='Decision'&&s.basis).length;
+      if(chronicleUnchecked(view,e))unresolved++;
+    }
+  }else unresolved=relevant.filter(e=>!e.version&&!e.edge&&!(preview&&lookup.via===e.via&&lookup.index===e.index)).length;
+  const checkPrior=!!preview&&relevant.some(e=>e.claim?.use.role==='Prior decision'&&!e.edge&&
+    lookup.via===e.via&&lookup.index===e.index);
+  // A shortcut in the selected-histories queue. Keep ordinary pages and
+  // their case keys stable. Evaluate at most ten *following* pages, never
+  // a second unbounded join or a lookup outside the current projection.
+  const scan=all&&seekOpen?{after_page:page,skipped_cases:0,scope_or_timing_checks:0,with_open_questions:0,question_pages:[]}:undefined;
+  const cases=[];
+  let reviews,more=false,offset=(scan?page+1:page)*chroniclePageSize;
+  const pairs=all?chronicleQueue(view):chronicleSelectedPairs(view,lookup,relevant);
+  for(const [claim,basis,change] of pairs){
+    if(offset>0){offset--;continue;}
+    if(cases.length===chroniclePageSize){
+      if(!scan||cases.some(item=>item.open)||page-scan.after_page===chronicleScanPages){more=true;break;}
+      // Tell the reader what an open-only jump passed over. A recorded
+      // outcome and an unresolved factual question can coexist.
+      scan.skipped_cases+=cases.length;
+      scan.scope_or_timing_checks+=cases.filter(c=>c.state==='check_scope'||c.state==='earlier_change').length;
+      const questions=cases.filter(c=>c.outstanding_questions.length||c.questions_to_check.length).length;
+      scan.with_open_questions+=questions;
+      if(questions)scan.question_pages.push(page);
+      cases.length=0;
+    }
+    if(scan&&!cases.length)page++;
+    reviews??=chronicleContinuity(view).reviews;
+    const item=chronicleCase(view,reviews,claim,basis,change,canDraft,lookup);
+    if(item)cases.push(item);
+  }
+  // No claim of exhaustive search or effective invalidation. Unresolved
+  // means a link could not be examined in this projection, for any reason.
+  // Put direct checks before ambiguous overlaps without dropping any
+  // matches or making an assertion about an unseen page.
+  const rank=item=>item.open?0:['earlier_change','check_scope'].includes(item.state)?1:2;
+  cases.sort((a,b)=>rank(a)-rank(b));
+  return {scope:all?'selected_histories':'selected_record',selected_works:view.rows.length,
+    through:view.latest&&lookup?.preview?.through?.available_at>view.cutoff?lookup.preview.through.available_at:view.cutoff,
+    includes_preview:!!preview,prior_history_unchecked:checkPrior,more_in_preview:!!preview?.more_responses,
+    explicit_decisions:all?decisions:undefined,unresolved,unresolved_unit:all?'saved_events':'references',complete_outside_selection:false,
+    page,more,cases,changes_do_not_invalidate:true,indirect_depth:1,
+    indirect_scope:'selected_histories',other_work:'unchecked',can_find_decision_pins:view.latest,
+    next_open_page_limit:all&&more?chronicleScanPages:undefined,
+    open_scan:scan&&{...scan,through_page:page,found:cases.some(item=>item.open)}};
+}

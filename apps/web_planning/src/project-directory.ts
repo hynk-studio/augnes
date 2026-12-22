@@ -252,25 +252,46 @@ function readCursor(env:Environment,token:string,filter:string):Cursor {
   return fail('invalid_directory_cursor',400);
 }
 
+// SQLite lower() only folds ASCII. Normalize the question displayed on the
+// card in the same way as listing text. Never persist it in the listing.
+async function questionMatches(db:Database,env:Environment,request:string,terms:string[]) {
+  const {results}=await db.prepare(`${publications}, cards AS (
+    SELECT d.revision,d.search_text,json_extract(d.material,'$.name') AS name,${request} AS request_id
+    ${listedFrom})
+    SELECT c.request_id,c.revision,c.search_text,
+      CASE WHEN json_extract(p.material,'$.summary.title')=c.name
+        THEN json_extract(p.material,'$.summary.need') ELSE json_extract(p.material,'$.summary.title') END AS question
+    FROM cards c JOIN web_planning_public_request p ON p.publication_id=c.request_id`)
+    .bind(...publicationScopeValues(env)).all<{request_id:string;revision:number;search_text:string;question:string}>();
+  return results.flatMap(row=>{
+    const question=searchable(row.question);
+    return terms.every(term=>row.search_text.includes(term) || question.includes(term)) ? [[row.request_id,row.revision]] : [];
+  });
+}
+
 export async function readDirectory(env:Environment,params:URLSearchParams,showApps=false) {
   const db=publicDatabase(env),{query,open}=directoryQuery(params);
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
   const {scoped,request,apps,configured}=await directoryScope(env,db);
   if(open && configured && !apps)fail('beta_migration_required',503);
-  // Search terms only visit the normalized copy of the operator's disclosed
-  // fields. Keyset pagination stays usable if the preceding row is withdrawn.
+  // Recheck the accepting publication and the listing revision in the page
+  // query so a concurrent closure or edit cannot preserve an old match.
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';
-  const match=query?`AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(d.search_text,term.value)=0)`:'';
+  const terms=query.split(' ');
+  const questions=query && apps?await questionMatches(db,env,request,terms):[];
+  const match=query?`AND (NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(ranked.search_text,term.value)=0)
+    OR (request_id,listing_revision) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)))`:'';
   const next=after?(query?'AND (rank>? OR (rank=? AND (listed_at,id)<(?,?)))':'AND (listed_at,id)<(?,?)'):'';
   const order=`ORDER BY ${query?'rank,':''}listed_at DESC,id DESC`;
   const rows=await db.prepare(`${scoped}, ranked AS (
-    SELECT ${listingColumns},${rank} AS rank,${request} AS request_id
-    ${listedFrom} ${match}), page AS (
-    SELECT * FROM ranked WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${next} ${order} LIMIT ?)
+    SELECT ${listingColumns},d.search_text,${rank} AS rank,${request} AS request_id
+    ${listedFrom}), page AS (
+    SELECT ranked.* FROM ranked
+    WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${match} ${next} ${order} LIMIT ?)
     SELECT page.*${apps?',p.*':''} FROM page
       ${apps?'LEFT JOIN web_planning_public_request p ON p.publication_id=page.request_id':''} ${order}`)
-    .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(query.split(' '))]:[]),
+    .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(terms),JSON.stringify(questions)]:[]),
       ...(after?[...(query?[after.rank,after.rank]:[]),after.listed_at,after.id]:[]),pageSize+1)
     .all<Cursor & Publication & ListedRow & {request_id:string|null}>();
   const page=rows.results.slice(0,pageSize);

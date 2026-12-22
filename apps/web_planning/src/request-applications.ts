@@ -1,4 +1,4 @@
-import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment } from './access';
+import { applicationMode, emailApplicantMode, login, projectEntryEnabled, requireScope, type Access, type ApplicationSubject, type Environment, type SharedHomeAccess } from './access';
 import { agentWriteGate, requireCurrentToken } from './agent-connection';
 import { mayOffer, roundLimit } from './agent-round-policy';
 import { ownerPrincipal } from './agent-project-policy';
@@ -7,7 +7,7 @@ import { APPLICATION_LIMITS, publicationHasCapacity } from './application-limits
 import { betaProjectBindings, betaPublicationOwner, betaSecondSchemaReady } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID } from './contract';
 import { assignedBetaPair, betaSecondTable, prepareGrantDisclosure, verifyGrantSelection } from './participation';
-import { ownedPublication, readPublicRequest } from './public-requests';
+import { ownedPublication, publicQuestion, readPublicRequest, type Publication } from './public-requests';
 import type { Database } from './store';
 
 const DAY = 86_400_000;
@@ -76,8 +76,9 @@ interface ApplicationRow {
   decision_fingerprint:string|null; grant_id:string|null; invalidated_at:string|null; source_live:number; grant_active:number;
   owner_interested?:number; agent_participant_id?:string|null; agent_registration_at_offer?:string|null;
 }
-const applicationAvailability = `EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
-  AND l.material_fingerprint=a.material_fingerprint) AS source_live,
+const applicationSource = `EXISTS(SELECT 1 FROM live l WHERE l.publication_id=p.publication_id
+  AND l.material_fingerprint=a.material_fingerprint)`;
+const applicationAvailability = `${applicationSource} AS source_live,
   EXISTS(SELECT 1 FROM web_planning_participation g WHERE g.workspace_id=p.workspace_id AND g.project_id=p.project_id
     AND g.work_id=p.work_id AND g.grant_id=a.grant_id AND g.recipient_hash=a.applicant_hash AND g.revoked_at IS NULL AND g.expires>${now}
     AND NOT EXISTS(SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id AND e.work_id=p.work_id)
@@ -85,7 +86,8 @@ const applicationAvailability = `EXISTS(SELECT 1 FROM live l WHERE l.publication
 const applicationColumns = 'a.*,' + applicationAvailability;
 type ApplicantState = Pick<ApplicationRow,'application_id'|'applicant_login'|'expires'|'decision'|'invalidated_at'|
   'source_live'|'grant_id'|'grant_active'|'owner_interested'>;
-function status(row:ApplicantState) {
+type ApplicationState = Pick<ApplicantState,'decision'|'invalidated_at'|'expires'|'source_live'>;
+function status(row:ApplicationState) {
   if(row.decision) return row.decision;
   if(row.invalidated_at!==null) return 'unavailable';
   if(row.expires<=Date.now()) return 'expired';
@@ -163,6 +165,30 @@ export async function applicationStatus(s:ApplicationSubject) {
   if (row.authentication==='registered_agent' && row.available &&
       !(await researchAvailability(s.DB,s.env).catch(()=>null))?.metered) row.available=0;
   return applicantResult(s,row);
+}
+
+// Browser recovery uses the same subject, current beta owner and source checks
+// as /apply. Closing intake leaves an existing offer readable. Never recover
+// selected text from a withdrawn, expired, superseded or erased publication.
+export async function emailApplicationHistory(home:SharedHomeAccess, email:string|null, after:string) {
+  const applicant=login(email);
+  if(!emailApplicantMode(home.env) || !applicant || hash(applicant)!==home.principalHash)fail('access_denied',403);
+  await requireApplications(home);
+  const owner=await applicantProject(home);
+  const {results}=await home.DB.prepare(`${publications}
+    SELECT p.*,a.created_at AS submitted,a.expires AS offer_expires,a.decision,a.invalidated_at,${applicationSource} AS source_live
+    FROM web_planning_request_application a CROSS JOIN scoped p ON p.publication_id=a.publication_id
+    WHERE a.applicant_hash=? AND a.applicant_login=? AND a.publication_id>?
+      AND json_extract(p.material,'$.authentication')<>'registered_agent'${owner}
+    ORDER BY a.publication_id LIMIT ?`)
+    .bind(...publicationScopeValues(home.env),home.principalHash,applicant,after,APPLICATION_LIMITS.pageSize+1)
+    .all<Publication & Omit<ApplicationState,'expires'> & {submitted:string;offer_expires:number}>();
+  const items=results.slice(0,APPLICATION_LIMITS.pageSize).map(row=>({
+    publication:identifier(row.publication_id),submitted:row.submitted,
+    title:row.source_live ? publicQuestion(row).request_title : null,
+    state:status({...row,expires:row.offer_expires}),
+  } as const));
+  return {items,next:results.length>items.length ? items.at(-1)!.publication : null};
 }
 
 // The exact offer is its own idempotency key. Closing intake does not force
