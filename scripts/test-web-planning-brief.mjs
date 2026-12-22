@@ -28,13 +28,115 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   function statement(kind,source,data,version=2){
     const occurrence=(++n).toString(16).padStart(24,'0');
     const value=version===5?wire(kind,{basis:[],voice:'My statement',occurrence,...data},version):
-      version===3?{text:data.text,basis:data.basis,occurrence,updates:data.updates}:data;
+      version===3?{text:data.text,basis:data.basis,open:data.open,occurrence,additional:data.additional,updates:data.updates}:data;
     const s={trust_class:'user_declaration',source_ref:seal(875000+n),external_ref:{observed_at:null},
       compatibility_source_ref:{external_id:'augnes.chronicle.v'+version+'|'+kind+'|'+source},
       bounded_summary:JSON.stringify(value),why_included:'Unclassified / needs review'};
     assert(parse(s),s.bounded_summary);
     return s;
   }
+
+  // One update resolves a question and raises two more. The answer is
+  // the second statement on an earlier save, not its sibling or a later result.
+  const log=chain(85,6);
+  log.forEach((r,i)=>{r.recorded_at=at(i+1);});
+  log[0].sources=[note(851,'Observation','Gate','Both paths need a night test.')];
+  const question='Did both paths pass at night?';
+  const decision=statement('Decision','Gate',{text:'Check before opening.',basis:[pin(log[0],'Support')],open:question});
+  log[1].sources=[decision];
+  const result=note(852,'Result','Night shift','Only the south path passed.');
+  log[2].sources=[note(853,'Result','Day shift','Both passed in daylight.'),result];
+  const id=decision.source_ref+':0',followed=pin(log[1],'Decision followed'),proof=pin(log[2],'Answer evidence',1);
+  const resolve=(after,evidence,extra={})=>statement('Follow-up','Desk',{text:'Keep north closed.',
+    basis:evidence?[followed,evidence]:[followed],...extra,
+    updates:[{question:id,after,action:'Resolve',evidence:'Checked',cite:evidence?true:undefined}]},3);
+  const closed=resolve(decision.source_ref,proof,{open:'Independent check?',additional:['Publish the notice?']});
+  log[3].sources=[closed];
+  const until=n=>brief(project([log.slice(0,n)]));
+  const prior=brief(project([log],{revision:3}));
+  assert.equal(group(prior,'resolved'),undefined);
+  assert.equal(group(prior,'questions').rows[0].text,question);
+  assert(!text(prior).includes(closed.source_ref));
+  const paired=until(4),pair=group(paired,'resolved')?.rows[0];
+  assert(pair,'Resolved question missing from Handoff');
+  assert.equal(pair.question,id);
+  assert.equal(pair.text,question);
+  assert.equal(pair.state,'resolved');
+  assert(!pair.open&&!pair.check);
+  assert.equal(pair.answer.text,result.bounded_summary);
+  assert.equal(point(paired,pair,'Raised').ref.revision,2);
+  assert.equal(point(paired,pair,'Resolution').source_ref,closed.source_ref);
+  assert.equal(point(paired,pair,'Evidence').source_ref,result.source_ref);
+  assert.equal(paired.sources[pair.answer.index-1].ref.revision,3);
+  assert.deepEqual(Array.from(group(paired,'questions').rows,q=>q.text),['Independent check?','Publish the notice?']);
+  const copy=text(paired),excerpt=copy.split('Resolved questions\n')[1].split('\n\n')[0];
+  assert(excerpt.includes(question)&&excerpt.includes(result.bounded_summary)&&excerpt.includes('Keep north closed.'));
+  assert(!excerpt.includes('daylight')&&excerpt.includes('Reported evidence · Checked'));
+  assert.equal(copy.split(result.bounded_summary).length,2);
+  log[4].sources=[note(854,'Result','Next shift','New inspection pending.')];
+  assert.equal(group(until(5),'resolved').rows[0].answer.text,result.bounded_summary);
+  const reopen=statement('Follow-up','Desk',{text:'Review the log.',basis:[followed],
+    updates:[{question:id,after:closed.source_ref,action:'Reopen'}]},3);
+  log[4].sources=[reopen];
+  assert.equal(group(until(5),'resolved'),undefined);
+  log[5].sources=[resolve(reopen.source_ref)];
+  const unpinned=group(until(6),'resolved').rows[0];
+  assert.equal(unpinned.answer.text,'Keep north closed.');
+  assert(!unpinned.refs.some(r=>r.role==='Evidence'));
+  log[5].sources=[resolve(reopen.source_ref,{role:proof.role,pin:proof.pin})];
+  const whole=until(6),row=group(whole,'resolved').rows[0];
+  assert.equal(row.answer.text,'Keep north closed.');
+  assert.equal(point(whole,row,'Evidence').source_ref,undefined);
+  assert(text(whole).includes('Whole revision'));
+  log[5].sources=[resolve(closed.source_ref,proof)];
+  assert.equal(group(until(6),'resolved'),undefined);
+  assert(group(until(6),'questions').rows.some(r=>r.state==='conflict'&&!r.answer));
+
+  // A correction keeps the pair in review. Removing the reporting work
+  // leaves only the local resolution, never its target's text or identity.
+  const lab=chain(86,2);
+  lab[0].recorded_at=at(3);
+  lab[0].sources=[note(855,'Result','Lab','External night report.')];
+  lab[1].recorded_at=at(5);
+  lab[1].sources=[statement('Correction','Lab',{text:'Meter was off.',basis:[pin(lab[0],'Change target')]})];
+  log[3].sources=[resolve(decision.source_ref,pin(lab[0],'Answer evidence'))];
+  const alerted=brief(project([log.slice(0,4),lab])),flagged=group(alerted,'questions').rows[0];
+  assert(flagged.check&&!flagged.open&&flagged.state==='resolved');
+  assert.equal(flagged.answer.text,'External night report.');
+  assert.equal(point(alerted,flagged,'Challenge').source_ref,lab[1].sources[0].source_ref);
+  assert(!group(alerted,'resolved'));
+  const hidden=until(4);
+  assert.equal(group(hidden,'resolved').rows[0].answer.text,'Keep north closed.');
+  assert(text(hidden).includes('Evidence unchecked'));
+  for(const value of ['External night report.',lab[0].fingerprint,lab[0].sources[0].source_ref]){
+    assert(!JSON.stringify(hidden).includes(value)&&!text(hidden).includes(value));
+  }
+
+  // Rewording changes the question in force. Pair pages must not hide
+  // open questions or shorten a result whose pair is off the page.
+  const reword=statement('Follow-up','Desk',{text:'Limit this to the south path.',basis:[followed],
+    updates:[{question:id,after:decision.source_ref,action:'Reword',wording:'Did south pass?'}]},3);
+  log[3].sources=[reword];
+  log[4].sources=[resolve(reword.source_ref,proof)];
+  const revised=until(5),changed=group(revised,'resolved').rows[0];
+  assert.equal(changed.text,'Did south pass?');
+  assert.equal(point(revised,changed,'Reworded').source_ref,reword.source_ref);
+  const many=chain(87,3);
+  many.forEach((r,i)=>{r.recorded_at=at(i+1);});
+  many[0].sources=log[0].sources;
+  many[1].sources=Array.from({length:7},(_,i)=>statement('Decision','Desk',{
+    text:'Gate '+i,basis:[pin(many[0],'Support')],open:question}));
+  many[2].sources=many[1].sources.map(({source_ref},i)=>statement('Follow-up','Desk',{
+    text:'Inspection '+i,basis:[pin(many[1],'Decision followed',i)],
+    updates:[{question:source_ref+':0',after:source_ref,action:'Resolve'}]},3));
+  const pages=project([many,log.slice(0,5)],{selected:many[2].fingerprint});
+  const page1=brief(pages),page2=brief(pages,{resolved:1});
+  assert.equal(group(page1,'resolved').total,8);
+  assert.equal(group(page1,'resolved').rows.length,6);
+  assert.equal(group(page2,'resolved').rows.length,2);
+  assert.equal(new Set([page1,page2].flatMap(p=>group(p,'resolved').rows.map(r=>r.question))).size,8);
+  assert(group(page1,'observations').rows.some(r=>r.text===result.bounded_summary));
+  assert.equal(text(page2).split(result.bounded_summary).length,2);
 
   // A copied note is not a new author. The two live claims both point
   // at A on the original save, even after one slips off the review page.
@@ -146,5 +248,6 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   }
   assert.equal(group(limited,'changes'),undefined);
   console.log(JSON.stringify({chronicle_handoff:'pass',synthetic:true,forecasts_to_review:7,
-    assessment_dissent:true,indirect_use:true,replaced_question:true,cutoff_and_selection:true}));
+    assessment_dissent:true,indirect_use:true,replaced_question:true,cutoff_and_selection:true,
+    resolved_pairs:true,pair_paging:true,challenge_and_missing_evidence:true}));
 }
