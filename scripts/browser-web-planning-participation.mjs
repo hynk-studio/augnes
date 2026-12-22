@@ -442,6 +442,9 @@ export async function browserParticipation({owner,participant,local,root,click,s
     button.click();
   })()`);await settled(owner);
   await click(fresh,'refresh');await settled(fresh);assert.equal(await fresh.eval('accessLost'),true);assert.equal(await fresh.eval("$('files').children.length+$('feedback').children.length"),0);
+  const accessNotice=await fresh.eval("$('status').innerText");
+  assert.match(accessNotice,/access .*may have ended/i);
+  assert.match(accessNotice,/pending return/i);
   assert.match(await cli('revoked-read',['list'],1),/participation_unavailable/);
   // A real committed answer loses its acknowledgement, then access ends before
   // reconciliation. Reopening exposes only the already-local recovery copy.

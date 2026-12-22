@@ -300,6 +300,8 @@ async function decide(page, projectURL) {
   await click(page, '#return-prepare');
   await click(page, '#return-commit');
   await ready(page, 'document.querySelector("#return-status")?.innerText.includes("Saved unchanged") && !busy', 'deliberate adoption and feedback save');
+  assert.match(await page.eval('document.querySelector("#status").textContent'), /revision 4\b/,
+    'the live region follows the refreshed decision, not the earlier reopened revision');
 }
 
 async function followProjectRecovery(page, destination) {
