@@ -859,6 +859,10 @@ async function refreshAfterDecision(record,field,notice){
       if(!stale&&work===id&&!returnInputsChanged(edits)&&canReplace()){
         if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count,null,latest.resume);
         else if(saved.revision<record.revision)await show(record);
+        // Keep the quiet reopen announcement in sync without replacing an edit or error notice.
+        if(!accessLost&&work===id&&edits===inputEpoch&&saved?.work_id===id&&
+          saved.revision>=record.revision&&$('status').classList.contains('sr-only'))
+          status('Showing saved revision '+saved.revision+'.',true);
       }
     }else if(field==='return-status'){
       inspecting=true;

@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id), grant=document.querySelector('meta[name
 const csrf=document.querySelector('meta[name="csrf-token"]');
 let state=null,pending=null,busy=false,edit=null,cursor=null,accessLost=false,pendingChoices=[];
 const participantReadTools=attachParticipantReadTools(()=>state,loseAccess);
-const signIn='Sign in again and reopen this request to check access and any pending return.';
+const accessNotice='Access to this request may have ended or your session may have expired. Reopen the request in this browser to check access and any pending return. Sign in again if prompted.';
 const status=text=>{$('status').textContent=text;};
 function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);}
 function button(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;}
@@ -39,7 +39,7 @@ async function run(fn){
   if(busy||accessLost)return;
   busy=true;controls();
   try{await fn();}
-  catch(e){status(accessLost?signIn:e.message.replaceAll('_',' ')+(pending?'. Your pending return is retained.':'. Unsent fields remain in this tab; keep a copy before leaving.'));}
+  catch(e){status(accessLost?accessNotice:e.message.replaceAll('_',' ')+(pending?'. Your pending return is retained.':'. Unsent fields remain in this tab; keep a copy before leaving.'));}
   finally{busy=false;controls();}
 }
 function loseAccess(){
@@ -51,7 +51,7 @@ function loseAccess(){
   returnSource();
   for(const id of ['files','returned','feedback','brief','conditions','identity','edit-name','own-works',
     'own-project','own-work','result-files','retain-files','retained-link','pending-choice','pending-summary'])$(id).replaceChildren();
-  controls();status(signIn);
+  controls();status(accessNotice);
 }
 async function renewToken(){
   // The authenticated HTML reader checks this grant and recipient again. Never repeat a write here.
@@ -248,7 +248,7 @@ async function finishSaved(body){
     await refresh();
     if(body.operation)await loadOwnWorks();
   }catch{
-    return status(saved+' '+(accessLost?signIn:retained?'The view could not refresh. Open the saved work or read the list again.':'Refresh the request to see your return.'));
+    return status(saved+' '+(accessLost?accessNotice:retained?'The view could not refresh. Open the saved work or read the list again.':'Refresh the request to see your return.'));
   }
   status(saved+(retained?' Open it to assess the conditions and perform your own next step. Return selected saved results here only when appropriate.':' The owner can now inspect and decide.'));
 }
