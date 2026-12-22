@@ -338,6 +338,7 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #draft-capacity { margin-top: 1.5rem; }
 #work-form :is(.note,.note-metadata,.definition-grid) > * { min-width: 0; }
 .note-heading h4 { margin: .25rem 0; }
+.note-heading .note-draft { flex-basis: 100%; }
 .note :is(label,details) { margin-top: .4rem; }
 .note details { padding: 0; border: 0; margin-bottom: .25rem; }
 .note :is(textarea,input,select) { display: block; }
@@ -410,7 +411,7 @@ h1.workspace-welcome-title { font-size: clamp(2.125rem,5vw,2.875rem); line-heigh
 .record-working h4 { margin: 0; color: inherit; }
 .record-source { border-radius: 0; }
 .record-pick strong, .record-pick .note-text { display: block; }
-.record-pick strong, .record-mast small { color: var(--desk-muted); font-size: .82rem; }
+.record-pick strong, .record-source .record-mast small { color: var(--desk-muted); font-size: .82rem; }
 .record-pick .note-text { margin-top: .16rem; }
 .record-note dl { display: block; margin: .5rem 0; }
 .record-note dl > div { margin-block: .35rem; }

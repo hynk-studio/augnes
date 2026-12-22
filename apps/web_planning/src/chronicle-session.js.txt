@@ -287,14 +287,30 @@ function chronicleSessionFor(head,dialog,body){
         }
       }
     }
+    const returning=history.state?.augnesChronicle;
     closeChronicle();
     if(omit?.size)for(const row of [...$('notes').children])if(omit.has(row.id))row.remove();
     const row=noteRow(note);
     if(heads?.length)row._chronicleHeads=heads;
     syncDependencies();changed();
     for(let parent=row.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;
-    row.querySelector(row._decision?'.record-note strong':'[data-field=text]').focus();
-    status('Note added to this draft. Review the source and save to record it.');
+    const actions=recordElement('div',null,'edit-heading note-draft');
+    const added=recordElement('strong','New note · unsaved'),review=recordElement('button','Review changes & save');
+    added.tabIndex=-1;
+    review.type='button';
+    review.onclick=()=>{
+      $('changes').open=true;
+      focusWorkSection($('changes').querySelector('summary'));
+    };
+    actions.append(added,review);
+    row.querySelector('.note-heading').append(actions);
+    status('Note added to this draft. Review the source and save to record it.',true);
+    focusWorkSection(added);
+    // Back restores the previous viewport after popstate. Keep the new note
+    // in view without taking focus back from a reader who already moved on.
+    if(returning)window.addEventListener('popstate',()=>requestAnimationFrame(()=>{
+      if(document.activeElement===added)added.scrollIntoView({block:'start'});
+    }),{once:true});
   }
   function bookmark(){
     if(!current()||!tracks.length)return;

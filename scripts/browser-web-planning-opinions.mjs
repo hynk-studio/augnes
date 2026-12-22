@@ -56,7 +56,7 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   }
   async function fresh(revision,guest=false){
     c=await page(guest?local.env.LOCAL_PARTICIPANT_SESSION:local.env.LOCAL_SESSION);
-    if(revision%2)await c.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
+    if(revision%2||revision===14)await c.send('Emulation.setDeviceMetricsOverride',{width:revision===14?390:320,height:720,deviceScaleFactor:1,mobile:true});
     await navigate(c,local.origin+'/?project='+(guest?peer.project:project).project_id);
     await loaded(revision);
     await open();
@@ -148,6 +148,19 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
       await click('#chronicle-close');
     }else await expect("!$('work-chronicle').open&&dirty",'staged '+action);
   }
+  // Let Back restore the old scroll position and capacity fill the notes
+  // before checking what the reader can actually see in Workspace.
+  async function reviewStaged(){
+    await expect("!history.state?.augnesChronicle&&$('draft-capacity').dataset.state==='fits'",'staged capacity');
+    const visible=css=>`(()=>{const r=document.querySelector(${JSON.stringify(css)})?.getBoundingClientRect();
+      return r&&r.height>0&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth})()`;
+    const bar='#notes .note:last-child .note-draft';
+    await expect(visible(bar)+'&&!!'+selector(bar+' strong:focus','unsaved'),'visible new note and review shortcut');
+    const state="JSON.stringify([saved.fingerprint,dirty,draft()])",before=await c.eval(state);
+    await click(bar+' button','Review changes & save');
+    await expect(visible('#changes[open] summary:focus')+'&&'+visible('#save'),'visible review and Save');
+    assert.equal(await c.eval(state),before,'review preserves the draft without saving');
+  }
   async function persist(n){
     await click('#save');
     await loaded(n);
@@ -189,6 +202,7 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   assert.deepEqual((await inspect()).outlook.selected,before);
   await stage(statement(v5,'Assessment'),'Revises',{source:'Renamed',outcome:'Match',text:'Return confirmed.',
     why:'Found the return entry.',evidence:'Evidence examined'});
+  await reviewStaged();
   await open();await choose();
   await click('.ch-forecast-linked');
   await stage(statement(v5,'Assessment'),'Withdraws',{text:'One more change to the same statement.'},
@@ -407,6 +421,7 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   await click(editor+' button','Add to Workspace draft');
   await expect("!$('work-chronicle').open&&dirty",'trial staged');
   assert(await c.eval('!!'+selector('#notes .record-note strong','Succeeded · Disputes result')));
+  await reviewStaged();
   const trialSave=await persist(15);
   assert.equal(trialSave.sources[0].compatibility_source_ref.external_id,'augnes.chronicle.v6|Trial|North');
   await fresh(15);

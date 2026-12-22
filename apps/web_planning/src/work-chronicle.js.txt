@@ -1429,7 +1429,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(trail.length)historyNav.append(button(trail.at(-1).briefPage?'← Back to handoff':'← Back to selection','ch-back',back));
     if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source and its own responses kept in view · '+active.caption));
     if(following.length){
-      rail.append(el('h3','','Direct responses · '+following.length));
+      rail.append(el('h3','','Direct responses · '+following.length+(following.length===1?' revision':' revisions')+
+        (view.uses.length>following.length?' · '+view.uses.length+' links':'')));
       const list=el('div','ch-responses');
       pageOf(list,following,other=>{
         const uses=view.uses.filter(s=>s.to===other);
