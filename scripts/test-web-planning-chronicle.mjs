@@ -821,7 +821,8 @@ function changeScope(){
 }
 changeScope();
 
-checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor});
+checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor,
+  chronicleBrief,chronicleBriefText});
 checkBrief({chain,at,note,seal,track,chronicleDeclaration,chronicleCollection,chronicleOutlookValue,chronicleOutlook,chronicleBrief,chronicleBriefText});
 checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
 checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleImpact,

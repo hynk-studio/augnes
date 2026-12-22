@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 
 // Synthetic saved trials. Never infer an outcome from another statement,
 // from the presence of an output, or from the account on a later report.
-export function checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor}){
+export function checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor,
+  chronicleBrief,chronicleBriefText}){
   const original=chain(82,2,5),work=chain(83,6,6);
   const file=(name,key)=>({name,bytes:19,digest:seal(key),role:'source'});
   original[0].definition.goal='Daytime exit checks';
@@ -111,6 +112,47 @@ export function checkTrials({chain,at,note,seal,track,declaration,chronicleDecla
   }
   assert.equal(previewed.source_preview.also_in_selection[0].source_statement.trial.finding,'Disputes result');
 
+  // Handoff can cite the same trial as a decision basis, a challenged
+  // source and answer evidence. A role like Support is not the check.
+  const desk=chain(89,3,14),target=support[0];
+  const decision=declaration(420,'Lead',[target,{role:'Condition',pin:target.pin},
+    {...target,note:work[1].sources[1].source_ref}],{open:'Is the exit usable?'});
+  desk[0].sources=[decision];
+  desk[1].recorded_at=at(15);
+  desk[1].sources=[{...note(421,'Reuse','Desk',''),
+    compatibility_source_ref:{external_id:'augnes.chronicle.v3|Follow-up|Desk'},
+    bounded_summary:JSON.stringify({text:'Inspect the report.',basis:[
+      {role:'Decision followed',pin:desk[0].fingerprint,note:decision.source_ref},{...target,role:'Answer evidence'}],
+      occurrence:'d'.repeat(24),updates:[{question:decision.source_ref+':0',after:decision.source_ref,
+        action:'Partial answer',evidence:'Received',cite:true}]})}];
+  desk[2].recorded_at=at(16);
+  desk[2].sources=[{...note(422,'Correction','Reviewer',''),
+    compatibility_source_ref:{external_id:'augnes.chronicle.v2|Correction|Reviewer'},
+    bounded_summary:JSON.stringify({text:'Check the entrance.',basis:[{...target,role:'Change target'}]})}];
+  const handoff=(chains,opts={})=>chronicleBrief(chronicleCollection(chains.map(track)).read(opts));
+  const data=handoff([desk,work]),plain=chronicleBriefText(data);
+  const rows=id=>data.sections.find(group=>group.id===id).rows;
+  const cites=(row,role)=>data.sources[row.refs.find(ref=>ref.role===role).index-1].source_ref;
+  const paired='Succeeded · Disputes result';
+  for(const [id,role] of [['basis','Basis'],['changes','Basis'],['questions','Evidence']]){
+    const row=rows(id).find(r=>cites(r,role)===report.source_ref);
+    assert(row.detail.some(t=>t.includes(paired)&&t.includes('unverified')),id);
+    for(const other of rows(id).filter(r=>r!==row))assert(!JSON.stringify(other).includes(paired));
+  }
+  assert(plain.includes(paired)&&plain.includes(report.source_ref));
+  assert(rows('basis').some(r=>r.text===none.text&&r.detail.some(t=>t.includes('Not tested'))));
+  assert(!JSON.stringify(data).includes(procedure.pin));
+  const agreeing=chain(90,1,9),confirmed=encode({...trial,finding:'Supports result',check:'Exit is open.'},5);
+  agreeing[0].sources=[confirmed];
+  const otherDesk=chain(91,1,10);
+  otherDesk[0].sources=[declaration(423,'Lead',[{role:'Support',pin:agreeing[0].fingerprint,note:confirmed.source_ref}])];
+  const agreed=chronicleBriefText(handoff([otherDesk,agreeing]));
+  assert(agreed.includes('Succeeded · Supports result')&&!agreed.includes(paired));
+  for(const limited of [handoff([desk]),handoff([desk,work],{at:at(6)})]){
+    assert(!JSON.stringify(limited).includes(paired)&&!chronicleBriefText(limited).includes(paired));
+    assert(!JSON.stringify(limited).includes(report.source_ref));
+  }
+
   // A correction of the adjacent statement and uses of another file cannot
   // be read as checks or repeat uses of this output.
   const notes=chain(86,2,7);
@@ -144,5 +186,6 @@ export function checkTrials({chain,at,note,seal,track,declaration,chronicleDecla
   const old=chain(84,1);
   old[0].sources=[note(400,'Reuse','Desk','I checked it.',original[0].fingerprint)];
   assert.equal(agent(chronicleCollection([track(old)]).read({})).capability.trial_count,0);
-  console.log(JSON.stringify({chronicle_trials:'pass',synthetic:true,invalid:invalid.length,carry:true,exact_files:true,cutoff:true}));
+  console.log(JSON.stringify({chronicle_trials:'pass',synthetic:true,invalid:invalid.length,carry:true,exact_files:true,cutoff:true,
+    handoff_citations:true}));
 }
