@@ -112,6 +112,20 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
     assert(!JSON.stringify(hidden).includes(value)&&!text(hidden).includes(value));
   }
 
+  // Resolving again does not transfer a correction of the earlier report
+  // to the new evidence. The alert retains its own reporting step.
+  log[4].sources=[resolve(log[3].sources[0].source_ref,proof)];
+  lab[1].recorded_at=at(6);
+  const again=brief(project([log.slice(0,5),lab])),review=group(again,'questions').rows[0];
+  assert.equal(review.answer.text,result.bounded_summary);
+  assert.equal(point(again,review,'Resolution').ref.revision,5);
+  assert.equal(point(again,review,'Evidence').source_ref,result.source_ref);
+  const earlier=review.refs.find(r=>r.role==='Earlier report');
+  assert(earlier,'The correction must identify its earlier report');
+  assert.equal(again.sources[earlier.index-1].source_ref,log[3].sources[0].source_ref);
+  assert(review.detail.some(t=>t.includes('earlier report ['+earlier.index+']')&&t.includes('Meter was off.')));
+  assert(!text(until(5)).includes('Meter was off.'));
+
   // Rewording changes the question in force. Pair pages must not hide
   // open questions or shorten a result whose pair is off the page.
   const reword=statement('Follow-up','Desk',{text:'Limit this to the south path.',basis:[followed],

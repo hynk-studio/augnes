@@ -123,6 +123,14 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
     const evidence=cite('Evidence',original);
     const row=line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
       raised,decision,reworded,...conflicts,update,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
+    // A correction can survive a second resolution with different evidence.
+    // Cite the report that raised the alert, even when its answer is off-page.
+    const checks=Array.from(info.alerts||[],alert=>{
+      const prior=resolution&&alert.report!==resolution.statement&&q.history.find(step=>step.statement===alert.report);
+      const link=cite('Earlier report',prior);
+      if(link&&!row.refs.some(r=>r.role===link.role&&r.index===link.index))row.refs.push(link);
+      return join(link?'Check evidence cited in earlier report ['+link.index+']':'Check',alert.change.text);
+    });
     let note=info.latest?.action!=='Raised'&&info.latest?.reason;
     if(resolution&&update){
       if(evidence&&original.statement){
@@ -140,7 +148,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
       detail:[info.replaces&&'Successor question',note,
         report&&'Reported evidence · '+report,trial(original),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
         proof&&!original&&'Evidence unchecked',info.check_timing&&'Check timing',
-        ...Array.from(info.alerts||[],a=>join('Check',a.change.text)),info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
+        ...checks,info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
   }
   section('questions','Open questions & evidence to check',questions,describeQuestion);
   resolved.sort((a,b)=>priority(a.file)-priority(b.file)||b.q.history.at(-1).ref.revision-a.q.history.at(-1).ref.revision);
