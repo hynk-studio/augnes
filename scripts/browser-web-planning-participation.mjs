@@ -10,18 +10,24 @@ import { participantEmail } from './web-planning-participation-checks.mjs';
 // a broken one-answer/CAS contract or fail to exercise acknowledgement cleanup.
 export async function browserParticipationRecovery({owner,participant,local,root,click,set,settled,wait,navigate,barrier,checks}){
   const folder=path.join(root,'participant-race-downloads');await mkdir(folder);
-  async function seed(large=false){return owner.eval(`(async()=>{
+  async function seed(large=false,second=false){return owner.eval(`(async()=>{
     const d=await api('/api/drafts',{}),base='/api/work/'+d.work_id;
     const saved=(await api(base+'/save',{ticket:d.ticket,definition:{goal:'Shared-tab recovery',success_criteria:['Check the room.'],non_goals:[]},notes:[],files:[]})).saved;
     const content=${large}?'A'.repeat(6*1024*1024):'Confirm the room.',bytes=new TextEncoder().encode(content);
-    const request=await api(base+'/exchanges/save',{kind:'request',basis:null,expected:binding(saved),request_key:crypto.randomUUID(),message:'Room request',next_action:'Confirm the room.',files:[{name:'room.md',bytes:bytes.length,digest:await exchangeDigest(bytes),media_type:'text/plain',data:btoa(content)}]});
-    const grant=await api(base+'/participation/create',{grant_id:crypto.randomUUID(),request:request.item.ref,expected:request.head,recipient:${JSON.stringify(participantEmail)},brief:'Confirm the room.',next_action:'Return a review.',indices:[0],expires:Date.now()+86400000});
+    const files=[{name:'room.md',bytes:bytes.length,digest:await exchangeDigest(bytes),media_type:'text/plain',data:btoa(content)}];
+    if(${second}){
+      const other='Keep the room.';
+      files.push({name:'second.md',bytes:other.length,digest:await exchangeDigest(new TextEncoder().encode(other)),media_type:'text/plain',data:btoa(other)});
+    }
+    const request=await api(base+'/exchanges/save',{kind:'request',basis:null,expected:binding(saved),request_key:crypto.randomUUID(),message:'Room request',next_action:'Confirm the room.',files});
+    const grant=await api(base+'/participation/create',{grant_id:crypto.randomUUID(),request:request.item.ref,expected:request.head,recipient:${JSON.stringify(participantEmail)},brief:'Confirm the room.',next_action:'Return a review.',indices:files.map((_,i)=>i),expires:Date.now()+86400000});
     return {...grant,work_id:d.work_id};
   })()`);}
   async function enter(c,link){await navigate(c,link);await wait(()=>c.eval("typeof state!=='undefined'&&!!state&&!busy"),'participant recovery entry');}
   async function drafts(c){return c.eval(`(async()=>{const db=await new Promise((ok,no)=>{const q=indexedDB.open('augnes-participant-drafts',1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});try{return await new Promise((ok,no)=>{const rows=[],q=db.transaction('drafts').objectStore('drafts').openCursor();q.onsuccess=()=>{const c=q.result;if(!c)return ok(rows);if(c.key===grant||Array.isArray(c.key)&&c.key[0]===grant)rows.push(c.value);c.continue();};q.onerror=()=>no(q.error);});}finally{db.close();}})()`);}
   const a=await participant(),b=await participant(a);assert(a.browserContextId&&a.browserContextId===b.browserContextId);assert.notEqual(a.targetId,b.targetId);
   await a.send('Network.setCookie',{name:'web_planning_local',value:local.env.LOCAL_PARTICIPANT_SESSION,url:local.origin,httpOnly:true,sameSite:'Strict'});
+  await checkReturnChoice({a,local,seed,enter,click,set,settled,drafts,checks});
   // Older pages journaled blank actions before the Worker rejected the input.
   const invalid=await seed();await enter(a,invalid.link);
   await set(a,'message','Review of the room.');await set(a,'review','Room D.');await set(a,'next','   ');
@@ -131,6 +137,43 @@ export async function browserParticipationRecovery({owner,participant,local,root
   assert.match(await a.eval("$('returned').innerText"),/Legacy room confirmation/);
   assert.equal((await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(legacy.work_id).first()).n,3);
   checks.push('Legacy v1 body: unavailable submission, reload reconciliation, exact retry, one committed return and exact acknowledgement cleanup');
+}
+
+async function checkReturnChoice({a,local,seed,enter,click,set,settled,drafts,checks}){
+  for(const [kind,filename,expected] of [
+    ['files','update.txt','Room B'],['review','review.md','Check room C.'],['edit','room.md','Confirm the hall.'],
+  ]){
+    const request=await seed(false,kind==='edit');await enter(a,request.link);
+    const count=async()=> (await local.db.prepare('SELECT count(*) n FROM web_planning_revision WHERE work_id=?').bind(request.work_id).first()).n;
+    await set(a,'message','Room check');await set(a,'next','Check the booking.');
+    await set(a,'review','Check room C.');
+    await a.eval(`(()=>{const transfer=new DataTransfer();
+      transfer.items.add(new File(['Room B'],'update.txt',{type:'text/plain'}));
+      $('upload').files=transfer.files;$('upload').dispatchEvent(new Event('change'));})()`);
+    if(kind==='edit'){
+      await click(a,'return-files');
+      const open=async name=>{
+        await a.eval("[...document.querySelectorAll('#files button')].find(b=>b.textContent==="+JSON.stringify('Edit '+name)+").click()");await settled(a);
+      };
+      await open('second.md');await set(a,'find','room');await set(a,'replacement','suite');
+      await open('room.md');
+      assert.equal(await a.eval("!$('edit-switch').hidden&&$('edit-name').textContent==='second.md'&&$('find').value==='room'&&$('replacement').value==='suite'"),true);
+      await click(a,'cancel-edit');await open('room.md');
+      assert.equal(await a.eval("$('edit-name').textContent==='room.md'&&!$('find').value&&!$('replacement').value"),true);
+      await set(a,'find','room');await set(a,'replacement','hall');
+    }
+    await click(a,'send');await settled(a);
+    assert.equal(await count(),2,'an ambiguous answer cannot consume the one return');
+    assert.deepEqual(await drafts(a),[]);
+    assert.equal(await a.eval("!$('return-choice').hidden&&!$('return').checkValidity()&&$('review').value==='Check room C.'&&$('upload').files[0].name==='update.txt'"),true);
+    await click(a,'return-'+kind);
+    assert.equal(await a.eval("$('return').checkValidity()&&$('return-preview').innerText.includes("+JSON.stringify(filename)+")"),true);
+    await click(a,'send');await settled(a);
+    assert.deepEqual(await a.eval("state.items[1].files.map(f=>f.name)"),[filename]);
+    assert.equal(await a.eval("bytes(state.items[1].files[0]).then(data=>new TextDecoder().decode(data))"),expected);
+    assert.equal(await count(),3);assert.deepEqual(await drafts(a),[]);
+  }
+  checks.push('A return with multiple drafts waits for an explicit choice and sends only the chosen upload, review or edited original');
 }
 
 async function checkCapacityCorrection({a,b,local,folder,seed,enter,click,set,settled,wait,checks}){
