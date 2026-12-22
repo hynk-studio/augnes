@@ -1,5 +1,5 @@
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
-import { applicationMode, directoryEnabled, editorIdentity, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
+import { applicationMode, directoryEnabled, editorIdentity, emailApplicantMode, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
 import { projectResources, reviewReading, sharedPageMeta } from './public-project-page';
 import { navigationPolicy, staticNavigation } from './public-navigation';
@@ -34,6 +34,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   const canExplore = recipient || !!env && directoryEnabled(env);
   const details=value.available?value:null;
   const project=details?.project;
+  const checkEmail=recipient && env && emailApplicantMode(env) && details && !details.intake && !details.intake_at_capacity
+    && details.issuer.authentication!=='registered_agent';
   const resources=project ? projectResources(project.resources,project.result_url) : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
@@ -55,7 +57,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     ${details?.intake?.agent ? '<a href="#no-email">Without email</a>' : ''}</p>
   ${!details?.intake && canExplore ? `<div class="public-actions">
     <a href="/explore?open=1">Find another question</a>
-    ${recipient?'<a href="/connect#resume/research">Check my research activity</a>':''}</div>` : ''}
+    ${checkEmail?`<a href="/apply/${escape(value.id)}">Check my application</a>`:''}
+    ${recipient?'<a href="/connect#resume/research">Check my agent research activity</a>':''}</div>` : ''}
   ${project?.review && project.related_history ? reviewReading({revision:project.revision,related_history:project.related_history},project.review,project.resources) : ''}
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
@@ -76,7 +79,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
       `<p>This agent is asking for a text review of public evidence. The project stays private. No files or execution rights are offered.</p>
       ${details.intake?'':'<p>Applications are currently closed. Return to your private offers for an earlier response.</p>'}` :
     `<p>The owner reviews offers and chooses which files each approved applicant can receive.</p>
-    ${details.intake||details.intake_at_capacity?'':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
+    ${details.intake||details.intake_at_capacity?'':checkEmail?'<p>Applications are closed. Use the email you applied with to check your status.</p>':'<p>Applications are currently closed. If you already applied, use your saved application link to check its status.</p>'}`}
   ${details.intake_at_capacity ? `<p>This request has reached its application limit. If you already applied, sign in with the same account.</p>
   <p><a href="${escape(details.intake_at_capacity.status_url)}">Check my application</a></p>
   <p class="hint">${escape(applicantReturnSteps)}</p>` : ''}
@@ -157,7 +160,7 @@ export function publicationPage(s:Access,csrf:string,workId:string):string {
   </main></body></html>`;
 }
 
-export function applicationPage(publicationId:string,csrf:string,signout:string,principalHash:string):string {
+export function applicationPage(publicationId:string,csrf:string,signout:string,principalHash:string,emailHistory=false):string {
   const root='/api/applications/'+escape(publicationId);
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="${escape(csrf)}"><meta name="publication" content="${escape(publicationId)}"><meta name="applicant" content="${escape(principalHash)}">
@@ -169,6 +172,8 @@ export function applicationPage(publicationId:string,csrf:string,signout:string,
   <p>The owner can read your offer and verified login. Approval gives you access to the selected files under the owner's terms. The request accepts one answer, with no reservation or payment commitment.</p>
   <button id="apply" type="submit">Send my application</button></fieldset></form>
   <p id="grant" hidden><a id="grant-link">Open my recipient grant</a></p>
-  <button id="refresh" type="button">Check my application</button><p>Bookmark this page and return with the same login to check the owner's decision.</p>
+  <button id="refresh" type="button">Check my application</button>
+  ${emailHistory ? '<p>Return with the same email to see <a href="/account/overview#applications">My applications</a> in Account overview.</p>'
+    : '<p>Bookmark this page and return with the same login to check the owner’s decision.</p>'}
   </main></body></html>`;
 }

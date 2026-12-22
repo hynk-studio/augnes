@@ -35,8 +35,10 @@ export function publicSearch(destination: '/explore' | '/public-projects', label
   </form>`;
 }
 
+export const directorySearchLabel = 'Project name, purpose, keywords or open question';
+
 export function directorySearch(query = '', open = false):string {
-  return publicSearch('/public-projects', 'Project name, purpose or keywords', query, open, true);
+  return publicSearch('/public-projects', directorySearchLabel, query, open, true);
 }
 
 export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3'='h2'): string {
@@ -98,7 +100,7 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   ${filtered ? '<p><a href="/public-projects">Show all projects</a></p>' : ''}
   </div>
   ${entries && data ? `<section aria-label="Listed projects">
-    <p class="record-context">${data.next || params.has('cursor') ? 'Showing ' + data.projects.length + ' on this page. ' : ''}${query.trim() ? 'Name matches first, then matches in the purpose or keywords.' : 'Newest listings first.'}</p>${entries}
+    <p class="record-context">${data.next || params.has('cursor') ? 'Showing ' + data.projects.length + ' on this page. ' : ''}${query.trim() ? 'Name matches first, then matches in the purpose, keywords or open question.' : 'Newest listings first.'}</p>${entries}
     ${data.next ? `<p><a rel="next" href="${resultsUrl('/public-projects', next)}">Next projects</a></p>` : ''}
   </section>` : ''}
   ${showResearch ? morePublicResearch : ''}

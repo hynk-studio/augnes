@@ -38,7 +38,7 @@ export const browseDirectoryLink = `<section aria-label="Public projects">
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
   <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide on GitHub</a></p></section>`;
 
-function enrollmentNotice(env: Environment) {
+export function enrollmentNotice(env: Environment) {
   return betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
     ? { status: 'check_after_sign_in', message: 'Sign in to check whether you can join as a project owner. Your account limits cover all your projects.' }
     : { status: 'paused', message: 'Enrollment for new project owners is paused. Existing owners and invited participants can still sign in.' }) : null;
