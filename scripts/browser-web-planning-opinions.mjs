@@ -433,7 +433,24 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   await click('.ch-back');
   await expect(selector('.ch-rail .ch-go:focus','new-input.csv'),'Progress source return');
   assert(await c.eval('!!'+selector('.ch-views [aria-pressed=true]','Progress')));
-  console.log(JSON.stringify({chronicle_trial:'pass',synthetic:true,linked_files:4,disputed:true,returned:true}));
+  // The role is chosen after leaving the report. Keep its contrary check
+  // attached to the exact statement, never to the whole save.
+  await click('.ch-pick','Choose · North');
+  await click('.ch-show-picks');
+  const paired='Succeeded · Disputes result';
+  assert((await c.eval("document.querySelector('.ch-picked .ch-basis-edit').innerText")).includes(paired));
+  await click('.ch-picked button','Back to selection');
+  await click('.ch-write');
+  const basis=await c.eval("document.querySelector('.ch-decision-editor .ch-basis-edit').innerText");
+  assert(basis.includes(paired)&&basis.includes('Independent reproduction unverified'));
+  await click(editor+' button','Back to selection');
+  await click('.ch-reset-picks');
+  await click('.ch-rail summary','Choose the whole revision instead');
+  await click('.ch-pick','Choose · Whole revision');
+  await click('.ch-write');
+  assert(!(await c.eval("document.querySelector('.ch-decision-editor .ch-basis-edit').innerText")).includes(paired));
+  assert.equal((await history()).length,15);
+  console.log(JSON.stringify({chronicle_trial:'pass',synthetic:true,linked_files:4,disputed:true,returned:true,statement_citation:true}));
   console.log(JSON.stringify({chronicle_opinions:['same label, distinct assessments and checks','declared rename, replacement, withdrawal, rebuttal',
     'history, queue, Agent view, 320px, cutoff, fresh session','competing drafts, stale rebase, concurrent tickets, replay, stale re-ticket and carry',
     'export, character, byte and selection bounds','shared read and revocation','one-update contributor and sign-in scope'],

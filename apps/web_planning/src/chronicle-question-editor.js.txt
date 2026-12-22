@@ -43,6 +43,7 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
       if(proof){
         label.append(cite,'Pin as answer evidence · '+(proof.source||'Whole revision')+' · Rev '+proof.ref.revision);
         details.append(label,hint(proof.text));
+        field(details,'Reported trial',proof.trialCitation);
       }else if(focus)details.append(hint('To pin evidence, choose one record in the timeline, then return here.'));
       details.append(hint('Your account of the evidence is recorded separately from approval or independent verification.'));
       line.append(details);box.append(line);
