@@ -32,7 +32,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
   }
 
   const {decisions}=chronicleContinuity(view);
-  const work=[],questions=[],uses=[],next=[],observations=[];
+  const work=[],questions=[],resolved=[],uses=[],next=[],observations=[];
   for(const row of view.rows){
     const {last,visible}=row;
     const prior=visible.findLast(e=>{
@@ -83,6 +83,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
   for(const file of choices){
     for(const q of file.questions.values()){
       if(q.state!=='replaced'&&(chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)))questions.push({file,q});
+      else if(q.state==='resolved')resolved.push({file,q});
     }
     if(!file.withdrawn)for(const use of file.uses.values())if(use.active)uses.push({file,use});
   }
@@ -103,22 +104,55 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
         file.withdrawn&&'Use withdrawn',file.counts.active&&file.counts.active+' open question(s)',
         file.counts.check&&file.counts.check+' question(s) to check'].filter(Boolean)};
   });
-  section('questions','Open questions & evidence to check',questions,({file,q,follow})=>{
+  // A recorded answer stays with its question even when a later challenge
+  // sends the pair back to the review queue. Never borrow a past report's pin.
+  const paired=new Set();
+  function describeQuestion({file,q,follow}){
     if(follow)return line('Saved question · check status',follow.question,
       cite('Raised',{ref:follow.ref,statement:follow.ref.source_ref}));
     const info=chronicleQuestionInfo(q,false,view);
-    const answer=info.answer_evidence;
-    return {...line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
-      cite('Raised',info.raised),cite('Decision',here(file.event,file.s)),
-      ...(info.conflicts||[]).map(p=>cite('Conflicting update',p)),
-      info.latest!==info.raised&&cite('Update',info.latest),cite('Evidence',answer?.original),
-      ...(info.alerts||[]).map(a=>cite('Challenge',a.change))),
-      state:q.state,open:info.active,check:info.check_status,question:info.id,
-      detail:[info.replaces&&'Successor question',info.latest?.action!=='Raised'&&info.latest?.reason,
-        info.evidence&&'Reported evidence · '+info.evidence,trial(answer?.original),
-        answer&&!answer.original&&'Evidence unchecked',info.check_timing&&'Check timing',
-        ...Array.from(info.alerts||[],a=>join('Check',a.change.text)),info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
-  });
+    const resolution=q.state==='resolved'?info.latest:undefined;
+    const report=resolution?resolution.evidence:info.evidence;
+    const proof=resolution?resolution.evidence_reference:info.answer_evidence;
+    const original=proof?.original;
+    const wording=resolution&&q.history.findLast(step=>step.action==='Reword'&&!step.conflict);
+    const raised=cite('Raised',info.raised),decision=cite('Decision',here(file.event,file.s));
+    const reworded=cite('Reworded',wording);
+    const conflicts=(info.conflicts||[]).map(p=>cite('Conflicting update',p));
+    const update=info.latest!==info.raised&&cite(resolution?'Resolution':'Update',info.latest);
+    const evidence=cite('Evidence',original);
+    const row=line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
+      raised,decision,reworded,...conflicts,update,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
+    // A correction can survive a second resolution with different evidence.
+    // Cite the report that raised the alert, even when its answer is off-page.
+    const checks=Array.from(info.alerts||[],alert=>{
+      const prior=resolution&&alert.report!==resolution.statement&&q.history.find(step=>step.statement===alert.report);
+      const link=cite('Earlier report',prior);
+      if(link&&!row.refs.some(r=>r.role===link.role&&r.index===link.index))row.refs.push(link);
+      return join(link?'Check evidence cited in earlier report ['+link.index+']':'Check',alert.change.text);
+    });
+    let note=info.latest?.action!=='Raised'&&info.latest?.reason;
+    if(resolution&&update){
+      if(evidence&&original.statement){
+        row.answer={label:join('Answer evidence',original.kind,original.outlook?.voice,original.source,original.outlook?.occurred_on),
+          text:original.text,index:evidence.index};
+        paired.add(evidence.index);
+        note=join('Resolution',resolution.attribution,resolution.reason);
+      }else{
+        // A whole save's title need not answer this question.
+        row.answer={label:join('Resolution note',resolution.attribution),text:resolution.reason,index:update.index};
+        note=original&&'Whole revision cited · no specific statement';
+      }
+    }
+    return {...row,state:q.state,open:info.active,check:info.check_status,question:info.id,
+      detail:[info.replaces&&'Successor question',note,
+        report&&'Reported evidence · '+report,trial(original),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
+        proof&&!original&&'Evidence unchecked',info.check_timing&&'Check timing',
+        ...checks,info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
+  }
+  section('questions','Open questions & evidence to check',questions,describeQuestion);
+  resolved.sort((a,b)=>priority(a.file)-priority(b.file)||b.q.history.at(-1).ref.revision-a.q.history.at(-1).ref.revision);
+  section('resolved','Resolved questions',resolved,describeQuestion);
 
   // Neither the selection in Outlook nor the first page of To review
   // describes all independent positions. Standing and review are separate.
@@ -174,8 +208,11 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
       detail:[trial(original),file.wording,use.before&&'Earlier scope · '+use.before,
         chronicleTermStatus(file)!=='declared'&&'Check decision status'].filter(Boolean)};
   });
-  section('observations','Latest observations & reports by work',observations,({event,s})=>
-    line(join(s.kind,s.voice,s.source,s.occurred_on),s.text,cite(s.kind,here(event,s))));
+  section('observations','Latest observations & reports by work',observations,({event,s})=>{
+    const source=cite(s.kind,here(event,s));
+    // Only fold an exact statement already printed on the visible pages.
+    return line(join(s.kind,s.voice,s.source,s.occurred_on),paired.has(source?.index)?'See answer evidence above.':s.text,source);
+  });
   section('next','Recorded next steps',next,e=>line('Check authority before acting',e.next,cite('Record',here(e))));
   const unchecked=impact.unresolved?impact.unresolved+' saved event(s) with unchecked references.':undefined;
   const limits=[
@@ -209,6 +246,7 @@ function chronicleBriefText(data){
     if(group.id==='forecasts')text.push(chronicleBriefCounts(data));
     for(const row of group.rows){
       text.push('- '+row.label+' · '+row.text+' '+row.refs.map(r=>r.role+' ['+r.index+']').join(' '));
+      if(row.answer)text.push('  '+row.answer.label+' ['+row.answer.index+'] · '+row.answer.text);
       for(const t of row.detail||[])text.push('  '+t);
     }
   }
@@ -274,6 +312,7 @@ function chronicleBriefPanel(box,data,ui,actions){
     card.append(el('strong','',title),el('span','',forecast?chronicleBriefCounts(data):
       lead?short((id==='purpose'?'':lead.label+' · ')+lead.text):'Check adjacent pages'));
     if((id==='changes'||id==='basis')&&lead)card.append(el('span','',short(lead.detail[0])));
+    if(lead?.answer)card.append(el('span','',short(lead.answer.label+' · '+lead.answer.text)));
     if(forecast)for(const row of rows.slice(0,2)){
       const relation=row.refs.find(r=>['Revises','Replaces','Rebuts'].includes(r.role));
       const tag=relation?relation.role+' ['+relation.index+']':row.status;
@@ -293,6 +332,7 @@ function chronicleBriefPanel(box,data,ui,actions){
     for(const row of rows){
       const item=el('article','ch-brief-item');
       item.append(mono(row.label),el('p','',row.text));
+      if(row.answer)item.append(mono(row.answer.label+' ['+row.answer.index+']'),el('p','',row.answer.text));
       for(const detail of row.detail||[])item.append(hint(detail));
       const refs=el('div','ch-brief-links');
       for(const {role,index} of row.refs){
