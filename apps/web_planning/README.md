@@ -939,9 +939,57 @@ public reads. A separately published brief follows its own access, expiry
 and withdrawal rules. Revoking it leaves the listing and its selected
 materials in place. Withdrawing the listing removes the card, request
 association and both detail routes (404). Previously acquired copies and
-external sites remain outside the service. The directory, project and request
-retain `no-store` and `noindex, nofollow`. Canonical and sharing metadata
-omit search terms, cursors and campaign parameters.
+external sites remain outside the service. All pages retain `no-store`.
+Directory listings, project pages and request links default to
+`noindex, nofollow`. Canonical and sharing metadata omit search terms,
+cursors and campaign parameters.
+
+#### Search visibility and owner enrollment
+
+The public recipient Worker has two independent controls. Keep private
+Access, preview deployments and former domains outside the search policy.
+
+1. Set `PUBLIC_SEARCH_ORIGIN` to the exact primary HTTPS origin without a
+   trailing slash. It must match both `APP_ORIGIN` and `PUBLIC_RECIPIENT_ORIGIN`.
+   Only successful, clean HTML reads of the signed-out home, connection
+   guide, published studies and eligible catalog pages can be indexed.
+   Signed-in workspaces, invitations, sign-in callbacks, filtered searches,
+   project JSON and individual application and request routes retain their
+   existing access rules and indexing exclusions.
+2. Listing permission alone does not grant external indexing. Obtain owner
+   approval for the displayed material, including any selected frozen public
+   request summary. Copy the public listing `id` and integer `revision` from
+   the live project JSON. Set `PUBLIC_SEARCH_PROJECTS` to a JSON string such
+   as `[{"id":"2de6732e-ef91-4625-ae53-8d0f577f1201","revision":1}]`.
+   This small rollout accepts up to 16 distinct entries. Invalid input
+   disables all project grants. An edit, withdrawal or lost owner mapping
+   removes eligibility on the next read. Approve a changed revision
+   separately. Unfiltered `/explore` is eligible only when every listed
+   project fits on the page and has a current grant.
+3. Verify GET and HEAD on `/robots.txt`, `/sitemap.xml`, `/llms.txt` and
+   the canonical HTML pages through the live edge. Check that the edge
+   preserves the sitemap line and allows the intended search crawlers.
+   The text guide points assistants to read-only discovery and connection
+   metadata. It conveys no permissions. The sitemap lists canonical HTML
+   URLs only. Indexing and removal by external services can take time.
+   To roll back, remove the affected grant or unset `PUBLIC_SEARCH_ORIGIN`.
+   Check that the affected pages return `noindex, nofollow` or 404 again.
+4. With the [public email entry](#enable-a-public-email-entry-on-cloudflare)
+   and beta prerequisites in place, use `BETA_ENROLLMENT=open` and
+   `BETA_AUTHOR_LIMIT=10` for the existing cohort. The new owner link on
+   the home page and Explore goes to `/projects`. The public entry retains
+   `requester_enrollment.status` and adds `availability` (available, full,
+   paused or unavailable) and a nullable `start_url`. A public read
+   reserves no seat. A verified person must choose to enroll. Capacity
+   is checked atomically when they join. Set `BETA_ENROLLMENT=paused`
+   to stop new email registrations without removing existing owners.
+5. [Independent agent projects](../../docs/AGENT_PROJECTS.md#deployment-boundary)
+   share the owner limit and require a separate issuer and policy. Check
+   `/assistant-connections.json?authority=independent_project_owner` and
+   the profile's resource metadata for current eligibility and
+   `first_connection`. Never infer permission from search visibility or
+   email enrollment. Pausing email enrollment alone leaves this control
+   unchanged.
 
 #### Owner API and compatibility
 

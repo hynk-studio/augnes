@@ -1,3 +1,4 @@
+import { sharedPageMeta } from './public-project-page';
 import { createHash } from 'node:crypto';
 import type { Environment } from './access';
 import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -17,6 +18,7 @@ export function connectionGuide(env: Environment) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}
     <title>Connect an assistant · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+    ${sharedPageMeta(env,'/connect','Connect an assistant to Augnes','Find public work and check which actions your assistant can take on Augnes.')}
     <link rel="alternate" type="application/json" href="/assistant-connections.json"></head>
     <body class="public-page">${publicHeader({env, active:'connect', recipient:true})}
     <main class="connection-guide" id="main" tabindex="-1">

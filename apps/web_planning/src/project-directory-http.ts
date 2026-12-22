@@ -1,9 +1,10 @@
+import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
 import { emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
-import { betaEnabled, betaSchemaReady } from './beta-enrollment';
+import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
-import { isDocumentRequest, publicEntryPath, publicErrorPage } from './public-shell';
+import { isDocumentRequest, newsWatchPath, publicEntryPath, publicErrorPage } from './public-shell';
 import csv from './agentic-review-data.csv.txt?raw';
 import { renderPalmerPlot } from './palmer-plot';
 import { publicStyle } from './public-style';
@@ -38,18 +39,38 @@ export const browseDirectoryLink = `<section aria-label="Public projects">
   · <a href="${directoryLinks.json}" type="application/json">Project directory (JSON)</a></p>
   <p>${participation} <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#who-can-take-part-in-the-public-beta">Participation guide on GitHub</a></p></section>`;
 
-export function enrollmentNotice(env: Environment) {
-  return betaEnabled(env) ? (env.BETA_ENROLLMENT === 'open'
-    ? { status: 'check_after_sign_in', message: 'Sign in to check whether you can join as a project owner. Your account limits cover all your projects.' }
-    : { status: 'paused', message: 'Enrollment for new project owners is paused. Existing owners and invited participants can still sign in.' }) : null;
+type Recipient = {canSignIn():boolean};
+
+export async function enrollmentNotice(env:Environment,recipient:Recipient) {
+  if (!betaEnabled(env)) return null;
+  const paused = {status:'paused', availability:'paused', start_url:null,
+    message:'Enrollment for new project owners is paused. Existing owners and invited participants can still sign in.'};
+  if (env.BETA_ENROLLMENT !== 'open') return paused;
+  if (env.PARTICIPATION_MODE === 'verified-recipient-v1' && env.PUBLIC_RECIPIENT_ORIGIN === env.APP_ORIGIN &&
+      workspaceConfigured(env) && recipient.canSignIn()) {
+    try {
+      const db=boundedDatabase(env.DB);
+      const availability=await betaSchemaReady(db) && await newRequesterStatus(env,db);
+      if (availability === 'paused') return paused;
+      if (availability === 'available' || availability === 'full') {
+        const available=availability === 'available';
+        return {status:'check_after_sign_in', availability, start_url:available ? '/projects' : null,
+          message:available ? 'Sign in with a verified email and choose to join. Your first project starts private. Places are limited.'
+            : 'All project owner places are taken. Existing owners and invited participants can still sign in.'};
+      }
+    } catch { /* Keep public reading available when the optional admission check fails. */ }
+  }
+  return {status:'check_after_sign_in', availability:'unavailable', start_url:null,
+    message:'We could not check new project availability. Please try again later.'};
 }
 
-export async function publicEntry(env: Environment) {
+export async function publicEntry(env: Environment, recipient:Recipient) {
   const directory = directoryEnabled(env) ? directoryLinks : null;
   const status = directory ? await listedRequestStatus(env) : null;
-  const enrollment = enrollmentNotice(env);
+  const enrollment = await enrollmentNotice(env,recipient);
   return {
     schema: 'augnes.public-entry.v1', access: 'public_read',
+    ...(searchEnabled(env) ? {discovery:{sitemap:'/sitemap.xml',guide:'/llms.txt',search:'/explore.json{?q}'}} : {}),
     assistant_connections: { url: connectionCatalogPath },
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
@@ -86,7 +107,7 @@ function publicHtmlQuery(params: URLSearchParams) {
   return query;
 }
 
-async function exploreResponse(request:Request,url:URL,env:Environment,recipient:boolean):Promise<Response> {
+async function exploreResponse(request:Request,url:URL,env:Environment,recipient?:Recipient):Promise<Response> {
   if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
   try {
     const json = url.pathname === '/explore.json';
@@ -94,17 +115,23 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     // Product Hunt adds this referrer to the public Visit website link.
     // Keep duplicates, other values and machine queries subject to normal validation.
     if (!json && params.get('ref') === 'producthunt' && params.getAll('ref').length === 1) params.delete('ref');
-    const catalogue=await publicExplore(env,params,recipient,!json);
+    const catalogue=await publicExplore(env,params,!!recipient,!json);
     if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
-    const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined);
+    const enrollment = recipient && request.method==='GET' ? await enrollmentNotice(env,recipient) : null;
+    const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined,enrollment);
     const response=readResponse(request,html,'text/html; charset=utf-8',200,true);
     const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
+    if (recipient && !url.search && catalogue.directory?.status !== 'unavailable') {
+      const grants=searchGrants(env);
+      if (!catalogue.directory || (!catalogue.directory.next && catalogue.directory.projects.every(item=>approvedListing(grants,item))))
+        return searchablePage(response,env,url);
+    }
     return response;
   } catch(error) {
     if(url.pathname === '/explore' && isDocumentRequest(request)) {
       const status = error instanceof Refusal ? error.status : 503;
-      return readResponse(request, publicErrorPage(status, recipient), 'text/html; charset=utf-8', status);
+      return readResponse(request, publicErrorPage(status, !!recipient), 'text/html; charset=utf-8', status);
     }
     return readResponse(request,JSON.stringify({error:error instanceof Refusal?error.code:'storage_unavailable'}),
       'application/json; charset=utf-8',error instanceof Refusal?error.status:503);
@@ -140,14 +167,26 @@ async function installedProfiles(profiles: ReturnType<typeof assistantConnection
   });
 }
 
-export async function researchResponse(request:Request, url:URL, env:Environment,recipient?:{canSignIn():boolean}):Promise<Response|undefined> {
-  if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,true);
+export async function researchResponse(request:Request, url:URL, env:Environment,recipient?:Recipient):Promise<Response|undefined> {
+  if (recipient && discoveryPaths.has(url.pathname) && searchEnabled(env)) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
+    const type = url.pathname === '/sitemap.xml' ? 'application/xml; charset=utf-8' : 'text/plain; charset=utf-8';
+    if (url.search) return readResponse(request,'',type,404);
+    try {
+      const document=readResponse(request,await discoveryDocument(env,url.pathname),type);
+      document.headers.delete('X-Robots-Tag');
+      return document;
+    } catch {
+      return readResponse(request,'',type,503);
+    }
+  }
+  if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
   if (recipient && url.pathname === '/connect') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
     if (url.search) return readResponse(request, publicErrorPage(400, true), 'text/html; charset=utf-8', 400);
     const page = readResponse(request, connectionGuide(env), 'text/html; charset=utf-8');
     page.headers.set('Content-Security-Policy', headers['Content-Security-Policy'] + readerPolicy + connectionGuidePolicy);
-    return page;
+    return searchablePage(page,env,url);
   }
   if (recipient && url.pathname === connectionCatalogPath) {
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
@@ -193,12 +232,13 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   }
   if(recipient && url.pathname===publicEntryPath) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
-    const entry=readResponse(request,JSON.stringify(await publicEntry(env)),'application/json; charset=utf-8');
+    const entry=readResponse(request,JSON.stringify(await publicEntry(env,recipient)),'application/json; charset=utf-8');
     entry.headers.set('Link','</explore.json>; rel="search"; type="application/json"');
     return entry;
   }
   if (recipient) {
-    const draft = newsWatchDraftResponse(request, url, headers, enrollmentNotice(env)?.message);
+    const notice = url.pathname===newsWatchPath ? await enrollmentNotice(env,recipient) : null;
+    const draft = newsWatchDraftResponse(request, url, headers, notice?.message);
     if (draft) return draft;
   }
   if(url.pathname==='/auth/style.css' && request.method==='GET')
@@ -213,12 +253,12 @@ export async function researchResponse(request:Request, url:URL, env:Environment
       response.headers.set('Cross-Origin-Opener-Policy','same-origin-allow-popups');
       response.headers.set('Link','<'+reviewDiscovery.manifest+'>; rel="describedby"; type="application/json"');
     }
-    return response;
+    return recipient ? searchablePage(response,env,url) : response;
   }
 }
 
 export async function directoryResponse(
-  request:Request, env:Environment, url:URL, recipient?:{ canStartProject():Promise<boolean> },
+  request:Request, env:Environment, url:URL, recipient?:Recipient,
 ):Promise<Response|undefined> {
   const path=url.pathname;
   const list=path==='/public-projects' || path==='/public-projects.json';
@@ -231,7 +271,7 @@ export async function directoryResponse(
   try {
     if(url.origin!==env.APP_ORIGIN || (request.headers.has('origin') && request.headers.get('origin')!==env.APP_ORIGIN))
       fail('scope_denied',403);
-    if(explorePath(path))return exploreResponse(request,url,env,false);
+    if(explorePath(path))return exploreResponse(request,url,env);
     if(!project && !list && !css && !brief) return researchResponse(request,url,env);
     if(request.method!=='GET' && request.method!=='HEAD') return readOnly();
     if(css && !url.search) return readResponse(request,publicStyle,'text/css; charset=utf-8');
@@ -252,7 +292,7 @@ export async function directoryResponse(
       if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
       const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,true);
       page.headers.set('Link',`<${value.project_json_url}>; rel="alternate"; type="application/json"`);
-      return page;
+      return recipient && approvedListing(searchGrants(env),value) ? searchablePage(page,env,url) : page;
     }
     if(list) {
       const json = path.endsWith('.json');
@@ -260,7 +300,7 @@ export async function directoryResponse(
       const result=await readDirectory(settings,params);
       if(json)return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
       const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(params)
-        && await recipient.canStartProject();
+        && !!(await enrollmentNotice(env,recipient))?.start_url;
       const page=readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8',200,true);
       page.headers.set('Link',`</public-projects.json${params.size?'?'+params.toString():''}>; rel="alternate"; type="application/json"`);
       return page;

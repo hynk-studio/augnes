@@ -52,7 +52,8 @@ export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
-export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string):string {
+export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,
+  enrollment?:{ start_url:string|null; message:string }|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
@@ -80,6 +81,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <main class="public-entry" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
+  ${enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a private project</a>
+    Sign in with a verified email to join. Places are limited.</p>`:''}
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>
@@ -112,6 +115,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
+    ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   </main>${publicFooter()}</body></html>`;
 }
