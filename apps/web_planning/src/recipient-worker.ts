@@ -11,7 +11,7 @@ import { requestText } from './request-json';
 import { rememberWorkspaceVisit, workspaceVisitCookie } from './workspace-home';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
-import { browseDirectoryLink, directoryResponse, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
+import { browseDirectoryLink, directoryResponse, enrollmentNotice, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
 import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
 import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -74,7 +74,7 @@ function redirect(location:string) {
 }
 function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
-  if(['/','/projects'].includes(value) || recipientListEntry(value,env) || isAccountOverviewEntry(value))return true;
+  if(['/','/projects'].includes(value) || recipientListEntry(value,env) || isAccountOverviewEntry(value,emailApplicantMode(env)))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
   if(uuidAfter('/apply/'))return emailApplicantMode(env);
@@ -107,7 +107,7 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp) {
+function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp,help?:string) {
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
@@ -123,7 +123,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     <div class="entry-intro">
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
         <div class="public-actions">
-          ${entry.directory ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
+          ${entry.open_requests?.status === 'open' ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
           <a href="/connect">Connect an assistant</a>
         </div>
         ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}
@@ -158,7 +158,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
         </details>
       </section>
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-        <p>Use the email for your project or invitation. Project owners can save revisions online.</p>
+        <p>${help}</p>
         ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
         ${loginForm}${signInHelp}
       </section>
@@ -178,7 +178,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     </section>`
     : `<p class="record-context">Private workspace</p><h1>${title}</h1>
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
-        : action.startsWith('/auth/login') ? '<p>Use the email for your project or invitation. The project owner controls access to private files.</p>' : ''}
+        : help ? `<p>${help}</p>` : ''}
       ${homeLink}${loginForm}${signInHelp}`;
   const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -194,8 +194,15 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
   if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
+  const help=path.startsWith('/apply/')
+    ? 'Use your own email. No project or invitation is required. To check an earlier offer, use the email you applied with.'
+    : path==='/projects' && betaEnabled(env) ? enrollmentNotice(env)?.message
+    : emailApplicantMode(env) && (path==='/' || path.startsWith('/account/overview'))
+      ? 'Sign in with your own email. To check an application, use the email you applied with and open Account overview.'
+    : path==='/' ? 'Use the email for your project or invitation. Project owners can save revisions online.'
+    : 'Use the email for your project or invitation. The project owner controls access to private files.';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
+    undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path),help);
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);

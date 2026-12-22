@@ -84,8 +84,9 @@ the file's wording and the reviewer's identity unverified.
 On a deployment with a [public project directory](#public-project-directory)
 the same home also offers **Browse public projects** before sign-in. From an
 open request, choose **Apply or check my application**. When the deployment
-offers email applications, sign in with your own email to submit an offer and
-bookmark its address to check the decision later.
+offers email applications, sign in with your own email to submit an offer.
+You can check the decision later with the same email under **Account overview**
+→ **My applications**, even after the owner stops accepting new offers.
 
 **Explore** at `/explore` searches published studies and owner-listed
 projects. **Read these results as JSON** opens `/explore.json` with the current
@@ -568,6 +569,11 @@ shared access, export and fresh-session comparison with Agent view.
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.
 
+On sites with email applications, the browser also shows **My applications**.
+Each link reopens your own status. The browser hides a question’s title
+when its source is no longer current. Application history stays out of the
+account API, CLI and MCP overview.
+
 | Section | What the account can see and do |
 | --- | --- |
 | `owned` | Resume the designated continuing plan with its saved goal, revision and any next step recorded on that revision. Open the most recently saved work separately through `latest_activity`, including its goal, revision and save time. |
@@ -586,7 +592,7 @@ capacity. Shared readers and invitees see only work disclosed to them.
 
 **Connect an account assistant over MCP.** On a selected public recipient installation, the operator may set `ACCOUNT_MCP_MODE=workos-overview-read-v1`, `WORKOS_ACCOUNT_MCP_ISSUER` and `WORKOS_ACCOUNT_MCP_CLIENT_ID`. Use a pre-registered public OAuth client distinct from the browser login client. Register the exact HTTPS resource `<recipient-origin>/mcp/account` and the single application permission `augnes:read-overview`. Use the verified user-bound WorkOS claim documented under the [participant resource](#remote-mcp-lookup-of-a-participants-file-return). The account resource has its own audience and independently selected client.
 
-The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/oauth-protected-resource/mcp/account`. After the user's sign-in, `tools/list` exposes `augnes_get_account_overview`. Call it with `{}` or with a section and its cursor. Its structured `result` and its text JSON carry the same overview as the signed-in Web reader. Installation settings leave this remote connection disabled by default. [WorkOS MCP authorization](https://workos.com/docs/authkit/mcp) · [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/oauth-protected-resource/mcp/account`. After the user's sign-in, `tools/list` exposes `augnes_get_account_overview`. Call it with `{}` or with a section and its cursor. Its structured `result` and its text JSON carry the same overview as the account API. Installation settings leave this remote connection disabled by default. [WorkOS MCP authorization](https://workos.com/docs/authkit/mcp) · [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 
 From the checkout, run `node --import tsx --test scripts/test-assistant-account-overview.mjs` to exercise the Web, file requests and local CLI with separate accounts. To exercise the remote account reader with a local recipient and a controlled issuer, pass the installed `@modelcontextprotocol/inspector@2.18.0` package directory to `node --import tsx scripts/test-mcp-account-overview.mjs`.
 
@@ -840,9 +846,10 @@ For an authorized, isolated hosted trial:
 Open **Browse public projects** to look for work by purpose, open a published
 result, or select **Only projects with an open contribution request**. Browsing
 orders projects by first listing date, newest first. Search checks all entered
-words in the public name, purpose and keywords. A complete name match comes
-first, followed by a partial name match. First listing date and stable public ID
-break ties. The form and links work with JavaScript disabled.
+words in the public name, purpose, keywords and any open question shown on
+the listing. A complete name match comes first, followed by a partial name
+match. First listing date and stable public ID break ties. The form and links
+work with JavaScript disabled.
 
 Choose a project name in Explore, Open questions or the directory. Share
 `/public-projects/{id}`, using the public listing ID. The same address works

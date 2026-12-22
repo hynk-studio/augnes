@@ -183,7 +183,7 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
   const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests ||
     (principal.ingress==='public-recipient' && recipientListEntry(url.pathname+url.search,env)) ||
-    isAccountOverviewEntry(url.pathname+url.search));
+    isAccountOverviewEntry(url.pathname+url.search,principal.ingress==='public-recipient' && emailApplicantMode(env)));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -199,7 +199,9 @@ export async function authorize(request: Request, env: Environment, principal: P
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
   const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
-  const entry=request.method==='GET' && (listingEntry || (projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search)) || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
+  const overviewEntry=projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search,
+    principal.ingress==='public-recipient' && emailApplicantMode(env));
+  const entry=request.method==='GET' && (listingEntry || overviewEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
   let publicAuthor = false;

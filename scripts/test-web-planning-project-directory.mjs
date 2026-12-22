@@ -231,6 +231,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
       const targets = html => [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
+      assert.equal(targets(main)[0], expected === 'open' ? '/explore?open=1' : '/explore',
+        'the primary action leads to selectable work, including when intake is empty or unknown');
       const activities = main.match(/<ul class="entry-routes"[^>]*>([^]*?)<\/ul>/)[1];
       assert.deepEqual(targets(activities), [entry.evidence_review.study + '#review-study', entry.news_watch.html]);
       for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, entry.featured_example.url,
@@ -587,10 +589,14 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(!noMatch.includes('id="public-research"') && !noMatch.includes(createProjectAction));
       assert.deepEqual(await directory(publicOrigin, selection), { projects: [], next: null });
     }
+    const openEmpty = await (await visit('/explore?open=1')).text();
+    assert(openEmpty.match(/<div class="search-tools">([\s\S]*?)<\/form>([\s\S]*?)<\/div>/)?.[2].includes('href="/explore"'),
+      'the open filter alone can be cleared without typing a query');
     const noRequests = await (await visit(entry.open_requests.html)).text();
     assert(noRequests.includes(entry.open_requests.message) && noRequests.includes('id="public-research"'));
     const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start your own private project<\/a>/)?.[1];
     assert.equal(projectEntry, '/projects');
+    assert((await (await visit(projectEntry)).text()).includes(entry.requester_enrollment.message));
     for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
       await enterOwnerHost({ ...openEmailBeta, ...config });
       const unavailable = await (await visit(directoryLink)).text();
@@ -602,6 +608,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       if (config.BETA_ENROLLMENT === 'paused') {
         const paused = await (await visit(entryLink)).json();
         assert.equal(paused.requester_enrollment.status, 'paused');
+        assert((await (await visit(projectEntry)).text()).includes(paused.requester_enrollment.message));
         assert((await (await visit('/')).text()).includes(paused.requester_enrollment.message));
         assert((await (await visit(paused.news_watch.html)).text()).includes(paused.requester_enrollment.message),
           'the public draft and home explain the same paused owner enrollment');
@@ -710,6 +717,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(card.open_question, 'One independent replay.');
     assert.equal(card.request_json_url,card.request_url+'.json');
     assert.equal(card.request_title,'Replay the recipe');
+    assert.deepEqual(names(await search(publicOrigin,card.request_title)),[publicA.name]);
+    assert.deepEqual(names((await catalogue('?open=1&q=OPENREFINE+the+recipe')).directory),[publicA.name],
+      'a name and live question can match different query terms');
+    assert.deepEqual(names(await search(publicOrigin,'independent replay')),[],'a hidden brief detail is not the card question');
     assert(openHtml.indexOf(publicA.purpose)>0 && openHtml.indexOf(publicA.purpose)<openHtml.indexOf(card.request_title));
     assert(!openHtml.includes(card.open_question), 'detailed work instructions belong in the brief');
     assert(openHtml.includes(publicA.name) && openHtml.includes(requests.directory.projects[0].request_url));
@@ -792,6 +803,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
     assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
+    assert.deepEqual(names(await search(server.origin,card.request_title)),[],'closed questions leave the index immediately');
     const closedProject = await success(await server.mf.dispatchFetch(server.origin + discovered.project_json_url));
     assert.equal(closedProject.open_request, null);
     assert.equal(closedProject.result_url, publicA.result_url);

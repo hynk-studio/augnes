@@ -65,8 +65,9 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
 
   const id = randomUUID();
   const management = pub + '/' + id + '/applications';
-  const summary = { project: 'Garden count', title: 'Check an observation count', purpose: 'Publish a checked count.',
-    need: 'One independent recalculation.', reason: 'The totals will be reused.', evidence: 'One bounded observation sample.',
+  const name = secondProject ? 'Email applicant orchard' : emailApplicantLogin ? 'Email applicant garden' : 'First contributor garden';
+  const summary = { project: 'Garden count', title: secondProject ? name : 'Check an observation count · École ＣＳＶ', purpose: 'Publish a checked count.',
+    need: 'One independent recalculation · SÃO.', reason: 'The totals will be reused.', evidence: 'One bounded observation sample.',
     expected_return: 'Return a plain text result.', checking_use: 'The project owner checks the result before using it.' };
   const selection = { ...scope, publication_id: id, request: request.ref, expected: exchanges.head, grant_id: null,
     summary, expires: Date.now() + 3_600_000, confirm: 'publish-selected-request' };
@@ -84,14 +85,20 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     assert.equal(unlisted.intake, undefined);
   }
 
-  const listing = { name: secondProject ? 'Email applicant orchard' : emailApplicantLogin ? 'Email applicant garden' : 'First contributor garden', purpose: summary.purpose, keywords: 'garden count',
+  const listing = { name, purpose: summary.purpose, keywords: 'garden count',
     result_url: '/research/openrefine-recipes', publication_id: id };
   await submitListing(beta, id, listing);
   const browse = (open = true) => '/public-projects.json?' + new URLSearchParams({ q: listing.name, ...(open ? { open: '1' } : {}) });
   assert.deepEqual((await publicRead(browse())).projects, []);
   const intake = async (enabled, expected_version) => owner.request(management + '/intake',
     { ...scope, enabled, expected_version, operation_id: randomUUID() });
+  const byTitle = async (q=secondProject ? summary.need : summary.title) => (await publicRead('/explore.json?' + new URLSearchParams({ q }))).directory.projects
+    .filter(project => project.name === listing.name);
+  assert.deepEqual(await byTitle(), []);
   const opened = await intake(true, 0);
+  assert.equal((await byTitle())[0]?.request_url, '/public-requests/' + id);
+  assert.equal((await byTitle(secondProject ? 'são' : 'école csv'))[0]?.request_url, '/public-requests/' + id);
+  if (!secondProject) assert.deepEqual(await byTitle('são'), [], 'do not search a need hidden behind a distinct title');
   const [listed] = (await publicRead(browse())).projects;
   assert.equal(listed.name, listing.name);
   if (emailApplicantLogin) {
@@ -140,6 +147,9 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     await read(response, 403);
   };
   if (emailApplicantLogin) {
+    const signIn = await publicRead(applyUrl);
+    assert(signIn.includes('No project or invitation is required') && signIn.includes('email you applied with'));
+    assert((await publicRead('/account/overview')).includes('email you applied with'));
     const unsigned = await server.mf.dispatchFetch(requestOrigin + api, {
       headers: { 'oai-authenticated-user-email': approvedEmail },
     });
@@ -165,7 +175,23 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     assert.deepEqual((await (await asApplicant(email, true)).request(api)).application, pending);
     return pending;
   }
+  const applicationLink = 'href="/apply/' + id + '"';
+  const history = async (email, suffix='') => (await asApplicant(email)).request('/account/overview'+suffix);
   const accepted = await offer(approvedEmail, 'I can independently count the rows.');
+  if (emailApplicantLogin) {
+    const applicant = await asApplicant(approvedEmail);
+    const page = await history(approvedEmail);
+    assert(page.includes(applicationLink+'>'+summary.title+'</a>') && page.includes('Awaiting the owner’s decision'));
+    assert(applicant.html.includes('href="/account/overview#applications"'));
+    assert(!(await history(stranger)).includes(applicationLink));
+    assert(!JSON.stringify(await applicant.request('/api/account/overview')).includes(id));
+    assert(!(await history(approvedEmail,'?applications_after='+id)).includes(applicationLink));
+    assert(!(await history(approvedEmail,'?section=requests&cursor='+id)).includes('id="applications"'),
+      'paging file requests must not prepend applications again');
+    await applicant.request('/account/overview?applications_after='+id+'&section=shared',undefined,422);
+    await applicant.request('/api/account/overview?applications_after='+id,undefined,422);
+    assert(!page.includes(approvedEmail) && !page.includes('I can independently count the rows.'));
+  }
   const refused = await offer(declinedEmail, 'I can also review the count.');
   assert.equal((await (await asApplicant(stranger)).request(api)).application, null);
   for (const email of [approvedEmail, declinedEmail, stranger]) {
@@ -263,6 +289,14 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     const closed = await publicRead(created.link + '.json');
     assert.deepEqual(closed.summary, summary);
     assert.equal(closed.intake, undefined);
+    assert.deepEqual(await byTitle(),[]);
+    const reading = await publicRead(created.link);
+    assert(reading.includes(applicationLink) && !reading.includes('id="request-apply"'));
+    for (const [email, state] of [[approvedEmail, 'Offer approved'], [declinedEmail, 'Offer declined']]) {
+      const page = await history(email);
+      assert(page.includes(applicationLink+'>'+summary.title+'</a>') && page.includes(state));
+    }
+    assert(!(await history(stranger)).includes(applicationLink));
     if (checkClosedAgent) await checkClosedAgent();
   }
   await applicantHost();
@@ -311,6 +345,9 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   await ownerApi(work + '/participation/revoke', { grant_id: decision.grant_id });
   if (emailApplicantLogin) {
     assert.deepEqual(await publicRead(created.link + '.json'), { schema: 'augnes.public-request.v2', id, status: 'withdrawn', available: false });
+    const retired = await history(approvedEmail);
+    assert(retired.includes(applicationLink) && !retired.includes(summary.title));
+    assert(!(await publicRead(created.link)).includes(applicationLink));
   }
   await applicantHost();
   assert.equal((await (await asApplicant(approvedEmail)).request(api)).application.grant_url, null);

@@ -7,7 +7,7 @@ import { escape } from './page';
 import { projectDiscovery } from './public-project';
 import { sharedPageMeta } from './public-project-page';
 import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems, publicSearch } from './project-directory-page';
+import { directoryItems, directorySearchLabel, publicSearch } from './project-directory-page';
 import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
 
 function querySuffix(params:URLSearchParams):string {
@@ -48,7 +48,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
-  const label=open && hasDirectory?'Project name, purpose or keywords':hasDirectory?'Search published studies or listed projects':'Search published studies';
+  const label=open && hasDirectory?directorySearchLabel:hasDirectory?'Search studies, projects or open questions':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
@@ -86,7 +86,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>`:''}
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
-    ${query || (open && !directory)?'<a href="/explore">Clear search</a>':''}</div>
+    ${query || open?'<a href="/explore">Clear search</a>':''}</div>
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     ${open ? '' : studyList}${projectResults}

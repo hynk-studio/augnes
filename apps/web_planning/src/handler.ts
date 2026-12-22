@@ -17,7 +17,7 @@ import applicationOwnerClient from './application-owner.js.txt?raw';
 import researchOwnerClient from './research-owner.js.txt?raw';
 import { researchThread } from './agent-research';
 import { researchAvailability } from './agent-offer-policy';
-import { applicationStatus, configureIntake, decideApplication, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
+import { applicationStatus, configureIntake, decideApplication, emailApplicationHistory, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
 import { PARTICIPATION_EXPORT } from "./participation-contract";
 import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, readParticipantReturnStatus, revokeGrant } from "./participation";
 import { participantPage, participantRecoveryPage } from "./participation-page";
@@ -250,11 +250,16 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     if(path==='/account/overview' || path==='/api/account/overview') {
       if(request.method!=='GET')fail('method_not_allowed',405);
-      const {section,cursor}=accountOverviewQuery(url.searchParams);
-      const overview=await readAccountOverview(request,env,principal,section,cursor);
-      return path==='/api/account/overview' ? json(overview)
-        : html(accountOverviewPage(overview,signoutPath(principal),workspaceNavigation(env,principal),url.searchParams,
-          principal.ingress==='public-recipient' && mcpConnectionsEnabled(env)));
+      const emailHistory=path==='/account/overview' && principal.ingress==='public-recipient' && emailApplicantMode(env);
+      const {section,cursor,applicationsAfter}=accountOverviewQuery(url.searchParams,emailHistory);
+      const account={...env,DB:boundedDatabase(env.DB)};
+      const overview=await readAccountOverview(request,account,principal,section,cursor);
+      if(path==='/api/account/overview')return json(overview);
+      const applications=emailHistory && !section && overview.sections.requests?.available
+        ? await emailApplicationHistory(authorizeSharedHome(request,account,principal),principal.login,applicationsAfter).catch(()=>null)
+        : undefined;
+      return html(accountOverviewPage(overview,signoutPath(principal),workspaceNavigation(env,principal),url.searchParams,
+        principal.ingress==='public-recipient' && mcpConnectionsEnabled(env),applications));
     }
     const listingPageId=listingProjectId(path);
     const listingRoute=listingPageId!==null || path==='/api/project-listing';
@@ -306,7 +311,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(applicant[1]==='apply' && !suffix && request.method==='GET'){
         await applicationStatus(access);
         const csrf=csrfToken(access,request);
-        return html(applicationPage(access.publicationId,csrf,access.signout,access.principalHash),{'Set-Cookie':csrfCookie(access,csrf)});
+        return html(applicationPage(access.publicationId,csrf,access.signout,access.principalHash,!!emailApplication),{'Set-Cookie':csrfCookie(access,csrf)});
       }
       if(applicant[1]==='api/applications'){
         if(request.method==='GET' && !suffix)return json(await applicationStatus(access));
