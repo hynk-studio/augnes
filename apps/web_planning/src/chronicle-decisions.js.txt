@@ -81,6 +81,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     for(const [id,spec] of chosen){
       const line=el('div','ch-basis-edit'),more=disclosure('Exact revision');
       field(line,[spec.source,'Rev '+spec.ref.revision].join(' · '),spec.text);
+      field(line,'Reported trial',spec.trialCitation);
       field(more,'Revision fingerprint',spec.ref.fingerprint);
       field(more,'Statement',spec.note||'Whole revision');
       const remove=button('Remove','',()=>{
@@ -128,18 +129,23 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       extra.append(whole);group.append(extra);
     }else group.append(whole);
   }
+  function statementChoice(s){
+    return {note:s.source_ref,source:s.source,text:s.text,kind:s.kind,
+      trialCitation:chronicleTrialCitation(chronicleTrialReport(s))};
+  }
   function eventChoices(box,e){
-    choices(box,chronicleRef(e.r),e.statements.map(s=>({note:s.source_ref,source:s.source,text:s.text,kind:s.kind})),trackChoice(e),e.title);
+    choices(box,chronicleRef(e.r),e.statements.map(statementChoice),trackChoice(e),e.title);
   }
   function previewChoices(box,item,update){
     if(!visible)return;
     const o=item.preview.original;
     if(update){
       const text=update.statement||update.summary;
-      choices(box,update.ref,update.declaration?[{note:update.declaration,source:update.source,text,kind:update.role}]:[],item.choice,text);
+      choices(box,update.ref,update.declaration?[{note:update.declaration,source:update.source,text,kind:update.role,
+        trialCitation:chronicleTrialCitation(update.trial)}]:[],item.choice,text);
       return;
     }
-    const items=o.sources.filter(s=>s.introduced).map(s=>({note:s.source_ref,source:s.source,text:s.text,kind:s.kind}));
+    const items=o.sources.filter(s=>s.introduced).map(statementChoice);
     // A selected native file or a carried note can appear next to a
     // different, newly declared statement on the same revision.
     if(items.length===1&&items[0].note!==o.statement){
@@ -155,7 +161,8 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       const track=tracks().find(t=>t.model.key===chronicleWork(p.ref));
       const choice=track?trackChoice({work:track.model.key,r:p.ref}):lookup?.choice;
       if(!choice||choice.project_id!==p.ref.project_id||choice.ref.work_id!==p.ref.work_id)throw Error('refresh_required');
-      return {source:p.source,text:p.text,note:p.statement,ref:p.ref,role:chronicleReviewRoles[i],choice};
+      return {source:p.source,text:p.text,note:p.statement,ref:p.ref,role:chronicleReviewRoles[i],choice,
+        trialCitation:chronicleTrialCitation(p.trial)};
     });
     compose(trigger,'review',item,evidence,file);
   }
@@ -215,7 +222,10 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     compose(trigger,'outlook',null,[...anchors,...optional],null,null,
       {action,anchors,forecast,edit,kind,target,withdraw,reports,expected:origin.head.fingerprint});
   }
-  function compose(trigger,mode='decision',subject,evidence,file,focus,outlook){
+  function trial(trigger,view){
+    compose(trigger,'trial',null,[],null,null,null,view);
+  }
+  function compose(trigger,mode='decision',subject,evidence,file,focus,outlook,trialView){
     const decision=mode==='decision',amend=mode==='change',follow=mode==='follow-up';
     const proof=follow&&focus&&chosen.size===1?[...chosen.values()][0]:subject?.change;
     const items=evidence||[...chosen.values()];
@@ -223,10 +233,10 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     if(amend&&items.length!==1)return;
     // Keep unsent words with the same explicit selection. Removing
     // and choosing a source again requires a fresh role and scope.
-    const id=[mode,outlook?.action,outlook?.anchors.length,...items.map(key),focus?.id,proof&&key(proof)].join('|');
+    const id=[mode,trialView?.event.id,outlook?.action,outlook?.anchors.length,...items.map(key),focus?.id,proof&&key(proof)].join('|');
     if(!forms.has(id))forms.set(id,{});
     const formData=forms.get(id);
-    if(subject||follow||outlook)formData.occurrence??=Array.from(crypto.getRandomValues(new Uint8Array(12)),
+    if(subject||follow||outlook||trialView)formData.occurrence??=Array.from(crypto.getRandomValues(new Uint8Array(12)),
       b=>b.toString(16).padStart(2,'0')).join('');
     const box=open(trigger,'ch-picker ch-decision-editor');
     if(!box)return;
@@ -247,7 +257,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       for(const entry of list)input.append(el('option','',entry));
       input.required=true;
     }
-    form.append(el('h2','',outlook?chronicleOutlookTitle(outlook.action,outlook.target):decision?'Write a decision':amend?'Record a change':follow?'Update questions':'Review a decision'),
+    form.append(el('h2','',trialView?'Record a trial':outlook?chronicleOutlookTitle(outlook.action,outlook.target):decision?'Write a decision':amend?'Record a change':follow?'Update questions':'Review a decision'),
       mono(['Workspace draft',tracks()[0].name,'Work '+origin.head.work_id.slice(0,6),'Rev '+origin.head.revision].filter(Boolean).join(' · ')),
       hint(origin.head.definition.goal),
       hint('Your words, roles and pins will be visible to readers of this work. The originals stay in their own work. No access is shared.'));
@@ -264,12 +274,14 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     }
     if(checking)form.append(hint('Record your check for this question only. Other changes and the decision stay as recorded.'));
     const forecastEditor=outlook&&chronicleOutlookEditor({form,formData,items,outlook,ui,control,options,measure});
+    const trialEditor=trialView&&chronicleTrialEditor({form,formData,view:trialView,trackChoice,ui,measure});
     const list=el('div','ch-basis-list');
     form.append(list);
     for(const [i,item] of items.entries()){
       const line=el('div','ch-basis-edit'),role=el('select'),scope=el('input');
       line.append(mono([outlook?outlook.anchors[i]?.role||'Optional · '+(item.kind||'Whole revision'):subject||follow?item.role:amend?'Change target':i+1,item.source,'Rev '+item.ref.revision].filter(Boolean).join(' · ')),
         el('div','ch-value',item.text));
+      field(line,'Reported trial',item.trialCitation);
       const reviewed=subject&&[subject.decision,subject.basis,subject.change][i];
       if(reviewed?.outlook){
         field(line,'Recorded finding',reviewed.outcome);
@@ -306,14 +318,14 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       form.append(hint('Defer and Request evidence keep this check open. All outcomes remain in history.'));
     }
     const readEffect=subject?chronicleTermEditor({form,formData,file,subject,ui,measure}):null;
-    if(!outlook){
+    if(!outlook&&!trialEditor){
       attribution.required=words.required=true;
       words.rows=4;
       control(form,'Source or attribution',attribution,formData,'source',125);
       control(form,decision?'Decision and reasons':amend?'Change and reasons':follow?'Update and reasons':'Review and reasons',words,formData,'text',2000);
       control(form,'Still to check (optional)',question,formData,'open',240);
     }
-    const questionData=outlook?null:amend?()=>({open:question.value.trim()||undefined}):
+    const questionData=outlook||trialEditor?null:amend?()=>({open:question.value.trim()||undefined}):
       chronicleQuestionEditor({form,formData,file,focus,review:subject,proof,ui,measure,checking});
     const omit=new Set(),earlier=host.carriedNotes?.()||[];
     const selection=disclosure('Adjust selected context'),notice=hint('');
@@ -329,7 +341,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       }
       form.append(selection,notice);
     }
-    const buttons=el('div','ch-panel-title'),save=el('button','primary',outlook?'Add to Workspace draft':'Add '+mode+' to draft');
+    const buttons=el('div','ch-panel-title'),save=el('button','primary',outlook||trialEditor?'Add to Workspace draft':'Add '+mode+' to draft');
     save.type='submit';
     buttons.append(button('Back to selection','',()=>close(true)));
     if(host.capacity)buttons.append(button('Check fit','',()=>prepare(true)));
@@ -337,7 +349,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     form.append(count,fit,warning,buttons);
     box.replaceChildren(form);
     function build(){
-      if(outlook)return {...forecastEditor.build(),excluded:[...omit].join(',')};
+      if(outlook||trialEditor)return {...(trialEditor||forecastEditor).build(),excluded:[...omit].join(',')};
       const {open,additional,updates}=questionData();
       const cite=follow&&updates?.some(u=>u.cite);
       const included=cite?[...items,{...proof,role:'Answer evidence'}]:items;
@@ -378,14 +390,15 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       if(follow&&!entry.updates&&!entry.open){
         warning.textContent='Choose a question action or add a new question.';return;
       }
-      if(!outlook&&(!attribution.value.trim()||attribution.value.includes('|')||!words.value.trim())){
+      if(!outlook&&!trialEditor&&(!attribution.value.trim()||attribution.value.includes('|')||!words.value.trim())){
         warning.textContent='Describe your reasons and enter an attribution without the | separator.';return;
       }
       if(decision&&!items.some(item=>item.role&&item.role!=='Context only')){
         warning.textContent='Choose at least one basis for this decision. Context alone is a reference.';return;
       }
       if(!chronicleDecision({bounded_summary:text,compatibility_source_ref:{external_id:source},trust_class:'user_declaration'})){
-        warning.textContent='Check every role and keep the whole note within 2,000 characters.';return;
+        warning.textContent=trialEditor?'Fill each visible field, omit | from attribution and keep the whole note within 2,000 characters.':
+          'Check every role and keep the whole note within 2,000 characters.';return;
       }
       const note={text,source,label:'Unclassified / needs review',provenance:'user_declaration',observed_at};
       const current=()=>{
@@ -408,7 +421,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         else warning.textContent='Your text changed during the check. Review it and add it again.';
       },true);
     }
-    (forecastEditor?.first||form.querySelector('select')||attribution).focus({preventScroll:true});
+    (trialEditor?.first||forecastEditor?.first||form.querySelector('select')||attribution).focus({preventScroll:true});
   }
-  return {bar,clear,pointer,outlook,get size(){return chosen.size;},eventChoices,previewChoices,review,questions,show(isLatest){visible=isLatest&&host.canDraft();update();}};
+  return {bar,clear,pointer,outlook,trial,get size(){return chosen.size;},eventChoices,previewChoices,review,questions,show(isLatest){visible=isLatest&&host.canDraft();update();}};
 }

@@ -72,7 +72,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
-      field(line,'Reported finding',basis.original.outcome);
+      field(line,'Reported finding',chronicleReportedOutcome(basis.original));
       if(basis.original.outlook)for(const text of chronicleDescriptions(basis.original.outlook))line.append(hint(text));
       line.append(route('Inspect record →','',()=>actions.inspect(basis)));
     }else if(basis.action==='review_selected_histories'){
@@ -162,6 +162,10 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     });
     box.append(trail);
   }
+  function answerSource(parent,label,point){
+    field(parent,location(label,point),point.text);
+    if(point.trial)field(parent,'Reported trial',chronicleTrialCitation(point.trial));
+  }
   function question(file,q){
     const line=el('section','ch-question');
     line.append(mono([chronicleShortQuestion(q.id),'Since '+q.raised.recorded_at.slice(0,10),
@@ -185,7 +189,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(q.answer_evidence){
       const evidence=q.answer_evidence;
       const target=evidence.original;
-      if(target)field(line,location('Answer evidence',target),target.text);
+      if(target)answerSource(line,'Answer evidence',target);
       else line.append(hint('Answer evidence is pinned. Its original has not been checked here.'));
       line.append(inspect(evidence,'Read answer evidence','Find answer evidence'));
     }
@@ -223,7 +227,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
         }
         const pin=step.evidence_reference;
         if(pin){
-          if(pin.original)field(part,location('Cited here',pin.original),pin.original.text);
+          if(pin.original)answerSource(part,'Cited here',pin.original);
           if(pin.order==='tied_across_work')part.append(hint('Same save time across works. Order unknown.'));
           part.append(inspect(pin,'Read evidence','Find evidence'));
         }

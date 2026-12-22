@@ -168,7 +168,7 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
       raw.append(field.parentElement);
     }
     const copy=document.createElement('div');copy.className='record-note';
-    const title=document.createElement('strong');title.textContent=[decision.kind,decision.outcome,decision.source].filter(Boolean).join(' · ');
+    const title=document.createElement('strong');title.textContent=[decision.kind,chronicleReportedOutcome(decision),decision.source].filter(Boolean).join(' · ');
     title.tabIndex=-1;copy.append(title);
     for(const text of [decision.text,...decision.basis.map(b=>[b.role,b.scope].filter(Boolean).join(' · ')),
         ...chronicleDescriptions(decision)]){

@@ -426,6 +426,21 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-omit .ch-pin .ch-value { display:block; }
 .ch-omit .ch-pin:has(input:checked), .ch-question-list .ch-pin:has(input:checked) { background:var(--chosen); }
 .ch-decision-editor [hidden] { display:none !important; }
+.ch-trials,.ch-trial { min-width:0; overflow-wrap:anywhere; margin-bottom:.85rem; }
+.ch-trials h3 { margin:0 0 .65rem; }
+.ch-trial-summary { display:block; color:var(--trace); margin:.55rem 0; }
+.ch-trial .ch-field { margin:.5rem 0; }
+.ch-trial-pair { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.5rem; }
+.ch-trial-pair .ch-field { background:var(--soft); padding:.65rem; }
+.ch-trial-step { border:0; border-top:1px solid var(--line); padding:.6rem 0 0; min-width:0; margin:1rem 0; }
+.ch-trial-step legend { font-weight:650; padding-inline-end:.7rem; color:var(--trace); }
+.ch-trial-pin { padding:.2rem .8rem; background:var(--soft); margin-block:.7rem; overflow-wrap:anywhere; }
+#work-chronicle :is(.ch-trial-step,.ch-trial,.ch-trials) :is(button,select,input,textarea,summary) {
+  min-width:0; max-width:100%; min-height:44px; white-space:normal; overflow-wrap:anywhere;
+}
+#work-chronicle .ch-trial-step :is(input,select,textarea) { width:100%; box-sizing:border-box; }
+#work-chronicle .ch-trial-step textarea { white-space:pre-wrap; }
+.ch-trial-step summary,.ch-trial summary { padding-block:.7rem; }
 .ch-outlook {
   container-type:inline-size; grid-column:1/-1; min-width:0; padding:1rem 1.2rem;
   background:var(--sheet); border:1px solid var(--line);

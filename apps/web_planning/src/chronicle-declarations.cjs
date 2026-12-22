@@ -18,6 +18,18 @@ const chronicleOutlookPrefix='augnes.chronicle.v4|';
 // A voice is a declaration about this statement, never an account ID.
 // The only continuity is a confirmed, exact link to a previous statement.
 const chronicleOpinionPrefix='augnes.chronicle.v5|';
+// v6 describes a single trial. Roles describe what the writer used each
+// saved item for. Nothing in a note can certify a result or a performer.
+const chronicleTrialPrefix='augnes.chronicle.v6|';
+const chronicleTrialChoices={
+  material:['Method','Adapted method','Answer only'],
+  input:['Different input','Same input','Unknown'],
+  outcome:['Not tested','In progress','Succeeded','Failed','Inconclusive'],
+  account:['Self-report','Witness account','Attributed account'],
+  performer:['Original performer','Successor','Other performer','Unknown'],
+  assistance:['No assistance','Original provider helped','Other help or supervision','Unknown'],
+  finding:['Not checked','Supports result','Disputes result','Inconclusive']
+};
 const chronicleVoices=['My statement','Self-report','Attributed account','Successor'];
 const chronicleEdits=['Revises','Replaces','Withdraws'];
 const chronicleOpinionLink=s=>s.basis?.find(b=>chronicleEdits.includes(b.role)||b.role==='Rebuts');
@@ -31,7 +43,7 @@ const chronicleForecastFields={reason:'Reason',conditions:'Conditions',due:'Revi
 const chronicleIsForecast=s=>s?.kind==='Forecast'||s?.kind==='Outlook';
 const chronicleQuestionActions=['Continue','Await evidence','Defer','Partial answer','Resolve','Withdraw','Replace','Reword','Reopen'];
 const chronicleEvidenceStages=['Requested','Received','Checked','Meets condition','Does not meet condition'];
-const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix)||chronicleOutlookId(id);
+const chronicleStructured=id=>id?.startsWith(chronicleDecisionPrefix)||id?.startsWith(chronicleUpdatePrefix)||chronicleOutlookId(id)||id?.startsWith(chronicleTrialPrefix);
 const chroniclePrompts=s=>s.open?[s.open,...(s.additional||[])]:[];
 const chronicleShortQuestion=id=>'Q'+(Number(id.at(-1))+1)+' · '+id.slice(7,15);
 // The default review has no effect on the declared basis. A writer can
@@ -55,6 +67,7 @@ function chronicleEffectText(effect){
     effect.wording].filter(Boolean).join(' · ');
 }
 function chronicleDescriptions(s){
+  if(s.version===6)return chronicleTrialFields(s).map(([label,value])=>label+' · '+value);
   if(chronicleOutlookStatement(s)){
     const action=s.action??chronicleOpinionLink(s)?.role;
     return [
@@ -89,6 +102,7 @@ function chronicleDecision(note){
   const id=note.compatibility_source_ref?.external_id;
   if(!chronicleStructured(id)||note.trust_class!=='user_declaration')return null;
   if(chronicleOutlookId(id))return chronicleOutlookDeclaration(note,id);
+  if(id.startsWith(chronicleTrialPrefix))return chronicleTrialDeclaration(note,id);
   const modern=id.startsWith(chronicleUpdatePrefix);
   const [,kind,source,...extra]=id.split('|');
   const words=(s,max)=>typeof s==='string'&&s.trim()&&[...s].length<=max;
@@ -174,6 +188,8 @@ function chronicleDecision(note){
     observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleSummary(note){
+  if(note.compatibility_source_ref?.external_id?.startsWith(chronicleTrialPrefix))
+    return chronicleDecision(note)?.text||'Unverified trial note · inspect the saved text in Workspace';
   if(chronicleOutlookId(note.compatibility_source_ref?.external_id))
     return chronicleDecision(note)?.text||'Unverified outlook note · inspect the saved text in Workspace';
   return chronicleStructured(note.compatibility_source_ref?.external_id)?
@@ -282,6 +298,75 @@ function chronicleOutlookDeclaration(note,id){
   }else return null;
   return {...value,version,kind,source,source_ref:note.source_ref,detail:false,pin:null,
     occurred_on:value.occurred_on??null,observed_at:note.external_ref?.observed_at??null};
+}
+// Keep a reported result and the writer's check together in short labels,
+// including when a later decision cites the trial as evidence.
+function chronicleReportedOutcome(s){
+  const finding=s.version===6?s.finding:s.trial?.finding;
+  return finding?[s.outcome,finding].join(' · '):s.outcome;
+}
+function chronicleTrialFields(s){
+  return [['Input comparison',s.input],['Original conditions',s.conditions],['Trial environment',s.environment],
+    ['Account',s.account],['Performed by',s.actor],['Role',s.performer],['Assistance',s.assistance],
+    ['Who helped and how',s.help],['Reported result',s.result],['Reported check',s.finding],
+    ['Checked by',s.checker],['How it was checked',s.check],['Limits',s.limits]].filter(([,value])=>value);
+}
+
+// Serialize only fields that apply. Switching to an untested task cannot
+// silently carry an earlier result, helper or check into the draft.
+function chronicleTrialValue(d){
+  const {text,occurrence,input,conditions,environment,outcome,limits}=d;
+  const basis=d.basis.map(({role,pin,note,file})=>({role,pin,note,file}));
+  const value={text,basis,occurrence,input,conditions,environment,outcome,limits};
+  if(outcome!=='Not tested'){
+    const {account,performer,actor,assistance,help,result,finding,checker,check}=d;
+    Object.assign(value,{account,performer,actor,assistance,result});
+    if(['Original provider helped','Other help or supervision'].includes(assistance))value.help=help;
+    if(outcome!=='In progress'){
+      value.finding=finding;
+      if(finding!=='Not checked')Object.assign(value,{checker,check});
+    }
+  }
+  return value;
+}
+function chronicleTrialDeclaration(note,id){
+  const [,kind,source,...extra]=id.split('|');
+  const words=(v,max=400)=>typeof v==='string'&&v.trim()&&[...v].length<=max;
+  const seal=v=>typeof v==='string'&&/^sha256:[a-f0-9]{64}$/.test(v);
+  if(kind!=='Trial'||extra.length||!words(source,125)||/[\r\n]/.test(source)||id.length>256||
+    !words(note.bounded_summary,2000))return null;
+  let d;
+  try{d=JSON.parse(note.bounded_summary);}catch{return null;}
+  if(!Array.isArray(d?.basis)||d.basis.length<2||d.basis.length>4||
+    typeof d.occurrence!=='string'||!/^[a-f0-9]{24}$/.test(d.occurrence)||
+    ![d.text,d.conditions,d.environment,d.limits].every(v=>words(v)))return null;
+  const choice=key=>chronicleTrialChoices[key].includes(d[key]);
+  if(!choice('input')||!choice('outcome')||!chronicleTrialChoices.material.includes(d.basis[0]?.role)||
+    d.basis[1]?.role!=='Input')return null;
+  const roles=[d.basis[0].role,'Input'];
+  if(d.outcome!=='Not tested'){
+    if(!choice('account')||!choice('performer')||!choice('assistance')||
+      !words(d.actor,125)||!words(d.result)||
+      ['Original provider helped','Other help or supervision'].includes(d.assistance)&&!words(d.help))return null;
+    const evidence=d.outcome==='Failed'?'Failure record':d.outcome==='In progress'?'Run record':'Output';
+    if(d.basis[2]?.role===evidence)roles.push(evidence);
+    if(d.outcome!=='In progress'){
+      if(!choice('finding'))return null;
+      if(d.finding!=='Not checked'){
+        if(!words(d.checker,125)||!words(d.check))return null;
+        if(d.basis[roles.length]?.role==='Check evidence')roles.push('Check evidence');
+      }
+    }
+  }
+  // A file slot is meaningful only on its exact, separately admitted save.
+  // The same save may contain the procedure, input and a distinct output.
+  if(d.basis.length!==roles.length||d.basis.some((b,i)=>b?.role!==roles[i]||!seal(b.pin)||
+    b.note!==undefined&&!seal(b.note)||b.file!==undefined&&(b.note!==undefined||
+    !Number.isInteger(b.file)||b.file<0||b.file>=8)))return null;
+  const value=chronicleTrialValue(d);
+  if(JSON.stringify(value)!==note.bounded_summary)return null;
+  return {...value,version:6,kind,source,source_ref:note.source_ref,detail:false,pin:null,
+    occurred_on:null,observed_at:note.external_ref?.observed_at??null};
 }
 function chronicleDeclaration(note){
   const value=note.compatibility_source_ref?.external_id;

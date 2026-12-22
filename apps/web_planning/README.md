@@ -245,6 +245,37 @@ The corresponding Agent view lists indices into the same `uses` array. An
 attribution is a recorded claim. Neither an outcome nor an independent
 successor's ability can be inferred from a citation or the number of saves.
 
+#### Check a method on another input
+
+In **Capability**, select the save containing the original method or answer.
+At **Latest**, choose **Record a trial**. Select a file, a statement first
+made on that save, or the whole revision. For a retained method, check the
+original disclosure and its conditions before applying it. Choose a saved
+input from the timeline and describe what changed. Save any new files in
+Workspace first.
+
+Record **Not tested** separately from an attempt in progress, a failure,
+an inconclusive result or a reported success. For an attempt, identify the
+account, performer and help or supervision. Link the actual output or failure
+record when available. A reported check can dispute the result. Record who
+checked, how and any limits, and link the check evidence separately.
+**Check fit** checks capacity. **Add to Workspace draft** stages one note
+in the original editor. Review and save there.
+
+The trial list follows the timeline filter and cutoff. Open a trial to
+compare conditions, read both reports and inspect each source. **File on
+save** opens its exact manifest entry. Use the saved work to read the bytes.
+**Back to selection** returns to the report. An unavailable source remains
+unchecked. A file match confirms which file was cited. The outcome, help,
+identity and independence remain claims, even for a named successor.
+
+The optional `augnes.chronicle.v6|Trial|attribution` profile uses an ordinary
+selected note with at most four pins and the existing 2,000-character limit.
+A pin names a sealed revision and optionally an authored statement or a
+zero-based file index in that revision. Readers of the note see the entered
+text and pins. No new access, file copy or permission follows from a pin.
+Keeping the same note on later saves does not record another trial.
+
 **Back to selection** follows the local trail. Escape closes the open panel, then returns to Workspace.
 Leaving the tab clears the records. A fully loaded timeline keeps only work
 references, role labels and navigation state in memory. On return, Chronicle
