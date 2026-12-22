@@ -461,6 +461,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   // returns to the same control on the restored timeline.
   const reviewAll=button('','ch-review-all',()=>showReviewQueue({fromTimeline:true}));
   const register=button('Decisions & questions','ch-register-open',()=>showRegister());
+  const brief=button('Handoff','ch-brief-open',()=>showBrief());
+  brief.title='Read a handoff across all selected works at this cutoff';
   let beforeAgent;
   const inspect=button('Agent view','ch-action',()=>{
     const local=panel?.box.querySelector('.ch-page-agent');
@@ -629,7 +631,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   let width=0;
   const resize=new ResizeObserver(()=>{
-    if(width!==plot.clientWidth){width=plot.clientWidth;center();}
+    if(!panel?.brief&&width!==plot.clientWidth){width=plot.clientWidth;center();}
     trackScroll();
   });
   host.onClear=()=>{projected=null;visibleImpact=null;visibleOutlook=null;desk.clear();finder.clear();resize.disconnect();panel?.cleanup?.();};
@@ -649,6 +651,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     before.trigger?.setAttribute('aria-expanded','false');
     dialog.scrollTop=before.scroll;
     section.scrollTop=before.detail;
+    const board=before.board&&plot.querySelector('.ch-scroll');
+    if(board){board.scrollLeft=before.board.left;board.scrollTop=before.board.top;}
     trackScroll();
     if(restore&&before.returnRegister)showRegister(before.returnRegister);
     else if(restore)before.trigger?.focus({preventScroll:true});
@@ -707,6 +711,45 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const target=button||line.querySelector('summary');
     target.focus({preventScroll:true});
     revealInReading(target);
+  }
+  function showBrief(previous){
+    const board=plot.querySelector('.ch-scroll');
+    const position=board&&{left:board.scrollLeft,top:board.scrollTop};
+    const box=showPanel(brief,'ch-picker ch-brief');
+    if(!box)return;
+    panel.board=position;
+    const view=projection(),pages={...previous?.pages};
+    // Store positions only. Recompute all text and references on return,
+    // including when a tab is restored after a fresh permission check.
+    const controls=()=>[...box.querySelectorAll('button,summary')];
+    panel.brief=()=>({pages:{...pages},top:dialog.scrollTop,control:controls().indexOf(document.activeElement),
+      readerOffsets:Array.from(box.querySelectorAll('pre'),p=>p.scrollTop),
+      expanded:[...box.querySelectorAll('details')].map(d=>d.open)});
+    function show(topic){
+      const data=chronicleBrief(view,pages,host.today);
+      const {heading,headings}=chronicleBriefPanel(box,data,ui,{
+        close:()=>dismiss(true),copy:action=>guard(action,true),
+        turn:(id,page)=>{pages[id]=page;show(id);},
+        jump:({ref,source_ref})=>{
+          const event=view.byId.get(ref.fingerprint);
+          if(!event||!chronicleSame(ref,event.r))return;
+          select(event);
+          if(source_ref)focusStatement(source_ref);
+        }
+      });
+      if(topic){
+        const target=headings.get(topic)||heading;
+        target.focus({preventScroll:true});target.scrollIntoView({block:'start'});
+        return;
+      }
+      if(previous){
+        box.querySelectorAll('details').forEach((d,i)=>{d.open=!!previous.expanded[i];});
+        box.querySelectorAll('pre').forEach((p,i)=>{p.scrollTop=previous.readerOffsets[i];});
+      }
+      dialog.scrollTop=previous?.top||0;
+      (controls()[previous?.control]||heading).focus({preventScroll:true});
+    }
+    show();
   }
   function registerPosition(){
     return panel?.register&&{...panel.register,top:dialog.scrollTop,
@@ -944,14 +987,14 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     return {selected:state.selected,focus:state.focus,direct:state.direct,offset:state.offset,frozen:state.frozen,replaying:state.replaying,forecast:state.forecast,
       through:state.replaying?projection().rows.map(row=>row.through.id):null,
       at:state.at,revision:state.revision,lookBack:state.lookBack,zoom:state.zoom,detail:panel?.detail??section.scrollTop,
-      lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:board?.scrollLeft,top:board?.scrollTop,
-      source,pinUse,open,queue:panel?.queue,registerPage:registerPosition(),casePage:open?reviewPage:0,
+      lens:state.lens,baseline:state.baseline,scroll:panel?.scroll??dialog.scrollTop,left:panel?.board?.left??board?.scrollLeft,top:panel?.board?.top??board?.scrollTop,
+      source,pinUse,open,queue:panel?.queue,briefPage:panel?.brief?.(),registerPage:registerPosition(),casePage:open?reviewPage:0,
       responses:shownResponses(),reports:reports.querySelectorAll('.ch-report').length};
   }
-  host.position=()=>panel?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
+  host.position=()=>panel&&!panel.brief?null:{current:{...capture(),calendar:state.calendar,agent:state.agent},trail};
   function remember(resume){trail=[...trail.slice(-31),{...capture(),resume}];}
   function back(){return restore(trail.pop());}
-  function restore({scroll,left,top,detail,source,pinUse,open,queue,registerPage,casePage,responses,reports,reflow,resume,...previous}){
+  function restore({scroll,left,top,detail,source,pinUse,open,queue,briefPage,registerPage,casePage,responses,reports,reflow,resume,...previous}){
     Object.assign(state,previous);
     if(reflow){draw();showEvent();return;}
     draw({responses,reports,casePage,resume:!queue&&!resume?.check?resume:null});
@@ -966,6 +1009,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     else if(resume?.check)return restoreCheckedUse(resume);
     else if(resume)focusUse(reading,resume);
     if(registerPage)showRegister(registerPage);
+    if(briefPage)showBrief(briefPage);
   }
   async function restoreCheckedUse(resume){
     const key=previewCases.get(resume);
@@ -980,7 +1024,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     focusUse(reading,resume);
   }
   function select(e,mark=false,caseKey,resume){
-    if(e.id!==state.selected||panel?.queue||panel?.register||resume){
+    if(e.id!==state.selected||panel?.queue||panel?.register||panel?.brief||resume){
       remember(resume);
       state.selected=e.id;
       state.forecast={};
@@ -1143,6 +1187,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       toggle.disabled=!e;
       title.append(toggle);
     }
+    if(e)title.append(brief);
     if(e&&(view.rows.length>1||view.rows[0].visible.some(event=>event.links.some(chronicleAdoption)))){
       const n=view.rows.length;
       reviewAll.textContent=n>1?'Review changes in '+n+' works':'Review changes in this work';
@@ -1327,7 +1372,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function related(rail,view,count){
     const {event:e,following,active}=view;
-    if(trail.length)historyNav.append(button('← Back to selection','ch-back',back));
+    if(trail.length)historyNav.append(button(trail.at(-1).briefPage?'← Back to handoff':'← Back to selection','ch-back',back));
     if(view.project&&view.project!==e.r.project_id)historyNav.append(hint('Source and its own responses kept in view · '+active.caption));
     if(following.length){
       rail.append(el('h3','','Direct responses · '+following.length));

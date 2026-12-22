@@ -498,6 +498,11 @@ function chronicleOutlookEntry(item,view,editable){
     target:from?chronicleOutlookPoint(from,chronicleStatementAt(from,note)):undefined,
     target_scope:from?(note?'statement':'whole_revision'):undefined};
 }
+// Show a difference even when the first two accounts happen to agree.
+function chronicleOutcomeExamples(items){
+  if(items.length<3)return items;
+  return [items[0],items.find(i=>i.s.outcome!==items[0].s.outcome)??items[1]];
+}
 function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISOString().slice(0,10)){
   const index=chronicleOutlookIndex(view);
   const day=view.latest?today:view.cutoff.slice(0,10);
@@ -571,11 +576,6 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
   // filter or another page is in view. Use only resolved, in-scope pins.
   const example=summaryItem.recheck&&unique.find(item=>item.relation==='Change to evidence'&&!item.examined&&
     (summaryItem.prior_changes_only||!['recorded_before','earlier_in_work'].includes(item.order)));
-  // Show a difference even when the first two accounts happen to agree.
-  function examples(items){
-    if(items.length<3)return items;
-    return [items[0],items.find(i=>i.s.outcome!==items[0].s.outcome)??items[1]];
-  }
   const currentChecks=[...file.currentChecks].sort(chronicleOutlookOrder);
   report.selected={...chronicleOutlookPoint(file.e,file.s),...summaryItem,
     original_criteria:file.e.r.definition.success_criteria,original_exclusions:file.e.r.definition.non_goals,
@@ -585,10 +585,10 @@ function chronicleOutlook(view,position={},canDraft=false,today=new Date().toISO
     unexamined_change:example?chronicleOutlookEntry(example,view):undefined,
     recent_reports:file.recent.map(item=>({...chronicleOutlookPoint(item.e,item.s),
       grounds:item.evidence.filter(b=>b.role==='Grounds'&&b.point),cited_change:citedChange(item)})),
-    current_checks:examples(currentChecks).map(item=>chronicleOutlookEntry(item,view,canRecord)),
+    current_checks:chronicleOutcomeExamples(currentChecks).map(item=>chronicleOutlookEntry(item,view,canRecord)),
     recent_check:currentChecks.length?chronicleOutlookEntry(currentChecks[0],view,canRecord):undefined,
     updated_by:file.versions.length===1?chronicleOutlookEntry(file.versions[0],view):undefined,
-    positions:examples(file.current).map(({e,s})=>chronicleOutlookPoint(e,s)),
+    positions:chronicleOutcomeExamples(file.current).map(({e,s})=>chronicleOutlookPoint(e,s)),
     position:positionInfo,
     response_counts:{observations:file.observations,
       actions:file.entries.filter(e=>e.s.kind==='Action').length,revision_only:file.ambiguous.length},

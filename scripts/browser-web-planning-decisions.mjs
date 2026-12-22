@@ -617,6 +617,30 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
     await waitFor(at('.ch-panel-title button.primary:enabled'),'work available');
     await click('.ch-panel-title button','Show timeline');
     await waitFor("document.querySelectorAll('.ch-row-name').length==="+count,'timeline rows');
+    if(count===2){
+      await click('.ch-brief-open');
+      await waitFor(at('.ch-brief h2:focus'),'handoff with unsaved edits');
+      const data=await c.eval("JSON.parse(document.querySelector('.ch-brief .ch-page-agent pre').textContent)");
+      assert.equal(data.works,2);
+      const change=data.sections.find(g=>g.id==='changes').rows.find(row=>row.open);
+      assert(change);
+      const id=change.refs.find(link=>link.role==='Change').index,source=data.sources[id-1];
+      const control='.ch-brief-source[data-index="'+id+'"]';
+      assert(source.source_ref);
+      for(const width of [320,390,1280,320]){
+        await c.send('Emulation.setDeviceMetricsOverride',{width,height:740,deviceScaleFactor:1,mobile:width<600});
+        await waitFor('window.innerWidth==='+width,'handoff width '+width);
+        assert(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"));
+      }
+      await click(control);
+      await waitFor('document.activeElement?.dataset.statement==='+JSON.stringify(source.source_ref),'handoff change');
+      assert.equal((await snapshot()).selected.fingerprint,source.ref.fingerprint);
+      await click('.ch-back','Back to handoff');
+      await waitFor(at(control+':focus'),'handoff change restored');
+      assert.deepEqual(await c.eval("JSON.parse(document.querySelector('.ch-brief .ch-page-agent pre').textContent)"),data);
+      await click('.ch-brief .ch-panel-title button','Close');
+      assert.equal(await c.eval("dirty&&$('goal').value"),goal);
+    }
     await click('.ch-review-all');
     await waitFor(at('.ch-case-queue .ch-case','M19b'),'M19b in the selection');
   }

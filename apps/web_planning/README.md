@@ -167,6 +167,26 @@ records contained, without claiming when a person learned something.
 date through the selected day. It keeps later decisions out of the original
 timeline. **Go to receipt** changes the cutoff explicitly.
 
+Choose **Handoff** to resume across all selected works at the cutoff.
+The timeline focus and **Direct links** filter stay in place when you
+return. The handoff uses saved goals and current read access. It excludes
+temporary previews, later reports in **Look back** and Workspace drafts.
+Follow a numbered source to its save and, when present, its exact statement.
+Use **Back to handoff** to resume on the same page.
+
+Read recorded decisions alongside changes, remaining conditions and open
+questions. An indirect use suggests a possible effect. Check applicability
+before changing a decision. A current forecast can already have an
+assessment, and an older forecast can still need review. Rebuttals keep
+their original target when a speaker revises a forecast.
+
+**Plain text**, **Copy text** and **Agent view** use the same pages and
+source numbers. Check each section for additional pages and Outlook for
+further reports or positions. A copy includes private text, work identifiers
+and full source references. Copying checks access again. A copy already
+made stays outside Augnes. Generating a handoff leaves proposals, decisions
+and permissions unchanged.
+
 **Direct links** uses exact references among selected works. A citation
 declared by a participant is labeled separately from a stored branch,
 return, review, handoff or material reference. To record an interpretation,

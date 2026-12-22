@@ -1,0 +1,311 @@
+// On demand, from the admitted prefixes only. No search preview, current
+// project title, later report, raw pin, pending draft or text matching.
+// All three readers consume the same pages and numbered source table.
+function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)){
+  const sources=[],numbers=new Map(),sections=[];
+  const workNumber=new Map(view.rows.map((row,i)=>[row.key,i+1]));
+  const join=(...parts)=>parts.filter(Boolean).join(' · ');
+  const words=value=>value.replaceAll('_',' ');
+  function cite(role,point){
+    if(!point)return;
+    const event=view.byId.get(point.ref.fingerprint),note=point.statement;
+    if(!event||!chronicleSame(point.ref,event.r)||note&&!event.r.sources.some(s=>s.source_ref===note))return;
+    const key=chroniclePointKey(event.id,note);
+    if(!numbers.has(key)){
+      const index=sources.length+1;
+      numbers.set(key,index);
+      sources.push({index,work:workNumber.get(event.work),ref:chronicleRef(event.r),source_ref:note});
+    }
+    return {role,index:numbers.get(key)};
+  }
+  const here=(e,s)=>({ref:chronicleRef(e.r),statement:s?.source_ref});
+  const line=(label,text,...refs)=>({label,text,refs:refs.filter(Boolean)});
+  function section(id,title,items,describe){
+    if(!items.length)return;
+    const page=Math.min(pages[id]||0,Math.floor((items.length-1)/chroniclePageSize));
+    const start=page*chroniclePageSize;
+    sections.push({id,title,page,total:items.length,more:start+chroniclePageSize<items.length,
+      rows:items.slice(start,start+chroniclePageSize).map(describe)});
+  }
+
+  const {decisions}=chronicleContinuity(view);
+  const work=[],questions=[],uses=[],next=[],observations=[];
+  for(const row of view.rows){
+    const {last,visible}=row;
+    const prior=visible.findLast(e=>{
+      const delta=chronicleChanges(e,last);
+      return delta.goal_changed||delta.conditions_changed;
+    });
+    work.push({row,prior});
+    if(last.next)next.push(last);
+    for(const q of last.followUps)questions.push({follow:q});
+    for(const kind of ['Observation','Result']){
+      const recent=visible.findLast(e=>e.statements.some(s=>s.kind===kind));
+      for(const s of recent?.statements||[])if(s.kind===kind)observations.push({event:recent,s});
+    }
+  }
+  section('purpose','Purpose',work,({row,prior})=>{
+    const {last,goal}=row,d=last.r.definition;
+    return {...line('Work '+workNumber.get(row.key)+' · Rev '+last.n,goal,
+      cite('Through',here(last)),prior&&cite('Before change',here(prior))),
+      detail:[prior&&prior.r.definition.goal!==goal&&'Earlier goal · '+prior.r.definition.goal,
+        prior&&chronicleChanges(prior,last).conditions_changed&&'Conditions changed · compare the earlier save',
+        ...d.success_criteria.map(t=>'Success criterion · '+t),
+        ...d.non_goals.map(t=>'Outside scope · '+t)].filter(Boolean)};
+  });
+
+  const impact=chronicleImpact(view,null,false,true,pages.changes||0);
+  if(impact.cases.length||impact.more||impact.page){
+    sections.push({id:'changes',title:'Changes & affected decisions',page:impact.page,more:impact.more,
+      rows:impact.cases.map(item=>{
+        const {decision,basis,change,application,order,match}=item;
+        const review=item.reviews.at(-1);
+        const disputed=item.state==='conflicting_reviews';
+        return {...line(join(words(item.state),change.kind),change.text,
+          cite('Change',change),cite('Basis',basis),cite('Decision',decision),
+          cite('Terms',item.current_version),cite('Review',review),...item.indirect.map(p=>cite('Linked use',p))),
+          state:item.state,open:item.open,order,match,
+          detail:[join(item.in_use?'Cited by':'Past use',item.current_text,application),join('Original',basis.text),
+            join(words(order),words(match),'Applicability unverified'),
+            review&&!disputed&&join(review.earlier_application?'Earlier review':'Recorded review',review.outcome,review.text),
+            ...item.indirect.map(p=>join('Possible effect only',p.text,p.application)),
+            item.more_indirect&&'More linked uses in Review changes'].filter(Boolean)};
+      })});
+  }
+
+  // Keep the selected work first, then the original selection order.
+  // Save order within a work never grants precedence across works.
+  const priority=file=>file.event.work===view.event?.work?0:workNumber.get(file.event.work);
+  const choices=[...decisions.values()].sort((a,b)=>priority(a)-priority(b)||b.event.n-a.event.n);
+  for(const file of choices){
+    for(const q of file.questions.values()){
+      if(q.state!=='replaced'&&(chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)))questions.push({file,q});
+    }
+    if(!file.withdrawn)for(const use of file.uses.values())if(use.active)uses.push({file,use});
+  }
+  for(const {judgment:e} of view.rows){
+    if(e&&(e.judgment||e.comparison||e.handoff?.kind==='decision'))choices.push({record:e});
+    if(e)for(const s of e.statements)if(s.kind==='Decision'&&!s.basis)choices.push({record:e,s});
+  }
+  section('decisions','Recorded judgments',choices,file=>{
+    if(file.record){
+      const e=file.record;
+      return line('Recorded · check status',file.s?.text||join(e.judgment?.decision,e.handoff?.outcome,e.title),
+        cite('Record',here(e,file.s)));
+    }
+    const version=file.versions.at(-1)?.entry,status=chronicleTermStatus(file);
+    return {...line(join(words(status),file.s.source),file.wording,cite('Decision',here(file.event,file.s)),
+      cite('Update',version),cite('Check',file.conflict?.at(-1)||file.legacy)),status,
+      detail:[version&&join('Last applied',chronicleEffectText(version.effect),version.text),
+        file.withdrawn&&'Use withdrawn',file.counts.active&&file.counts.active+' open question(s)',
+        file.counts.check&&file.counts.check+' question(s) to check'].filter(Boolean)};
+  });
+  section('questions','Open questions & evidence to check',questions,({file,q,follow})=>{
+    if(follow)return line('Saved question · check status',follow.question,
+      cite('Raised',{ref:follow.ref,statement:follow.ref.source_ref}));
+    const info=chronicleQuestionInfo(q,false,view);
+    const answer=info.answer_evidence;
+    return {...line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
+      cite('Raised',info.raised),cite('Decision',here(file.event,file.s)),
+      ...(info.conflicts||[]).map(p=>cite('Conflicting update',p)),
+      info.latest!==info.raised&&cite('Update',info.latest),cite('Evidence',answer?.original),
+      ...(info.alerts||[]).map(a=>cite('Challenge',a.change))),
+      state:q.state,open:info.active,check:info.check_status,question:info.id,
+      detail:[info.replaces&&'Successor question',info.latest?.action!=='Raised'&&info.latest?.reason,
+        info.evidence&&'Reported evidence · '+info.evidence,
+        answer&&!answer.original&&'Evidence unchecked',info.check_timing&&'Check timing',
+        ...Array.from(info.alerts||[],a=>join('Check',a.change.text)),info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
+  });
+
+  // Neither the selection in Outlook nor the first page of To review
+  // describes all independent positions. Standing and review are separate.
+  const index=chronicleOutlookIndex(view),day=view.latest?today:view.cutoff.slice(0,10);
+  const forecasts=[];
+  let current=0,open=0;
+  for(const file of index.files.values()){
+    const x=chronicleForecastSummary(index,file,day);
+    if(x.standing==='current')current++;
+    if(x.open)open++;
+    const linked=file.position.target||file.position.previous;
+    const rank=x.open?(x.conflicting?0:linked?1:2):x.standing==='current'?3:4;
+    forecasts.push({file,x,rank});
+  }
+  forecasts.sort((a,b)=>a.rank-b.rank||b.x.available_at.localeCompare(a.x.available_at));
+  section('forecasts','Forecasts & observations',forecasts,({file,x})=>{
+    const position=chroniclePosition(file.position,view,false),s=file.s;
+    const relation=chronicleOpinionLink(s)?.role;
+    const target=position.previous||position.rebuts;
+    const refs=[cite('Forecast',x),target&&cite(relation,target),cite('Later edit',position.next)];
+    if(position.original&&position.original.statement!==target?.statement)refs.push(cite('Original',position.original));
+    const detail=[join(x.source,x.voice,'Identity unverified'),target&&join(relation,target.text),
+      s.change?.why&&'Reason · '+s.change.why,s.reason&&'Basis · '+s.reason,s.conditions&&'If · '+s.conditions,s.criterion&&'Check · '+s.criterion,
+      s.reconsider&&'Reconsider if · '+s.reconsider,join(x.horizon,x.due&&'Due '+x.due),
+      join(x.report_count+' reports',file.observations+' observations',x.current_count+' current assessments',
+        x.current_check_count+' current checks'),x.intervention&&'Intervention reported',position.problem,position.pending,
+      ...x.warnings];
+    for(const items of [file.recent,file.current,file.currentChecks]){
+      // The first two declarations may agree while a third dissents.
+      for(const {e,s} of chronicleOutcomeExamples(items)){
+        detail.push(join(s.kind,s.outcome,s.voice,s.source,s.text));
+        refs.push(cite(s.kind,here(e,s)));
+      }
+      if(items.length>2)detail.push('More positions in Outlook');
+    }
+    if(file.reports.size>file.recent.length)detail.push('More reports in Outlook');
+    if(x.conflicting)detail.push('Accounts differ');
+    if(x.recheck)for(const change of chronicleOutlookChanges(index,file,true)){
+      const order=chronicleOrder(chroniclePoint(change.e),x);
+      if(!x.prior_changes_only&&['recorded_before','earlier_in_work'].includes(order))continue;
+      detail.push(join('Check evidence',change.s.kind,change.s.text));
+      refs.push(cite('Change',here(change.e,change.s)));
+      break;
+    }
+    return {...line(join(x.standing,target&&relation,x.open&&'To review',x.status),x.text,...refs),
+      standing:x.standing,open:x.open,status:x.status,actor:x.actor,current_assessments:x.current_count,
+      report_count:x.report_count,observations:file.observations,conflicting:x.conflicting,detail:detail.filter(Boolean)};
+  });
+  section('basis','Evidence still cited',uses,({file,use})=>{
+    const original=chronicleUseInfo(view,use.event,use.link).original;
+    return {...line(join(use.role,use.scope),original?.text||'Source unchecked in this selection',
+      cite('Basis',original),cite('Used by',here(file.event,file.s)),cite('Terms',use.narrowed||use.adopted)),
+      detail:[file.wording,use.before&&'Earlier scope · '+use.before,
+        chronicleTermStatus(file)!=='declared'&&'Check decision status'].filter(Boolean)};
+  });
+  section('observations','Latest observations & reports by work',observations,({event,s})=>
+    line(join(s.kind,s.voice,s.source,s.occurred_on),s.text,cite(s.kind,here(event,s))));
+  section('next','Recorded next steps',next,e=>line('Check authority before acting',e.next,cite('Record',here(e))));
+  const unchecked=impact.unresolved?impact.unresolved+' saved event(s) with unchecked references.':undefined;
+  const limits=[
+    'All selected works at this cutoff, including those outside timeline focus. Current read access only.',
+    'Later reports and temporary previews excluded. Other work unchecked.',
+    'Citations show use. A change alone does not settle a decision.',
+    unchecked,
+    'Generated from saved records. Proposals require explicit adoption. No action is authorized by this text.'
+  ].filter(Boolean);
+  return {through:view.cutoff,latest:view.latest,works:view.rows.length,limits,unchecked,
+    allowed_actions:['Inspect sources','Copy this view'],
+    forecasts:{current,to_review:open,total:forecasts.length},sections,sources};
+}
+
+function chronicleBriefScope(data){
+  return [data.latest?'Latest':'Historical',data.through.replace('T',' ').replace(/Z$/,'')+' UTC',
+    data.works+' selected work'+(data.works===1?'':'s')].join(' · ');
+}
+function chronicleBriefRange(group){
+  const start=group.page*chroniclePageSize;
+  if(group.total<=chroniclePageSize)return '';
+  return group.total?(start+1)+'–'+(start+group.rows.length)+' of '+group.total:'Page '+(group.page+1);
+}
+function chronicleBriefCounts(data){
+  return data.forecasts.current+' current · '+data.forecasts.to_review+' to review · '+data.forecasts.total+' on record';
+}
+function chronicleBriefText(data){
+  const text=['Handoff · '+chronicleBriefScope(data),...data.limits,'Here you can · '+data.allowed_actions.join(' / ')];
+  for(const group of data.sections){
+    text.push('',[group.title,chronicleBriefRange(group),group.page&&'Previous page omitted',group.more&&'More pages omitted'].filter(Boolean).join(' · '));
+    if(group.id==='forecasts')text.push(chronicleBriefCounts(data));
+    for(const row of group.rows){
+      text.push('- '+row.label+' · '+row.text+' '+row.refs.map(r=>r.role+' ['+r.index+']').join(' '));
+      for(const t of row.detail||[])text.push('  '+t);
+    }
+  }
+  text.push('','Sources');
+  for(const {index,work,ref,source_ref} of data.sources)text.push(['['+index+'] Work '+work,ref.workspace_id,ref.project_id,
+    ref.work_id,'Rev '+ref.revision,ref.fingerprint,source_ref].filter(Boolean).join(' · '));
+  return text.join('\n');
+}
+
+function chronicleBriefPanel(box,data,ui,actions){
+  const {el,mono,button,closeButton,disclosure,hint,short}=ui;
+  const {close,copy,jump,turn}=actions;
+  const top=el('div','ch-panel-title'),heading=el('h2','','Handoff');
+  heading.tabIndex=-1;
+  const plain=disclosure('Plain text'),agent=disclosure('Agent view');
+  plain.classList.add('ch-brief-plain');
+  agent.classList.add('ch-page-agent');
+  const text=chronicleBriefText(data);
+  plain.append(el('pre','',text));
+  agent.append(el('pre','',JSON.stringify(data,null,2)));
+  const status=el('span','ch-hint');
+  status.setAttribute('role','status');
+  const copyText=closeButton('Copy text','ch-brief-copy',()=>copy(async()=>{
+    if(!copyText.isConnected||copyText.disabled)return;
+    copyText.disabled=true;
+    try{
+      await navigator.clipboard.writeText(text);
+      if(copyText.isConnected)status.textContent='Copied this view.';
+    }catch{
+      if(!copyText.isConnected)return;
+      status.textContent='Select the plain text below to copy it.';
+      plain.open=true;
+      plain.querySelector('summary').focus();
+    }finally{copyText.disabled=false;}
+  }));
+  copyText.title='Includes saved text and full private source references';
+  top.append(heading,copyText,closeButton('Close','',close));
+  box.replaceChildren(top,mono(chronicleBriefScope(data)),hint('Generated · All selected works · Current read access only'),status);
+  if(data.unchecked)box.append(hint(data.unchecked));
+  if(data.sections.some(g=>g.more||g.page))box.append(hint('Partial view. Copy and Agent view include the pages shown below.'));
+  const overview=el('nav','ch-brief-overview');
+  overview.setAttribute('aria-label','Handoff overview');
+  box.append(overview);
+  const info=disclosure('Scope & actions');
+  for(const t of data.limits)info.append(hint(t));
+  info.append(hint(data.allowed_actions.join(' · ')));
+  box.append(info,plain,agent);
+  const headings=new Map();
+  const affected=new Set(data.sections.find(g=>g.id==='changes')?.rows.flatMap(
+    row=>row.refs.filter(ref=>ref.role==='Decision').map(ref=>ref.index)));
+  for(const group of data.sections){
+    const {id,title,rows,page,more}=group;
+    const section=el('section','ch-brief-group'),h=el('h3','',title);
+    section.dataset.topic=id;
+    h.tabIndex=-1;headings.set(id,h);
+    // Give another recorded judgment a place beside the affected one.
+    const other=id==='decisions'&&rows.find(row=>row.status==='declared'&&!affected.has(row.refs[0]?.index));
+    const lead=other||rows[0];
+    const card=button('','ch-brief-card',()=>{
+      h.focus({preventScroll:true});h.scrollIntoView({block:'start'});
+    });
+    const forecast=id==='forecasts';
+    card.append(el('strong','',title),el('span','',forecast?chronicleBriefCounts(data):
+      lead?short((id==='purpose'?'':lead.label+' · ')+lead.text):'Check adjacent pages'));
+    if((id==='changes'||id==='basis')&&lead)card.append(el('span','',short(lead.detail[0])));
+    if(forecast)for(const row of rows.slice(0,2)){
+      const relation=row.refs.find(r=>['Revises','Replaces','Rebuts'].includes(r.role));
+      const tag=relation?relation.role+' ['+relation.index+']':row.status;
+      card.append(el('span','',short(tag+' · '+row.text)));
+    }
+    overview.append(card);
+    section.append(h);
+    if(forecast)section.append(hint(chronicleBriefCounts(data)));
+    if(more||page){
+      const nav=el('div','ch-brief-nav');
+      if(page)nav.append(button('Previous','',()=>turn(id,page-1),'Previous page of '+title));
+      nav.append(mono(chronicleBriefRange(group)));
+      if(more)nav.append(button('Next','',()=>turn(id,page+1),'Next page of '+title));
+      section.append(nav);
+    }
+    if(!rows.length)section.append(hint('No applicable changes on this page.'));
+    for(const row of rows){
+      const item=el('article','ch-brief-item');
+      item.append(mono(row.label),el('p','',row.text));
+      for(const detail of row.detail||[])item.append(hint(detail));
+      const refs=el('div','ch-brief-links');
+      for(const {role,index} of row.refs){
+        const source=data.sources[index-1],{work,ref,source_ref}=source;
+        const label=role+' ['+index+'] · W'+work+' R'+ref.revision;
+        const b=button(label,'ch-brief-source',()=>{
+          b.focus({preventScroll:true});jump(source);
+        },'Open '+role+' ['+index+'] · Work '+work+' · Revision '+ref.revision);
+        b.title=[ref.project_id,ref.work_id,ref.fingerprint,source_ref].filter(Boolean).join(' · ');
+        b.dataset.index=index;
+        refs.append(b);
+      }
+      item.append(refs);
+      section.append(item);
+    }
+    box.append(section);
+  }
+  return {heading,headings};
+}
