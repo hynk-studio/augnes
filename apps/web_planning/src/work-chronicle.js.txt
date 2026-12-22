@@ -1,4 +1,10 @@
 function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
+  // A tab may have loaded the editor before this lazy module was updated.
+  // Keep its draft in place instead of interpreting v6 with an older reader.
+  if(typeof chronicleTrialValue!=='function'){
+    body.textContent='Chronicle was updated. Return to Workspace, save any draft, then reload the page.';
+    return;
+  }
   let model=chronicleCollection(tracks);
   const origin=tracks[0].model;
   const state={at:null,revision:origin.count,selected:origin.head.fingerprint,calendar:false,
@@ -70,7 +76,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
         box.append(entry);
         continue;
       }
-      const label=declared?[declared.kind,declared.outcome].filter(Boolean).join(' · '):noteTypeLabel(note.why_included);
+      const label=declared?[declared.kind,chronicleReportedOutcome(declared)].filter(Boolean).join(' · '):noteTypeLabel(note.why_included);
       field(entry,label,chronicleSummary(note));
       const provenance=chronicleProvenance(note)+' · '+note.trust_class.replaceAll('_',' ');
       const observed=note.external_ref?.observed_at;
@@ -278,8 +284,46 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const context=disclosure('Other reports on this save');
     if(reportsByKind(context,view,'Outlook'))box.append(context);
   }
-  function capability(box,e,view){
+  function capability(box,e,view,count){
     const {r,judgment:j}=e;
+    const canRecord=chronicleCanRecordTrial(view,host.canDraft()&&!host.offline,finder.lookup);
+    const history=chronicleTrialHistory(view,canRecord,count?.trials||6);
+    const panel=el('section','ch-trials');
+    panel.append(el('h3','','Trials · '+history.trial_count));
+    if(canRecord){
+      const start=button('Record a trial…','primary ch-new-trial',()=>desk.trial(start,view));
+      panel.append(start,hint('Start with a method or answer from this save. Link an input and any results already saved on the timeline.'));
+    }
+    if(!history.trial_count)panel.append(hint('No trial reports in this view. Citations and reuse notes alone leave the result unknown.'));
+    const list=el('div','ch-trial-list');
+    function show(data){
+      for(const item of data.recent.slice(list.childElementCount)){
+        const label=[item.reported_outcome,item.finding,item.material].filter(Boolean).join(' · ');
+        const link=go(view.byId.get(item.ref.fingerprint),label,view,item.statement);
+        link.append(el('small','',[item.input,item.performer,item.assistance].filter(Boolean).join(' · ')));
+        list.append(link);
+      }
+      if(data.more){
+        const next=button('Show more trials · '+(data.trial_count-data.recent.length),'',()=>{
+          next.remove();
+          const index=list.childElementCount;
+          show(chronicleTrialHistory(view,canRecord,index+6));
+          list.children[index]?.focus();
+          if(state.agent)drawAgent(view);
+        });
+        list.append(next);
+      }
+    }
+    show(history);
+    if(history.trial_count)panel.append(list);
+    box.append(panel);
+    if(r.files?.length){
+      const files=disclosure('Saved files · '+r.files.length);
+      files.classList.add('ch-trial-files');
+      manifest(files,r.files);
+      box.append(files);
+    }
+    if(r.contribution_request)field(box,'Retained brief',r.contribution_request.brief);
     field(box,'Reported check',j?.reported_check);
     field(box,'Limits',j?.limits);
     for(const s of e.statements.filter(s=>['Reuse','Recheck','Result','Objection','Correction','Verification','Review'].includes(s.kind)))field(box,s.kind+' report · '+s.source,s.text);
@@ -295,7 +339,6 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     for(const {role,from} of view.sources)if(/^(Note |File |Reuse|Returned |Disclosed)/.test(role))box.append(go(from,role,view));
     for(const {role,to} of view.uses)if(/^(Note |File )/.test(role))box.append(go(to,role+' in use',view));
     reportsByKind(box,view,'Capability');
-    if(!box.childElementCount)box.append(hint('No check or material reuse was recorded at this event.'));
     box.append(hint('Independent performance, reproduction by a successor and lasting improvement remain unverified.'));
   }
   function relatedChecks(box,item,view){
@@ -627,7 +670,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       search:source=>openSearch(null,'Search selected work',source),
       draft:host.canDraft()?(trigger,o)=>compose(trigger,{work:chronicleWork(o.ref),title:o.summary,
         n:o.ref.revision,id:o.ref.fingerprint}):null,
-      go:(event,role,declared)=>go(event,role,view,declared)});
+      go:(event,role,declared,slot)=>go(event,role,view,declared,slot)});
   }
   let width=0;
   const resize=new ResizeObserver(()=>{
@@ -977,6 +1020,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     // A single responding revision can have many pins. Restore both
     // page sizes by the units used by each list, not all link buttons.
     return {groups:reading.querySelectorAll('.ch-responses > :is(.ch-go,.ch-uses)').length,
+      trials:reading.querySelectorAll('.ch-trial-list .ch-go').length,
       pins:[...reading.querySelectorAll('.ch-pin-uses')].map(item=>item.querySelectorAll('.ch-go').length)};
   }
   function capture(){
@@ -1047,9 +1091,18 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     target.focus({preventScroll:true});target.scrollIntoView({block:'nearest'});
   }
-  function go(e,role,view,declared){
+  function go(e,role,view,declared,slot){
     const b=button('','ch-go',()=>{
       select(e);
+      if(slot!==undefined){
+        if(state.lens!=='Capability'){state.lens='Capability';drawReading();}
+        const files=reading.querySelector('.ch-trial-files');
+        const item=files.children[slot+1];
+        files.open=item.open=true;
+        item.querySelector('summary').focus({preventScroll:true});
+        item.scrollIntoView({block:'nearest'});
+        return;
+      }
       if(declared&&state.lens==='Outlook'&&chronicleIsForecast(detail)){
         state.forecast={key:chroniclePointKey(e.id,declared)};drawReading();
       }
@@ -1059,7 +1112,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const row=view.rows.find(row=>row.key===e.work);
     const detail=declared&&e.statements.find(s=>s.source_ref===declared);
     const label=[state.calendar?row.caption:'',role,code(e.n),detail?.source||statementLabel(e)].filter(Boolean);
-    b.append(mono(label.join(' · ')),el('span','',short(detail?.text||e.title)));
+    b.append(mono(label.join(' · ')),el('span','',short(slot!==undefined?e.r.files[slot].name:detail?.text||e.title)));
     return b;
   }
   function move(at,revision=null,follow=false){
@@ -1362,7 +1415,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function responseLink(edge,view,showSource){
     const source=showSource&&view.event.statements.find(s=>s.source_ref===edge.note);
-    const subject=source?.source||(showSource&&edge.declared&&!edge.note?'Whole revision':null);
+    const subject=source?.source||(showSource&&edge.declared&&!edge.note?
+      edge.link.slot!==undefined?'File · '+edge.selection.file.name:'Whole revision':null);
     const role=[subject,edge.role,edge.link.basisRole!==edge.role&&edge.link.basisRole].filter(Boolean).join(' · ');
     const target=go(edge.to,role,view,edge.declared);
     const warning=orderWarning(chronicleReference(edge,view.event));
@@ -1420,7 +1474,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           pageOf(rows,matches,index=>{
             const edge=view.uses[index];
             const target=responseLink(edge,view,false);
-            target.dataset.pinUse=[edge.note,edge.to.id,edge.declared].join('/');
+            target.dataset.pinUse=[edge.note,edge.to.id,edge.declared,edge.link.basisRole].join('/');
             return target;
           },'',3,count?.pins[i]||3);
           item.append(rows);
@@ -1440,7 +1494,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(bases.length&&state.lens!=='Lineage'){
       rail.append(el('h3','','Based on'));
       for(const link of bases.slice(0,3))rail.append(go(link.from,link.link.basisRole||
-        (link.declared?link.from.label+' · Cited':link.role),view,link.note));
+        (link.declared?link.from.label+' · Cited':link.role),view,link.note,link.link.slot));
       rail.append(button('Trace lineage →','primary',()=>{state.lens='Lineage';draw();showEvent();}));
     }
     if(e!==active.last)rail.append(go(active.last,'At cutoff',view));
@@ -1565,7 +1619,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           else field(reading,'Open question',chronicleSummary(note));
         }
       }
-      lenses[lens](article,e,view);
+      lenses[lens](article,e,view,count);
       if(lens==='Outlook'&&!finder.lookup){
         const panel=article.querySelector('.ch-outlook');
         if(panel){
@@ -1596,7 +1650,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     inspect.setAttribute('aria-pressed',String(state.agent));
     reading.querySelector('.ch-agent')?.remove();
     if(state.agent){
-      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size,visibleImpact,visibleOutlook);
+      const data=chronicleAgent(view,state.lens,state.baseline,host.offline,finder.lookup,host.canDraft(),desk.size,visibleImpact,visibleOutlook,
+        reading.querySelectorAll('.ch-trial-list .ch-go').length||6);
       const agentBox=el('div','ch-agent');
       agentBox.append(mono('AGENT VIEW · LOCAL PREVIEW'),hint('Selected references and saved statements. Nothing is sent.'),el('pre','',JSON.stringify(data,null,2)));
       reading.prepend(agentBox);

@@ -72,7 +72,7 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     if(basis.retired)field(line,'Stopped · Rev '+basis.retired.ref.revision,basis.retired.text);
     if(basis.original){
       field(line,location('Source',basis.original),basis.original.text);
-      field(line,'Reported finding',basis.original.outcome);
+      field(line,'Reported finding',chronicleReportedOutcome(basis.original));
       if(basis.original.outlook)for(const text of chronicleDescriptions(basis.original.outlook))line.append(hint(text));
       line.append(route('Inspect record →','',()=>actions.inspect(basis)));
     }else if(basis.action==='review_selected_histories'){

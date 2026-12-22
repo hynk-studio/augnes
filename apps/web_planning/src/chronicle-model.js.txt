@@ -187,7 +187,8 @@ function chronicleCollection(tracks){
       const declaration=via.statements.find(s=>s.source_ref===link.declared);
       const row=edge&&rows.find(row=>row.key===edge.from.work);
       const reviews=edge?(outputs.get(edge.from.id)??[]).filter(reply=>
-        reply.role!=='Review'&&reply.link!==link&&(!link.note||!reply.note||reply.note===link.note)&&(chronicleReview(reply.role,reply.link.basisRole)||reply.link.basisRole==='Change target'||reply.role==='Decision')&&
+        reply.role!=='Review'&&reply.link!==link&&chronicleRelatedPin(link.note,link.slot,reply.link)&&
+        (chronicleReview(reply.role,reply.link.basisRole)||reply.link.basisRole==='Change target'||reply.role==='Decision')&&
         (reply.to.work===edge.from.work||searchable.has(reply.to))).reverse():[];
       evidence.push({via,link,index,edge,declaration,row,reviews});
     }
@@ -235,11 +236,13 @@ function chroniclePreviewSource(original){
 }
 function chronicleOtherResponses(view,lookup,allRows=false){
   const {original,reference}=lookup.preview,from=chroniclePreviewSource(original);
+  const slot=reference.pin_scope==='file'?reference.material.index:undefined;
+  if(slot!==undefined)from.r.files={[slot]:reference.material.file};
   return (allRows?[...view.byId.values()]:view.search).flatMap(event=>{
     const hits=[];
     for(const link of event.links){
       if(event===lookup.via&&link===event.links[lookup.index])continue;
-      if(!link.declared||reference.note&&link.note&&link.note!==reference.note)continue;
+      if(!link.declared||!chronicleRelatedPin(reference.note,slot,link))continue;
       const edge=chronicleEdge(from,event,link);
       if(edge)hits.push({event,edge,role:edge.role,reference:chronicleResponse(edge)});
     }
@@ -260,7 +263,7 @@ function chronicleEvidence(view,lookup){
     return {via:chronicleRef(via.r),retained:via!==view.event,link_index:index,role:link.role,
       basis:link.declared?'declared_pin':'saved_reference',declaration:link.declared,attribution:declaration?.source,
       evidence_role:link.basisRole,application:link.scope,
-      pin_scope:link.declared?(link.note?'statement':'whole_revision'):undefined,
+      pin_scope:link.declared?(link.note?'statement':link.slot!==undefined?'file':'whole_revision'):undefined,
       status,reference,newer_revisions:newer,through:edge?chronicleRef(row.through.r):preview?.through.ref,
       goal_changed:changes?.goal_changed,conditions_changed:changes?.conditions_changed,
       direct_checks:follow?.filter(reply=>reply.role!=='Review'&&(chronicleReview(reply.role,reply.evidence_role)||reply.evidence_role==='Change target')),
@@ -277,6 +280,7 @@ function chronicleGroups(view,evidence){
     const {via,declaration:s}=view.evidence[index];
     if(!s?.basis)continue;
     if(!groups.has(s))groups.set(s,{via:item.via,statement:s.source_ref,kind:s.kind,
+      trial:chronicleTrialReport(s),
       outlook:chronicleOutlookStatement(s)?chronicleDescriptions(s):undefined,
       position:chronicleOutlookStatement(s)?chroniclePosition(chronicleOutlookIndex(view).opinions.get(s),view):undefined,
       attribution:s.source,text:s.text,open_question:s.open,questions_raised:s.open?chroniclePrompts(s):undefined,
@@ -290,6 +294,8 @@ function chronicleGroups(view,evidence){
     const current=use&&use.active&&!file.withdrawn;
     groups.get(s).basis.push({evidence_index:index,role:item.evidence_role,scope:item.application,
       pin_scope:item.pin_scope,status:item.status,ref:item.reference?.ref,statement:item.reference?.note,
+      file:item.pin_scope==='file'?item.reference?.material?.file:undefined,
+      file_index:item.pin_scope==='file'?item.reference?.material?.index:undefined,
       action:item.action,dependency:!!use,adopted_role:use?.role,
       adopted_scope:use?.adopted?.effect.scope??(use?.original?item.application:undefined),
       in_use:current,current_scope:current?use.scope:undefined,decision_status:use&&chronicleTermStatus(file)});
@@ -358,7 +364,7 @@ function chronicleStatementUses(view,statement){
 function chronicleCanFindUses(view,lookup){
   return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
 }
-function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact,visibleOutlook){
+function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canDraft=false,chosen=0,visibleImpact,visibleOutlook,trialCount){
   const {event:e,active}=view;
   const position={latest:view.latest,at:view.cutoff,revision:view.revision,clock:'UTC',mode:view.lookBack?'later_observations':'as_recorded',
     access:'current',titles:view.snapshot?'goals_at_cutoff':'current_labels',
@@ -398,19 +404,27 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   const unpinned=chronicleUnpinned(e);
   const reverse=lookup?.index===null;
   const preview=lookup?.preview;
-  // A v1 citation covers the revision. A v2 relationship may narrow
-  // its target to a single authored statement in that revision.
+  // Statement and file pins are narrower than a revision-wide citation.
   if(evidence.some(item=>item.basis==='declared_pin')||view.uses.some(edge=>edge.declared)||
       preview?.reference.basis==='declared_pin'){
-    result.declared_pin_scope=evidence.some(item=>item.pin_scope==='statement')||view.uses.some(edge=>edge.declared&&edge.note)||
-      preview?.reference.pin_scope==='statement'||preview?.other_uses?.some(link=>link.pin_scope==='statement')||
-      preview?.direct_responses?.some(link=>link.pin_scope==='statement')?'per_reference':'whole_revision';
+    const narrow=item=>['statement','file'].includes(item.pin_scope);
+    result.declared_pin_scope=evidence.some(narrow)||view.uses.some(edge=>edge.declared&&(edge.note||edge.link.slot!==undefined))||
+      preview&&(narrow(preview.reference)||preview.other_uses?.some(narrow)||
+      preview.direct_responses?.some(narrow))?'per_reference':'whole_revision';
   }
   const groups=chronicleGroups(view,evidence);
   const decisions=groups.filter(s=>s.kind==='Decision'),reviews=groups.filter(s=>s.kind==='Review');
   const updates=groups.filter(s=>s.kind==='Follow-up');
   if(updates.length)result.question_updates=updates;
-  const changes=groups.filter(s=>!s.outlook&&!['Decision','Review','Follow-up'].includes(s.kind));
+  const trials=groups.filter(s=>s.trial);
+  if(trials.length)result.trials=trials;
+  if(perspective==='Capability'){
+    const canRecord=chronicleCanRecordTrial(view,canDraft&&!offline,lookup);
+    result.capability=chronicleTrialHistory(view,canRecord,trialCount);
+    if(r.contribution_request)result.capability.retained_brief=r.contribution_request.brief;
+    if(canRecord)result.allowed_actions.push('stage_trial_in_workspace');
+  }
+  const changes=groups.filter(s=>!s.trial&&!s.outlook&&!['Decision','Review','Follow-up'].includes(s.kind));
   const outlookNotes=groups.filter(s=>s.outlook);
   if(outlookNotes.length)result.outlook_links=outlookNotes;
   const unassigned=chronicleUnassigned(view);
@@ -467,7 +481,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
       kind:s.why_included,trust:s.trust_class,observed_at:s.external_ref?.observed_at??null,
       occurred_on:chronicleDeclaration(s)?.occurred_on??null})),
     statements:e.statements.map(s=>({kind:s.kind,source_ref:s.source_ref,detail:s.detail,
-      outlook:outlookFields(s),outcome:chronicleOutlookStatement(s)?s.outcome:undefined,
+      outlook:outlookFields(s),trial:chronicleTrialReport(s),outcome:chronicleOutlookStatement(s)?s.outcome:undefined,
       pinned_use_indices:chronicleStatementUses(view,s.source_ref)})),
     follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
     handoff:chronicleHandoff(h),

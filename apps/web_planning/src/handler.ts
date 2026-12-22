@@ -109,13 +109,14 @@ import chronicleEvidence from "./chronicle-evidence.js.txt?raw";
 import chronicleProjects from "./chronicle-projects.js.txt?raw";
 import chronicleCalendar from "./chronicle-calendar.js.txt?raw";
 import chronicleBrief from "./chronicle-brief.js.txt?raw";
+import chronicleCapability from "./chronicle-capability.js.txt?raw";
 import workChronicle from "./work-chronicle.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 const recordWorkspaceClient = chronicleDeclarations + "\n" + recordWorkspace;
 const historyClient = historyTools + "\n" + chronicleSession;
-const chronicleTools = [chronicleEvents,chronicleModel,chronicleOutlook,chronicleOutlookUI,chronicleTermEditor,chronicleQuestionEditor,chronicleDecisions,chronicleTerms,chronicleContinuity,chronicleImpacts,chronicleRegister,chronicleReviewPanel,chronicleEvidence,chronicleProjects,chronicleCalendar,chronicleBrief,workChronicle,
+const chronicleTools = [chronicleEvents,chronicleModel,chronicleOutlook,chronicleOutlookUI,chronicleTermEditor,chronicleQuestionEditor,chronicleDecisions,chronicleTerms,chronicleContinuity,chronicleImpacts,chronicleRegister,chronicleReviewPanel,chronicleEvidence,chronicleProjects,chronicleCalendar,chronicleBrief,chronicleCapability,workChronicle,
   "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
 const originalImageScript = pngRules + '\n' + originalImageClient;

@@ -1,13 +1,14 @@
 // Local, synthetic projection checks. No Worker, login or durable state.
 import assert from 'node:assert/strict';
 import { checkBrief } from './test-web-planning-brief.mjs';
+import { checkTrials } from './test-web-planning-capability.mjs';
 import { checkForecastContinuity } from './test-web-planning-outlook.mjs';
 import { checkDecisionContinuity } from './test-web-planning-continuity.mjs';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 
 const sources=await Promise.all(['chronicle-declarations.cjs','record-workspace.js.txt','chronicle-events.mjs',
-  'chronicle-model.js.txt','chronicle-outlook.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt','chronicle-brief.js.txt'].map(async name=>
+  'chronicle-model.js.txt','chronicle-outlook.js.txt','chronicle-terms.js.txt','chronicle-continuity.js.txt','chronicle-impact.js.txt','chronicle-evidence.js.txt','chronicle-calendar.js.txt','chronicle-brief.js.txt','chronicle-capability.js.txt'].map(async name=>
   (await readFile(new URL('../apps/web_planning/src/'+name,import.meta.url),'utf8')).replace(/^export \{.*\};$/gm,'').replace(/^export function /gm,'function ')));
 const {chronicleModel,chronicleCollection,chronicleColumns,chronicleTick,chronicleAgent,chronicleNote,chronicleDeclaration,chroniclePeriods,
     chronicleEdge,chroniclePreview,chronicleUsePreview,chronicleProvenance,chronicleFinder,chronicleRegister,chronicleImpact,chroniclePageOf,chronicleReviewPins,chronicleCaseKey,chronicleOutlook,chronicleOutlookValue,chronicleBrief,chronicleBriefText}=
@@ -236,8 +237,8 @@ assert.equal(retained.evidence[0].via.revision,1);
 assert.equal(retained.evidence[0].newer_revisions,6);
 assert.equal(retained.evidence[0].direct_checks[0].statement,'Withdraw.');
 assert.equal(retained.evidence[0].linked_decisions[0].statement,'Keep prior choice with limits.');
-const previewFor=(v,items)=>{
-  const {via,index,link}=v.evidence[0],edge=chronicleEdge(items[0],via,link);
+const previewFor=(v,items,entry=0)=>{
+  const {via,index,link}=v.evidence[entry],edge=chronicleEdge(items.find(e=>e.id===link.ref.fingerprint),via,link);
   return {via,index,preview:chroniclePreview(edge,items,chronicleDeclaration,chronicleProvenance)};
 };
 const preview=previewFor(query,track(history).model.events);
@@ -820,6 +821,7 @@ function changeScope(){
 }
 changeScope();
 
+checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor});
 checkBrief({chain,at,note,seal,track,chronicleDeclaration,chronicleCollection,chronicleOutlookValue,chronicleOutlook,chronicleBrief,chronicleBriefText});
 checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
 checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleImpact,

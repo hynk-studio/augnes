@@ -81,6 +81,7 @@ function chronicleReviewPanel(view,impact,ui,actions){
       go.lastElementChild.textContent=p.text;
       line.append(go);
     }
+    if(p.trial)field(line,'Reported trial',chronicleReportedOutcome(p));
     if(p.outlook){
       if(p.position)line.append(hint(chronicleStanding(p.position)));
       field(line,'Recorded finding',p.outcome);

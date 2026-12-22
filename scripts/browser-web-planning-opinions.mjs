@@ -373,6 +373,67 @@ export async function checkOpinions({local,page,navigate,wait,settled}){
   assert(unchanged.positions.every(p=>p.actor==='unverified'));
   assert.deepEqual(await history(),[...revisions,continued]);
   await revoke(contributor);
+  // Use the same private Worker, browser and D1 owner for a bounded v6
+  // round trip. The report and the challenge must survive as separate facts.
+  await click('#chronicle-close');
+  const fixture={...draft([]),files:['method.txt','new-input.csv','output.csv','audit.txt'].map(name=>({
+    name,role:'source',data:Buffer.from('fixture '+name).toString('base64')}))};
+  const {ticket}=await ok(owner,route('ticket'),{...fixture,expected:headBinding(continued)});
+  const {saved:materials}=await ok(owner,route('save'),{...fixture,ticket});
+  await fresh(14);
+  await click('.ch-views button','Capability');
+  await click('.ch-new-trial');
+  const editor='.ch-decision-editor form';
+  const workKey=materials.project_id+'/'+materials.work_id;
+  const file=name=>'file:'+materials.files.findIndex(item=>item.name===name);
+  const chooseFile=(key,name)=>({[key+'Work']:workKey,[key+'Rev']:materials.fingerprint,[key+'Item']:file(name)});
+  const input=async (name,value)=>{
+    const control=selector(editor+' [data-trial="'+name+'"]');
+    await expect(control,'trial '+name);
+    await c.eval('(()=>{const e='+control+';e.value='+JSON.stringify(value)+';e.dispatchEvent(new Event("input",{bubbles:true}))})()');
+  };
+  for(const [name,value] of Object.entries({
+    material:'Method',originalItem:file('method.txt'),conditions:'Only tested in daylight.',
+    ...chooseFile('task','new-input.csv'),input:'Different input',text:'Inspect a new exit.',environment:'Evening',
+    outcome:'Succeeded',account:'Self-report',performer:'Successor',actor:'North',assistance:'No assistance',
+    result:'Found an exit.',...chooseFile('output','output.csv'),finding:'Disputes result',
+    checker:'North',check:'Exit was closed.',...chooseFile('proof','audit.txt'),limits:'One gate.',source:'North'
+  }))await input(name,value);
+  await input('outcome','Not tested');
+  assert(await c.eval(selector(editor+' [data-trial="actor"]')+'.matches(":disabled")'));
+  await input('outcome','Succeeded');
+  await click(editor+' button','Check fit');
+  await expect(selector(editor+' [role=status]','Fits this selection'),'trial fits');
+  await click(editor+' button','Add to Workspace draft');
+  await expect("!$('work-chronicle').open&&dirty",'trial staged');
+  assert(await c.eval('!!'+selector('#notes .record-note strong','Succeeded · Disputes result')));
+  const trialSave=await persist(15);
+  assert.equal(trialSave.sources[0].compatibility_source_ref.external_id,'augnes.chronicle.v6|Trial|North');
+  await fresh(15);
+  await click('.ch-views button','Capability');
+  await expect(selector('.ch-trial','Disputes result'),'trial challenge');
+  const visible=await inspect();
+  assert.equal(visible.capability.trial_count,1);
+  assert.equal(visible.trials[0].trial.identity,'unverified');
+  assert.equal(visible.trials[0].trial.finding,'Disputes result');
+  assert.deepEqual(visible.trials[0].basis.map(x=>x.file.name),['method.txt','new-input.csv','output.csv','audit.txt']);
+  assert(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"));
+  const outputLink=selector('.ch-claim .ch-go','output.csv');
+  await c.eval(outputLink+'.focus()');
+  await click('.ch-claim .ch-go','output.csv');
+  await expect(selector('.ch-trial-files[open] details[open] summary:focus','output.csv'),'exact output file');
+  await click('.ch-back');
+  await expect(selector('.ch-claim .ch-go:focus','output.csv'),'trial source return');
+  assert.deepEqual((await inspect()).trials,visible.trials);
+  await click('.ch-views button','Progress');
+  await expect(selector('.ch-claim-title .ch-code','Succeeded · Disputes result'),'paired trial outcome');
+  await c.eval(selector('.ch-rail .ch-go','new-input.csv')+'.focus()');
+  await click('.ch-rail .ch-go','new-input.csv');
+  await expect(selector('.ch-trial-files[open] details[open] summary:focus','new-input.csv'),'input file from Progress');
+  await click('.ch-back');
+  await expect(selector('.ch-rail .ch-go:focus','new-input.csv'),'Progress source return');
+  assert(await c.eval('!!'+selector('.ch-views [aria-pressed=true]','Progress')));
+  console.log(JSON.stringify({chronicle_trial:'pass',synthetic:true,linked_files:4,disputed:true,returned:true}));
   console.log(JSON.stringify({chronicle_opinions:['same label, distinct assessments and checks','declared rename, replacement, withdrawal, rebuttal',
     'history, queue, Agent view, 320px, cutoff, fresh session','competing drafts, stale rebase, concurrent tickets, replay, stale re-ticket and carry',
     'export, character, byte and selection bounds','shared read and revocation','one-update contributor and sign-in scope'],

@@ -129,12 +129,14 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
       const via=pins.get(note.source_ref);
       if(via&&(!material||material.kind==='authored'))carried.push(...via);
     }
-    for(const s of statements){
+    // Older clients and the Worker exchange link indices. Append new
+    // trial pins after all pre-v6 links, regardless of note sort order.
+    for(const s of [...statements].sort((a,b)=>Number(a.version===6)-Number(b.version===6))){
       const kept=[];
       for(const item of s.basis??(s.pin?[{pin:s.pin}]:[])){
         kept.push({n:r.revision,index:links.length});
         links.push({role:item.role==='Context only'?'Context only':s.kind,ref:{fingerprint:item.pin},declared:s.source_ref,target:null,
-          basisRole:item.role,note:item.note,scope:item.scope});
+          basisRole:item.role,note:item.note,scope:item.scope,slot:item.file});
       }
       if(kept.length)pins.set(s.source_ref,kept);
     }
@@ -176,7 +178,15 @@ export function chronicleEdge(from,to,link){
   // Statement pins bind an authored occurrence, never a carried copy,
   // another statement on the same save, or a text match.
   if(link.declared&&link.note&&!from.statements.some(s=>s.source_ref===link.note))return;
-  const ref=link.ref,selection=chronicleFile(from,link);
+  // The revision seal binds the ordered manifest. A missing slot cannot
+  // fall back to a different file, a name match or the entire revision.
+  const ref=link.ref;
+  let selection=chronicleFile(from,link);
+  if(link.slot!==undefined){
+    const file=from.r.files?.[link.slot];
+    if(!file)return;
+    selection={kind:'file',index:link.slot,file};
+  }
   if(!link.declared&&(ref.project_id!==from.r.project_id||ref.work_id!==from.r.work_id||
       ref.revision!==from.n||link.author!==from.r.author_ref||
       link.note&&!from.r.sources.some(s=>s.source_ref===link.note)||selection===null))return;
@@ -208,6 +218,17 @@ function outlookFields(s){
     reason,conditions,due,horizon,criterion,reconsider,confidence,probability,intervention,occurred_on,observed_at};
 }
 
+// Only declarations describe a trial. Access to a file, a similar goal,
+// a return decision or a sign-in does not establish that anyone ran it.
+function chronicleTrialReport(s){
+  // Reprojecting an authorized preview has only the pin-free report.
+  if(s?.kind==='Trial'&&s.trial)return s.trial;
+  if(s?.version!==6)return;
+  const {input,conditions,environment,limits,account,performer,actor,assistance,help,result,finding,checker,check}=s;
+  return {material:s.basis[0].role,reported_outcome:s.outcome,input,conditions,environment,limits,account,performer,actor,assistance,help,
+    result,finding,checker,check,identity:'unverified',independent_reproduction:'unverified'};
+}
+
 export function chronicleReference(edge,event){
   const source=edge.declared&&edge.note&&edge.from.statements.find(s=>s.source_ref===edge.note);
   return {family:edge.family,role:edge.role,ref:chronicleRef(event.r),event:event.label,
@@ -215,9 +236,9 @@ export function chronicleReference(edge,event){
     source_prefix_later:edge.prefixConflict||undefined,inter_work_order:edge.tied?'unknown_at_same_time':undefined,
     basis:edge.declared?'declared_pin':'saved_reference',note:edge.note,declaration:edge.declared,
     source_statement:source?{ref:chronicleRef(edge.from.r),statement:source.source_ref,
-      kind:source.kind,source:source.source,text:source.text,outcome:source.outcome,outlook:outlookFields(source)}:undefined,
+      kind:source.kind,source:source.source,text:source.text,outcome:source.outcome,outlook:outlookFields(source),trial:chronicleTrialReport(source)}:undefined,
     evidence_role:edge.link.basisRole,application:edge.link.scope,
-    pin_scope:edge.declared?(edge.note?'statement':'whole_revision'):undefined,
+    pin_scope:edge.declared?(edge.note?'statement':edge.link.slot!==undefined?'file':'whole_revision'):undefined,
     material:edge.selection,output:edge.output,
     required_notes:edge.note?edge.from.r.relations?.materials.find(m=>m.source_ref===edge.note)?.dependencies:undefined};
 }
@@ -230,7 +251,7 @@ export function chronicleResponse(edge){
   const decision=['Initial use','Prior review','Returned work','Decision · handoff'].includes(role)?
     to.judgment?.decision??to.handoff?.outcome:null;
   return {...chronicleReference(edge,to),source:statement?.source,statement:statement?.text,open_question:statement?.open,outcome:statement?.outcome,
-    outlook:outlookFields(statement),
+    outlook:outlookFields(statement),trial:chronicleTrialReport(statement),
     attributed_to:statement?{work_author:to.r.author_ref,successor:to.attribution.successor}:undefined,
     decision:decision??null};
 }
@@ -253,6 +274,13 @@ export function chronicleChanges(original,through){
     through_conditions:changed||goal?{goal:b.goal,criteria:b.success_criteria,exclusions:b.non_goals}:undefined};
 }
 
+// The same revision may contain a method file, an output file, and a
+// decision about something else. File replies belong to their own slot.
+function chronicleRelatedPin(subject,slot,link){
+  if(slot!==undefined)return link.slot===slot;
+  return !subject||link.slot===undefined&&(!link.note||link.note===subject);
+}
+
 // Limit the transport to the cited save, its conditions, and a few direct
 // responses. Never replace an exact citation with the head of the work.
 export function chroniclePreview(edge,visible,parse,provenance,reverse=false,summary=summaryFor(parse)){
@@ -264,8 +292,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
       if(!response)continue;
       // A whole-revision reply is still discoverable. A specific reply
       // addressing a *different* statement is outside this preview.
-      const subject=reverse?edge.declared:edge.note;
-      if(subject&&response.note&&response.note!==subject)continue;
+      if(!chronicleRelatedPin(reverse?edge.declared:edge.note,reverse?undefined:edge.link.slot,link))continue;
       replies.push(response);
     }
   }
@@ -287,7 +314,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
     decision:e.judgment?.decision??e.handoff?.outcome??null,
     sources:r.sources.map(note=>({source_ref:note.source_ref,source:provenance(note),trust:note.trust_class,
       introduced:e.statements.some(s=>s.source_ref===note.source_ref)||undefined,open:parse(note)?.open,
-      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,outlook:outlookFields(parse(note)),text:chronicleQuestion(e,note)?.question??summary(note),
+      kind:parse(note)?.kind||note.why_included,outcome:parse(note)?.outcome,outlook:outlookFields(parse(note)),trial:chronicleTrialReport(parse(note)),text:chronicleQuestion(e,note)?.question??summary(note),
       occurred_on:parse(note)?.occurred_on??null,observed_at:note.external_ref?.observed_at??null}))},
     through:entry(last),newer_revisions:last.n-e.n,
     ...chronicleChanges(e,last),
