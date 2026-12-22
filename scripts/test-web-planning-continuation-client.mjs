@@ -29,6 +29,11 @@ export async function checkContinuationClient(){
       });
       return elements.get(id);
     };
+    element('grant-form').reset=()=>{
+      for(const id of ['recipient','obligation','expires'])element(id).value='';
+      element('grant-permission').value='continue';element('max-updates').value='3';
+      element('disclosure').checked=false;
+    };
     const meta={workspace:'workspace',project:'project','continuation-id':'work-or-grant','continuation-mode':options.mode??(manage?'manage':'continue'),'csrf-token':'csrf'};
     const location={hash:options.hash??'',reload(){reloads++;}};
     const context=vm.createContext({console,crypto,AbortSignal,Error,JSON,
@@ -51,8 +56,12 @@ export async function checkContinuationClient(){
     return {element,posts,reads,responses,events,storage,settled,read(value){readValue=value;},failRead(status){readFailure=status;},deny(){denied=true;},reloads:()=>reloads,
       visit(hash){location.hash=hash;events.get('hashchange')();}};
   }
-  const owner=await client(true);
-  for(const [id,value] of Object.entries({recipient:'private@example.test',obligation:'Private unfinished obligation',expires:'2030-01-01T12:00','max-updates':'2'}))owner.element(id).value=value;
+  function fillGrant(c){
+    for(const [id,value] of Object.entries({recipient:'private@example.test',obligation:'Private unfinished obligation',
+      expires:new Date(Date.now()+86400000).toISOString(),'max-updates':'2'}))c.element(id).value=value;
+    c.element('disclosure').checked=true;
+  }
+  const owner=await client(true);fillGrant(owner);
   owner.responses.push({status:503});owner.element('grant-form').onsubmit({preventDefault(){}});await owner.settled();
   assert.equal(owner.element('grant-fields').disabled,true);
   const key=owner.posts[0].body.grant_id;
@@ -61,9 +70,52 @@ export async function checkContinuationClient(){
   reopened.responses.push({value:{outcome:'unknown',grant:null}});await reopened.element('grant-reconcile').onclick();
   assert.equal(reopened.posts[0].path.endsWith('/resolve'),true);assert.equal(reopened.element('grant-fields').disabled,false,reopened.element('status').textContent);
   assert.equal(reopened.posts.some(p=>p.path.endsWith('/create')),false,'checking cannot create a delegation');
-  for(const [id,value] of Object.entries({recipient:'private@example.test',obligation:'Corrected obligation',expires:'2030-01-01T12:00','max-updates':'2'}))reopened.element(id).value=value;
+  fillGrant(reopened);reopened.element('obligation').value='Corrected obligation';
   reopened.responses.push({value:{id:key}});reopened.element('grant-form').onsubmit({preventDefault(){}});await reopened.settled();
   assert.equal(reopened.posts.at(-1).body.grant_id,key,'re-preparing cannot allocate a second grant operation');assert.equal(owner.storage.size,0);
+
+  const c=await client(true),field=c.element;
+  const submitGrant=async()=>{field('grant-form').onsubmit({preventDefault(){}});await c.settled();};
+  fillGrant(c);field('question-text').value='Keep my question';
+  field('grant-permission').value='read-only';field('grant-permission').onchange();
+  c.failRead(503);c.responses.push({value:{id:'created'}});await submitGrant();
+  assert.match(field('status').textContent,/created.*Read current work/i);
+  assert.equal(field('disclosure').checked,false);
+  assert.equal(field('recipient').value,'');assert.equal(field('obligation').value,'');
+  assert.equal(field('question-text').value,'Keep my question');
+  assert.equal(field('update-allowance').hidden,false);assert.equal(field('max-updates').disabled,false);
+  assert.equal(c.storage.size,0);assert.equal(field('grant-submit').disabled,true);
+  assert.equal(field('refresh').disabled,false);assert.equal(field('status').focused,true);
+  await submitGrant();assert.equal(c.posts.length,1);
+  c.failRead(503);await field('refresh').onclick();
+  assert.match(field('status').textContent,/created.*Read current work/i);
+  await field('refresh').onclick();assert.equal(field('grant-submit').disabled,false);
+  assert.equal(c.posts.length,1,'refreshing a confirmed share only reads');
+  fillGrant(c);field('expires').value=new Date(Date.now()+100*86400000).toISOString();
+  await submitGrant();assert.equal(c.posts.length,1);assert.match(field('status').textContent,/90 days/);
+  fillGrant(c);c.responses.push({status:422,value:{error:'invalid_continuation_expiry'}});await submitGrant();
+  assert.equal(c.storage.size,0);assert.equal(field('grant-fields').disabled,false);
+  assert.match(field('status').textContent,/90 days/);
+  assert.equal(field('recipient').value,'private@example.test');
+  c.responses.push({status:503});await submitGrant();
+  assert.notEqual(c.posts[2].body.grant_id,c.posts[0].body.grant_id,'a deliberate new share is independent');
+  c.responses.push({value:{outcome:'created'}});c.failRead(503);await field('grant-reconcile').onclick();
+  assert.equal(c.storage.size,0);assert.equal(field('disclosure').checked,false);
+  assert.equal(field('grant-submit').disabled,true);assert.match(field('status').textContent,/created.*Read current work/i);
+  await field('refresh').onclick();assert.equal(field('grant-submit').disabled,false);
+  assert.deepEqual(c.posts.map(p=>p.path.split('/').at(-1)),['create','create','create','resolve']);
+  fillGrant(c);c.responses.push({status:503});await submitGrant();
+  const original=c.posts.at(-1).body;
+  c.responses.push({value:{outcome:'unknown'}});await field('grant-reconcile').onclick();
+  field('recipient').value='changed@example.test';field('obligation').value='New draft';
+  c.responses.push({value:{outcome:'created',grant:original}});await field('grant-reconcile').onclick();
+  assert.equal(field('recipient').value,'changed@example.test');assert.equal(field('obligation').value,'New draft');
+  assert.match(field('status').textContent,/unsent/);assert.equal(field('disclosure').checked,false);
+  await submitGrant();assert.equal(c.posts.at(-1).path.endsWith('/resolve'),true);
+  fillGrant(c);c.responses.push({value:{id:'created'}});c.failRead(403);await submitGrant();
+  assert.match(field('status').textContent,/Access ended.*confirmed/);
+  assert.equal(field('work-context').children.length,0);assert.equal(field('grants').children.length,0);
+  assert.equal(c.storage.size,0);assert.equal(field('grant-submit').disabled,true);
 
   const successor=await client(false);successor.element('report').value='Private report';successor.element('next-action').value='Private next action';
   successor.responses.push({status:503});successor.element('update-form').onsubmit({preventDefault(){}});await successor.settled();
@@ -85,7 +137,7 @@ export async function checkContinuationClient(){
       archived.element('question-form').onsubmit({preventDefault(){}});await archived.settled();
       assert.equal(archived.posts.length,0,'the archived project still allows reading, with no grant or question writes');
       assert(archived.element('work-context').children.length>0);
-      const late=await client(true);
+      const late=await client(true);fillGrant(late);
       late.element('recipient').value='reader@example.test';
       late.element('obligation').value='Check the dates.';
       late.responses.push({status:409,value:{error:'beta_work_archived'}});
@@ -128,7 +180,7 @@ export async function checkContinuationClient(){
       assert.equal(reader.element('update-submit').disabled,true);
       assert.equal(reader.element('next-action').value,'Call tomorrow.');
       assert(!reader.element('status').textContent.includes('beta_'));
-      const manager=await client(true);
+      const manager=await client(true);fillGrant(manager);
       manager.responses.push({status:503});manager.element('grant-form').onsubmit({preventDefault(){}});await manager.settled();
       const reopened=await client(true,manager.storage,{initial:{archived:true}});
       assert.equal(reopened.element('grant-reconcile').hidden,false);

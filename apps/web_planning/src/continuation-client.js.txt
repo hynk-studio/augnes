@@ -4,7 +4,8 @@ const scope={workspace_id:meta('workspace'),project_id:meta('project')},id=meta(
 const root=manage?'/api/work/'+id+'/continuation':'/api/continuation/'+id;
 const pointer='augnes-continuation-pending:'+scope.project_id+':'+id+':'+manage;
 let current=null,busy=false,lost=false,pending=null,cursor=null,confirmedAbsent=false;
-let archiveKind='',sharingDraft=false;
+let archiveKind='',sharingDraft=false,grantRefreshDue='';
+const grantExpiryHint='Choose an end time in the future, within 90 days.';
 const questionRecipients=new Map();
 const status=text=>{$('status').textContent=text;};
 function controls(){
@@ -18,7 +19,7 @@ function controls(){
       (sharingDraft?' Your input stays in this tab. Reactivate, then choose Read current work.':''):'';
     $('sharing-options').hidden=(!current||archived)&&!sharingDraft;
     $('grant-submit').hidden=$('question-save').hidden=archived;
-    $('grant-fields').disabled=$('grant-submit').disabled=frozen || !!pending?.question_key;
+    $('grant-fields').disabled=$('grant-submit').disabled=frozen || !!grantRefreshDue || !!pending?.question_key;
     $('question-fields').disabled=frozen || !!pending?.grant_id;
     $('grant-reconcile').hidden=!pending;
     $('grant-reconcile').textContent=pending?.question_key?'Check the pending question':'Check the pending delegation';
@@ -43,7 +44,8 @@ async function scopedResponse(path,body){
     for(const input of document.querySelectorAll('textarea,input:not(.appearance-dialog *)'))input.value='';
     for(const button of document.querySelectorAll('button:not(.appearance-button,.appearance-dialog *)'))button.disabled=true;
     if($('grants'))$('grants').replaceChildren();if($('limits'))$('limits').textContent='';
-    throw Error('Access ended. Private content was cleared; a pending operation remains unresolved.');
+    throw Error(grantRefreshDue&&!pending?'Access ended. Delegation confirmed. Sign in again to inspect it. Do not share again.':
+      'Access ended. Private content was cleared.'+(pending?' A pending operation remains unresolved.':''));
   }
   if(!r.ok){
     const value=await r.json();
@@ -479,8 +481,37 @@ async function grants(more=false){
     if(!g.revoked_at){
       const links=document.createElement('div');row.append(links);questionRecipients.set(links,g.link);
     }
-    const revoke=document.createElement('button');revoke.textContent='Revoke';revoke.disabled=!!g.revoked_at;revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{grant_id:g.id});await grants();status('Delegation revoked. Existing updates and obligations remain.');});row.append(revoke);$('grants').append(row);}
+    const revoke=addText(row,'button','Revoke · '+g.id.slice(0,8));
+    revoke.setAttribute('aria-label','Revoke sharing with '+g.recipient+' · '+g.id.slice(0,8));
+    revoke.disabled=!!g.revoked_at;
+    revoke.onclick=()=>run(async()=>{await api(root+'/revoke',{grant_id:g.id});await grants();status('Delegation revoked. Existing updates and obligations remain.');});
+    $('grants').append(row);
+  }
   drawQuestionLinks();$('grants-more').hidden=!cursor;
+  if(!more)grantRefreshDue='';
+}
+function grantTerms(){
+  return {recipient:$('recipient').value,obligation:$('obligation').value,expires:new Date($('expires').value).getTime(),
+    max_updates:$('grant-permission').value==='read-only'?0:Number($('max-updates').value)};
+}
+// A confirmed write and the following read have separate outcomes. Reset
+// only the share form, preserving any unfinished follow-up question.
+async function confirmedGrant(grantId,resolved){
+  // A first check can return unknown and let the owner edit the form before
+  // the original request commits. Those edits were never sent.
+  const input=grantTerms(),saved=resolved?.grant;
+  const changed=saved && (input.recipient||input.obligation||$('expires').value||input.max_updates!==3) &&
+    (input.recipient.toLowerCase()!==saved.recipient||input.obligation.trim()!==saved.obligation||
+      input.expires!==saved.expires||input.max_updates!==saved.max_updates);
+  if(changed)$('disclosure').checked=false;
+  else{$('grant-form').reset();$('grant-permission').onchange();}
+  questionRecipients.clear();$('grants').replaceChildren();$('grants-more').hidden=true;
+  const receipt=(resolved?'Earlier delegation created. Its lifetime and limit were not renewed.':'Delegation created.')+
+    ' Reference '+grantId.slice(0,8)+'.'+(changed?' The different details in the form are unsent.':'');
+  grantRefreshDue=receipt+' The list could not be refreshed. Use Read current work to check it. Do not share again.';
+  status(receipt);$('status').focus();
+  try{if(resolved)await read();await grants();}
+  catch(error){if(lost)throw error;status(grantRefreshDue);}
 }
 function remember(value){sessionStorage.setItem(pointer,JSON.stringify(value));pending=value;controls();}
 function clearPending(){sessionStorage.removeItem(pointer);pending=null;controls();}
@@ -493,6 +524,10 @@ async function saveWithLocator(path,locator,body){
   if(locator.question_key)drawQuestionLinks();
   try{await api(path,body);}
   catch(error){
+    if(locator.grant_id&&error.httpStatus===422&&error.message==='invalid_continuation_expiry'){
+      if(!retry)clearPending();
+      throw Error(grantExpiryHint+(retry?' Check the pending delegation before editing.':''));
+    }
     if(!retry&&error.httpStatus===409&&Object.hasOwn(betaUI.messages,error.message)){
       clearPending();if(locator.question_key)drawQuestionLinks();
     }
@@ -514,7 +549,11 @@ async function run(fn){
     $('status').focus();
   }finally{busy=false;if(!lost)controls();}
 }
-$('refresh').onclick=()=>run(async()=>{await read();if(manage)await grants();status(pending?'Read current work. Reconcile the pending operation before another write.':'Current work read.');});
+$('refresh').onclick=()=>run(async()=>{
+  try{await read();if(manage)await grants();}
+  catch(error){if(lost||!grantRefreshDue)throw error;status(grantRefreshDue);return;}
+  status(pending?'Read current work. Reconcile the pending operation before another write.':'Current work read.');
+});
 if(manage){
   $('sharing-options').oninput=()=>{sharingDraft=true;};
   $('question-previous').onchange=()=>fillQuestion(current.follow_up_questions?.find(q=>recordNoteHash(q.ref)===$('question-previous').value));
@@ -534,11 +573,15 @@ if(manage){
     $('update-allowance').hidden=reading;$('max-updates').disabled=reading;
   };
   $('grant-form').onsubmit=e=>{e.preventDefault();run(async()=>{
-    if(archiveKind||!current||pending&&(!confirmedAbsent||!pending.grant_id))return;
-    const body={grant_id:pending?.grant_id??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},recipient:$('recipient').value,
-      obligation:$('obligation').value,expires:new Date($('expires').value).getTime(),max_updates:$('grant-permission').value==='read-only'?0:Number($('max-updates').value),confirm:'share-this-work-history'};
+    if(archiveKind||!current||grantRefreshDue||!$('disclosure').checked||pending&&(!confirmedAbsent||!pending.grant_id))return;
+    const terms=grantTerms(),{expires}=terms,now=Date.now();
+    if(!Number.isFinite(expires)||expires<=now||expires>now+90*86400000){
+      status(grantExpiryHint);$('status').focus();return;
+    }
+    const body={grant_id:pending?.grant_id??crypto.randomUUID(),expected:{revision:current.saved.revision,fingerprint:current.saved.fingerprint},...terms,confirm:'share-this-work-history'};
     // Keep one operation key through reconciliation; retain no recipient or private obligation.
-    await saveWithLocator(root+'/create',{grant_id:body.grant_id},body);await grants();status('Delegation created. Share its link deliberately; the link grants nothing without the recipient sign-in.');
+    await saveWithLocator(root+'/create',{grant_id:body.grant_id},body);
+    await confirmedGrant(body.grant_id);
   });};
   $('grant-reconcile').onclick=()=>run(async()=>{
     if(pending?.question_key){
@@ -551,9 +594,13 @@ if(manage){
       }
       return;
     }
-    const result=await api(root+'/resolve',pending);await read();await grants();
-    if(result.outcome==='created'){clearPending();confirmedAbsent=false;status('The delegation already exists; its lifetime and limit were not renewed.');}
-    else{confirmedAbsent=true;status('No committed delegation was found. Review the current work and prepare the grant again; the same operation key is retained.');}
+    const result=await api(root+'/resolve',pending);
+    if(result.outcome==='created'){
+      const grantId=pending.grant_id;clearPending();confirmedAbsent=false;
+      await confirmedGrant(grantId,result);return;
+    }
+    await read();await grants();
+    confirmedAbsent=true;status('No committed delegation was found. Review the current work and prepare the grant again; the same operation key is retained.');
   });
   $('grants-more').onclick=()=>run(()=>grants(true));
 }else if(!readOnly){

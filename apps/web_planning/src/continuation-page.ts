@@ -33,7 +33,8 @@ export function continuationPage(s:Access,csrf:string,id:string,mode:'manage'|'c
   <button type="submit" id="question-save">Save follow-up question</button></fieldset></form></details>
   <form id="grant-form"><fieldset id="grant-fields" disabled><label for="recipient">${sharedHomeEnabled(s.env)?'Recipient email':'Admitted sign-in email'}</label><input type="email" id="recipient" required>
   <label for="obligation">Purpose of sharing or work to carry forward</label><textarea id="obligation" required maxlength="500"></textarea>
-  <label for="expires">Access ends</label><input type="datetime-local" id="expires" required>
+  <label for="expires">Access ends</label><input type="datetime-local" id="expires" aria-describedby="expiry-hint" required>
+  <small id="expiry-hint">Choose a future time within 90 days.</small>
   <label for="grant-permission">Permission</label><select id="grant-permission"><option value="continue">Read and add updates</option><option value="read-only">Read only</option></select>
   <div id="update-allowance"><label for="max-updates">Maximum saved updates</label><input id="max-updates" type="number" min="1" max="20" value="3" required></div>
   <label><input id="disclosure" type="checkbox" required>I permit this sign-in to read this entire work history and its files.</label></fieldset><button id="grant-submit" disabled>Share work</button></form></div>
