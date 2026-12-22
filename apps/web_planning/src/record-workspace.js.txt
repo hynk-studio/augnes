@@ -74,7 +74,7 @@ function resumeSection(view,openFile) {
     steps.append(group);
   }
   if(view.next_steps.length)section.append(steps);
-  if(!view.next_steps.length)section.append(recordElement('p','No next action is recorded.'));
+  if(!view.next_steps.length)section.append(recordElement('p','No next step is listed for this revision. Check the saved notes for open questions.'));
   const access=view.permission;
   // Only a confirmed empty exchange is quiet. Unavailable originals, decisions
   // without an output and separate active requests all need their own status.
@@ -247,7 +247,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
         else aside.append(recordElement('p','The cited origin at revision '+origin.revision+' is outside this shared history.'));
       }
       const binding=recordElement('details',null,'record-binding');
-      binding.append(recordElement('summary','Exact source record'));
+      binding.append(recordElement('summary','Exact source record (JSON)'));
       const entry={workspace_id:revision.workspace_id,project_id:revision.project_id,author_ref:revision.author_ref,...locator,source:note,
         material:material??null,required_by:referenced.map(m=>m.source_ref),comparison:judgment?{source:review.source,target:review.target,disposition:judgment}:null};
       const raw=recordElement('pre',JSON.stringify(entry,null,2));

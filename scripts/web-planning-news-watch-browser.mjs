@@ -587,7 +587,7 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
     assert.equal(await cited.eval('location.href'), rulesURL);
     await reloadAndAwait(cited, historical, 'reloading the citation still shows the historical edition');
     assert.equal(await cited.eval('location.href'), rulesURL, 'all parts of the cited address survive refresh');
-    await click(cited, '#work-record .record-binding > summary', 'Exact source record');
+    await click(cited, '#work-record .record-binding > summary', 'Exact source record (JSON)');
     const record = JSON.parse(await readText(cited, '#work-record .record-binding pre'));
     assert.equal(record.work_id, ref.get('work'));
     assert.equal(record.revision, 1);
