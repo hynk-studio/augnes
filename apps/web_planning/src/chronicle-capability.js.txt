@@ -162,6 +162,7 @@ function chronicleTrialEditor({form,formData:d,view,trackChoice,ui,measure}){
   }
   const material=anchor(start,'Original','original',view.event);
   entry(start,'Where did it apply?','conditions');
+  start.append(hint('Link the exact file or statement when possible. Record the original settings here and any changes under Environment.'));
   const task=section('2 · What was different?');
   const input=anchor(task,'Input','task');
   entry(task,'Input comparison','input');

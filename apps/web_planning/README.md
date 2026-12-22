@@ -181,6 +181,12 @@ before changing a decision. A current forecast can already have an
 assessment, and an older forecast can still need review. Rebuttals keep
 their original target when a speaker revises a forecast.
 
+When a citation identifies a specific trial, the handoff keeps the reported
+outcome and finding together. The first citation on the displayed pages
+includes the original conditions, trial environment, check method when
+recorded and limits. Match later citations by source number. These details
+describe the writer's account. Check the original before reusing it.
+
 **Resolved questions** pairs each question with the statement cited by
 its resolution and the author's note. When a reference covers a whole save
 or the statement is unavailable, read the resolution note and check the

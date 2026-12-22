@@ -20,9 +20,18 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
   }
   const here=(e,s)=>({ref:chronicleRef(e.r),statement:s?.source_ref});
   const line=(label,text,...refs)=>({label,text,refs:refs.filter(Boolean)});
-  // A role describes how the decision used the source. Only a resolved
-  // trial statement can supply its own reported outcome and check.
-  const trial=point=>point?.trial&&join('Reported trial',chronicleTrialCitation(point.trial));
+  // Repeat the outcome and finding together. Expand the writer's account
+  // once per exact statement on the pages included in this handoff.
+  const expanded=new Set();
+  function trial(point,link){
+    const t=point?.trial;
+    if(!t||!point.statement||!link)return [];
+    const summary=join('Reported trial ['+link.index+']',chronicleTrialCitation(t));
+    if(expanded.has(link.index))return [summary];
+    expanded.add(link.index);
+    return [summary,join('Original conditions',t.conditions),join('Trial environment',t.environment),
+      t.check&&join('How it was checked',t.check),join('Limits',t.limits)];
+  }
   function section(id,title,items,describe){
     if(!items.length)return;
     const page=Math.min(pages[id]||0,Math.floor((items.length-1)/chroniclePageSize));
@@ -64,11 +73,12 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
         const {decision,basis,change,application,order,match}=item;
         const review=item.reviews.at(-1);
         const disputed=item.state==='conflicting_reviews';
+        const changed=cite('Change',change),source=cite('Basis',basis);
         return {...line(join(words(item.state),change.kind),change.text,
-          cite('Change',change),cite('Basis',basis),cite('Decision',decision),
+          changed,source,cite('Decision',decision),
           cite('Terms',item.current_version),cite('Review',review),...item.indirect.map(p=>cite('Linked use',p))),
           state:item.state,open:item.open,order,match,
-          detail:[join(item.in_use?'Cited by':'Past use',item.current_text,application),join('Original',basis.text),trial(basis),
+          detail:[join(item.in_use?'Cited by':'Past use',item.current_text,application),join('Original',basis.text),...trial(basis,source),
             join(words(order),words(match),'Applicability unverified'),
             review&&!disputed&&join(review.earlier_application?'Earlier review':'Recorded review',review.outcome,review.text),
             ...item.indirect.map(p=>join('Possible effect only',p.text,p.application)),
@@ -146,7 +156,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
     }
     return {...row,state:q.state,open:info.active,check:info.check_status,question:info.id,
       detail:[info.replaces&&'Successor question',note,
-        report&&'Reported evidence · '+report,trial(original),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
+        report&&'Reported evidence · '+report,...trial(original,evidence),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
         proof&&!original&&'Evidence unchecked',info.check_timing&&'Check timing',
         ...checks,info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
   }
@@ -203,9 +213,10 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
   });
   section('basis','Evidence still cited',uses,({file,use})=>{
     const original=chronicleUseInfo(view,use.event,use.link).original;
+    const source=cite('Basis',original);
     return {...line(join(use.role,use.scope),original?.text||'Source unchecked in this selection',
-      cite('Basis',original),cite('Used by',here(file.event,file.s)),cite('Terms',use.narrowed||use.adopted)),
-      detail:[trial(original),file.wording,use.before&&'Earlier scope · '+use.before,
+      source,cite('Used by',here(file.event,file.s)),cite('Terms',use.narrowed||use.adopted)),
+      detail:[...trial(original,source),file.wording,use.before&&'Earlier scope · '+use.before,
         chronicleTermStatus(file)!=='declared'&&'Check decision status'].filter(Boolean)};
   });
   section('observations','Latest observations & reports by work',observations,({event,s})=>{
