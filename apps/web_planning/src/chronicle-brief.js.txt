@@ -117,46 +117,63 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
   // A recorded answer stays with its question even when a later challenge
   // sends the pair back to the review queue. Never borrow a past report's pin.
   const paired=new Set();
+  function sharedNote(step){
+    const event=view.byId.get(step.ref.fingerprint);
+    const entry=event?.statements.find(s=>s.source_ref===step.statement);
+    return entry?.updates?.length>1&&'Shared note';
+  }
+  const reason=step=>join(sharedNote(step),step.reason);
   function describeQuestion({file,q,follow}){
-    if(follow)return line('Saved question · check status',follow.question,
-      cite('Raised',{ref:follow.ref,statement:follow.ref.source_ref}));
+    if(follow){
+      const raised=cite('Raised',{ref:follow.ref,statement:follow.ref.source_ref});
+      const row=line('Saved question · check status',follow.question,raised);
+      const conditions=Object.entries(follow.conditions);
+      if(raised&&conditions.length)row.detail=conditions.map(([key,value])=>join(recordQuestionLabels[key],value??'Unknown'));
+      return row;
+    }
     const info=chronicleQuestionInfo(q,false,view);
     const resolution=q.state==='resolved'?info.latest:undefined;
-    const report=resolution?resolution.evidence:info.evidence;
-    const proof=resolution?resolution.evidence_reference:info.answer_evidence;
-    const original=proof?.original;
     const wording=resolution&&q.history.findLast(step=>step.action==='Reword'&&!step.conflict);
     const raised=cite('Raised',info.raised),decision=cite('Decision',here(file.event,file.s));
     const reworded=cite('Reworded',wording);
     const conflicts=(info.conflicts||[]).map(p=>cite('Conflicting update',p));
     const update=info.latest!==info.raised&&cite(resolution?'Resolution':'Update',info.latest);
-    const evidence=cite('Evidence',original);
+    // A deferral, rewording or reopening can leave a previous evidence
+    // stage on display. Trace it to the accepted update for this question.
+    const report=resolution||q.report;
+    const prior=report&&(report.statement!==info.latest?.statement||!chronicleSame(report.ref,info.latest?.ref));
+    const earlier=prior&&cite('Earlier report',report);
+    const proof=resolution?resolution.evidence_reference:info.answer_evidence;
+    const original=proof?.original;
+    const evidence=cite(prior?'Earlier evidence':'Evidence',original);
     const row=line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
-      raised,decision,reworded,...conflicts,update,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
-    // A correction can survive a second resolution with different evidence.
+      raised,decision,reworded,...conflicts,update,earlier,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
+    // A correction can survive both a second resolution and a reopening.
     // Cite the report that raised the alert, even when its answer is off-page.
     const checks=Array.from(info.alerts||[],alert=>{
-      const prior=resolution&&alert.report!==resolution.statement&&q.history.find(step=>step.statement===alert.report);
-      const link=cite('Earlier report',prior);
+      const link=alert.report===report?.statement?earlier:
+        cite('Earlier report',q.history.find(step=>!step.conflict&&step.statement===alert.report));
       if(link&&!row.refs.some(r=>r.role===link.role&&r.index===link.index))row.refs.push(link);
       return join(link?'Check evidence cited in earlier report ['+link.index+']':'Check',alert.change.text);
     });
-    let note=info.latest?.action!=='Raised'&&info.latest?.reason;
+    let note=info.latest&&info.latest.action!=='Raised'&&reason(info.latest);
     if(resolution&&update){
       if(evidence&&original.statement){
         row.answer={label:join('Answer evidence',original.kind,original.outlook?.voice,original.source,original.outlook?.occurred_on),
           text:original.text,index:evidence.index};
         paired.add(evidence.index);
-        note=join('Resolution',resolution.attribution,resolution.reason);
+        note=join('Resolution',resolution.attribution,reason(resolution));
       }else{
         // A whole save's title need not answer this question.
-        row.answer={label:join('Resolution note',resolution.attribution),text:resolution.reason,index:update.index};
+        row.answer={label:join('Resolution note',resolution.attribution,sharedNote(resolution)),text:resolution.reason,index:update.index};
         note=original&&'Whole revision cited · no specific statement';
       }
     }
     return {...row,state:q.state,open:info.active,check:info.check_status,question:info.id,
       detail:[info.replaces&&'Successor question',note,
-        report&&'Reported evidence · '+report,...trial(original,evidence),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
+        earlier?join('Earlier report ['+earlier.index+']',report.evidence,reason(report)):
+          report?.evidence&&join('Reported evidence',report.evidence),
+        ...trial(original,evidence),resolution&&original?.trial?.result&&join('Reported result',original.trial.result),
         proof&&!original&&'Evidence unchecked',info.check_timing&&'Check timing',
         ...checks,info.more_alerts&&'More in Decisions & questions'].filter(Boolean)};
   }

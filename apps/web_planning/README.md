@@ -187,6 +187,13 @@ includes the original conditions, trial environment, check method when
 recorded and limits. Match later citations by source number. These details
 describe the writer's account. Check the original before reusing it.
 
+For an open question, compare the latest update with **Earlier report**
+when the evidence stage comes from a previous note. Follow each source
+number to its exact statement. An earlier request may no longer apply.
+**Shared note** means the writer updated more than one question together.
+Saved follow-up questions show the conditions supplied with the question.
+**Unknown** marks an explicitly unknown value. Omitted fields stay omitted.
+
 **Resolved questions** pairs each question with the statement cited by
 its resolution and the author's note. When a reference covers a whole save
 or the statement is unavailable, read the resolution note and check the

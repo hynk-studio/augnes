@@ -19,6 +19,7 @@ function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measu
   if(eligible.length){
     const box=el('section','ch-question-list');
     box.append(el('h3','','Questions on this decision'),hint('Leave unchanged to carry a question forward. A review alone never closes it.'));
+    box.append(hint('In your reasons, name any missing evidence, who could supply it and what can proceed while you wait.'));
     function append(q){
       shown.push(q);
       if(!updates.has(q.id))updates.set(q.id,{});
