@@ -22,7 +22,7 @@ const gatewayUrl = 'https://review-inference.internal/v1/chat/completions';
 const maxInputBytes = 48 * 1024;
 const maxOutputTokens = 1024;
 const maxStreamBytes = 128 * 1024;
-const toolNames = new Set(['evidence_reader', 'website_read_fits', 'scope_review']);
+const toolNames = new Set(['evidence_reader', 'website_read_fits', 'scope_review', 'website_check_scope']);
 const headers = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'};
 
 function inferenceTransport(env: AgenticInferenceEnvironment) {
@@ -134,7 +134,8 @@ function reviewTools(tools: unknown): boolean {
         fn.parameters.type !== 'object' || JSON.stringify(fn.parameters).length > 8192) return false;
     seen.add(fn.name);
   }
-  return true;
+  // The successor has a single action and cannot combine it with the original graph.
+  return !seen.has('website_check_scope') || seen.size === 1;
 }
 
 function rowIds(rows: unknown, limit: number): string[] | null {

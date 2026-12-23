@@ -8,9 +8,13 @@ import palmerReviewBasis from './palmer-review-basis.mjs?raw' with {type:'text'}
 import csv from './agentic-review-data.csv.txt?raw';
 import siteActions from './agentic-review-site-actions.js.txt?raw';
 import reviewContract from './evidence-review-contract.mjs?raw' with {type:'text'};
+import followup from './palmer-followup.mjs?raw' with {type:'text'};
+import followupClient from './palmer-followup-ui.js.txt?raw';
+import followupActions from './palmer-followup-actions.js.txt?raw';
 
 const clientAssets = new Map([
   ['runtime.js',engine], ['review-ui.js',client], ['review-data.js',measurements],
+  ['palmer-followup.mjs',followup], ['followup-ui.js',followupClient], ['followup/site-actions.js',followupActions],
   ['site-actions.js',siteActions], ['evidence-review-contract.mjs',reviewContract], ['palmer-review-basis.mjs',palmerReviewBasis],
 ]);
 const headers = {
