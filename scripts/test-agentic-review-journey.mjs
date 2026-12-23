@@ -37,6 +37,38 @@ async function publicTab(owner) {
   return page;
 }
 
+async function checkStudyDiscovery(server, origin, caller) {
+  // Follow the entry document's declaration through the built recipient Worker.
+  const read = (path,method='GET',headers={}) => server.mf.dispatchFetch(origin+path,
+    {method,headers:{Origin:caller,...headers},redirect:'manual'});
+  const page = await read(study);
+  assert.equal(page.status,200);
+  assert.equal(page.headers.get('Access-Control-Allow-Origin'),null);
+  assert.equal(page.headers.get('Set-Cookie'),null);
+  const html = await page.text();
+  assert.equal(html,await (await server.mf.dispatchFetch(origin+study)).text());
+  const manifest = html.match(/<link rel="agent-manifest" href="([^"]+)"/)?.[1];
+  assert.equal(manifest,'/agentic/agent-manifest.json');
+  const response = await read(manifest);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*');
+  assert.ok((await response.json()).networks.length);
+  const head = await read(study,'HEAD');
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  for (const args of [
+    [study,'POST'],[study,'OPTIONS'],[study+'?utm_source=example'],[study+'/agent-manifest.json'],
+    ['/research/openrefine-recipes'],['/account/overview'],['/agentic/penguins.csv'],
+    [study,'GET',{Cookie:'example=1'}],[study,'GET',{Authorization:'Bearer example'}],
+    [study,'GET',{'x-web-planning-project':'example'}],
+  ]) {
+    const denied = await read(...args);
+    assert.equal(denied.status,403,args[0]);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'),null);
+    await denied.text();
+  }
+}
+
 async function checkReadingNavigation(page, origin) {
   const selected = (id, target) => ready(page, `
     location.hash === '#${target}-${id}' &&
@@ -472,6 +504,7 @@ test('public evidence and peer review travel into an authorized project revision
     peer=await startLocal({root:path.join(root,'peer'),port:portB,code,initialize:false,
       bindings:{...bindings,APP_ORIGIN:b,PUBLIC_RECIPIENT_ORIGIN:b}});
     await peer.setOptions({https:true});
+    await checkStudyDiscovery(peer,b,a);
 
     browser=await startBetaBrowser(root,a,provider);
     const owner=await browser.signIn(email,a+'/');
