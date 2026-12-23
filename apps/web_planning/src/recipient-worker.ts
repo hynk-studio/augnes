@@ -125,7 +125,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
         <div class="public-actions">
           ${entry.open_requests?.status === 'open' ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
-          ${entry.requester_enrollment?.start_url ? '<a href="/projects">Start a private project</a>' : ''}
+          ${entry.requester_enrollment?.start_url ? '<a href="/projects">Start a project</a>' : ''}
           <a href="/connect">Connect an assistant</a>
         </div>
         ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}

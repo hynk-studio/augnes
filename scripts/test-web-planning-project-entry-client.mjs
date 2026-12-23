@@ -95,7 +95,26 @@ export async function checkProjectEntryClient(){
   await element('project-create').onsubmit({preventDefault(){}});
   assert.equal(JSON.stringify(calls.at(-1)),frozenTemplate);
   assert.equal(locations.at(-1),locations[0]+'#template=news-watch');
+  const projectId='11111111-1111-4111-8111-111111111111';
+  chooseTemplate('news-watch');
+  const visibility=element('project-visibility');
+  element('project-public').checked=true;
+  visibility.onchange();
+  assert.match(element('project-submit').textContent,/prepare public page/);
+  responses.push(503,200);
+  const beforeListing=locations.length;
+  await element('project-create').onsubmit({preventDefault(){}});
+  const originalCreation=calls.at(-1);
+  assert.equal(locations.length,beforeListing,'an uncertain save must not open the editor');
+  assert(!('listing' in originalCreation || 'visibility' in originalCreation));
+  element('project-public').checked=false;
+  visibility.onchange();
+  assert.equal(element('project-submit').textContent,'Retry exact creation');
+  await element('project-create').onsubmit({preventDefault(){}});
+  assert.deepEqual(calls.at(-1),originalCreation);
+  assert.equal(locations.at(-1),'/project-listing/'+projectId+'#template=news-watch');
   chooseTemplate('');
+  assert.equal(element('project-submit').textContent,'Create private project');
   console.log('News Watch project entry: editable starters, reversible preview and exact continuation after retry');
 
   beta=true;

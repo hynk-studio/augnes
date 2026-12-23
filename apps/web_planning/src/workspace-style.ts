@@ -165,6 +165,13 @@ input[type=file]::file-selector-button { font: inherit; margin-inline-end: .6rem
 #project-creation { margin-top: 1.25rem; }
 #project-creation > summary { font: 600 1.125rem/1.4 var(--heading); }
 #project-creation p { max-width: 68ch; }
+#project-visibility { margin: .75rem 0; }
+#project-visibility legend { font-weight: 600; padding: 0; }
+.visibility-options { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .65rem; margin-top: .45rem; }
+.visibility-options label { display: flex; align-items: baseline; gap: .15rem; padding: .8rem; margin: 0; cursor: pointer; border: 1px solid var(--control-line); }
+.visibility-options .hint { display: block; margin-top: .22rem; font-weight: 400; }
+.visibility-options label:has(:checked) { background: var(--soft); border-color: var(--selected); box-shadow: inset 3px 0 var(--selected); }
+.visibility-options label:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 #project-create textarea { display: block; min-height: 4.5rem; }
 #project-templates { margin-bottom: 0; border: 0; padding: 0; }
 #project-submit { margin-block: 1rem; }

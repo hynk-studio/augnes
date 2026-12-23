@@ -296,7 +296,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(response.headers.get('x-robots-tag'),'index, follow',path);
       const html = await response.text();
       assert(html.includes('rel="canonical" href="'+publicOrigin+path+'"'),path);
-      if (path==='/' || path==='/explore') assert(html.includes('href="/projects">Start a private project'));
+      if (path==='/' || path==='/explore') {
+        assert(html.includes('href="/projects">Start a project'));
+        assert(html.includes(discover.requester_enrollment.message));
+        assert.match(discover.requester_enrollment.message,/private.*publish a page/);
+      }
       const head = await server.mf.dispatchFetch(publicOrigin+path,{method:'HEAD'});
       assert.equal(head.headers.get('x-robots-tag'),'index, follow',path);
       assert.equal(await head.text(),'');
@@ -324,7 +328,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(returning.headers.get('x-robots-tag'),'noindex, nofollow');
     const instructions = await returning.text();
     assert(instructions.includes('To check an earlier offer, use the email you applied with.'));
-    assert(!instructions.includes('rel="canonical"') && !instructions.includes('>Start a private project</a>'));
+    assert(!instructions.includes('rel="canonical"') && !instructions.includes('>Start a project</a>'));
     await enterOwnerHost(openEmailBeta);
     assert.notEqual((await visit('/sitemap.xml')).status,200);
     assert.equal((await success(await visit('/public-entry.json'))).requester_enrollment.start_url,'/projects');
@@ -640,7 +644,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(article.includes('href="/explore"'), 'the study can return to public exploration');
     }
     passed('directory: every published case can lead the home and directory fallback with its finding and stable article');
-    const createProjectAction = 'Sign in with email to start your own private project';
+    const createProjectAction = 'Sign in with email to start a project';
     for (const selection of ['?q=no-match', '?open=1&q=no-match']) {
       const noMatch = await (await visit(directoryLink + selection)).text();
       assert(noMatch.includes('No projects match this selection.') && noMatch.includes('Show all projects'));
@@ -653,7 +657,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       'the open filter alone can be cleared without typing a query');
     const noRequests = await (await visit(entry.open_requests.html)).text();
     assert(noRequests.includes(entry.open_requests.message) && noRequests.includes('id="public-research"'));
-    const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start your own private project<\/a>/)?.[1];
+    const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start a project<\/a>/)?.[1];
     assert.equal(projectEntry, '/projects');
     assert((await (await visit(projectEntry)).text()).includes(entry.requester_enrollment.message));
     for (const config of [{ BETA_ENROLLMENT: 'paused' }, { PUBLIC_RECIPIENT_ORIGIN: requestOrigin }, { WORKOS_CLIENT_ID: '' }]) {
@@ -662,7 +666,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.equal(notice.start_url,null);
       assert.equal(notice.availability,config.BETA_ENROLLMENT === 'paused' ? 'paused' : 'unavailable');
       const explore = await (await visit('/explore')).text();
-      assert(explore.includes(notice.message) && !explore.includes('>Start a private project</a>'));
+      assert(explore.includes(notice.message) && !explore.includes('>Start a project</a>'));
       const unavailable = await (await visit(directoryLink)).text();
       assert(unavailable.includes('id="public-research"') && !unavailable.includes(createProjectAction));
       if (config.WORKOS_CLIENT_ID === '') {
@@ -705,11 +709,17 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     assert.equal(provider.codeExchangeCount, 0);
     const beta = await createBetaOwner(server, provider, 'new-owner@example.test', projectEntry);
+    await enterOwnerHost({...openEmailBeta, PUBLIC_PROJECT_DIRECTORY_MODE:''});
+    const privateOnly = await server.mf.dispatchFetch(publicOrigin+'/projects',{headers:{cookie:beta.session.cookies}});
+    const privateForm = await privateOnly.text();
+    assert.equal(privateOnly.status,200);
+    assert(privateForm.includes('id="project-create"') && !privateForm.includes('id="project-visibility"'));
     await enterOwnerHost(searchable);
     for (const route of ['/','/projects','/?project='+beta.project.project_id]) {
       const signedIn = await server.mf.dispatchFetch(publicOrigin+route,{headers:{cookie:beta.session.cookies}});
       assert.equal(signedIn.status,200,route);
       assert.equal(signedIn.headers.get('x-robots-tag'),'noindex, nofollow',route);
+      if(route==='/projects')assert((await signedIn.text()).includes('id="project-visibility"'));
     }
     assert.equal((await visit('/')).headers.get('x-robots-tag'),'index, follow');
     await enterOwnerHost(openEmailBeta);
@@ -720,12 +730,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(filled.start_url,null);
     for (const path of ['/explore','/projects','/']) {
       const page = await (await visit(path)).text();
-      assert(page.includes(filled.message) && !page.includes('>Start a private project</a>'),path);
+      assert(page.includes(filled.message) && !page.includes('>Start a project</a>'),path);
     }
     assert(full.includes('id="public-research"') && !full.includes(createProjectAction));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
     assert.deepEqual(await directory(publicOrigin), { projects: [], next: null });
-    passed('directory: a signed-out visitor reaches three usable research tasks from the empty directory, and only an available requester place leads to private project creation');
+    passed('directory: a signed-out visitor reaches three usable research tasks from the empty directory, and only an available requester place leads to project creation');
 
     await usePrivate();
     const a = await createOwner(server, 'A', 'Private organizer');

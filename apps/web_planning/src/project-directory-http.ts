@@ -55,7 +55,9 @@ export async function enrollmentNotice(env:Environment,recipient:Recipient) {
       if (availability === 'available' || availability === 'full') {
         const available=availability === 'available';
         return {status:'check_after_sign_in', availability, start_url:available ? '/projects' : null,
-          message:available ? 'Sign in with a verified email and choose to join. Your first project starts private. Places are limited.'
+          message:available ? (directoryEnabled(env)
+            ? 'Sign in with a verified email to join. Keep your project private or publish a page with selected details. Places are limited.'
+            : 'Sign in with a verified email and choose to join. Your first project starts private. Places are limited.')
             : 'All project owner places are taken. Existing owners and invited participants can still sign in.'};
       }
     } catch { /* Keep public reading available when the optional admission check fails. */ }
