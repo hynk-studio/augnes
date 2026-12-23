@@ -382,8 +382,7 @@ test('ordinary model settings route the same grounded review through direct and 
     assert(!headers.get(entry.id).has('authorization'),'personal credential sent to Augnes or peer');
     assert(!headers.get(entry.id).has('cookie'),'browser cookies sent with agent call');
   }
-  // The final peer has no provider requests. Release auto-attach before creating
-  // it so its initial navigation cannot wait on the mock router's debugger.
+  // Release auto-attach before opening the unfunded study in another tab.
   await router.close();
   const local=await browser.publicPage();
   await local.send('Page.navigate',{url:peer+'/settings/models'});
@@ -397,6 +396,54 @@ test('ordinary model settings route the same grounded review through direct and 
   assert.match(await readText(local,'#review-route'),/No site default/);
   await checkFits(local);
   assert(await local.eval('document.querySelector("#review-ask").disabled && !document.querySelector("#review-save").disabled'));
+
+  const visitor=controlledProviders(peer);
+  let scenario='no read';
+  const personal=await interceptProviders(local,async request=>{
+    const response=await visitor.fetch(request);
+    if(request.method!=='POST' || !response.ok || scenario==='complete')return response;
+    if(scenario==='missing citation' && visitor.otari.calls.at(-1)!=='editor-return')return response;
+    // An answer that looks right is insufficient without the read and every citation.
+    const result=structuredClone(comparison);
+    if(scenario==='missing citation')result.claims[1].evidence.pop();
+    const event={choices:[{index:0,delta:{content:JSON.stringify(result)},finish_reason:'stop'}]};
+    return new Response('data: '+JSON.stringify(event)+'\n\ndata: [DONE]\n\n',{headers:response.headers});
+  });
+  cleanup.push(()=>personal.close());
+  const previous=await local.eval('performance.timeOrigin');
+  await local.send('Page.navigate',{url:peer+study});
+  await ready(local,`performance.timeOrigin!==${previous} && document.querySelector('[data-agent-check="key"]')?.checkVisibility()`,'fresh personal connection');
+  assert.equal(await local.eval('document.querySelector("#model-connection-kind").value'),'otari');
+  await fill(local,{'#model-connection-key':visitor.otariKey,'#model-connection-kind':'direct'});
+  assert.equal(await local.eval('document.querySelector("#model-connection-key").value'),'');
+  async function connectVisitor() {
+    await fill(local,{'#model-connection-kind':'otari','#model-connection-key':visitor.otariKey});
+    await fill(local,{'#model-connection-kind':'otari'});
+    await click(local,'[data-agent-check="key-save"]');
+    await ready(local,'!document.querySelector("#review-ask").disabled','explicit personal start');
+  }
+  await connectVisitor();
+  // Disconnect in the same task, before the first CSV response can arrive.
+  await local.eval('document.querySelector("#review-ask").click(); document.querySelector("#model-connection-disconnect").click()');
+  await ready(local,'document.querySelector("#review-status").textContent.includes("No agent request was sent")','connection change cancels review');
+  assert.deepEqual(visitor.destinations,[]);
+  assert(await local.eval('!document.querySelector("#review-save").disabled'));
+  await connectVisitor();
+  for(const failure of ['no read','missing citation']) {
+    scenario=failure;
+    const before=visitor.otari.calls.length;
+    await click(local,'#review-ask');
+    await ready(local,'!document.querySelector("#review-ask").disabled && document.querySelector("#review-local").checkVisibility()',failure);
+    assert.deepEqual(visitor.otari.calls.slice(before),failure==='no read'?['evidence_reader']:['evidence_reader','website_read_fits','editor-return']);
+    assert(await local.eval('document.querySelector("#review-save").disabled'));
+    await click(local,'#review-local');
+    assert(await local.eval('!document.querySelector("#review-save").disabled'));
+  }
+  scenario='complete';
+  await click(local,'#review-ask');
+  await ready(local,'document.querySelector("#review-status").textContent.includes("Personal model review verified against all eight fits")','verified personal review');
+  assert.deepEqual(visitor.otari.calls.slice(-3),['evidence_reader','website_read_fits','editor-return']);
+  assert.deepEqual([...personal.errors,...visitor.failures,...visitor.otari.failures],[]);
   console.log(JSON.stringify({browser:browser.version,model,fixture:true,pinnedEvidence:digest,rows:8,
     direct:directMetrics,otari:otariMetrics,oauth:providers.oauth,appToken:router.appToken,peerRequests:peers.length,
     afterProviderFailure:{selectedCalls:1,automaticFallbackCalls:0},publisherCallsAfterDisconnect:publisherRequests.length}));

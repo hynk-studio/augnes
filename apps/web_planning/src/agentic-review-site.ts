@@ -37,7 +37,9 @@ export function reviewConfiguration(env: Environment) {
 const evidenceAnswer = 'Return only a JSON object with a claims array. Each item has the keys "id", "assessment" and "evidence". Copy the claim id, choose "retain" or "revise", and cite an array of relevant row ids. ' +
   'For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. ' +
   'Cite only the supplied measurements. A recommendation requires human review.';
-const noArguments = {type:'object', properties:{}, additionalProperties:false};
+// A caller can hand over a short public request. The reader's local action
+// still takes no arguments and always reads the same published CSV.
+const readerInput = {type:'object', properties:{request:{type:'string',maxLength:512}}, additionalProperties:false};
 const publicComparison = {
   type:'object',
   properties:{
@@ -59,6 +61,7 @@ function manifest(env: Environment, method: boolean) {
       description:method ? 'Review whether measured comparisons support the scope of a claim.'
         : 'Check a published study and prepare evidence for the next editor.'}],
     llm_router:{base_url:new URL('/agentic/inference/v1',env.APP_ORIGIN).href, mock:false, publisher_funded:Boolean(model),
+      ...(!method && !model ? {byok_router:'https://api.otari.ai/api/v1'} : {}),
       ...(agenticInferenceJsonMode(env) ? {response_formats:['json_object']} : {})},
     allowed_peers:peer ? [new URL(peer).origin] : [],
     peer_policy:{mode:'closed',deny_origins:[]},
@@ -85,9 +88,10 @@ function graph(env: Environment, method: boolean) {
           'When no tools are offered, assess each supplied claim using the measured rows. Return exactly one judgment for every claim id. ' +
           evidenceAnswer,
         tools:peerUrl ? ['evidence_reader',peerUrl] : ['evidence_reader']},
-      {name:'evidence_reader',function:{description:'Measure the published Palmer data. Pass an empty JSON object ({}).',parameters:noArguments},
+      {name:'evidence_reader',function:{description:'Measure the published Palmer data. A short public request is optional.',parameters:readerInput},
         instructions:'Call website_read_fits once with exactly {} as its arguments. Its verified rows and claim IDs are the reader result. Report a read failure honestly.',
-        tools:[]},
+        tools:['website_read_fits']},
+      {name:'website_read_fits',toolbox:'website_read_fits'},
     ],
   };
 }
@@ -109,5 +113,5 @@ export function publicAgentArtifact(path: string, env: Environment): object | un
 }
 
 export function reviewInstructions(env: Environment) {
-  return [...graph(env,false).tools, ...graph(env,true).tools].map(agent => agent.instructions);
+  return [...graph(env,false).tools, ...graph(env,true).tools].flatMap(agent => agent.instructions ? [agent.instructions] : []);
 }

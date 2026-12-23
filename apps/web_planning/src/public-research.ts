@@ -2,6 +2,7 @@ import { sharedPageMeta } from './public-project-page';
 import { interactiveNavigation, staticNavigation } from './public-navigation';
 import { appearanceHead } from './web-appearance';
 import { penguinReviewSection } from './agentic-review-ui';
+import { reviewDiscovery } from './agentic-review-site';
 import { modelOriginsMeta } from './model-connection-policy';
 import { publicFooter, publicHeader, publicMeta } from './public-shell';
 import type { Environment } from './access';
@@ -252,7 +253,7 @@ function researchPage(study:ResearchCase, env:Environment, recipient:boolean, pl
   return `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${palmer ? appearanceHead : publicMeta}
-${palmer ? modelOriginsMeta(env) : ''}
+${palmer ? modelOriginsMeta(env) + `<link rel="agent-manifest" href="${reviewDiscovery.manifest}">` : ''}
 <title>${study.tab} · Augnes</title>
 ${recipient ? sharedPageMeta(env,study.path,study.title,study.introduction) : ''}
 <link rel="stylesheet" href="/auth/style.css">

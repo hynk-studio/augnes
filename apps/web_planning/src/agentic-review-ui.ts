@@ -35,9 +35,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <h3>Optional agent review</h3>
         ${modelConnectionSettings(model)}
         <p id="review-route" role="status">Loading model options. Browser checks need no model.</p>
-        <div id="review-model-option" hidden>
+        <div id="review-model-option">
           ${peerUrl?'<p>The browser asks before contacting the reviewing site.</p>':''}
-          <button id="review-ask" type="button" aria-describedby="review-route" disabled>Ask an agent to review</button></div>
+          <button id="review-ask" type="button" data-agent-check="start" aria-describedby="review-route" disabled>Review with an agent</button></div>
         <details id="review-run" hidden><summary>Agent activity</summary><ol id="review-events"></ol></details>
         <button type="button" id="review-local" hidden>Continue with the local comparison</button>
       </div>
