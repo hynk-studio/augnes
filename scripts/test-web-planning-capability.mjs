@@ -134,11 +134,49 @@ export function checkTrials({chain,at,note,seal,track,declaration,chronicleDecla
   const rows=id=>data.sections.find(group=>group.id===id).rows;
   const cites=(row,role)=>data.sources[row.refs.find(ref=>ref.role===role).index-1].source_ref;
   const paired='Succeeded · Disputes result';
+  const trialIndex=data.sources.find(s=>s.source_ref===report.source_ref).index;
   for(const [id,role] of [['basis','Basis'],['changes','Basis'],['questions','Evidence']]){
     const row=rows(id).find(r=>cites(r,role)===report.source_ref);
-    assert(row.detail.some(t=>t.includes(paired)&&t.includes('unverified')),id);
+    assert(row.detail.some(t=>t.includes('['+trialIndex+']')&&t.includes(paired)&&t.includes('unverified')),id);
     for(const other of rows(id).filter(r=>r!==row))assert(!JSON.stringify(other).includes(paired));
   }
+  // One full account per visible source. A different trial on the same
+  // save has its own context. A whole-save reference has neither.
+  for(const value of [trial.environment,trial.check,trial.limits,none.environment,none.limits]){
+    assert.equal(plain.split(value).length,2,value);
+    assert.equal(JSON.stringify(data).split(value).length,2,value);
+  }
+  assert(rows('changes').some(r=>r.detail.includes('Original conditions · '+trial.conditions)));
+  const whole=rows('basis').find(r=>!cites(r,'Basis'));
+  assert(!whole.detail.some(t=>t.includes('Reported trial')||t.includes(trial.check)));
+  const untested=rows('basis').find(r=>r.text===none.text);
+  assert(untested.detail.includes('Trial environment · Night'));
+  assert(!untested.detail.some(t=>t.includes(trial.check)||t.includes(trial.limits)));
+  const repeated=chain(92,8,15);
+  repeated.forEach((r,i)=>r.sources=[declaration(430+i,'Desk '+i,support)]);
+  const pages=chronicleCollection([track(repeated),track(work)]).read({});
+  for(const page of [0,1]){
+    const slice=chronicleBrief(pages,{basis:page});
+    assert.equal(slice.sections.find(g=>g.id==='basis').page,page);
+    assert.equal(chronicleBriefText(slice).split(trial.check).length,2);
+  }
+  // Only the original conditions differ. A failed run may still have
+  // a favorable check limited to one part of the reported result.
+  const resolution=conditions=>{
+    const values={...failure,conditions,finding:'Supports result',checker:'Reviewer',check:'Only the east endpoint.'};
+    const runs=[work[0],{...work[1],sources:[encode(values)]}];
+    const update=desk[1].sources[0],wire=JSON.parse(update.bounded_summary);
+    wire.updates[0].action='Resolve';
+    const resolved={...desk[1],sources:[{...update,bounded_summary:JSON.stringify(wire)}]};
+    const d=handoff([runs,[desk[0],resolved]]);
+    const detail=d.sections.find(g=>g.id==='resolved').rows[0].detail;
+    assert(detail.some(t=>t.includes('Failed · Supports result')));
+    for(const value of [conditions,values.environment,values.check,values.limits]){
+      assert(detail.some(t=>t.endsWith(' · '+value)),value);
+    }
+    return chronicleBriefText(d).split('\nSources\n')[0];
+  };
+  assert.notEqual(resolution('Deduplicate on'),resolution('Deduplicate off'));
   assert(plain.includes(paired)&&plain.includes(report.source_ref));
   assert(rows('basis').some(r=>r.text===none.text&&r.detail.some(t=>t.includes('Not tested'))));
   assert(!JSON.stringify(data).includes(procedure.pin));
@@ -148,8 +186,12 @@ export function checkTrials({chain,at,note,seal,track,declaration,chronicleDecla
   otherDesk[0].sources=[declaration(423,'Lead',[{role:'Support',pin:agreeing[0].fingerprint,note:confirmed.source_ref}])];
   const agreed=chronicleBriefText(handoff([otherDesk,agreeing]));
   assert(agreed.includes('Succeeded · Supports result')&&!agreed.includes(paired));
-  for(const limited of [handoff([desk]),handoff([desk,work],{at:at(6)})]){
+  const earlyDesk=[{...desk[0],recorded_at:at(5)}];
+  const beforeTrial=handoff([earlyDesk,work],{at:at(6),lookBack:true});
+  assert(beforeTrial.sections.find(g=>g.id==='basis').rows.every(r=>r.text==='Source unchecked in this selection'));
+  for(const limited of [handoff([desk]),beforeTrial]){
     assert(!JSON.stringify(limited).includes(paired)&&!chronicleBriefText(limited).includes(paired));
+    assert(!JSON.stringify(limited).includes(trial.check)&&!chronicleBriefText(limited).includes(trial.limits));
     assert(!JSON.stringify(limited).includes(report.source_ref));
   }
 
