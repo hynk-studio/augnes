@@ -400,7 +400,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         requireValue(isTop && name && namePattern.test(name) && agent.name === agent.toolbox &&
           Object.keys(agent).length === 2 && !agents.has(agent.name) && !siteTools.has(agent.name) &&
           Array.isArray(manifest.actions?.agentTools) && manifest.actions.agentTools.includes(name) &&
-          Object.hasOwn(actions,name), 'Unsupported site toolbox entry.');
+          Object.hasOwn(actions,name) && typeof actions[name]?.run === 'function', 'Unsupported site toolbox entry.');
         siteTools.set(agent.name,name);
         continue;
       }
@@ -440,7 +440,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         return false; // Offered once through the manifest, with the host's read-only handler.
       }).map(reference);
     }
-    return {target,manifest,agents,front,isTop,sha256};
+    return {target,manifest,agents,front,isTop,sha256,siteTools};
   }
 
   // Anonymous, allow-listed, read-only MCP tools over Streamable HTTP. A
@@ -527,6 +527,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       requireValue(namePattern.test(name) && typeof action?.run === 'function' &&
         (action.effect === undefined || action.effect === 'read'), 'This host lacks the declared read-only site action.');
       if (action.agents && !action.agents.includes(agent.name)) continue;
+      if (network.siteTools.has('website_' + name) && !agent.tools.includes('website_' + name)) continue;
       const parameters = action.parameters ?? emptyInput;
       schemaSupported(parameters);
       offer(toolDefinition('website_' + name,action.description ?? name,parameters),async args => {
@@ -569,9 +570,12 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         const entry = offered.get(call.function.name);
         requireValue(entry, 'The model requested an undeclared tool.');
         const parameters = entry.definition.function.parameters;
-        // Some providers omit the argument bytes when all fields are optional.
+        // A local child can take an optional public request. An empty wire
+        // call to a site action or peer still requires a parameterless schema.
         if (call.function.arguments === '' && parameters.type === 'object' &&
-            parameters.additionalProperties === false && matchesSchema({},parameters)) {
+            parameters.additionalProperties === false && matchesSchema({},parameters) &&
+            (!Object.keys(parameters.properties ?? {}).length || (network.isTop &&
+              agent.references.some(ref => ref.kind === 'agent' && ref.name === call.function.name)))) {
           call.function.arguments = '{}';
         }
         let decodedArgs;
