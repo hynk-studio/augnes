@@ -6,7 +6,11 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   chronicleOutlookValue:wire,chronicleOutlook,chronicleBrief,chronicleBriefText:text}){
   const project=(rows,opts={})=>chronicleCollection(rows.map(r=>({...track(r),name:'Later title'}))).read(opts);
   const group=(d,id)=>d.sections.find(s=>s.id===id);
-  const point=(d,row,role)=>d.sources[row.refs.find(r=>r.role===role).index-1];
+  const point=(d,row,role)=>{
+    const link=row.refs.find(r=>r.role===role);
+    assert(link,'Missing handoff reference · '+role);
+    return d.sources[link.index-1];
+  };
   function brief(view,pages){
     const d=chronicleBrief(view,pages,'2026-10-30'),plain=text(d);
     assert(!JSON.stringify(d).includes('Later title'));
@@ -79,10 +83,16 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
     updates:[{question:id,after:closed.source_ref,action:'Reopen'}]},3);
   log[4].sources=[reopen];
   assert.equal(group(until(5),'resolved'),undefined);
+  const reopened=until(5),reopenedRow=group(reopened,'questions').rows.find(r=>r.question===id);
+  assert(!reopenedRow.answer);
+  assert.equal(point(reopened,reopenedRow,'Earlier report').source_ref,closed.source_ref);
+  assert.equal(point(reopened,reopenedRow,'Earlier evidence').source_ref,result.source_ref);
+  assert(!reopenedRow.refs.some(r=>r.role==='Evidence'));
   log[5].sources=[resolve(reopen.source_ref)];
   const unpinned=group(until(6),'resolved').rows[0];
   assert.equal(unpinned.answer.text,'Keep north closed.');
   assert(!unpinned.refs.some(r=>r.role==='Evidence'));
+  assert(!unpinned.refs.some(r=>r.role==='Earlier report'||r.role==='Earlier evidence'));
   log[5].sources=[resolve(reopen.source_ref,{role:proof.role,pin:proof.pin})];
   const whole=until(6),row=group(whole,'resolved').rows[0];
   assert.equal(row.answer.text,'Keep north closed.');
@@ -91,6 +101,44 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   log[5].sources=[resolve(closed.source_ref,proof)];
   assert.equal(group(until(6),'resolved'),undefined);
   assert(group(until(6),'questions').rows.some(r=>r.state==='conflict'&&!r.answer));
+
+  // Two questions on revision 4, two different reports on revision 5.
+  // Deferral must retain the right report without adopting a neighboring pin.
+  const independent=closed.source_ref+':0',publish=closed.source_ref+':1';
+  const update=(text,updates,extra={})=>statement('Follow-up','Desk',{text,basis:[followed],updates,...extra},3);
+  const request=update('Ask for the outside log.',[
+    {question:independent,after:closed.source_ref,action:'Await evidence',evidence:'Requested'}]);
+  const neighbor=update('The notice is ready.',[
+    {question:publish,after:closed.source_ref,action:'Partial answer',evidence:'Received',cite:true}],{basis:[followed,proof]});
+  const defer=update('Wait for funds.',[{question:independent,after:request.source_ref,action:'Defer'}]);
+  log[4].sources=[neighbor,request];
+  log[5].sources=[defer];
+  const held=until(6),pending=d=>group(d,'questions').rows.find(r=>r.question===independent);
+  const waiting=pending(held);
+  assert.equal(point(held,waiting,'Update').source_ref,defer.source_ref);
+  const earlierRequest=point(held,waiting,'Earlier report');
+  assert.equal(earlierRequest.source_ref,request.source_ref);
+  assert.equal(earlierRequest.ref.revision,5);
+  assert(waiting.detail.some(t=>t.includes('['+earlierRequest.index+']')&&t.includes('Requested')&&t.includes('outside log')));
+  assert(!JSON.stringify(waiting).includes('notice is ready')&&!waiting.refs.some(r=>['Evidence','Earlier evidence'].includes(r.role)));
+  const atRequest=brief(project([log],{revision:5}));
+  assert(!text(atRequest).includes('Wait for funds.')&&!pending(atRequest).refs.some(r=>r.role==='Earlier report'));
+  // A stale edit is not the report. A newer unpinned report replaces the old one.
+  log[5].sources=[update('Stale claim.',[
+    {question:independent,after:closed.source_ref,action:'Resolve',evidence:'Checked',cite:true}],{basis:[followed,proof]})];
+  const staleReport=until(6);
+  assert.equal(pending(staleReport).state,'conflict');
+  assert.equal(point(staleReport,pending(staleReport),'Earlier report').source_ref,request.source_ref);
+  assert(!pending(staleReport).refs.some(r=>['Evidence','Earlier evidence'].includes(r.role)));
+  log[5].sources=[update('Both files arrived.',[
+    {question:independent,after:request.source_ref,action:'Partial answer',evidence:'Received'},
+    {question:publish,after:neighbor.source_ref,action:'Continue',evidence:'Checked'}])];
+  const fresh=until(6);
+  for(const item of group(fresh,'questions').rows){
+    assert(item.detail.some(t=>t.includes('Shared')&&t.includes('Both files arrived.')));
+    assert(!item.refs.some(r=>['Evidence','Earlier evidence','Earlier report'].includes(r.role)));
+  }
+  assert(!text(fresh).includes('Ask for the outside log.'));
 
   // A correction keeps the pair in review. Removing the reporting work
   // leaves only the local resolution, never its target's text or identity.
@@ -125,6 +173,17 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   assert.equal(again.sources[earlier.index-1].source_ref,log[3].sources[0].source_ref);
   assert(review.detail.some(t=>t.includes('earlier report ['+earlier.index+']')&&t.includes('Meter was off.')));
   assert(!text(until(5)).includes('Meter was off.'));
+  // Reopening keeps the last report (R5) distinct from the report
+  // whose evidence triggered the challenge (R4).
+  log[5].sources=[update('Revisit both reports.',[
+    {question:id,after:log[4].sources[0].source_ref,action:'Reopen'}])];
+  const revisit=brief(project([log,lab])),active=group(revisit,'questions').rows[0];
+  const reports=active.refs.filter(r=>r.role==='Earlier report').map(r=>revisit.sources[r.index-1]);
+  assert.equal(active.state,'reopened');
+  assert.equal(point(revisit,active,'Earlier evidence').source_ref,result.source_ref);
+  assert.deepEqual(Array.from(reports,r=>r.ref.revision),[5,4]);
+  assert(active.detail.some(t=>t.includes('Earlier report ['+reports[0].index+']')&&t.includes('Checked')));
+  assert(active.detail.some(t=>t.includes('earlier report ['+reports[1].index+']')&&t.includes('Meter was off.')));
 
   // Rewording changes the question in force. Pair pages must not hide
   // open questions or shorten a result whose pair is off the page.

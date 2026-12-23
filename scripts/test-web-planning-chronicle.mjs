@@ -172,7 +172,7 @@ questions[0].sources=[note(20,'Observation','First','One'),note(21,'Observation'
 const question=(id,previous)=>({...note(id,'Observation','Not a declaration',''),why_included:'Open question',
   compatibility_source_ref:{external_id:'augnes.follow-up-question.v1'},bounded_summary:JSON.stringify({
     basis:ref(questions[0]),source_ref:questions[0].sources[1].source_ref,question:'Check the second measurement?',
-    previous,conditions:{correction:previous?'Revised estimate':null}})});
+    previous,conditions:{denominator:previous?'342':'333',correction:previous?'Revised estimate':null}})});
 questions[1].sources=[question(22,null)];
 questions[2].sources=[question(23,{...ref(questions[1]),source_ref:questions[1].sources[0].source_ref})];
 assert.equal(chronicleCollection([track(questions)]).read({}).sources.length,0); // No server confirmation
@@ -181,6 +181,19 @@ assert.equal(verified.read({}).sources.map(s=>s.role).join(','),'Previous questi
 assert.equal(verified.read({revision:2}).sources[0].note,questions[0].sources[1].source_ref);
 assert.doesNotMatch(agent(verified.read({revision:2})),/Revised estimate/);
 assert.match(agent(verified.read({})),/Revised estimate/);
+const oldQuestion=chronicleBrief(verified.read({revision:2})),newQuestion=chronicleBrief(verified.read({}));
+const savedQuestion=d=>d.sections.find(s=>s.id==='questions').rows[0];
+assert.equal(savedQuestion(oldQuestion).text,savedQuestion(newQuestion).text);
+assert.deepEqual(Array.from(savedQuestion(oldQuestion).detail),['Denominator · 333','Correction · Unknown']);
+assert.deepEqual(Array.from(savedQuestion(newQuestion).detail),['Denominator · 342','Correction · Revised estimate']);
+assert(!chronicleBriefText(oldQuestion).includes('Denominator · 342'));
+assert(chronicleBriefText(newQuestion).includes('Denominator · 342'));
+assert(!chronicleBriefText(chronicleBrief(chronicleCollection([track(questions)]).read({}))).includes('Denominator · 342'));
+const bare={...questions[1].sources[0]};
+bare.bounded_summary=JSON.stringify({...JSON.parse(bare.bounded_summary),conditions:{}});
+const noFields=[questions[0],{...questions[1],sources:[bare]}];
+const noContext=chronicleCollection([{model:chronicleModel(noFields[1],noFields,[[2,0]])}]);
+assert.equal(savedQuestion(chronicleBrief(noContext.read({}))).detail,undefined);
 const withCarry=[...questions,{...questions[2],predecessor:questions[2].fingerprint,fingerprint:seal(9999),revision:4}];
 const carry=chronicleModel(withCarry.at(-1),withCarry,[[2,0],[3,0]]).read(4,4);
 assert.equal(carry.event.label,'Revision');
