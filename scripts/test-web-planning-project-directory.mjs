@@ -581,8 +581,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     for(const {label,result} of studySearch.specimen.observations)assert(studyHtml.includes(label) && studyHtml.includes(result));
     for(const label of studySearch.specimen.columns)assert(studyHtml.includes(label));
     assert(studyHtml.includes('href="'+studySearch.specimen.source_url+'"'));
-    const noResults=await (await visit('/explore?q=no-match')).text();
-    assert(noResults.includes('No published studies match this search.') && noResults.includes('No listed projects match this search.'));
+    for (const suffix of ['?q=no-match','?q=no-match&open=1']) {
+      const noResults=(await (await visit('/explore'+suffix)).text()).split('<main')[1].split('</main>')[0];
+      assert(noResults.includes('id="empty-heading"') && !noResults.includes('class="explore-catalog"'));
+      for (const url of [news.html,'/connect#projects','/explore?q=bills']) {
+        assert.equal(noResults.split('href="' + url + '"').length-1, 1, 'one next step per destination ' + url);
+      }
+    }
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();

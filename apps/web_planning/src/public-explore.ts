@@ -71,7 +71,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     projects.length?directoryItems(projects,'h3'):'<p>'+emptyProjects+'</p>';
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
-    : 'No results for this search';
+    : directory ? 'No matching studies or projects' : 'No matching studies';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>Explore · Augnes</title><link rel="stylesheet" href="/auth/style.css">
   ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
@@ -92,12 +92,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${query || open?'<a href="/explore">Clear search</a>':''}</div>
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
-    ${open ? '' : studyList}${projectResults}
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
     <div class="public-actions">${open && query?'<a href="/explore?open=1">See all open questions</a>':''}
-      <a href="/explore?q=bills">Try the penguin study example</a>
-      ${entryPath?'<a href="/connect#projects">Check independent project access</a>':''}
-      ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
+      <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
   <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>
@@ -113,8 +110,12 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${data.specimen?renderSpecimen(data.specimen):''}
   </div>`}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
+    ${empty ? `<div class="public-actions">
+      <a href="${newsWatchPath}">Draft in News Watch without signing in</a>
+      <a href="/connect#projects">Web and agent project options</a>
+      ${localSetup}</div>` : `
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
-      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
+      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>`}
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   </main>${publicFooter()}</body></html>`;

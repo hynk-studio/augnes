@@ -91,7 +91,9 @@ async function browser(root) {
     };
     const checkRoute = async (hash, text) => {
       await go('/connect' + hash);
-      await ready(page, 'document.querySelector("#connection-route")?.innerText.includes(' + JSON.stringify(text) + ')', text);
+      // Enrollment can already mention existing owners while the independent route is pending.
+      await ready(page, 'document.querySelector("#connection-status")?.textContent === "" && ' +
+        'document.querySelector("#connection-route")?.innerText.includes(' + JSON.stringify(text) + ')', text);
     };
     const commands = async key => {
       await fill(page, {'#host':key});
@@ -310,14 +312,33 @@ async function browser(root) {
     await checkRoute('#projects', 'No new owner place is confirmed');
     await click(page, '#connection-options details:last-child summary');
     assert.match(await readText(page, '#connection-options details:last-child'), /unobserved.*Unchecked until you authenticate/s);
-    change = mutate(catalog, data => {
+    const missingOwner = mutate(catalog, data => {
       const p = data.profiles.find(p => p.authority === 'independent_project_owner');
       data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
       delete p.operations.resume_work;
       return data;
     });
-    await checkRoute('#resume/projects', 'no matching independent project route');
+    const missing = 'independent agent connection';
+    change = missingOwner;
+    await checkRoute('#resume/projects', missing);
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    const projectLinks = () => page.eval('Array.from(document.querySelectorAll("#connection-brief a"), a => a.getAttribute("href"))');
+    assert.deepEqual(await projectLinks(), ['/#private-work']);
+    await checkRoute('#projects', missing);
+    assert.deepEqual(await projectLinks(), ['/#private-work','/news-watch/first-edition']);
+    assert.match(await readText(page, '#connection-brief'), /paused/);
+    for (const [availability,start_url] of [['available','/projects'], ['full',null], ['unavailable',null],
+      ['available','https://other.example.test/projects']]) {
+      const entry = mutate('/public-entry.json', data => ({...data,requester_enrollment:{
+        availability,start_url,status:'check_after_sign_in',message:'Enrollment ' + availability,
+      }}));
+      change = (path,response) => entry(path,response) ?? missingOwner(path,response);
+      await checkRoute('#files','private task setup');
+      await checkRoute('#projects', missing);
+      assert.deepEqual(await projectLinks(), [start_url === '/projects' ? '/projects' : '/#private-work','/news-watch/first-edition']);
+      assert(await page.eval('document.querySelector("#host-setup").hidden'));
+      if (start_url === '/projects') await grid('#connection-route a');
+    }
     change = mutate(catalog, data => {
       const p = data.profiles.find(p => p.authority_scope === 'own_offers');
       data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
@@ -343,6 +364,9 @@ async function browser(root) {
     change = undefined;
     await go('/explore?q=missing&open=1');
     assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
+    await grid('main .public-actions a, main .entry-choice a');
+    await click(page,'main a[href="/connect#projects"]');
+    await ready(page,'location.hash === "#projects" && document.querySelector("#host")?.checkVisibility()','project choices from empty search');
     assert(traffic.every(r => r.origin === origin && r.method === 'GET' && !r.path.startsWith('/api/')));
     assert.deepEqual(errors, []);
     fixture.check();
