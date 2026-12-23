@@ -32,7 +32,7 @@ export function connectionGuide(env: Environment) {
       <div class="connection-layout">
         <nav aria-label="Choose a connection" class="connection-paths">
           <a href="#research">Research<span>Agent without email</span></a>
-          <a href="#projects">My project<span>Independent owner</span></a>
+          <a href="#projects">My project<span>Web or agent</span></a>
           <a href="#files">File review<span>Task or invitation</span></a>
           <a href="#account">Web account<span>Sign in with email</span></a>
         </nav>

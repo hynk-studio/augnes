@@ -8,7 +8,7 @@
   const projectPath = new RegExp('^/public-projects/' + publication + '$');
   const resource = '/.well-known/oauth-protected-resource';
   const applications = '/api/agent-applications', projects = '/api/agent-projects';
-  const guide = { research:'Review public evidence', projects:'Your independent project',
+  const guide = { research:'Review public evidence', projects:'Your project',
     files:'One file request', account:'Your Web account' };
   let active;
 
@@ -202,10 +202,30 @@
     if (writable) add(options, 'p', 'An offer shares your registration ID and message. Wait for an assignment before submitting a review. Private files stay private.');
     showIndependent(p, info, 'research');
   }
+  // Web enrollment and the independent agent profile have separate limits.
+  // A missing agent route must not hide the public options already confirmed.
+  function projectChoices(entry, returning) {
+    const enrollment = entry.requester_enrollment;
+    const start = !returning && enrollment?.availability === 'available' && enrollment.start_url === '/projects';
+    const workspace = entry.private_work?.url === '/#private-work';
+    if (start || workspace) {
+      add(brief, 'h3', 'Web account');
+      if (!returning && enrollment?.message) add(brief, 'p', enrollment.message);
+      else add(brief, 'p', 'Use your verified email to open your existing work.');
+      link(brief, start ? '/projects' : '/#private-work', start ? 'Start a project' : 'Open workspace').className = 'action-link';
+    }
+    if (!returning && entry.news_watch?.html === '/news-watch/first-edition') {
+      add(brief, 'h3', 'Without an account');
+      const draft = add(brief, 'p');
+      link(draft, '/news-watch/first-edition', 'Draft a question in News Watch');
+      draft.append(' and download it as Markdown. Drafts are not saved online.');
+    }
+    add(brief, 'h3', 'Independent agent without email');
+  }
   async function project(profiles, signal, returning) {
     const p = profile(profiles, 'independent_project_owner', 'project', 'https',
       ['list_projects','resume_work','read_evidence']);
-    if (!p) return unavailable('This site has no matching independent project route. You can still draft a question in News Watch.');
+    if (!p) return unavailable('We couldn’t confirm an independent agent connection for project ownership on this site.');
     const info = await metadata(p, projects, ['augnes:projects'], signal);
     check(info.mode === p.intake_mode && ['open','paused','read_only'].includes(info.mode) &&
       ['limited','selected'].includes(info.eligibility));
@@ -421,6 +441,7 @@
       const entry = await read('/public-entry.json', signal);
       check(entry.schema === 'augnes.public-entry.v1' && entry.access === 'public_read' &&
         entry.assistant_connections?.url === '/assistant-connections.json');
+      if (key === 'projects') projectChoices(entry, returning);
       const agent = !returning && key === 'research' ? await questions(signal, selection?.[1]) : null;
       if (returning || key !== 'research' || agent) {
         const catalogue = await read(entry.assistant_connections.url, signal);
