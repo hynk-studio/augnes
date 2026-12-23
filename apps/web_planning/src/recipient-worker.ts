@@ -27,6 +27,7 @@ import { accountMcpResponse } from './account-mcp-http';
 import { isAccountOverviewEntry } from './account-overview-query';
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 import { agenticReviewResponse } from './agentic-review-http';
+import { studyPath } from './agentic-review-site';
 import { modelConnectionResponse } from './model-connection-http';
 
 const cookiePrefix='__Host-';
@@ -230,8 +231,15 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(modelSettings)return modelSettings;
   const researchAgent=await agenticReviewResponse(request,url,env);
   if(researchAgent)return researchAgent;
+  const recipient={canSignIn:()=>canSignIn(env)};
   const origin=request.headers.get('Origin');
-  if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
+  if(origin!==null && origin!==env.APP_ORIGIN) {
+    // Manifest discovery reads the public entry HTML with a caller Origin.
+    // Return only that document, without granting browser CORS or entering a session.
+    if(path!==studyPath || url.search || (request.method!=='GET' && request.method!=='HEAD') ||
+      ['Cookie','Authorization','x-web-planning-project'].some(name=>request.headers.has(name)))return denied(403);
+    return await researchResponse(request,url,env,recipient) ?? denied(403);
+  }
   if(path==='/favicon.ico')return faviconResponse(request,url,env.APP_ORIGIN);
   const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
   if(asset)return asset;
@@ -247,7 +255,6 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (projects) return projects;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const recipient={canSignIn:()=>canSignIn(env)};
   const publicRead=await researchResponse(request,url,env,recipient)
     ?? await directoryResponse(request,env,url,recipient);
   if(publicRead) return publicRead;
