@@ -542,6 +542,33 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 #review-consent { max-width: min(32rem,calc(100% - 2rem)); max-height: 90dvh; background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
 #review-consent::backdrop { background: rgb(18 20 35 / .65); }
+#successor {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  width: min(64rem, calc(100% - 1.5rem)); max-width: none; max-height: 92dvh;
+  padding: clamp(.9rem, 3vw, 2rem); overscroll-behavior: contain; overflow-wrap: anywhere;
+}
+#successor::backdrop { background: rgb(18 20 35 / .65); }
+#successor .public-title { border-bottom: 1px solid var(--line); padding-bottom: .65rem; margin-bottom: 1rem; }
+#successor .public-title strong { color: var(--link); }
+#successor :is(h3,p) { margin-block: .5rem .8rem; }
+#successor select { width: 100%; }
+.successor-columns { display: grid; gap: 1.2rem; align-items: start; }
+.successor-columns > div { min-width: 0; }
+.successor-columns > div:first-child { background: var(--soft); padding: 1rem; }
+#successor-claims { padding-left: 1.2rem; }
+#successor-claims li + li { margin-top: .75rem; }
+#successor-claims small { display: block; }
+#successor table { width: 100%; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#successor :is(td,th) { text-align: right; padding: .4rem .2rem; border-bottom: 1px solid var(--line); }
+#successor tr > :first-child { text-align: left; }
+#successor [data-counterexample] { background: var(--chosen); color: var(--selected); font-weight: bold; }
+#successor [data-counterexample] th { border-inline-start: .2rem solid var(--selected); padding-left: .5rem; }
+#successor-status:focus { outline-offset: 2px; }
+#successor-status:focus::after { display: none; }
+#successor-status:not(:empty) { border-left: .2rem solid var(--link); padding: .45rem .7rem; }
+#successor-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
+.successor-choice { display: flex; gap: .6rem; align-items: baseline; padding-block: .8rem; }
+@media (min-width: 48rem) { .successor-columns { grid-template-columns: 4fr 5fr; } }
 .review-handoff { margin-top: clamp(2rem,4vw,3.5rem); display: grid; gap: 1.75rem var(--gap); align-items: start; }
 .review-handoff > * { min-width: 0; }
 .review-handoff h3 { margin: 0; font-size: 1.2rem; }

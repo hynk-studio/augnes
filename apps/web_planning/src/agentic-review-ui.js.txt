@@ -1,6 +1,8 @@
-import {compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
+import {checkScopeAction, compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
 import {matchesPalmerRecord, publishedPalmerRows} from '/agentic/palmer-review-basis.mjs';
+import {followupFormat, supportsFollowup, verifyHandoff} from '/agentic/palmer-followup.mjs';
+import {bindSuccessor} from '/agentic/followup-ui.js';
 import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
   personalReviewInference, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
 
@@ -59,6 +61,22 @@ function canAsk(connection) {
   return settings && !editingModel &&
     (connection ? connection.kind === 'direct' || connection.kind === 'otari' : Boolean(section.dataset.model));
 }
+
+const successor = bindSuccessor({download,route() {
+  const connection = settings?.current();
+  const available = Boolean(canAsk(connection));
+  const message = !available ? 'For agent review, return to the editor and connect a model. Browser checks are free.' :
+    (connection ? describePersonalModel(connection) + ' · ' + (connection.kind === 'otari' ? 'Your Otari workspace' : 'Your API account') + ' pays.'
+      : section.dataset.model + ' · Augnes pays, subject to limits.') + ' Up to two model requests.';
+  return {connection,available,message};
+}});
+
+function openSavedSuccessor() {
+  if (running || !latest || needsReload) return;
+  successor.open(latest.review,'Saved editor review · version ' + latest.revision);
+}
+el('successor-start').addEventListener('click',openSavedSuccessor);
+el('successor-saved').addEventListener('click',openSavedSuccessor);
 
 function showRoute() {
   const connection = settings?.current();
@@ -177,6 +195,8 @@ function controls() {
   el('resume-here').disabled = running || needsReload;
   el('review-confirm').disabled = running || needsReload;
   el('review-recover').disabled = running || needsReload;
+  el('successor-start').disabled = el('successor-saved').disabled = running || needsReload;
+  el('successor-file').disabled = running;
   showRoute();
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
@@ -507,6 +527,10 @@ function showSaved(record) {
   el('review-saved-method').textContent = 'Method · ' + record.review.method +
     (record.review.method_revision ? ' · ' + record.review.method_revision : '');
   el('review-saved').hidden = false;
+  const supported = supportsFollowup(record.review);
+  el('successor-start').hidden = el('successor-saved').hidden = !supported;
+  el('successor-intro').textContent = supported ? 'Test a new claim with saved version ' + record.revision + '.' :
+    'Save a check of the current Palmer edition to try a follow-up.';
 }
 
 function pending(value) {
@@ -767,7 +791,8 @@ function download(review, version) {
   const a = document.createElement('a');
   const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2) + '\n'], {type:'application/json'}));
   a.href = url;
-  a.download = version ? 'palmer-review-v' + version + '.json' : 'palmer-review-unsaved.json';
+  a.download = review.format === followupFormat ? 'palmer-followup-' + review.decision.id + '.json' :
+    version ? 'palmer-review-v' + version + '.json' : 'palmer-review-unsaved.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return a.download;
@@ -971,6 +996,9 @@ el('review-continue')?.addEventListener('click', () => {
 
 async function openReviewFile(event) {
   const selection = ++fileSelection;
+  const switchRole = el('successor-file');
+  switchRole.hidden = true;
+  switchRole.onclick = null;
   const transfer = el('review-file-continue');
   if (transfer) {
     transfer.hidden = true;
@@ -992,7 +1020,11 @@ async function openReviewFile(event) {
   try {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
     const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-    const review = validateEvidenceReview(JSON.parse(raw));
+    const parsed = JSON.parse(raw);
+    const handoff = parsed?.format === followupFormat;
+    const review = validateEvidenceReview(handoff ? parsed.original : parsed);
+    if (handoff && !supportsFollowup(review)) throw new Error('Invalid follow-up basis.');
+    let verified, previous;
     let message, state = 'warning', checks = new Map(), unavailable = false, next;
     if (review.study !== study) {
       message = 'This retained review is for a different study. Its results have not been checked here.';
@@ -1007,15 +1039,26 @@ async function openReviewFile(event) {
       message = 'This comparison requires values in g/mm. No measurements were checked.';
       next = ['Check the units before interpreting these slopes.', 'published-fits', 'See the published fits'];
     } else {
-      let verified;
-      try { verified = packet ?? await readPublicFits(); }
+      try { verified = handoff ? await readPublicFits() : packet ?? await readPublicFits(); }
       catch {
         unavailable = true;
         message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
       }
       if (verified) ({message, state, checks, next} = compareFileRows(review, verified));
+      if (verified && handoff && selection === fileSelection) {
+        previous = await verifyHandoff(parsed,verified,args => checkScopeAction.run(args,{},verified));
+        message = 'Follow-up rechecked against the original CSV. Open the successor view to read the decision. Authorship is unverified.';
+      }
     }
     if (selection !== fileSelection) return;
+    if (state === 'match' && supportsFollowup(review)) {
+      switchRole.hidden = false;
+      switchRole.textContent = previous ? 'Open rechecked follow-up' : 'Switch to successor with this file';
+      switchRole.onclick = () => {
+        if (!running && selection === fileSelection && file === el('review-file-input').files[0])
+          successor.open(review,'Original review from file',verified,previous);
+      };
+    }
     retry.hidden = !unavailable;
     report.dataset.state = state;
     showEvidence(el('review-file-evidence'), review, checks);
@@ -1042,7 +1085,7 @@ async function openReviewFile(event) {
       return item;
     }));
     showFollowup(el('review-file-next'), review);
-    if (transfer && state === 'match') {
+    if (transfer && state === 'match' && !handoff) {
       transfer.hidden = false;
       transfer.onclick = () => {
         if (selection === fileSelection && file === el('review-file-input').files[0])
@@ -1200,9 +1243,11 @@ async function loadSettings() {
     settings = bindModelConnectionSettings(document, editing => {
       editingModel = editing;
       showRoute();
+      successor.routeChanged();
     });
     settings.subscribe(() => {
       activeReview?.abort();
+      successor.routeChanged();
       controls();
     });
   } catch {

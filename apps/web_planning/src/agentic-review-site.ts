@@ -6,6 +6,13 @@ export const agenticBase = '/agentic/';
 const methodBase = agenticBase + 'methods/';
 const studyNetwork = 'augnes_review';
 const methodNetwork = 'scope_review';
+const followupBase = agenticBase + 'followup/';
+const followupNetwork = 'palmer_followup';
+const followupInstructions = 'Review only the new claim. Choose the evidence needed by calling website_check_scope once with one operation. ' +
+  'Use the previous two pooled fits for an exclusion of missing labels, new pairwise fits for a species mixture, or request data outside the survey. ' +
+  'When the tool is no longer offered, return only JSON with a claims array containing one object with id, assessment and evidence. ' +
+  'Copy the claim id. Use retain if supported, revise for a counterexample, or unresolved when no observations cover the question. ' +
+  'Cite all returned row ids in evidence, an empty array for an unresolved question. Do not change the earlier review.';
 export const reviewDiscovery = {
   study: studyPath,
   network: agenticBase + studyNetwork,
@@ -100,6 +107,26 @@ function graph(env: Environment, method: boolean) {
 // data-only graph without importing the study UI or its local action module.
 export function publicAgentArtifact(path: string, env: Environment): object | undefined {
   if (!path.startsWith(agenticBase)) return;
+  if (path.startsWith(followupBase)) {
+    const file = path.slice(followupBase.length);
+    if (file === 'agent-manifest.json') return {
+      networks:[{name:followupNetwork,front_man:'successor',hocon:'./palmer_followup.network.json',
+        description:'Check whether an earlier Palmer result applies to a new question.'}],
+      llm_router:manifest(env,false).llm_router, allowed_peers:[],peer_policy:{mode:'closed',deny_origins:[]},
+      actions:{version:1,module:'./site-actions.js',agentTools:['check_scope']},
+    };
+    if (file === 'links.json') return {version:1,networks:{[followupNetwork]:{}}};
+    if (file !== followupNetwork && file !== followupNetwork + '.network.json') return;
+    const model = agenticInferenceModel(env);
+    return {
+      ...(model ? {llm_config:{model_name:model}} : {}),
+      tools:[
+        {name:'successor',function:{description:'Test a new claim against the inherited evidence.',parameters:{type:'object'}},
+          instructions:followupInstructions,max_steps:2,tools:['website_check_scope']},
+        {name:'website_check_scope',toolbox:'website_check_scope'},
+      ],
+    };
+  }
   const method = path.startsWith(methodBase);
   const base = method ? methodBase : agenticBase;
   const file = path.slice(base.length);
@@ -113,5 +140,6 @@ export function publicAgentArtifact(path: string, env: Environment): object | un
 }
 
 export function reviewInstructions(env: Environment) {
-  return [...graph(env,false).tools, ...graph(env,true).tools].flatMap(agent => agent.instructions ? [agent.instructions] : []);
+  const agents = [...graph(env,false).tools, ...graph(env,true).tools];
+  return [followupInstructions, ...agents.flatMap(agent => agent.instructions ? [agent.instructions] : [])];
 }

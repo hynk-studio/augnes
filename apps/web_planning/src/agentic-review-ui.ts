@@ -16,7 +16,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       <p><strong>In the published study</strong> A contributor proposed a separate test for the nine missing sex labels. <a href="#editorial-review">See how the editors used all 512 assignments</a>.</p>
     </div>
     <div class="review-intro">
-      <div><h3>Example draft to check</h3>
+      <div><h3>Original editor · demo role</h3>
         <ol id="review-draft">${draftClaims.map(claim => `<li data-claim-id="${claim.id}">${escape(claim.text)}</li>`).join('')}</ol>
         <div id="review-actions" hidden>
           <p id="review-choice" hidden></p>
@@ -28,6 +28,8 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           </div>
           <p id="review-status" role="status" aria-live="polite"></p>
           <a id="review-jump" href="#review-current" hidden>Review your selection ↓</a>
+          <p id="successor-intro">Save a review or open a Palmer review file. Then switch to the successor to test a new claim.</p>
+          <button id="successor-start" type="button" hidden>Switch to successor</button>
         </div>
       </div>
       <p id="review-fallback">If the review controls don’t load, <a href="#repeat">repeat the comparison from the CSV</a>.</p>
@@ -81,6 +83,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
             </details>
           </details>
           <div class="public-actions">
+            <button id="successor-saved" type="button" class="primary" hidden>Test a new claim as successor</button>
             <button id="review-download" type="button" aria-describedby="review-download-scope">Download review JSON</button>
             <button id="review-confirm" type="button">Check saved version</button>
           </div>
@@ -93,6 +96,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <label for="review-file-input">Review JSON from a previous session</label>
           <input type="file" id="review-file-input" accept="application/json,.json" aria-describedby="review-file-scope">
           <p id="review-file-status" role="status" tabindex="-1"></p>
+          <button id="successor-file" type="button" class="primary" hidden>Switch to successor with this file</button>
           <p id="review-file-guidance" hidden></p>
           <button id="review-file-retry" type="button" hidden>Retry measurement check</button>
           <div id="review-file-record" hidden>
@@ -134,6 +138,47 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <p><a href="/agentic/agent-manifest.json" type="application/json">Agent network definition</a></p>
       </div>
     </div>
+    <dialog id="successor" aria-labelledby="successor-heading">
+      <div class="public-title">
+        <strong>Demo role · Successor</strong>
+        <form method="dialog"><button type="submit">Back to editor</button></form>
+      </div>
+      <h2 id="successor-heading" tabindex="-1" autofocus>Does the finding still hold?</h2>
+      <p id="successor-origin"></p>
+      <div class="successor-columns">
+        <div>
+          <h3>What you inherited</h3>
+          <p id="successor-source"></p>
+          <ol id="successor-claims"></ol>
+          <details id="successor-basis"><summary>All eight fits and the method</summary>
+            <div id="successor-fits"></div><p id="successor-method"></p>
+          </details>
+        </div>
+        <div>
+          <h3>Test a new claim</h3>
+          <label for="successor-question">What changed?</label>
+          <select id="successor-question"></select>
+          <p id="successor-claim"></p>
+          <div class="public-actions">
+            <button id="successor-ask" type="button" class="primary" aria-describedby="successor-route" disabled>Ask the agent</button>
+            <button id="successor-local" type="button" disabled>Check in this browser</button>
+          </div>
+          <p class="hint" id="successor-route"></p>
+          <p id="successor-status" role="status" tabindex="-1"></p>
+          <div id="successor-result" hidden>
+            <h3 id="successor-verdict"></h3>
+            <p id="successor-finding"></p>
+            <div id="successor-rows"></div>
+            <p id="successor-next"></p>
+            <label class="successor-choice"><input type="checkbox" id="successor-choose"><span id="successor-choice"></span></label>
+            <button id="successor-download" type="button" class="primary" disabled>Download follow-up JSON</button>
+            <p class="hint" id="successor-export" role="status">This file includes the original review. Reopen it with Open review JSON on this page.</p>
+          </div>
+        </div>
+      </div>
+      <p class="hint">The original review stays unchanged. Only the public question and measurements go to the selected model.
+        <a href="/agentic/followup/agent-manifest.json" target="_blank" rel="noopener">Successor network</a></p>
+    </dialog>
     <script type="module" src="/agentic/review-ui.js"></script>
   </section>`;
 }

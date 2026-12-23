@@ -23,7 +23,7 @@ function fit(id, label, birds) {
   return {id, label, n, slope:Number((xy / xx).toFixed(2)), unit:'g/mm'};
 }
 
-export async function calculateFits(bytes) {
+async function verifiedBirds(bytes) {
   const wrongEdition = () => new Error('The measurement file differs from the published edition.');
   if (!(bytes instanceof ArrayBuffer || ArrayBuffer.isView(bytes)) || bytes.byteLength !== 15241) throw wrongEdition();
   // Hash and parse one snapshot, including when a Node caller reuses its input buffer.
@@ -40,6 +40,11 @@ export async function calculateFits(bytes) {
     const [species, , , x, , y, sex] = line.split(',');
     if (x !== 'NA' && y !== 'NA') birds.push({species, sex, x:Number(x), y:Number(y)});
   }
+  return birds;
+}
+
+export async function calculateFits(bytes) {
+  const birds = await verifiedBirds(bytes);
   const known = birds.filter(bird => bird.sex !== 'NA');
   const rows = [fit('all-birds', 'All measured birds', birds),
     fit('recorded-sex', 'Birds with recorded sex', known)];
@@ -52,13 +57,41 @@ export async function calculateFits(bytes) {
   return {study, source_sha256:sourceHash, claims:draftClaims.map(claim => ({...claim})), rows};
 }
 
-export async function readPublicFits(_input, {signal, readSiteResource} = {}) {
+export async function calculateSpeciesPairs(bytes) {
+  const birds = (await verifiedBirds(bytes)).filter(bird => bird.sex !== 'NA');
+  return Object.entries(speciesNames).map(([omitted, label]) =>
+    fit('without-' + omitted.toLowerCase(), 'Without ' + label, birds.filter(bird => bird.species !== omitted)));
+}
+
+async function readEdition({signal, readSiteResource} = {}) {
   const path = '/agentic/penguins.csv';
   const response = readSiteResource ? await readSiteResource(path) :
     await fetch(path, {credentials:'omit', referrerPolicy:'no-referrer', redirect:'error', signal});
   if (!response.ok) throw new Error('The published measurements could not be read.');
-  return calculateFits(await response.arrayBuffer());
+  return response.arrayBuffer();
 }
+
+export async function readPublicFits(_input, context) {
+  return calculateFits(await readEdition(context));
+}
+
+// A question changes the required evidence, never the first editor's record.
+// Callers can reuse this tab's verified packet. No file text is a model input.
+export const checkScopeAction = {
+  description:'Choose the evidence for a new claim. reuse_pooled compares the two original pooled slopes. ' +
+    'compare_pairs refits each pair of species on the same recorded-sex cohort. request_region records a gap outside this survey.',
+  parameters:{type:'object',properties:{operation:{type:'string',enum:['reuse_pooled','compare_pairs','request_region']}},
+    required:['operation'],additionalProperties:false},
+  agents:['successor'],
+  async run({operation}, context, packet) {
+    let rows;
+    if (operation === 'reuse_pooled') rows = (packet ?? await readPublicFits({},context)).rows.slice(0,2);
+    else if (operation === 'compare_pairs') rows = await calculateSpeciesPairs(await readEdition(context));
+    else if (operation === 'request_region') rows = [];
+    else throw new Error('Unknown Palmer evidence request.');
+    return {study, source_sha256:sourceHash, operation, rows};
+  },
+};
 
 export const readFitsAction = {
   description:'Recalculate the eight bill depth and body mass slopes from the hash-verified public Palmer measurements. Pass an empty JSON object ({}).',
