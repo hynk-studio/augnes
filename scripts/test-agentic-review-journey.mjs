@@ -84,6 +84,8 @@ async function checkReadingNavigation(page, origin) {
     for (const id of ids) {
       await page.send('Page.navigate',{url:origin+path+'#observation-'+id});
       await selected(id,'observation');
+      assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'),
+        'a direct citation has no search to restore on ' + path);
       await page.eval('window.beforeReload = true');
       await page.send('Page.reload',{ignoreCache:true});
       await ready(page,'!window.beforeReload && document.readyState === "complete"','reloaded citation');
@@ -143,6 +145,12 @@ async function checkReadingNavigation(page, origin) {
   await click(page,'[data-back-to-results]');
   await ready(page,'document.querySelector("#explore-query")?.value === "OpenRefine" && location.search === "?q=OpenRefine"',
     'search restored after multiple citations');
+  await page.send('Page.navigate',{url:origin+'/explore?q=Stories260K'});
+  await click(page,'.study-list a[href="/research/stories260k"]');
+  await ready(page,'document.querySelector("[data-back-to-results]")?.checkVisibility()', 'Stories260K search arrival');
+  await click(page,'nav [data-back-to-results]');
+  await ready(page,'document.querySelector("#explore-query")?.value === "Stories260K" && location.search === "?q=Stories260K"',
+    'the end of the study restores the same results as the top link');
   // Follow an ordinary citation while the optional reading script is
   // still in flight. A new hash is still the same search result.
   await page.send('Page.navigate',{url:origin+'/explore?q=Palmer'});
@@ -178,6 +186,17 @@ async function checkReadingNavigation(page, origin) {
       return box.top >= inset - 1 && box.bottom <= innerHeight;
     });
   })()`),'direct review leaves the heading and file action visible after fonts load');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:false});
+  try {
+    assert(await page.eval(`(() => {
+      document.querySelector('#review-study').scrollIntoView({block:'start'});
+      const bar = document.querySelector('.study-nav').getBoundingClientRect();
+      const previous = document.querySelector('.published-fits summary').getBoundingClientRect();
+      const check = document.querySelector('#review-check').getBoundingClientRect();
+      return previous.bottom <= 1 && check.top >= bar.bottom && check.bottom <= innerHeight &&
+        document.elementFromPoint(check.x + check.width/2, check.y + check.height/2)?.id === 'review-check';
+    })()`),'the narrow review entry shows the full check button without a sliver of the preceding disclosure');
+  } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   await page.send('Page.navigate',{url:'about:blank'});
   await ready(page,'location.href === "about:blank"', 'fresh chart test');
 }
