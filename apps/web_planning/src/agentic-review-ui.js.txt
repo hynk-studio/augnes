@@ -62,10 +62,14 @@ function canAsk(connection) {
 
 function showRoute() {
   const connection = settings?.current();
-  el('review-ask').disabled = running || !packet || !canAsk(connection);
+  // A returning reader chooses between recovery, resume and a fresh review.
+  const chooseFirst = !packet && (latest || !el('review-recover').hidden);
+  el('review-ask').disabled = running || Boolean(chooseFirst) || !canAsk(connection);
   if (!settings) return;
   let message;
-  if (editingModel) {
+  if (!section.dataset.model && !connection) {
+    message = 'No site default. Connect a model to ask an agent. Browser checks need no model.';
+  } else if (editingModel) {
     message = 'Apply or cancel the connection change before asking an agent.';
   } else if (connection?.kind === 'unavailable') {
     message = connection.model && connection.origin
@@ -75,13 +79,13 @@ function showRoute() {
     const payer = connection.kind === 'otari' ? 'your Otari workspace' : 'your API account';
     message = 'Key attached for ' + describePersonalModel(connection) + '. Requests use ' + payer +
       '. Your review file will include the model and origin.';
-  } else if (section.dataset.model) {
-    message = 'Site default · ' + section.dataset.model + '. Augnes pays, subject to usage limits. No personal model connected.';
   } else {
-    message = 'No site default or personal connection. Connect a model to ask an agent. Browser checks need no model.';
+    message = 'Site default · ' + section.dataset.model + '. Augnes pays, subject to usage limits. No personal model connected.';
   }
   if (canAsk(connection)) {
-    message += packet ? ' The agent reviews this public draft and its measurements.' : ' Check the claims first.';
+    message += packet ? ' The agent reviews this public draft and its measurements.'
+      : chooseFirst ? ' Choose a review to check before asking an agent.'
+      : ' This checks the CSV first, then sends the public draft and measurements for review.';
   }
   const route = el('review-route');
   if (route.textContent !== message) route.textContent = message;
@@ -285,7 +289,6 @@ function showComparison(selection, resumed) {
     item.append(refs); container.append(item);
   }
   el('review-results').hidden = false;
-  el('review-model-option').hidden = false;
   el('review-resume').hidden = el('resume-here').hidden = true;
   el('start-review').hidden = true;
   el('review-choice').hidden = true;
@@ -573,6 +576,7 @@ function offerReturn() {
     Array.isArray(draft.ids) && draft.ids.length <= draftClaims.length && new Set(draft.ids).size === draft.ids.length &&
     draft.ids.every(id => draftClaims.some(claim => claim.id === id));
   recover.hidden = !compatible;
+  showRoute();
   notice.textContent = !draft ? '' : compatible
     ? 'This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.'
     : 'The data or saved review changed while you were away. Check the current version before choosing again.';
@@ -625,7 +629,6 @@ async function read(event, resume, returning) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
     el('start-review').hidden = false;
-    el('review-model-option').hidden = true;
     el('review-run').hidden = true;
     mustChooseLocal = false;
     status('Check incomplete. ' + (error.message || 'The measurement file could not be verified.') +
@@ -669,11 +672,23 @@ function showEvent(event) {
   if (lines[event.type]) el('review-events').append(node('li', lines[event.type]()));
 }
 
-async function ask() {
+async function ask(event) {
   const connection = settings?.current();
-  if (!packet || running || !canAsk(connection)) return;
+  if (running || el('review-ask').disabled || !canAsk(connection)) return;
   const controller = new AbortController();
   activeReview = controller;
+  if (!packet) {
+    try { await read(event); }
+    finally { activeReview = null; }
+    if (!packet) return;
+    // A connection can change (even away and back) while the CSV is loading.
+    // An earlier click never authorizes a different payer or a pending edit.
+    if (controller.signal.aborted || connection !== settings.current() || !canAsk(connection)) {
+      status('Model connection changed. No agent request was sent. Review the connection and try again.', 'warning');
+      return;
+    }
+    activeReview = controller;
+  }
   reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
   setBusy(el('review-ask'), true);
   el('review-events').replaceChildren();
@@ -1204,6 +1219,7 @@ restore().catch(() => {
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
 }).finally(async () => {
   offerReturn();
+  showRoute();
   updateContinuation();
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
@@ -1220,6 +1236,10 @@ restore().catch(() => {
     }
     if (!document.hidden) await new Promise(requestAnimationFrame);
   }
+  // On reload Chrome may have restored the previous scroll position before
+  // this module ran. Reopen the addressed file panel without stealing focus.
+  if (!follow && (hash === '#review-file' || hash === '#review-file-input') && hash === location.hash &&
+      performance.getEntriesByType('navigation')[0]?.type === 'reload') el('review-file').open = true;
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;

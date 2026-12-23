@@ -531,6 +531,9 @@ test('public evidence and peer review travel into an authorized project revision
     assert(!await page.eval('document.querySelector("#review-file").open'));
     await click(page,'#review-file > summary');
     assert(await page.eval('document.querySelector("#review-file").open'));
+    assert.equal(await page.eval(`document.querySelector('link[rel="agent-manifest"]')?.href`),a+'/agentic/agent-manifest.json');
+    assert.equal(await page.eval(`document.querySelector('[data-agent-check="start"]')?.id`),'review-ask');
+    assert.equal(model.calls.length,0);
     await click(page,'#review-check');
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
@@ -539,10 +542,18 @@ test('public evidence and peer review travel into an authorized project revision
     assert.equal(model.calls.length,0);
     assert.equal(peerRequests.length,0);
 
+    // Start on a fresh document, without first pressing the local check.
+    const priorDocument=await page.eval('performance.timeOrigin');
+    await page.send('Page.reload',{ignoreCache:true});
+    await ready(page,`performance.timeOrigin!==${priorDocument} && document.querySelector('#review-ask')?.checkVisibility()
+      && !document.querySelector('#review-ask').disabled`, 'agent can start on first visit');
+    assert.equal(await page.eval('document.querySelectorAll("#review-fits tbody tr").length'),0);
+    assert.equal(model.calls.length,0);
     model.failOnce();
     await click(page,'#review-ask');
     await ready(page,'document.querySelector("#review-local").checkVisibility()','visible model failure with local comparison available');
     assert.equal(await reviewState(page),'incomplete');
+    assert.equal(await page.eval('document.querySelectorAll("#review-fits tbody tr").length'),8);
     assert.deepEqual(model.failures,[]);
     const reservations=await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n');
     assert.equal(model.calls.length,1,(await readText(page,'#review-status'))+' / '+reservations+' reserved');
