@@ -65,7 +65,7 @@ function canAsk(connection) {
 const successor = bindSuccessor({download,route() {
   const connection = settings?.current();
   const available = Boolean(canAsk(connection));
-  const message = !available ? 'For agent review, return to the editor and connect a model. Browser checks are free.' :
+  const message = !available ? 'For agent review, return to the editor and connect a model.' :
     (connection ? describePersonalModel(connection) + ' · ' + (connection.kind === 'otari' ? 'Your Otari workspace' : 'Your API account') + ' pays.'
       : section.dataset.model + ' · Augnes pays, subject to limits.') + ' Up to two model requests.';
   return {connection,available,message};
@@ -86,7 +86,7 @@ function showRoute() {
   if (!settings) return;
   let message;
   if (!section.dataset.model && !connection) {
-    message = 'No site default. Connect a model to ask an agent. Browser checks need no model.';
+    message = 'No site default. Open Model connection to use your own model for this review.';
   } else if (editingModel) {
     message = 'Apply or cancel the connection change before asking an agent.';
   } else if (connection?.kind === 'unavailable') {

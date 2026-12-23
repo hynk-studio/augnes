@@ -12,7 +12,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
     <div class="public-title"><h2 id="review-heading">Review the claims against the measurements</h2>
       <a href="#review-file-input" id="resume-link" hidden>Open review JSON ↓</a></div>
     <div class="review-scope">
-      <p><strong>In this browser</strong> Check two draft claims against the original CSV. Compare two pooled slopes and six group slopes without a model.</p>
+      <p><strong>In this browser</strong> Check two draft claims against the original CSV. Compare two pooled slopes and six group slopes.</p>
       <p><strong>In the published study</strong> A contributor proposed a separate test for the nine missing sex labels. <a href="#editorial-review">See how the editors used all 512 assignments</a>.</p>
     </div>
     <div class="review-intro">
@@ -24,8 +24,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <div class="public-actions">
             <button id="review-recover" type="button" aria-describedby="review-return" hidden>Recover unsaved selection</button>
             <button id="review-resume" class="primary" type="button" aria-describedby="review-choice" hidden>Resume saved selection</button>
-            <button id="review-check" class="primary" type="button">Check the claims</button>
+            <button id="review-check" class="primary" type="button" aria-describedby="review-cost">Check in this browser</button>
           </div>
+          <p id="review-cost" class="hint">Free. No account, model or API key needed.</p>
           <p id="review-status" role="status" aria-live="polite"></p>
           <a id="review-jump" href="#review-current" hidden>Review your selection ↓</a>
           <p id="successor-intro">Save a review or open a Palmer review file. Then switch to the successor to test a new claim.</p>
@@ -160,9 +161,10 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <select id="successor-question"></select>
           <p id="successor-claim"></p>
           <div class="public-actions">
-            <button id="successor-ask" type="button" class="primary" aria-describedby="successor-route" disabled>Ask the agent</button>
-            <button id="successor-local" type="button" disabled>Check in this browser</button>
+            <button id="successor-local" type="button" class="primary" aria-describedby="successor-cost" disabled>Check in this browser</button>
+            <button id="successor-ask" type="button" aria-describedby="successor-route" disabled>Ask the agent</button>
           </div>
+          <p class="hint" id="successor-cost">Browser checks are free and use no model.</p>
           <p class="hint" id="successor-route"></p>
           <p id="successor-status" role="status" tabindex="-1"></p>
           <div id="successor-result" hidden>

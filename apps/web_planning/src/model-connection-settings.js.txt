@@ -240,10 +240,8 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
   doc.defaultView?.addEventListener('pagehide', () => { clearKey(); stopPending(); });
   openFragment();
   subscribe(showCurrent);
-  // With no funded route or saved preference, show a usable connection form.
-  // This preview neither connects nor saves a preference.
+  // Prepare the form without opening it. A direct settings link still opens it above.
   if (!preferences && !siteModel && !profile()) {
-    panel.open = true;
     loadFields({kind:'otari', model:OTARI_MODEL});
   }
   field('fields').hidden = false;

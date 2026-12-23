@@ -110,6 +110,8 @@ test('a successor checks a different claim and another browser reopens both reco
   await click(page,'#successor-saved');
   const unlocked = '!document.querySelector("#successor-local").disabled';
   await ready(page,unlocked,'eight original fits rechecked');
+  assert(await page.eval(`document.querySelector('#successor-local.primary')?.nextElementSibling?.id === 'successor-ask' &&
+    document.querySelector('#successor-cost').checkVisibility() && !document.querySelector('#successor-ask').disabled`));
   assert.equal(await page.eval('document.querySelectorAll("#successor-fits tbody tr").length'),8);
   assert.match(await readText(page,'#successor-claims'),/not selected/);
   assert.deepEqual(provider.calls,[]);

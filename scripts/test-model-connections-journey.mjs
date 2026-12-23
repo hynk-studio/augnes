@@ -392,9 +392,12 @@ test('ordinary model settings route the same grounded review through direct and 
   assert(await local.eval('!document.querySelector("#model-connection-apply").checkVisibility()'));
   await click(local,'a[href="/research/palmer-penguins#model-connections"]');
   await ready(local,'location.pathname==="/research/palmer-penguins"','unfunded study');
+  await ready(local,'document.querySelector("#model-connections")?.open','direct link opens the connection panel');
   await openSettings(local);
   assert.match(await readText(local,'#review-route'),/No site default/);
+  await click(local,publicSettings+' > summary');
   await checkFits(local);
+  assert(!await local.eval('document.querySelector("#model-connections").open'));
   assert(await local.eval('document.querySelector("#review-ask").disabled && !document.querySelector("#review-save").disabled'));
 
   const visitor=controlledProviders(peer);
@@ -412,7 +415,15 @@ test('ordinary model settings route the same grounded review through direct and 
   cleanup.push(()=>personal.close());
   const previous=await local.eval('performance.timeOrigin');
   await local.send('Page.navigate',{url:peer+study});
-  await ready(local,`performance.timeOrigin!==${previous} && document.querySelector('[data-agent-check="key"]')?.checkVisibility()`,'fresh personal connection');
+  await ready(local,`performance.timeOrigin!==${previous} && document.querySelector('#review-check')?.checkVisibility() &&
+    document.querySelector('#model-connection-fields')?.disabled === false`,'fresh browser review');
+  assert(await local.eval(`!document.querySelector('#model-connections').open &&
+    !document.querySelector('[data-agent-check="key"]').checkVisibility() &&
+    document.querySelector('#review-check.primary[aria-describedby="review-cost"]')?.checkVisibility() &&
+    document.querySelector('#review-cost').checkVisibility() &&
+    document.querySelector('#review-ask').checkVisibility() && document.querySelector('#review-ask').disabled`));
+  assert.deepEqual(visitor.destinations,[]);
+  await openSettings(local);
   assert.equal(await local.eval('document.querySelector("#model-connection-kind").value'),'otari');
   await fill(local,{'#model-connection-key':visitor.otariKey,'#model-connection-kind':'direct'});
   assert.equal(await local.eval('document.querySelector("#model-connection-key").value'),'');
