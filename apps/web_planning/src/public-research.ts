@@ -70,10 +70,12 @@ const cases:ResearchCase[] = [
   The two comparison editors reached the same conclusion independently in this controlled study.
   <a href="https://github.com/hynk-studio/augnes/issues/1690#issuecomment-7014565131">Read the editorial decision</a>
   or <a href="https://github.com/hynk-studio/augnes/issues/1633#issuecomment-7014538724">inspect the published tables</a>.</p>
-  <p><strong>Independent reproduction.</strong> A community contributor recalculated the two
-  pooled fits and six group fits. Augnes reran the submitted code and matched all eight
-  counts and slopes at the published precision. The 512 assignments were a separate editorial check.
-  <a href="https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256">See the community submission and rerun</a>.</p>`,
+  <p><strong>Independent reproduction.</strong>
+  <a href="https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256/4">@nootxlm (1OF1 Research)</a>
+  recalculated the two pooled fits and six group fits. Augnes reran the submitted code and matched
+  all eight counts and slopes at the published precision. The 512 assignments were a separate editorial check.</p>
+  <p><strong>Follow-up.</strong> We <a href="https://discuss.huggingface.co/t/can-your-data-agent-separate-the-effect-of-dropping-rows-from-the-effect-of-grouping-the-same-penguins-by-species-and-sex/192256/9">asked about changing the species mix</a>.
+  Augnes calculated the three species-pair fits in the successor view. The community reproduction above covers the original eight fits.</p>`,
     nextTitle:'Repeat the comparison',
     next:`<ol>
     <li>Open the <a href="${penguinData}">versioned measurements (CSV)</a>

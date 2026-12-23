@@ -133,6 +133,12 @@ test('a successor checks a different claim and another browser reopens both reco
     assert.match(await readText(page,'#successor-status'),/Agent result checked/);
     assert.deepEqual(provider.calls.slice(-2),[[id,'choose'],[id,'decide']]);
     assert.equal(reads-before,id === 'species-pairs' ? 1 : 0);
+    if (id === 'species-pairs') {
+      assert.deepEqual(await page.eval(`[...document.querySelectorAll('#successor-rows tbody th')].map(cell =>
+        [cell.parentElement.dataset.evidenceId,cell.firstChild.data])`),[
+        ['without-adelie','Chinstrap + Gentoo'],['without-chinstrap','Adélie + Gentoo'],['without-gentoo','Adélie + Chinstrap'],
+      ]);
+    }
     assert(await page.eval('document.querySelector("#successor-download").disabled'));
     await click(page,'#successor-choose');
     const name = 'palmer-followup-'+id+'.json';
@@ -165,6 +171,7 @@ test('a successor checks a different claim and another browser reopens both reco
     } else {
       assert.match(await readText(fresh,'#successor-status'),/File rechecked/);
       assert.equal(await fresh.eval('document.querySelector("#successor-question").value'),name.slice(16,-5));
+      if (name === names[0]) assert.match(await readText(fresh,'#successor-rows [data-counterexample] th'),/Adélie \+ Chinstrap/);
     }
     await click(fresh,'#successor form button');
     await ready(fresh,'!document.querySelector("#successor").open','return from file');

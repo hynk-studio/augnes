@@ -13,6 +13,12 @@ const paths = {
   request_region:'No matching regional survey is available here.',
 };
 const verdicts = {retain:'Supported by the original data',revise:'Counterexample found',unresolved:'New evidence needed'};
+// Keep the original omission label and evidence ID in exported decisions.
+const pairs = {
+  'without-adelie':'Chinstrap + Gentoo',
+  'without-chinstrap':'Adélie + Gentoo',
+  'without-gentoo':'Adélie + Chinstrap',
+};
 const node = (tag,text) => {
   const element = document.createElement(tag);
   element.textContent = text;
@@ -30,7 +36,10 @@ function showRows(target,rows) {
     const tr = body.insertRow();
     tr.dataset.evidenceId = row.id;
     if (row.id.startsWith('without-') && row.slope >= 0) tr.dataset.counterexample = '';
-    tr.append(node('th',row.label),node('td',row.n),
+    const sample = node('th',pairs[row.id] ?? row.label);
+    sample.scope = 'row';
+    if (pairs[row.id]) sample.append(node('br',''),node('small',row.label));
+    tr.append(sample,node('td',row.n),
       node('td',(row.slope > 0 ? '+' : '') + row.slope.toFixed(2).replace('-','−')));
   }
   target.append(table);

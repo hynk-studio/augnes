@@ -1,0 +1,72 @@
+{
+  "study": "/research/palmer-penguins",
+  "source_sha256": "f204db2c753b0937caac3cb35258562c14f073e4bbc76be24b4c51ce22767a93",
+  "claims": [
+    {
+      "id": "pooled-trend",
+      "text": "Across the measured birds, deeper bills were associated with lower body mass."
+    },
+    {
+      "id": "within-group-trend",
+      "text": "This negative association also held within each species and sex group."
+    }
+  ],
+  "rows": [
+    {
+      "id": "all-birds",
+      "label": "All measured birds",
+      "n": 342,
+      "slope": -191.64,
+      "unit": "g/mm"
+    },
+    {
+      "id": "recorded-sex",
+      "label": "Birds with recorded sex",
+      "n": 333,
+      "slope": -193.01,
+      "unit": "g/mm"
+    },
+    {
+      "id": "adelie-female",
+      "label": "Adélie · female",
+      "n": 73,
+      "slope": 113.39,
+      "unit": "g/mm"
+    },
+    {
+      "id": "adelie-male",
+      "label": "Adélie · male",
+      "n": 73,
+      "slope": 54.31,
+      "unit": "g/mm"
+    },
+    {
+      "id": "chinstrap-female",
+      "label": "Chinstrap · female",
+      "n": 34,
+      "slope": 142.95,
+      "unit": "g/mm"
+    },
+    {
+      "id": "chinstrap-male",
+      "label": "Chinstrap · male",
+      "n": 34,
+      "slope": 164.31,
+      "unit": "g/mm"
+    },
+    {
+      "id": "gentoo-female",
+      "label": "Gentoo · female",
+      "n": 58,
+      "slope": 193.82,
+      "unit": "g/mm"
+    },
+    {
+      "id": "gentoo-male",
+      "label": "Gentoo · male",
+      "n": 61,
+      "slope": 107.11,
+      "unit": "g/mm"
+    }
+  ]
+}
