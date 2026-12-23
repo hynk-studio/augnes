@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://augnes.com/agentic/methods/; img-src data:; base-uri 'none'; form-action 'none'">
+  <link rel="icon" href="data:,">
+  <title>Do the claims hold? · Palmer scope review</title>
+  <style>
+    *{box-sizing:border-box}
+    body{background:#f8f8f4;color:#192e38;font:1rem/1.5 system-ui,sans-serif;margin:auto;padding:1.5rem clamp(1rem,4vw,3.75rem) 3rem;max-width:83rem}
+    header,footer,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:.65rem}
+    header,footer{justify-content:space-between;padding-block:.85rem;border-block:1px solid #b5c4c4}
+    header{border-top:none}footer{border-bottom:none;margin-top:2rem}
+    header strong{letter-spacing:.11em;text-transform:uppercase;font-size:.8rem}
+    small,footer,.hint{font-size:.9rem;color:#465f66}
+    h1,h2,h3,p{margin:0 0 .75rem}
+    h1{font:normal clamp(2rem,4.3vw,3.8rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin-top:1.6rem;text-wrap:balance}
+    h2{font-size:1.25rem}h3{font-size:1rem}
+    .intro{font-size:1.08rem;max-width:68ch;margin-bottom:1.8rem}
+    main{display:grid;grid-template-columns:1.03fr 1fr;gap:clamp(1.25rem,4vw,3.4rem)}
+    section,main>div{min-width:0}
+    main>section{padding:clamp(.8rem,2vw,1.45rem);background:white;border:1px solid #d5ded9;align-self:start}
+    main>div section{padding:1.1rem 0;border-top:1px solid #b5c4c4}
+    button,textarea{font:inherit;color:inherit;background:white;border:1px solid #668188;padding:.65rem .85rem;border-radius:.3rem}
+    button,summary{cursor:pointer;font-weight:600}
+    button.primary{color:white;background:#115b55;border-color:#115b55}
+    button:hover{box-shadow:inset 0 0 0 2px currentColor}
+    button:disabled{opacity:.55;cursor:default}
+    :focus-visible{outline:3px solid #8d4a09;outline-offset:3px}
+    code,textarea,pre{font:normal .84rem/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+    textarea{display:block;width:100%;margin:.4rem 0 .75rem;resize:vertical}
+    pre{white-space:pre-wrap;max-height:14rem;overflow:auto;background:#edf2f2;padding:.75rem}
+    summary{padding-block:.7rem}
+    ol{padding-left:1.3rem}li{padding-inline-start:.2rem;margin:.5rem 0}
+    #fits{font-variant-numeric:tabular-nums;table-layout:fixed;width:100%;font-size:.88rem;border-collapse:collapse}
+    #fits th,#fits td{text-align:right;padding:.53rem .15rem;border-bottom:1px solid #d9e1dd;overflow-wrap:anywhere}
+    #fits th:first-child{text-align:left;width:38%}#fits th:nth-child(2){width:14%}#fits th:last-child{width:23%}
+    #fits tr:nth-child(2) th[scope=row],#fits tbody tr:nth-child(2) td{border-bottom:2px solid #839895}
+    .axis{display:block;height:.78rem;position:relative;background:linear-gradient(90deg,transparent 49%,#92a4a6 49% 51%,transparent 51%)}
+    .axis span{position:absolute;left:50%;height:100%;background:#146d67}
+    .axis .negative{right:50%;left:auto;background:#a85425}
+    #source,#message{margin:.7rem 0 0;font-weight:600;color:#185752}
+    #message[data-error]{color:#962a13}
+    #results{border-inline-start:.25rem solid #146d67;padding-left:1rem;margin-top:.8rem}
+    #results small{display:block;overflow-wrap:anywhere}
+    dialog{background:#fff;color:inherit;width:min(35rem,92%);border:1px solid #78918c;padding:1.5rem;overflow-wrap:anywhere}
+    dialog::backdrop{background:#18333a99}
+    a{color:#115b55}
+    @media(max-width:48rem){main{grid-template-columns:1fr}body{padding-top:.5rem}#fits{font-size:.82rem}}
+    @media(max-width:27rem){#fits th:nth-child(3),#fits td:nth-child(3){display:none}#fits th:first-child{width:50%}#fits th:last-child{width:31%}}
+  </style>
+</head>
+<body>
+<header><strong>Field notes &nbsp; / &nbsp; Palmer</strong><span>Independent caller · Augnes <code>scope_review</code></span></header>
+<h1>Does the trend hold within groups?</h1>
+<p class="intro">Check two claims about penguins against eight published slopes. Run the comparison here or bring an answer from your own agent.</p>
+<main>
+  <section>
+    <h2>The public evidence</h2>
+    <ol id="claims"></ol>
+    <p class="hint">Each slope estimates the change in body mass in grams per extra millimetre of bill depth. The last six rows split the same 333 birds by species and sex.</p>
+    <table id="fits" aria-label="Eight slopes of mass on bill depth">
+      <thead><tr><th>Sample</th><th>Birds</th><th aria-label="Slope around zero">− / +</th><th>g/mm</th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="hint">Palmer Station LTER and K. Gorman · palmerpenguins · CC0. This caller uses rounded estimates.</p>
+    <details><summary>Inspect the public input</summary><pre id="data"></pre></details>
+  </section>
+  <div>
+    <section>
+      <h2>1. Choose the method</h2>
+      <p>The bundled reviewer works locally. You can also read its public definition from Augnes. Your answers stay in this tab.</p>
+      <div class="actions"><button id="connect">Review contact with augnes.com</button><button id="local" hidden>Use bundled method</button></div>
+      <p id="source" role="status">Loading the bundled method…</p>
+      <details><summary>Inspect instructions and method SHA-256</summary><p id="instructions"></p><code id="digest"></code></details>
+    </section>
+    <section>
+      <h2>2. Review both claims</h2>
+      <p>Local rules check the signs and the rows supporting each claim. This page never contacts a model provider.</p>
+      <button class="primary" id="baseline" disabled>Run local check</button>
+      <details id="own">
+        <summary>Use your own agent</summary>
+        <p class="hint">The request contains public slopes and reviewer instructions. You choose where to run it and cover any model cost.</p>
+        <label for="request">Public messages for your agent</label>
+        <textarea id="request" readonly rows="5"></textarea>
+        <label for="answer">Paste the agent’s JSON answer</label>
+        <textarea id="answer" rows="4" autocomplete="off" spellcheck="false"></textarea>
+        <button id="check" disabled>Check judgment and citations</button>
+      </details>
+      <p role="status" id="message"></p>
+      <div id="results" hidden></div>
+    </section>
+  </div>
+</main>
+<footer><span>Proposals for human review · No account required</span><a href="./expected.json">Expected JSON</a></footer>
+<dialog id="consent" aria-labelledby="confirm-title">
+  <h2 id="confirm-title">Read the public reviewer once?</h2>
+  <p>Your browser will request three JSON files from <strong>https://augnes.com</strong>. The site can see your network address and the caller’s origin.</p>
+  <ul id="files"></ul>
+  <p>No answers, measurements, credentials or cookies are sent. The caller accepts only the reviewed definition.</p>
+  <div class="actions"><button id="deny" autofocus>Cancel</button><button id="allow" class="primary">Allow once</button></div>
+</dialog>
+<script type="module" src="./page.mjs"></script>
+</body>
+</html>

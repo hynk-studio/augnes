@@ -1,0 +1,79 @@
+{
+  "metadata": {
+    "description": "Review the scope of claims against a supplied public comparison."
+  },
+  "tools": [
+    {
+      "name": "reviewer",
+      "function": {
+        "description": "Return a claim assessment with evidence references.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "study": {
+              "type": "string"
+            },
+            "source_sha256": {
+              "type": "string"
+            },
+            "claims": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "text"
+                ]
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "n": {
+                    "type": "integer"
+                  },
+                  "slope": {
+                    "type": "number"
+                  },
+                  "unit": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "n",
+                  "slope",
+                  "unit"
+                ]
+              }
+            }
+          },
+          "required": [
+            "study",
+            "source_sha256",
+            "claims",
+            "rows"
+          ]
+        }
+      },
+      "instructions": "Return only a JSON object with a claims array. Each item has the keys \"id\", \"assessment\" and \"evidence\". Copy the claim id, choose \"retain\" or \"revise\", and cite an array of relevant row ids. For a pooled trend cite both pooled rows when provided. For a claim about every subgroup cite each subgroup, using the same underlying sample. Cite only the supplied measurements. A recommendation requires human review.",
+      "tools": []
+    }
+  ]
+}
