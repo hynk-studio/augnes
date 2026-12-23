@@ -99,6 +99,47 @@ change in euro-area membership. It scores corrections, justified carry-forward a
 holds against a separate source reading, including a release the publisher never
 issued. [Results and replay](release-editions/README.md)
 
+## 4. Trace a subtotal, a total and a share back to a CSV
+
+Use [csv_lineage.py](csv_lineage.py) on two complete local snapshots with the
+same scope and unit. Each row has a unique stable key, a group, a nonnegative
+integer amount, a unit and an inclusion flag (0 or 1). Column order is fixed.
+Use one physical line per row. Save this example as `before.csv` and change
+the last flag to 1 in `after.csv`.
+
+```csv
+key,group,amount,unit,include
+a,X,2,kg,1
+b,Y,3,kg,1
+c,Y,3,kg,0
+```
+
+```sh
+python3 -B examples/conditional-evidence-review/csv_lineage.py before.csv after.csv --group X --result share
+python3 -B examples/conditional-evidence-review/csv_lineage.py before.csv after.csv --group X --key a --key b
+python3 -B examples/conditional-evidence-review/test_csv_lineage.py
+```
+
+The first command shows each edition's digest, line numbers and input roles.
+The numerator stays at 2 kg. Including c raises the denominator from 5 to
+8 kg, so X's share changes from 2/5 to 1/4. The second command selects a and b.
+All three calculations use at least one selected amount in both editions.
+Only the subtotal still has all its amounts selected after c joins. A zero
+denominator puts the share on hold even when every amount is selected.
+
+The comparison reads both files in full. It assumes the caller has established
+the same question, complete membership, column meanings and key identity across
+editions. A group present on only one side has an empty subtotal on the other.
+A row absent from a file does not establish a withdrawal. A filter or group
+change can affect membership even if no old amount changed. A replacement can
+change the supporting keys without changing any value. Use the new digest and
+line for current citations even if only the order changed.
+
+The two questions about selected amounts follow [Perera et al., §4](https://dynamicaspects.org/papers/popl22-final.pdf).
+The example follows the declared formula with known membership. It does not
+infer arbitrary calculations or measure reader effort. The JSON may include
+source data. Keep it within the same access scope as the inputs.
+
 ## Replay
 
 Run from the repository root with Python 3.10 or newer and the repository's
