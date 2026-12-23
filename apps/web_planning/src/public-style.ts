@@ -107,7 +107,11 @@ export const publicStyle = sharedStyle + projectStyle + `
   align-items: center; margin-block: .5rem clamp(2rem, 3.5vw, 3.4rem);
 }
 .entry-intro h1 { font-size: clamp(2.15rem, 3.5vw, 3.1rem); line-height: 1.1; max-width: 20ch; }
-.entry-intro > div:first-child p { font-size: clamp(1rem, 1.3vw, 1.15rem); max-width: 48ch; margin-block: 1rem 0; }
+.entry-intro > div:first-child > p { font-size: clamp(1rem, 1.3vw, 1.15rem); max-width: 48ch; margin-block: 1rem 0; }
+.entry-start { align-items: flex-start; gap: .65rem 1.5rem; }
+.entry-start > div { flex: 1 1 10rem; }
+.entry-start > div:first-child { flex: 1.5 1 13rem; }
+.entry-start p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
 .entry-choice { padding-top: var(--inset); border-top: 1px solid var(--line); }
 .entry-intro .entry-prompt { color: var(--title); font-weight: 600; margin: 0 0 1rem; }
 .entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: 1.5rem; }
@@ -165,7 +169,6 @@ export const publicStyle = sharedStyle + projectStyle + `
 .notice strong, .notice a { display: block; }
 .notice.warning { background: var(--warning); border-color: var(--warning-line); }
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
-.entry-intro > div:first-child #request-status { font-size: .9rem; color: var(--muted); margin-top: .45rem; }
 .explore-views { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-block: 1rem; border-bottom: 1px solid var(--line); }
 .explore-views a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; }
 .explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
@@ -247,6 +250,8 @@ export const publicStyle = sharedStyle + projectStyle + `
   .research-case :is(a,button,summary,input,textarea,select,[tabindex],[id]):not(.study-nav *) {
     scroll-margin-block-start: calc(1.45rem + var(--study-inset, 0px));
   }
+  /* The review has its own top padding. Keep the preceding disclosure clear of the sticky bar. */
+  #review-study { scroll-margin-block-start: var(--study-inset, 0px); }
   /* Leave the disclosure control visible when the chart opens its table. */
   #published-fits { scroll-margin-block-start: calc(4.5rem + var(--study-inset, 0px)); }
   .public-page .study-nav :is(a,button) { scroll-margin: 0; }
@@ -446,7 +451,10 @@ export const publicStyle = sharedStyle + projectStyle + `
 .study-finding { font-size: 1.125rem; padding-left: 1rem; border-inline-start: 3px solid var(--selected); }
 .research-case ol { padding-inline-start: 1.4rem; }
 .research-case li + li { margin-top: .5rem; }
-#review-study { border-top: 1px solid var(--line); padding-block: var(--inset) .6rem; margin-top: var(--inset); }
+#review-study {
+  border-top: 1px solid var(--line); padding-block: var(--inset) .6rem;
+  margin-top: max(var(--inset), var(--study-inset, 0px));
+}
 #review-study [hidden] { display: none; }
 /* Account for the controls and handoff while the local receipt is read. */
 @media (scripting: enabled) and (min-width: 50rem) {
@@ -689,6 +697,11 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .request-state { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.2rem; }
 .request-state a { display: inline-flex; align-items: center; min-height: 44px; }
+.request-preview {
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem,100%),1fr)); gap: .85rem var(--inset); font-size: 1rem;
+}
+.request-preview dt { color: var(--title); font-weight: 650; margin-bottom: .25rem; }
+.request-access { margin: 0 0 1rem; padding-block: .4rem; border-block: 1px solid var(--line); }
 .public-request .record-handoff { max-width: 76ch; }
 .public-request .record-handoff h2:not(:first-child) { margin-top: 1.5rem; }
 
@@ -742,6 +755,8 @@ export const publicStyle = sharedStyle + projectStyle + `
   .public-header nav:last-child a:last-child { justify-self: end; }
   .public-title { gap: .6rem; }
   .public-title .action-link { margin-top: .35rem; }
+  #review-study > .public-title { gap: 0; margin-bottom: .5rem; }
+  .review-scope p { font-size: .9375rem; line-height: 1.45; margin-bottom: .625rem; }
   .entry-intro h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
   .public-header nav a, .public-header nav:last-child a:last-child { padding-inline: .25rem; }
   .plot-mode div { gap: 0 .6rem; }

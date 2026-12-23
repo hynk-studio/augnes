@@ -150,10 +150,13 @@ async function browser(root) {
     assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
     await click(page, 'a[href="' + publication + '"]');
     await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
+    assert.match(await readText(page,'.request-access'), /verified email or an eligible agent registration/);
+    await click(page,'.request-access a[href="#request-apply"]');
+    await ready(page,'document.activeElement.id === "request-apply"', 'jump from the summary to application options');
     assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);
     await click(page,'a[href="#request-source"]');
     await ready(page,'document.querySelector("#request-source").checkVisibility()', 'visible source');
-    await grid('.request-state a, .record-handoff .public-actions a');
+    await grid('.request-state a, .request-access a, .record-handoff .public-actions a');
     const start = requests.length;
     await click(page, 'a[href="/connect' + research + '"]');
     await ready(page, 'document.querySelector("#host")?.checkVisibility()', 'research setup');

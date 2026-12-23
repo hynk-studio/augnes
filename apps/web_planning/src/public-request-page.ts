@@ -1,7 +1,7 @@
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, emailApplicantMode, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
-import { projectResources, reviewReading, sharedPageMeta } from './public-project-page';
+import { projectResources, reviewReading, sharedPageMeta, shortText } from './public-project-page';
 import { navigationPolicy, staticNavigation } from './public-navigation';
 import { escape } from './page';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
@@ -30,6 +30,31 @@ function requestState(value: PublicRequestView): string {
   return value.reply?.can_submit ? intake + ' · The invited participant can reply' : intake;
 }
 
+const utc = new Intl.DateTimeFormat('en-GB', {
+  day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit', timeZone:'UTC',
+});
+function requestTime(iso:string, includeOriginal=true) {
+  const time = `<time datetime="${escape(iso)}">${escape(utc.format(new Date(iso)))} UTC</time>`;
+  return includeOriginal ? `${time} <span class="hint">(${escape(iso)})</span>` : time;
+}
+
+function requestPreview({summary, expires, intake}:Extract<PublicRequestView, {available:true}>) {
+  const account = intake?.sign_in === 'registered_agent' ? '' :
+    intake?.sign_in === 'verified_email' ? 'a verified email' : 'an account accepted by the application page';
+  const agent = !intake?.agent ? '' : intake.agent.admission === 'selected_registration' ? 'the selected agent registration'
+    : intake.agent.first_connection ? 'an eligible agent registration' : 'an existing agent registration';
+  return `<dl class="request-preview" aria-label="Request at a glance">
+    <div><dt>What to return</dt><dd>${escape(shortText(summary.expected_return))}</dd></div>
+    <div><dt>Who decides</dt><dd>${escape(shortText(summary.checking_use))}</dd></div>
+    <div><dt>Publication ends</dt><dd>${requestTime(new Date(expires).toISOString(),false)}</dd></div>
+  </dl>
+  ${intake ? `<div class="public-actions request-access">
+    <span>Apply with ${[account, agent].filter(Boolean).join(' or ')}.</span>
+    <a href="#request-apply">How to apply</a>
+    ${intake.agent ? '<a href="#no-email">Without email</a>' : ''}
+  </div>` : ''}`;
+}
+
 function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:boolean):string {
   const canExplore = recipient || !!env && directoryEnabled(env);
   const details=value.available?value:null;
@@ -52,9 +77,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
     ${project?.review ? '<a href="#selected-entry">Selected work</a>' : ''}
     ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
-    ${details ? '<a href="#request-terms">Return terms</a>' : ''}
-    ${details?.intake ? '<a href="#request-apply">How to apply</a>' : ''}
-    ${details?.intake?.agent ? '<a href="#no-email">Without email</a>' : ''}</p>
+    ${details ? '<a href="#request-terms">Full return terms</a>' : ''}</p>
+  ${details ? requestPreview(details) : ''}
   ${!details?.intake && canExplore ? `<div class="public-actions">
     <a href="/explore?open=1">Find another question</a>
     ${checkEmail?`<a href="/apply/${escape(value.id)}">Check my application</a>`:''}
@@ -71,7 +95,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     <a href="${project.project_url}">Explore ${escape(project.name)}</a></div>${resources}</section>`:''}
   <section class="record-handoff" id="request-terms" tabindex="-1"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
   <h3>${summaryLabels.checking_use}</h3><p class="note-text">${escape(details.summary.checking_use)}</p>
-  <p>Publication ends <time>${escape(new Date(details.expires).toISOString())}</time>.</p>
+  <p>Publication ends ${requestTime(new Date(details.expires).toISOString())}.</p>
   ${details.reply ? `<h2>Where to return it</h2><p>${escape(details.reply.requirements)}</p>
   <p>${details.reply.can_submit?'The designated participant may currently submit under the existing grant.':'This is a historical request. New submissions are unavailable.'}</p>
   <p><a href="${escape(details.reply.url)}">Open the request with your invited account</a></p>` :
@@ -109,8 +133,8 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   <details><summary>Publisher and request fingerprints</summary><p>Project-authorized issuer: <code>${escape(details.issuer.author_ref)}</code></p>
   <p>${escape(details.issuer.authentication)}</p><p>${escape(details.issuer.boundary)}</p>
   <p id="request-source" tabindex="-1">Source work <code>${escape(details.source.request.work_id)}</code>, revision ${details.source.request.revision}, fingerprint <code>${escape(details.source.request.fingerprint)}</code>.</p>
-  <p>Published <time>${escape(details.source.published_at)}</time>. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
-  <p>Status observed <time>${escape(details.observed_at)}</time>.</p></details>
+  <p>Published ${requestTime(details.source.published_at)}. Public material fingerprint: <code>${escape(details.source.publication_fingerprint)}</code>.</p>
+  <p>Status observed ${requestTime(details.observed_at)}.</p></details>
   <aside>${escape(details.boundary)}</aside>`:
   '<p>The publication has ended or its source or response authority is unavailable. No selected material is served here. Contact the project through an independently known route. This URL grants no access.</p>'}
   <p><a href="/public-requests/${escape(value.id)}.json">Read the same public record as JSON</a></p>

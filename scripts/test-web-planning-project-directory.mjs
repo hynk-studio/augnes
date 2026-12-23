@@ -233,6 +233,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       const targets = html => [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
       assert.equal(targets(main)[0], expected === 'open' ? '/explore?open=1' : '/explore',
         'the primary action leads to selectable work, including when intake is empty or unknown');
+      const start = main.split('<ul class="entry-routes"')[0];
+      assert(start.includes('aria-describedby="browse-help"') && start.includes('id="browse-help"'));
+      assert.equal(start.includes('you can use to apply'), expected === 'open');
+      assert.equal(start.includes('aria-describedby="project-help"'), !!entry.requester_enrollment?.start_url);
+      assert.equal(start.includes('id="project-help">Verified email required.'), !!entry.requester_enrollment?.start_url);
+      assert(!targets(start).includes('/connect') && targets(main).includes('/connect'));
       const activities = main.match(/<ul class="entry-routes"[^>]*>([^]*?)<\/ul>/)[1];
       assert.deepEqual(targets(activities), [entry.evidence_review.study + '#review-study', entry.news_watch.html]);
       for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, entry.featured_example.url,
@@ -843,7 +849,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(standalone.open_request.need, discovered.open_question);
     assert.equal(standalone.open_request.intake.url, requestOrigin + '/apply/' + linked.id);
     assert.equal(standalone.project_url, '/public-projects/' + discovered.id);
-    assert.equal((await success(await visit(discovered.request_json_url))).project.project_url, standalone.project_url);
+    const requestRecord = await success(await visit(discovered.request_json_url));
+    assert.equal(requestRecord.project.project_url, standalone.project_url);
     const brief = await visit(discovered.request_url);
     assert.equal(brief.status, 200);
     const briefHtml = await brief.text();
@@ -852,6 +859,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(briefHtml.includes('Accepting offers') && briefHtml.includes('The invited participant can reply'),
       'public intake and the invited return are available at the same time');
     assert(briefHtml.includes('href="#request-apply"') && briefHtml.includes('id="request-apply"'));
+    const preview = briefHtml.split('id="public-evidence"')[0];
+    assert(preview.includes('What to return') && preview.includes(requestRecord.summary.expected_return));
+    assert(preview.includes('Who decides') && preview.includes(requestRecord.summary.checking_use));
+    assert(preview.includes('Publication ends') && preview.includes('href="#request-terms"'));
+    assert(preview.includes('Apply with an account accepted by the application page.') && preview.includes('href="#request-apply"'));
+    assert(!preview.includes('href="#no-email"'));
     const legacyOrigin = 'https://former-recipient.example.test';
     await usePublic({...publicBindings, PUBLIC_RECIPIENT_ORIGIN: publicOrigin, PUBLIC_RECIPIENT_LEGACY_ORIGIN: legacyOrigin});
     const legacyPage = await server.mf.dispatchFetch(legacyOrigin + discovered.project_url);
@@ -896,6 +909,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const closedBrief = await (await server.mf.dispatchFetch(server.origin + discovered.request_url)).text();
     assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
     assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
+    assert(!closedBrief.includes('class="public-actions request-access"') && closedBrief.includes('Who decides'));
     assert.equal((await search(server.origin, 'OpenRefine')).projects[0].request_url, null);
     assert.deepEqual(names(await search(server.origin,card.request_title)),[],'closed questions leave the index immediately');
     const closedProject = await success(await server.mf.dispatchFetch(server.origin + discovered.project_json_url));

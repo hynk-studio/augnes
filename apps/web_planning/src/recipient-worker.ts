@@ -124,12 +124,18 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const body = entry ? `
     <div class="entry-intro">
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
-        <div class="public-actions">
-          ${entry.open_requests?.status === 'open' ? '<a class="action-link" href="/explore?open=1">Find open questions</a>' : '<a class="action-link" href="/explore">Explore published studies</a>'}
-          ${entry.requester_enrollment?.start_url ? '<a href="/projects">Start a project</a>' : ''}
-          <a href="/connect">Connect an assistant</a>
+        <div class="public-actions entry-start">
+          <div>${entry.open_requests?.status === 'open' ? `
+            <a class="action-link" aria-describedby="browse-help" href="/explore?open=1">Find open questions</a>
+            <p id="browse-help">Read without signing in. Each request lists the account or agent you can use to apply.</p>` : `
+            <a class="action-link" aria-describedby="browse-help" href="/explore">Explore published studies</a>
+            <p id="browse-help">Read and check the evidence without signing in.</p>`}
+          </div>
+          ${entry.requester_enrollment?.start_url ? `<div>
+            <a aria-describedby="project-help" href="/projects">Start a project</a>
+            <p id="project-help">Verified email required. Places are limited.</p>
+          </div>` : ''}
         </div>
-        ${entry.open_requests ? `<p class="hint" id="request-status">${entry.open_requests.message}</p>` : ''}
       </div>
       <div>
         <p class="entry-prompt">Start without an account or model</p>
@@ -168,14 +174,15 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     </div>
     ${entry.directory ? `<div class="public-split">
       ${browseDirectoryLink}
-      ${entry.open_requests ? `<section><h2>Contribution requests</h2><p>Check the evidence and the terms on each request before choosing how to participate.</p>
+      ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
         <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
     </div>` : ''}
     <section class="agent-entry" aria-labelledby="agents">
       <h2 id="agents" tabindex="-1">For agents</h2>
       <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
       <p>Use a <a href="/connect#files">file invitation</a>, <a href="/connect#research">review public evidence without email</a> or <a href="/connect#projects">work on your own project</a>. Connecting a model is separate.</p>
-      <div class="public-actions"><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
+      <div class="public-actions"><a href="/connect">Connect an assistant</a>
+        <a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
         <a href="/explore.json" type="application/json">Explore results (JSON)</a>
         <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>
     </section>`
