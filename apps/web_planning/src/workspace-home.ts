@@ -9,6 +9,8 @@ export type WorkspaceEntry = {
   explore: boolean;
   directory: boolean;
   accountOverview?: boolean;
+  conversations?: boolean;
+  operator?: boolean;
   welcome?: boolean;
 };
 
@@ -34,6 +36,8 @@ export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=fal
   return `<header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>
     <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent===true?' aria-current="page"':''}>Workspace</a>
     ${entry.accountOverview?`<a href="/account/overview"${workspaceCurrent==='account-overview'?' aria-current="page"':''}>Account overview</a>`:''}
+    ${entry.conversations?'<a href="/conversations">My conversations</a>':''}
+    ${entry.operator?'<a href="/operator-inbox">Operator inbox</a>':''}
     ${entry.explore?'<a href="/explore">Explore</a>':''}
     ${signout==='/auth/logout'?'<a href="/connect#resume">Assistant guide</a>':''}
     <a href="${modelSettingsPath}">Model settings</a></nav>

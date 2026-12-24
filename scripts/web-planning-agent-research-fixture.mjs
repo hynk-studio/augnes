@@ -104,7 +104,7 @@ export async function researchFixture(root) {
     };
     const agent=(sub=independent,overrides={})=>(route,body,status)=>visit(route,body,status,{sub,scope,...overrides});
     const emailApplication=id=>server.mf.dispatchFetch(origin+'/apply/'+id,{headers:{cookie:owner.session.cookies}});
-    return {server,configure,limited,selected,palmer,watch,agent,visit,emailApplication,publishNamed,
+    return {server,provider,owner,configure,limited,selected,palmer,watch,agent,visit,emailApplication,publishNamed,
       check:()=>{assert.equal(issuerFixture.emailSignIns,exchanges);assert.equal(server.externalRequests(),0);}};
   } catch(error) {
     await server.close();

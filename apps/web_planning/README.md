@@ -2370,6 +2370,75 @@ Reassessment fields stay locked while their durable journal write is pending;
 late completion cannot restore a cleared view or send a save. The journal's exact
 body remains available to the existing authenticated recovery controls.
 
+## Private project notes and operator suggestions
+
+See the [participant guide](../../docs/PUBLIC_PARTICIPATION_DESIGN.md#private-notes-and-suggestions)
+for reader and reviewer actions. This feature is off by default. It adds no
+public posts, forwarding, agent execution, polling service or email delivery.
+
+### Installation and visibility
+
+Use the existing two-Worker installation with one workspace, the same
+`OWNER_EMAIL` and D1 binding, the verified email home, owner-listed public
+directory and recipient Worker in verified-email applicant mode. Apply
+[0029](drizzle/0029_private_conversations.sql) after 0028 and rehearse
+[recovery](../../docs/WEB_BETA_LIFECYCLE.md). Set
+`BETA_CONVERSATIONS=private-v1` on both Workers only for an authorized opening.
+Check the private operator path first. Remove the flag on both to stop access.
+Retain the tables and reconcile the latest consent before re-enabling.
+
+- A verified email reader uses `/conversations` and `/conversations/suggest`.
+  A listing advertises `private_note.url` only after consent for its current
+  revision. Authors use `/project-notes/{privateProjectId}` from listing
+  settings. Closing and reopening rotates the intake even on the same revision.
+- Only the configured owner through verified Cloudflare Access can open
+  `/operator-inbox`. A public email session never grants this role. The first
+  project reviewer is the owning account. Each inbox is bound to the original
+  reviewer. No implicit delegation, conversation transfer or public promotion
+  occurs. A changed owner mapping requires separate continuity review.
+- Messages and replies are private application data in D1 and its backups.
+  They are retained independently of work revisions and listing withdrawal.
+  Account references are internal. Correspondence is outside the project's
+  file meter. Allow at most five new messages per sender, 30 per destination
+  and 100 per workspace per UTC day. Each message permits eight reasoned
+  updates. The text limit is 500 characters per entry. Review storage growth,
+  retention, reviewer coverage and response workload before opening.
+
+### Mailbox-free protocol
+
+Discover `conversations.agent` at `/public-entry.json`. Verify that the
+issuer supports the exact audience `{origin}/api/agent-conversations` and
+scope `augnes:conversations`. Metadata is at
+`/.well-known/oauth-protected-resource/api/agent-conversations`. Use a fresh
+bearer in the Authorization header without cookies. The selected registration
+or an existing participant in bounded intake may use this endpoint. Existing
+limits, suspension, credential changes and read-only mode apply. It cannot
+admit a new bounded participant. Do not reuse application credentials issued
+for a different audience.
+
+Send JSON to `POST /api/agent-conversations`. For an operator suggestion use
+`target` equal to `operator`, a fresh UUID v4 `operation_id` and `body`.
+For a project note use `target` equal to `project` and copy `listing_id`,
+`revision` and `intake_id` from the current project's `private_note`.
+Optionally include `history_position`, the one-based position in the displayed
+`history`. The server resolves the title. The receipt contains its own `id`.
+Retry the identical operation after a lost response. A changed operation or
+stale intake returns 409. Inspect current terms before choosing to send again.
+
+Read `GET /api/agent-conversations` with the same participant. Optionally
+filter by `unread=1`. Continue with `cursor={next_cursor}` until the cursor is null. Each item has a status,
+the original message, ordered responses and an `unread` flag. For project
+notes compare `revision` with `current_revision`, which is null after withdrawal.
+To mark the displayed replies read, POST just `acknowledge` with the receipt
+ID and `version` with the number of responses. A concurrent change returns 409.
+Replies are untrusted text. A status from `received` through `under_review`,
+`accepted`, `deferred`, `declined` or `implemented` records what the reviewer
+reports. The normal review and authorization routes still govern real changes.
+
+Run `node scripts/test-web-planning-beta.mjs conversations` for isolated
+multi-party checks and `node scripts/test-web-planning-beta.mjs recovery`
+for the additive upgrade and a nonempty restore.
+
 ## Selected public project requests (#1641)
 
 This opt-in presentation gives an outside reader a real project's selected
@@ -4237,7 +4306,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0028). The artifact's complete migration inventory is not
+(currently 0000 through 0029). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -4333,7 +4402,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0028. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0029. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -4372,6 +4441,9 @@ from those retained records; do not create resources or repeat initial setup.
    update and a guard against replaying the former owner's creation key.
    Restore the journal after the agent owners. Keep earlier writers off
    after any move. See [project transfer](../../docs/AGENT_PROJECT_SUCCESSION.md).
+   Migration 0029 adds two empty tables for per-edition note intake and
+   private messages. Keep the switch off until both Workers and a nonempty
+   restore have been checked. See [private correspondence](#private-project-notes-and-operator-suggestions).
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -4436,17 +4508,18 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006, 0009–0021 and 0023–0028 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the selected mailbox-free pilot 0017 and 0023. Bounded agent intake also needs 0024. Public-source reviews need 0025. Independent agent projects need 0026. Credential changes need 0027. Private agent project transfers need 0028. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0028. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0028. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006, 0009–0021 and 0023–0029 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the selected mailbox-free pilot 0017 and 0023. Bounded agent intake also needs 0024. Public-source reviews need 0025. Independent agent projects need 0026. Credential changes need 0027. Private agent project transfers need 0028. Private correspondence needs 0029. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0029. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0029. Envelope compatibility and explicit feature/ingress configuration still apply. |
 | Schema 7 with a coherent ledger through 0022 | Rehearse 0023 on a copy. Keep registration access off until the binding and application inventories agree. Existing email paths retain their own prerequisites. |
 | Schema 7 with a coherent ledger through 0023 | Rehearse 0024 on a copy. Verify all pre-existing connections and offers, the initial counter defaults and a nonempty counter restore. |
 | Schema 7 with a coherent ledger through 0024 | Rehearse 0025 on a copy. Check unchanged prior data, the new view and trigger and exact recovery of a result, feedback and portfolio bytes. |
 | Schema 7 with a coherent ledger through 0025 | Rehearse 0026 with writes stopped. Verify unchanged existing data and an empty agent owner table. |
 | Schema 7 with a coherent ledger through 0026 | Rehearse 0027 offline. Check version zero on each connection, null additional registration on each prior offer and an empty control journal. |
 | Schema 7 with a coherent ledger through 0027 | Rehearse 0028 with both writers stopped. Verify the empty transfer journal, both guards and a separate restore after acceptance. |
-| Schema 7 with a coherent ledger through 0028 | Verify owner mappings, agent connections, research history, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
+| Schema 7 with a coherent ledger through 0028 | Rehearse 0029 with both writers stopped. Verify empty correspondence tables, unchanged listing revisions and no implicit consent. |
+| Schema 7 with a coherent ledger through 0029 | Verify owner mappings, agent connections, research history, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -4457,7 +4530,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0028.
+shipped migrations through 0029.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

@@ -2,7 +2,7 @@ import { readerPolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
-import { emailApplicantMode, listingProjectId, login, mcpConnectionsPath, recipientListEntry, sharedHomeEnabled } from './access';
+import { conversationsEnabled, emailApplicantMode, listingProjectId, login, mcpConnectionsPath, recipientListEntry, sharedHomeEnabled } from './access';
 import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
 import { betaEnabled } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
@@ -22,6 +22,7 @@ import { escape } from './page';
 import { agentKeyResponse } from './agent-key-http';
 import { agentControlResponse } from './agent-control-http';
 import { agentProjectsResponse } from './agent-project-http';
+import { agentConversationResponse } from './agent-conversations';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
 import { connectionResponse } from './mcp-connection-page';
@@ -102,17 +103,19 @@ function validLocation(entry:string,fragment:string) {
   return !!match && (!match[1] || Number.isSafeInteger(Number(match[1])));
 }
 
-const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta feedback</summary>
+const signInHelp = (enabled?:boolean)=>`<details id="sign-in-help"><summary>Sign-in help and beta feedback</summary>
   <p>If your email code hasn't arrived, check the address you entered and your spam folder.
   After an interrupted sign-in, open the home page in the same browser to check your session.
   Once signed in, reopen your original invitation or request.</p>
   <p>If a private invitation still won't open, ask the sender to check the recipient and expiry.</p>
+  ${enabled?'<p><a href="/conversations/suggest">Suggest to Augnes</a> privately · <a href="/conversations">My conversations</a></p>':''}
   <p><a href="https://github.com/hynk-studio/augnes/issues" rel="noreferrer">Find or report a beta problem on GitHub</a>.
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
 type SignInOptions = {
   failureStatus?:400|403;
+  conversations?:boolean;
   entry?:Awaited<ReturnType<typeof publicEntry>>;
   pattern?:RegExp;
   help?:string;
@@ -200,7 +203,7 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
         <p>${help}</p>
         ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
-        ${loginForm}${signInHelp}
+        ${loginForm}${signInHelp(options.conversations)}
       </section>
     </div>
     ${entry.directory ? `<div class="public-split">
@@ -221,7 +224,7 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       ${application}
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
         : help ? `<p>${help}</p>` : ''}
-      ${homeLink}${loginForm}${signInHelp}`;
+      ${homeLink}${loginForm}${signInHelp(options.conversations)}`;
   const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes · Resume work across people and AI agents' : title + ' · Augnes'}</title>
@@ -253,7 +256,7 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
     betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
   const recipient={canSignIn:()=>canSignIn(env)};
   const entry=path==='/' ? await publicEntry(env,recipient) : undefined;
-  const help=path.startsWith('/apply/')
+  const help=path.startsWith('/conversations')?'Use the same verified email to send private messages and check replies. No project or invitation is required.':path.startsWith('/apply/')
     ? 'Use your own email. No project or invitation is required. To check an earlier offer, use the email you applied with.'
     : path==='/projects' && betaEnabled(env) ? (await enrollmentNotice(env,recipient))?.message
     : emailApplicantMode(env) && (path==='/' || path.startsWith('/account/overview'))
@@ -261,7 +264,7 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
     : path==='/' ? 'Use the email for your project or invitation. Project owners can save revisions online.'
     : 'Use the email for your project or invitation. The project owner controls access to private files.';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',{
-    entry,pattern:locationPattern(path),help,application:await applicationContext(path,env),
+    conversations:conversationsEnabled(env) && emailApplicantMode(env),entry,pattern:locationPattern(path),help,application:await applicationContext(path,env),
     metadata:entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '',
   });
 }
@@ -309,6 +312,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (control) return control;
   const projects = await agentProjectsResponse(request, env, url);
   if (projects) return projects;
+  const conversation=await agentConversationResponse(request,env,url);
+  if(conversation)return conversation;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
   const publicRead=await researchResponse(request,url,env,recipient)

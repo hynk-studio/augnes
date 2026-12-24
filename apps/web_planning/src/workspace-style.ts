@@ -470,6 +470,17 @@ h1.workspace-welcome-title { font-size: clamp(2.125rem,5vw,2.875rem); line-heigh
 canvas[data-original-png]{display:block;max-width:100%;height:auto;margin-block:.75rem}
 #search-view,#search-results{overflow-wrap:anywhere;min-width:0}#search-view select{max-width:100%}#search-results{padding-left:1rem}#search-results small{display:block}#search-results p{white-space:pre-wrap}#search-results button{white-space:normal}#search-view .note-text{white-space:pre-wrap}
 #history-view{overflow-wrap:anywhere;min-width:0}#history-view select{max-width:100%}#history-view summary{min-height:44px}
+#messages .recipient-work { max-width: 45rem; }
+#messages .conversation-privacy { padding: .75rem 1rem; background: var(--soft); border-inline-start: 3px solid var(--link); }
+#messages .conversation-filter { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin-top: 1.5rem; }
+#messages .conversation-filter a { padding: .65rem .1rem; }
+#messages .conversation-filter [aria-current] { font-weight: 650; color: var(--ink); text-decoration: none; border-bottom: 2px solid var(--link); }
+#messages article { border-top: 1px solid var(--line); padding-block: 1.25rem; scroll-margin-top: 1rem; }
+#messages article h2 { margin-top: 0; }
+#messages article:target { border-color: var(--link); }
+#messages form > a { display: inline-block; margin: .5rem; }
+#messages time { color: var(--muted); font-variant-numeric: tabular-nums; }
+#messages textarea, #messages select { margin-top: .45rem; }
 .recipient-work{max-width:54rem;margin-inline:auto;overflow-wrap:anywhere}
 .recipient-work h1{max-width:none}.recipient-work h2{margin:1.75rem 0 .5rem}.recipient-work h3{margin:.85rem 0 .25rem}
 .recipient-work #limits{padding:.75rem 1rem;border-left:3px solid var(--green);background:var(--soft)}

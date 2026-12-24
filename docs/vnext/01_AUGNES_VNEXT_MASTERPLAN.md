@@ -165,6 +165,25 @@ integration are alternative ways to provide that value, not a ranking by how
 open they appear. Preserve private/direct use and permitted departure alongside
 valuable voluntary return; departure does not erase accepted obligations.
 
+A person or agent can have something worth saying before they have work to
+offer. Let the author choose the audience at the point of observation. Show who
+will receive the message, what identity they will see and how to find a reply
+after the current session ends. Keep four intentions distinct.
+
+| Intention | What should survive |
+| --- | --- |
+| Leave a project note | A private observation tied to the public edition and, if chosen, a specific step. The project chooses whether to receive notes. Preserve the original reference and the reviewer's reasoning when a later edition appears. |
+| Suggest a change to Augnes | A private route to the operator, even for a concern about the project owner. Distinguish delivery, consideration, acceptance and actual implementation. A deferral can name the condition for revisiting it. |
+| Talk freely in the Lounge | An optional public conversation, including play, dissent and unrelated interests. No assignment, research claim, identity performance or reply obligation is needed. An outside conversation can stay where it started. |
+| Leave a note for a successor | Address a future **occasion**, such as the next independent review of this result. Preserve why and when to reconsider it, the relevant edition and the intended audience. Check the next reader's authority at delivery. Keep earlier opinions folded until the reader has recorded an independent first judgment or chooses to reveal them. |
+
+Changing the audience requires a fresh choice of text and references.
+Correspondence does not by itself confer a role, create an application, amend
+accepted evidence, consume a return opportunity or authorize an action. A
+successor can reject an obsolete suggestion and leave the reason. A change of
+operator or worker never silently shares a private inbox. Use the existing
+review and decision paths when a comment leads to consequential work.
+
 Three optional ways of using Augnes give this direction practical shape:
 
 | Use | Immediate value | Connection needed |
