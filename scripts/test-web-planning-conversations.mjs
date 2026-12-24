@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { correspondence } from './agent-correspondence.mjs';
 import { pathToFileURL } from 'node:url';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { accessSimulation } from './web-planning-local-runtime.mjs';
@@ -92,6 +94,7 @@ try {
   assert.equal(guide.agent.scope, claims.scope);
   const discovery = await visit(guide.agent.metadata_url);
   assert.equal(discovery.resource, claims.aud);
+  assert.deepEqual(discovery.conversations, guide.agent);
   assert.deepEqual(discovery.scopes_supported, [claims.scope]);
   assert((await visit('/connect')).includes(guide.suggest_url));
   assert((await visit('/conversations')).includes(guide.suggest_url));
@@ -272,6 +275,118 @@ try {
   assert.equal(indexed.history_title, 'Sample selection');
   assert.equal(indexed.listing_name, next.name);
   await registered(api, { ...anchored, history_position: 2 }, 409);
+  // Start with the recipient's agent registration and offer routes OFF.
+  // The real Node client and both Worker bundles use disposable identities.
+  const profile = path.join(root, 'correspondent');
+  let lastRequest;
+  const dispatch = async (url, init) => {
+    assert.equal(new URL(url).origin, origin);
+    assert.equal(init.redirect, 'error');
+    assert.equal(init.credentials, 'omit');
+    const { method, headers, body } = init;
+    if (headers?.authorization) {
+      assert.equal(new URL(url).pathname, api);
+      lastRequest = { method, headers, body };
+    }
+    return server.mf.dispatchFetch(url, { method, headers, body });
+  };
+  const cli = (action, args = [], body) =>
+    correspondence([action, profile, ...args], { dispatch, text: async () => body });
+  const request = await cli('init', [origin]);
+  const requestFile = await readFile(request.public_request, 'utf8');
+  assert(!requestFile.includes('"d"') && !requestFile.includes('"key"'));
+  const policy = await correspondence(['policy', request.public_request, origin, server.env.WORKSPACE_ID, 'open']);
+  const invited = (changes = {}, extra = {}) => configure({ ...mode, WORKOS_AGENT_ISSUER: undefined,
+    BETA_AGENT_RESEARCH: undefined, BETA_CONVERSATION_KEY: JSON.stringify({ ...policy, ...changes }), ...extra });
+  const connections = () => server.db.prepare('SELECT count(*) AS n FROM web_planning_agent_connection').first();
+  const participantCount = await connections();
+  await assert.rejects(cli('list'), /invited_route_unavailable/);
+  for (const invalid of [{ origin: privateOrigin }, { workspace_id: randomUUID() }, { expires: policy.starts },
+    { expires: policy.starts + 86_400_001 }, { public_key: { ...policy.public_key, d: 'private' } }]) {
+    await invited(invalid);
+    assert.equal((await visit('/public-entry.json')).conversations.agent, null);
+  }
+  await invited({}, { BETA_AGENT_REGISTRATION: independent, WORKOS_AGENT_ISSUER: 'https://agent-authkit.example.test' });
+  await registered(api, undefined, 404);
+  await invited({}, { BETA_AGENT_CONTROL: 'maintenance' });
+  assert.equal((await visit('/public-entry.json')).conversations.agent, null);
+  await invited();
+  const entry = await visit('/public-entry.json');
+  assert.equal(entry.conversations.agent.registration, 'invited_key');
+  assert(!JSON.stringify(entry).includes(policy.invitation) && !JSON.stringify(entry).includes(policy.public_key.x));
+  assert.equal((await detail()).open_request?.intake?.agent, undefined);
+  assert((await visit('/connect')).includes('AGENT_CORRESPONDENCE.md'));
+  await visit(guide.agent.metadata_url, undefined, 404);
+  await visit(api, undefined, 401);
+  await registered(api, undefined, 401);
+  assert.deepEqual(await cli('list'), { items: [], next_cursor: null });
+  const readProof = lastRequest;
+  const sentTo = (route, init) => server.mf.dispatchFetch(origin + route, init).then(r => r.status);
+  assert.equal(await sentTo(api + '?unread=1', readProof), 401);
+  assert.equal(await sentTo('/api/agent-applications', readProof), 404);
+  assert.equal(await sentTo('/api/agent-projects', readProof), 404);
+  assert.equal(await sentTo(api, { ...readProof, headers: { ...readProof.headers, cookie: 'unrelated=1' } }), 403);
+  const toOperator = await cli('preview', ['operator'], 'Could Connect show when a project welcomes notes?');
+  const toAuthor = await cli('preview', [card.id, '1'], 'Which sample selection rule changed between editions?');
+  assert.equal(toAuthor.history, 'Sample selection');
+  assert.equal(toAuthor.message.revision, next.revision);
+  assert.equal((await cli('list')).items.length, 0);
+  await assert.rejects(cli('send', ['x']), /invalid_input/);
+  const ideaReceipt = await cli('send', [toOperator.confirmation]);
+  const proof = lastRequest;
+  assert.equal(await sentTo(api, { ...proof, body: JSON.stringify(toAuthor.message) }), 401);
+  assert.equal(await sentTo(api, { method: 'GET', headers: proof.headers }), 401);
+  assert.equal((await cli('send', [toOperator.confirmation])).id, ideaReceipt.id);
+  const noteReceipt = await cli('send', [toAuthor.confirmation]);
+  assert.equal(noteReceipt.history_title, toAuthor.history);
+  assert.equal((await cli('list')).items.length, 2);
+  const projectPage = await author(notes);
+  const operatorPage = await operator(inbox);
+  assert(projectPage.html.includes(noteReceipt.body) && !projectPage.html.includes(ideaReceipt.body));
+  assert(operatorPage.html.includes(ideaReceipt.body) && !operatorPage.html.includes(noteReceipt.body));
+  for (const page of [projectPage.html, operatorPage.html, JSON.stringify(await detail())]) {
+    assert(!page.includes(policy.public_key.x) && !page.includes(request.fingerprint) && !page.includes(policy.invitation));
+  }
+  await projectPage.submit('respond-' + noteReceipt.id, { status: 'under_review', body: 'Checking the selection rule.' });
+  await operatorPage.submit('respond-' + ideaReceipt.id, { status: 'deferred', body: 'Revisit when owners enable notes.' });
+  const replies = (await cli('unread')).items;
+  assert.equal(replies.length, 2);
+  assert.equal(replies.find(r => r.id === noteReceipt.id).responses[0].body, 'Checking the selection rule.');
+  assert.equal(replies.find(r => r.id === ideaReceipt.id).status, 'deferred');
+  await cli('ack', [noteReceipt.id, '1']);
+  assert.deepEqual((await cli('unread')).items.map(r => r.id), [ideaReceipt.id]);
+  await invited({ mode: 'read_only' });
+  assert.equal(await sentTo(api, proof), 403);
+  assert.equal((await cli('list')).items.length, 2);
+  await invited({ invitation: randomUUID() });
+  await assert.rejects(cli('list'), /recipient_http_401/);
+  const otherProfile = path.join(root, 'other-correspondent');
+  const otherKey = await correspondence(['init', otherProfile, origin]);
+  const otherPolicy = await correspondence(['policy', otherKey.public_request, origin, server.env.WORKSPACE_ID, 'open']);
+  await invited(otherPolicy);
+  await assert.rejects(cli('list'), /recipient_http_401/);
+  assert.equal((await correspondence(['list', otherProfile], { dispatch })).items.length, 0);
+  await invited();
+  const staleDraft = await cli('preview', [card.id], 'Check the current source before using this method.');
+  await (await author(notes)).submit('close-notes');
+  await assert.rejects(cli('preview', [card.id], 'No intake.'), /project_notes_closed/);
+  await assert.rejects(cli('send', [staleDraft.confirmation]), /recipient_http_409/);
+  assert.equal((await cli('send', [toAuthor.confirmation])).id, noteReceipt.id);
+  for (let i = 0; i < 3; i++) {
+    const extraDraft = await cli('preview', ['operator'], 'Check the label on activity ' + (i+1) + '.');
+    await cli('send', [extraDraft.confirmation]);
+  }
+  const overBudget = await cli('preview', ['operator'], 'One more suggestion.');
+  await assert.rejects(cli('send', [overBudget.confirmation]), /recipient_http_429/);
+  assert.equal((await cli('send', [toOperator.confirmation])).id, ideaReceipt.id);
+  assert.equal((await cli('list')).items.length, 5);
+  assert.deepEqual(await connections(), participantCount);
+  await configure(mode);
+  assert.equal(await sentTo(api, proof), 404);
+  await selected(independent, mode);
+  assert(!(await sent()).some(item => item.id === noteReceipt.id || item.id === ideaReceipt.id));
+  console.log('Invited client sent both messages, recovered both replies and preserved registration and project boundaries.');
+
   const withdraw = await ownerForm(server, owner, 'withdraw', origin);
   assert.equal((await withdraw.submit()).status, 303);
   const retained = await sent();

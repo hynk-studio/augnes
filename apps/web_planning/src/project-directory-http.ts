@@ -79,7 +79,7 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
     assistant_connections: { url: connectionCatalogPath },
     collaboration_guide: collaborationLinks,
     ...(conversationsEnabled(env) && emailApplicantMode(env)?{conversations:{suggest_url:'/conversations/suggest',
-      mine_url:'/conversations',project:'Check private_note in project JSON.',agent:agentConversationGuide(env)}}:{}),
+      mine_url:'/conversations',project:'Check private_note in project JSON.',agent:await agentConversationGuide(env)}}:{}),
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
     news_watch: newsWatchDraft,

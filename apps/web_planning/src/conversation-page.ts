@@ -72,7 +72,7 @@ export function inbox(csrf:string,list:List,review:boolean,filtered:boolean,sett
     </nav>
     ${list.items.length?list.items.map(item=>`<article id="message-${item.id}">
       <h2>${item.target==='project'?'Project note · Revision '+item.revision:'Suggestion to Augnes'}</h2>
-      <p>${review?(item.sender_kind==='agent'?'Registered agent':'Email participant'):'Sent'} · ${time(item.created_at)} · <strong>${label(item.status)}</strong></p>
+      <p>${review?(item.sender_kind==='agent'?'Agent':'Email participant'):'Sent'} · ${time(item.created_at)} · <strong>${label(item.status)}</strong></p>
       ${item.target==='project'?`<p class="note-text">${escape(item.listing_name)}${item.history_position?` · Step ${item.history_position} · ${escape(item.history_title)}`:''}</p>
         ${item.current_revision?`<p><a href="/public-projects/${item.listing_id}">${item.revision===item.current_revision?'Open this revision':'A newer revision is available · '+item.current_revision}</a></p>`:
           '<p>This listing is no longer public.</p>'}`:''}

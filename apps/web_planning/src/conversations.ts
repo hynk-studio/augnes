@@ -9,7 +9,14 @@ import type { Database } from './store';
 
 type Context=Pick<Environment,'DB'|'WORKSPACE_ID'>;
 type Project={listing_id:string;revision:number;intake_id:string};
-type Sender={senderHash:string;agent?:AgentAuthority};
+type Sender={senderHash:string;agent?:AgentAuthority;keyExpiresAt?:number};
+
+// An invited correspondent has no participant row. Check its time limit in
+// the same statement as the insert or acknowledgement, just like a registration.
+function writeGate(workspace:string,sender:Sender) {
+  if(sender.keyExpiresAt===undefined)return agentWriteGate(workspace,sender.agent);
+  return {sql:" AND (julianday('now')-2440587.5)*86400000<?",args:[sender.keyExpiresAt]};
+}
 type Review={reviewerHash:string;projectId:string|null};
 type Reader=Sender|Review;
 type ResponseEntry={status:string;body:string;at:string};
@@ -110,7 +117,8 @@ export async function noteSource(env:Environment,listing_id:string,revision:numb
   }
 }
 
-export async function sendConversation(env:Environment,{senderHash,agent}:Sender,input:unknown) {
+export async function sendConversation(env:Environment,sender:Sender,input:unknown) {
+  const {senderHash,agent}=sender;
   if(!input || typeof input!=='object' || Array.isArray(input))fail('invalid_fields');
   const selected='history_position' in input;
   exact(input,'operation_id,body,target'+('listing_id' in input?',listing_id,revision,intake_id':'')+(selected?',history_position':''));
@@ -132,7 +140,7 @@ export async function sendConversation(env:Environment,{senderHash,agent}:Sender
   const source=to?await noteSource(env,to.listing_id,to.revision):null;
   const title=position?source?.history[position-1]:null;
   if(position && !title)fail('invalid_history_position');
-  const gate=agentWriteGate(workspace,agent),now=Date.now(),since=now-now%86_400_000;
+  const gate=writeGate(workspace,sender),now=Date.now(),since=now-now%86_400_000;
   const route=to ? `SELECT d.issuer_hash,d.project_id ${activeListing} AND EXISTS(
       SELECT 1 FROM ${intakes} n WHERE ${consent} AND n.intake_id=?)` : 'SELECT ?,NULL';
   const values=to ? [to.listing_id,to.revision,to.intake_id] : [hash(login(env.OWNER_EMAIL)!)];
@@ -146,7 +154,7 @@ export async function sendConversation(env:Environment,{senderHash,agent}:Sender
       AND (SELECT count(*) FROM ${messages} WHERE workspace_id=? AND target=? AND reviewer_hash=reviewer AND project_id IS pid AND created_ms>=?)<30
       AND (SELECT count(*) FROM ${messages} WHERE workspace_id=? AND created_ms>=?)<100 ${gate.sql}
     ON CONFLICT(workspace_id,sender_hash,operation_id) DO NOTHING`)
-    .bind(...publicationScopeValues(env),...values,workspace,crypto.randomUUID(),senderHash,agent?'agent':'email',operation_id,target,
+    .bind(...publicationScopeValues(env),...values,workspace,crypto.randomUUID(),senderHash,agent || sender.keyExpiresAt!==undefined?'agent':'email',operation_id,target,
       to?.listing_id??null,to?.revision??null,to?.intake_id??null,source?.name??null,position,title??null,body,now,
       workspace,senderHash,since,workspace,target,since,
       workspace,since,...gate.args).run();
@@ -189,7 +197,7 @@ export async function acknowledge(ctx:Context,sender:Sender,input:unknown) {
   const {acknowledge:id,version}=input;
   if(typeof id!=='string' || !UUID.test(id) || !Number.isInteger(version) || version<1 || version>8)fail('invalid_acknowledgment');
   const {sql,args}=scope(ctx.WORKSPACE_ID,sender);
-  const gate=agentWriteGate(ctx.WORKSPACE_ID,sender.agent);
+  const gate=writeGate(ctx.WORKSPACE_ID,sender);
   const saved=await ctx.DB.prepare(`UPDATE ${messages} SET seen=? WHERE ${sql} AND id=?
     AND json_array_length(responses)=? ${gate.sql}`).bind(version,...args,id,version,...gate.args).run();
   if(!saved.meta.changes)fail('conversation_changed',409);

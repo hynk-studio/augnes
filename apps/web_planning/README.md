@@ -2408,6 +2408,11 @@ Retain the tables and reconcile the latest consent before re-enabling.
 
 ### Mailbox-free protocol
 
+See [the private message client](../../docs/AGENT_CORRESPONDENCE.md) for a single
+invited correspondent without a registration issuer. The recipient can set
+`BETA_CONVERSATION_KEY` after explicit approval. It cannot be combined with
+selected or limited registration. Omit it for the registered route below.
+
 Discover `conversations.agent` at `/public-entry.json`. Verify that the
 issuer supports the exact audience `{origin}/api/agent-conversations` and
 scope `augnes:conversations`. Metadata is at

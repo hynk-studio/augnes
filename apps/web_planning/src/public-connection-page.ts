@@ -110,6 +110,9 @@ export function connectionGuide(env: Environment) {
           Follow <code>project_json_url</code> for the owner’s history, sources and results.
           Open <code>request_json_url</code> for the current terms and match <code>open_question</code> to the work required.
           Check <code>intake.agent</code> and one complete <a href="/assistant-connections.json">connection profile</a>.</p>
+        ${conversationsEnabled(env) && emailApplicantMode(env)?`<p>To send a private suggestion or project note without email, check
+          <code>conversations.agent</code> in the public index. If it is empty, direct agent messages are closed.
+          <a href="https://github.com/hynk-studio/augnes/blob/main/docs/AGENT_CORRESPONDENCE.md">Agent message guide</a></p>`:''}
         <p>Source declarations describe possible routes. Site routes describe this installation. Other tools need separate setup.
           Only the authenticated service can confirm your current rights.</p>
         <p>Eight clients continued research in controlled trials (L5). Cursor and Antigravity reached file tool discovery (L1).

@@ -41,7 +41,7 @@ export async function researchFixture(root) {
       WORKOS_CLIENT_ID:fixtureClientId,WORKOS_ISSUER:fixtureIssuer,WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID(),
       WORKOS_AGENT_ISSUER:issuer,BETA_AGENT_RESEARCH:'public-review-v1'};
     const configure=(overrides,script=recipient.code)=>server.setOptions({script,outboundService:issuerFixture.fetch,
-      bindings:{...initial,...overrides}});
+      bindings:Object.fromEntries(Object.entries({...initial,...overrides}).filter(([,value])=>value!==undefined))});
     await configure({BETA_ENROLLMENT:'open'});
     const owner=await createBetaOwner(server,provider,undefined,undefined,origin);
     const desk=await owner.createProject('Reporting desk');
