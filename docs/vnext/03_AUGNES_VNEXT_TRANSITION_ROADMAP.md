@@ -801,6 +801,16 @@ changes and cost of reopening evidence before choosing what to retain.
    Start with one calculation or discriminating test. Determine when checking
    its inputs and applicability saves work across a later change of conditions.
 
+Once a method has helped its author on separate development cases, test
+[what survives a change of model](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#transfer-of-a-verified-method-between-models).
+Freeze the method before the successor sees new work. Pair a case where it
+still applies with one where following it would be wrong. Start with a
+source correction or a test that distinguishes two explanations. Check
+whether the successor chooses the right evidence and leaves correct work
+behind. Keep indexed notes if they suffice. Advance a conditional rule to
+fresh work only if its benefit survives a comparison with ordinary review
+at the same effort. This is a research proposal.
+
 If a hold or repeated check persists after its reason expires, compare
 rebuilding the handoff from sources with carrying forward an earlier
 interpretation. Use [the same correction](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#recovery-after-evidence-returns)

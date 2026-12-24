@@ -3831,6 +3831,65 @@ value justifies preservation. Include the model and interpreter versions, the
 permitted uses of the inputs and what the successor can recover after cache
 loss. Existing evidence and study allocations govern these comparisons.
 
+#### Transfer of a verified method between models
+
+How much of the gain from a project's accumulated experience survives
+replacing the model? Test the [reuse step](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#research-sequence-for-preserving-decisions-across-changes)
+with two distinct, fixed models. The claim concerns a successor working
+with the saved method. Test unaided retention separately if it matters.
+
+Following [AnchorOpt, sections 3 and C.5](https://arxiv.org/abs/2612.25069v1),
+trace a failure back to a decision the source model could have changed.
+Record the decision point, observable condition, permitted action, evidence,
+exceptions and expiry. Identify any operator or signal supplied by people.
+Try one change at a time against the current method. Require a net gain on
+discovery tasks, no loss in validation success and no critical harm. Recheck
+remaining failures after each change. Preserve the early and final versions.
+Freeze the rules, order and adapters before opening any test project.
+Transfer no old answers, permissions, private reasoning or live source help.
+
+Start both models in fresh sessions with the same current evidence and
+ordinary Augnes tools. Measure each with no added method and with the
+same frozen final method. On the recipient also compare:
+
+| Comparison | Question |
+| --- | --- |
+| Earlier source version | Did subsequent experience help? |
+| Capable indexed notes and code from the same evidence | Would a simpler handoff suffice? |
+| The same rule text with a generic check at the same point | Does conditional execution add value at matched calls and reads? |
+| The recipient's own method developed separately under the same limits | How much could local development recover? |
+
+Keep parameters, access, tools and budgets fixed within each model.
+Isolate state, balance order and verify the saved method can be reopened
+on both hosts. Check actual calls and reads in the matched comparison.
+Log eligibility, dispatch, execution and the worker's first consequential
+action separately. Attribute forced corrections to the harness. Keep unused
+rules and failed actions in their assigned groups.
+
+Hold out whole projects and related variants, including work with different
+surface details. For each project, require success both when reuse helps
+and when a changed prerequisite requires a different action or a justified
+hold. A blind check covers the first action, evidence, authority and reopened
+outputs, including fields that must stay unchanged. Count timeouts as
+failures. Bound the effect of missing observations over all assignments.
+
+Report each model's paired gain in percentage points over its own baseline,
+their difference and the actual projects gained or lost. Divide recipient
+gain by source gain only when the source gain clears a prespecified positive
+floor and its uncertainty interval excludes zero. Keep negative values and
+values above one. The ratio compares gains across models with different
+headroom. Also count which newly solved projects carry over where the
+recipient needed help. Resample whole projects with all arms together.
+
+Set the useful gain, harm limits and [total burden](#cost-and-user-burden)
+before allocation. Include discovery and rejected attempts. Inspect repeated
+success separately from average success. If ordinary review explains the
+gain, keep that route. Stop expansion on unsupported commitments, lost
+obligations or authority violations. Reserve new work for unresolved
+adoption questions. A result for one direction applies to that pair and
+task mix. [Sustained growth](#growth-in-the-range-of-solvable-problems)
+requires evidence across further updates.
+
 ### Conditional procedure adaptation (P4.6)
 
 The [first executable #1320 sequence](../verification/P4_6_CONDITIONAL_PROCEDURE_LEARNING.md)
