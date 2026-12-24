@@ -112,6 +112,14 @@ export const publicStyle = sharedStyle + projectStyle + `
 .entry-start > div { flex: 1 1 10rem; }
 .entry-start > div:first-child { flex: 1.5 1 13rem; }
 .entry-start p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
+.entry-tools { margin-top: 1.15rem; color: var(--title); }
+.tool-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .45rem .75rem; }
+.tool-links a {
+  display: inline-flex; gap: .45rem; align-items: center; padding: .5rem .8rem; min-height: 44px;
+  text-decoration: none; font-size: .94rem; font-weight: 600; border: 1px solid var(--line); background: var(--sheet);
+}
+.tool-links svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
+.tool-links a:is(:hover,:focus-visible) { background: var(--chosen); border-color: currentColor; color: var(--selected); }
 .entry-choice { padding-top: var(--inset); border-top: 1px solid var(--line); }
 .entry-intro .entry-prompt { color: var(--title); font-weight: 600; margin: 0 0 1rem; }
 .entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: 1.5rem; }
@@ -176,11 +184,20 @@ export const publicStyle = sharedStyle + projectStyle + `
 
 /* The guide keeps one public route and its setup in the same reading order. */
 .connection-guide { container: guide / inline-size; }
-.connection-mode { display: flex; flex-wrap: wrap; gap: 1.5rem; border-bottom: 1px solid var(--line); }
+.connection-mode { display: flex; flex-wrap: wrap; gap: 0 clamp(.7rem, 3vw, 1.5rem); border-bottom: 1px solid var(--line); }
 .connection-mode a { padding-block: .75rem; text-decoration: none; font-weight: 600; }
 .connection-mode a[aria-current] { color: var(--selected); border-bottom: 3px solid; }
 .connection-mode a:hover { text-decoration: underline; }
 #guide-lead { color: var(--muted); margin-block: 1rem 1.5rem; }
+.connection-guide [hidden] { display: none; }
+#tool-guide { margin-top: 1.6rem; }
+#tool-routes { padding: var(--inset); background: var(--soft); }
+#tool-routes .public-actions { margin-top: .3rem; }
+#tool-routes p { margin-block: .5rem; }
+@container guide (width < 47rem) {
+  #tool-guide .public-split { grid-template-columns: minmax(0,1fr); }
+  .connection-mode { font-size: .9rem; }
+}
 .connection-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: var(--gap); align-items: start; }
 .connection-paths { display: grid; border-top: 1px solid var(--line); }
 .connection-paths a {

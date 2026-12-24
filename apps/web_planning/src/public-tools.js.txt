@@ -1,0 +1,36 @@
+  // A public activity never starts an authenticated connection. Reuse the
+  // setup catalogue for client names without assuming the client has access.
+  function showTools(moveFocus) {
+    const choice = byId('tool-choice');
+    const chats = [['chatgpt', 'ChatGPT'], ['other', 'Other chat']];
+    const id = location.hash.split('/')[1];
+    const selected = [...chats, ...hosts].find(([key]) => key === id);
+    const chat = chats.some(([key]) => key === id);
+    const limited = key => ['cursor', 'antigravity'].includes(key);
+    const agent = key => ['pi', 'openclaw', 'hermes'].includes(key);
+    const title = add(choice, 'h2', selected ? selected[1] : 'Choose a tool');
+    title.tabIndex = -1;
+    if (selected) {
+      add(choice, 'p', chat ? 'Paste a public question into your chat. Check the reply against the source.' :
+        'Paste a public question into your agent session. Local tools need separate setup.');
+      if (limited(id)) note(choice, 'Only file tool discovery has been tested for this client.');
+      const links = add(choice, 'div', null, 'public-actions');
+      link(links, '/explore', 'Choose public work');
+      link(links, '#tools', 'Change tool');
+      link(links, chat ? '#files' : '#files/' + id, 'Set up a file request');
+    } else {
+      function group(parent, clients) {
+        const links = add(parent, 'div', null, 'tool-links');
+        for (const [key, label] of clients) link(links, '#tools/' + key, label);
+      }
+      if (id) note(choice, 'Unknown tool. Select a listed client.');
+      add(choice, 'h3', 'Chat and agents');
+      group(choice, [...chats, ...hosts.filter(([key]) => agent(key))]);
+      add(choice, 'h3', 'Coding tools');
+      group(choice, hosts.filter(([key]) => !agent(key) && !limited(key)));
+      const more = add(choice, 'details');
+      add(more, 'summary', 'File tool discovery only');
+      group(more, hosts.filter(([key]) => limited(key)));
+    }
+    if (moveFocus) title.focus();
+  }

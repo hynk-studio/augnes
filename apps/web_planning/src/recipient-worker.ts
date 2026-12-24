@@ -136,6 +136,20 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
             <p id="project-help">Verified email required. Places are limited.</p>
           </div>` : ''}
         </div>
+        <nav class="entry-tools" aria-label="Use your AI">
+          <strong>Use your AI</strong>
+          <div class="tool-links">
+            <a href="/connect#tools/chatgpt">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
+              ChatGPT</a>
+            <a href="/connect#tools/codex">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+              Codex CLI</a>
+            <a href="/connect#tools">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
+              More tools</a>
+          </div>
+        </nav>
       </div>
       <div>
         <p class="entry-prompt">Start without an account or model</p>

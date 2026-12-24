@@ -3,12 +3,15 @@ import { createHash } from 'node:crypto';
 import type { Environment } from './access';
 import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import setup from './public-connection.js.txt?raw';
+import tools from './public-tools.js.txt?raw';
 import resume from './public-resume.js.txt?raw';
+import { modelSettingsPath } from './model-connection-policy';
 
 // Only this guide makes public JSON reads. Keep the other public readers static.
 const client = `(() => {
   'use strict';
 ${resume}
+${tools}
 ${setup}
 })();`;
 export const connectionGuidePolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'; connect-src 'self'";
@@ -25,11 +28,34 @@ export function connectionGuide(env: Environment) {
       <div class="public-title"><h1 id="guide-title">Connect an assistant</h1>
         <a href="/explore?open=1">Find open questions</a></div>
       <nav class="connection-mode" aria-label="Connection guide">
+        <a id="tools-link" href="#tools" hidden>Use your AI</a>
         <a id="setup-link" href="#research">Set up</a>
         <a id="resume-link" href="#resume">Resume work</a>
       </nav>
       <p id="guide-lead">Preview setup without signing in, reserving a place or installing anything.</p>
-      <div class="connection-layout">
+      <section id="tool-guide" hidden aria-label="Use your AI">
+        <div class="public-split">
+          <div id="tool-choice"></div>
+          <div id="tool-routes">
+            <h2>Agent or API</h2>
+            <p>Read public data. Check the current terms before applying or sharing work.</p>
+            <div class="public-actions">
+              <a href="${publicEntryPath}">Public index (JSON)</a>
+              <a href="/assistant-connections.json">Connections (JSON)</a>
+              <a href="/explore.json?open=1">Open questions (JSON)</a>
+            </div>
+            <h3>Private work</h3>
+            <div class="public-actions">
+              <a href="#files">MCP setup for a file invitation</a>
+              <a href="#projects">Project access</a>
+              <a href="#resume">Resume work</a>
+            </div>
+            <h3>Use a model in Augnes</h3>
+            <p><a href="${modelSettingsPath}">Model settings</a> for the Palmer study. Optional provider charges may apply.</p>
+          </div>
+        </div>
+      </section>
+      <div class="connection-layout" id="setup-guide">
         <nav aria-label="Choose a connection" class="connection-paths">
           <a href="#research">Research<span>Agent without email</span></a>
           <a href="#projects">My project<span>Web or agent</span></a>
