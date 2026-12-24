@@ -107,6 +107,19 @@ The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.
 The Palmer study also lets an editor [review claims and take them into a project](#review-a-published-study).
 
+On the unfiltered **Explore** page, expand **Seven ways to collaborate** below
+the listings. Choose a pair of projects to see what they share and which
+decisions each keeps. **Four projects** combines three of the examples.
+The diagrams work without JavaScript. They grant no access or funding.
+To take part, check the terms on the project's current request.
+
+Both `/public-entry.json` and `/explore.json` expose `collaboration_guide.html`
+(`/explore#collaboration`) and `collaboration_guide.json`
+(`/explore/collaboration.json`). The read-only `augnes.collaboration-guide.v1`
+catalogue has no live listings. Use each pattern's `when` and `question` to
+check the fit. In `connected_example`, `input_pattern_ids` identifies the two
+pairs and `pattern_id` identifies the check they share.
+
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit
 question. This browser remembers that choice of presentation for each signed-in

@@ -1,3 +1,4 @@
+import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -44,12 +45,17 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
     directory,
+    collaboration_guide:collaborationLinks,
   };
 }
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
+function unfiltered(data:Catalogue) {
+  return !data.query && !data.open_requests_only;
+}
+
 export function showsLounge(data:Catalogue, recipient:boolean) {
-  return recipient && !data.query && !data.open_requests_only;
+  return recipient && unfiltered(data);
 }
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
@@ -114,7 +120,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       ${directory?'<p><a href="'+escape(directory.html)+'">Browse the project directory</a></p>':''}
     </section>
     ${data.specimen?renderSpecimen(data.specimen):''}
-  </div>`}
+  </div>`}${unfiltered(data) ? collaborationView : ''}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
     ${empty ? `<div class="public-actions">
       <a href="${newsWatchPath}">Draft in News Watch without signing in</a>
