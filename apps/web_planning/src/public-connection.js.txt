@@ -400,21 +400,35 @@
     const controller = new AbortController();
     active = controller;
     const {signal} = controller;
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const tools = !location.hash || /^#tools(?:\/|$)/.test(location.hash);
+    const fileHost = hosts.find(([id]) => location.hash === '#files/' + id);
+    byId('tools-link').hidden = false;
+    byId('tools-link').href = '#tools';
+    byId('tool-guide').hidden = !tools;
+    const keepActivityFocus = document.activeElement?.id === 'brief-activity';
+    byId('tool-choice').replaceChildren();
+    byId('tool-brief').replaceChildren();
+    byId('tool-private').replaceChildren();
+    byId('setup-guide').hidden = tools;
     const selection = new RegExp('^#research/(' + publication + ')$').exec(location.hash);
     const resume = /^#resume(?:\/(research|projects|files|account))?$/.exec(location.hash);
     const returning = !!resume;
-    const key = selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
+    const key = fileHost ? 'files' : selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
     const task = Object.hasOwn(guide, key) ? key : 'research';
-    byId('guide-title').textContent = returning ? 'Resume with an assistant' : 'Connect an assistant';
+    byId('guide-title').textContent = tools ? 'Connect' : returning ? 'Resume with an assistant' : 'Connect an assistant';
     document.title = byId('guide-title').textContent + ' · Augnes';
-    byId('guide-lead').textContent = returning
+    byId('guide-lead').textContent = tools
+      ? 'Prepare a public brief. Nothing is sent and no account is linked.'
+      : returning
       ? 'Private work stays in your signed-in account or trusted client. This page only checks public routes.'
       : 'Preview setup without signing in, reserving a place or installing anything.';
     byId('setup-link').href = selection?.[0] ?? '#' + task;
     byId('resume-link').href = '#resume/' + task;
-    byId(returning ? 'resume-link' : 'setup-link').setAttribute('aria-current','location');
-    byId(returning ? 'setup-link' : 'resume-link').removeAttribute('aria-current');
+    const mode = tools ? 'tools-link' : returning ? 'resume-link' : 'setup-link';
+    for (const item of document.querySelectorAll('.connection-mode a')) {
+      if (item.id === mode) item.setAttribute('aria-current', 'location');
+      else item.removeAttribute('aria-current');
+    }
     for (const item of document.querySelectorAll('.connection-paths a')) {
       const path = item.hash.split('/').pop().replace(/^#/,'');
       item.href = (returning ? '#resume/' : '#') + path;
@@ -429,6 +443,8 @@
     options.replaceChildren();
     instructions.replaceChildren();
     byId('copy-status').textContent = '';
+    if (tools) return showTools(moveFocus, keepActivityFocus);
+    const timer = setTimeout(() => controller.abort(), 12000);
     route.hidden = false;
     byId('route-title').textContent = Object.hasOwn(guide, key) ? (returning ? returnTitles : guide)[key] : 'Choose a connection';
     if (moveFocus) byId('route-title').focus();
@@ -448,7 +464,13 @@
         check(catalogue.schema === 'augnes.assistant-connections.v1' && Array.isArray(catalogue.profiles));
         if (key === 'projects') await project(catalogue.profiles, signal, returning);
         if (key === 'research') await research(catalogue.profiles, agent, signal, returning);
-        if (key === 'files') files(catalogue.profiles, returning);
+        if (key === 'files') {
+          files(catalogue.profiles, returning);
+          if (fileHost && !setup.hidden) {
+            host.value = fileHost[0];
+            host.dispatchEvent(new Event('change'));
+          }
+        }
         if (key === 'account') account(catalogue.profiles, returning);
       }
       if (signal === active.signal) status.textContent = '';
