@@ -48,7 +48,9 @@ import newsSentenceReviewClient from './news-watch-sentence-review-client.js.txt
 import { directoryEnabled, ownerListing, ownerListingDetails, previewListing, projectLinks, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
-import { inspectPalmerHostReview } from './palmer-host-http';
+import { inspectHostReview } from './host-review-http';
+import { recordingStudy } from './recording-review.mjs';
+import recordingScript from './recording-review-client.js.txt?raw';
 import { modelConnectionResponse } from './model-connection-http';
 import { listingPage } from './project-listing-editor';
 import { listingOrigin, presentRequest, previewProject } from './public-project';
@@ -120,6 +122,7 @@ const historyClient = historyTools + "\n" + chronicleSession;
 const chronicleTools = [chronicleEvents,chronicleModel,chronicleOutlook,chronicleOutlookUI,chronicleTermEditor,chronicleQuestionEditor,chronicleDecisions,chronicleTerms,chronicleContinuity,chronicleImpacts,chronicleRegister,chronicleReviewPanel,chronicleEvidence,chronicleProjects,chronicleCalendar,chronicleBrief,chronicleCapability,workChronicle,
   "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
 const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
+const recordingClient = 'const recordingStudy='+JSON.stringify(recordingStudy)+';\n'+recordingScript;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
 const headers={"Cache-Control":"no-store, private","Vary":"Cookie, oai-authenticated-user-email","X-Web-Planning-Response":"1","X-Content-Type-Options":"nosniff",
@@ -569,9 +572,10 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/publications.js'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==="/" && (!url.search || selectedProject(request))) {
         const csrf=csrfToken(access,request);
-        return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf)});
+        return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf),
+          "Content-Security-Policy":headers["Content-Security-Policy"]+"; media-src blob:"});
       }
-      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+recordingClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/return-views.mjs" && !url.search) return new Response(returnViews,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
@@ -684,7 +688,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       return json(result,'error' in result?409:200);
     }
     if(path==='/api/project/news-watch') return json(await applyNewsWatch(access,input));
-    if(hostReview && UUID.test(hostReview[1]))return json(await inspectPalmerHostReview(access,hostReview[1],input));
+    if(hostReview && UUID.test(hostReview[1]))return json(await inspectHostReview(access,hostReview[1],input));
     if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));
     if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
     if(releaseWait && UUID.test(releaseWait[1])){

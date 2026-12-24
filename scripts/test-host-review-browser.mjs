@@ -26,6 +26,13 @@ async function waitFor(check, label) {
   throw new Error('Timed out waiting for ' + label);
 }
 
+// The saved-work menu collapses when the editor opens on a narrow screen.
+async function openWorkNavigation(page) {
+  if (!await page.eval('document.querySelector("#work-navigation").open')) {
+    await click(page, '#work-navigation > summary');
+  }
+}
+
 async function openReview(page) {
   for (const selector of ['#research-review-import', '#host-review']) {
     if (!await page.eval('document.querySelector(' + JSON.stringify(selector) + ').open')) {
@@ -151,6 +158,7 @@ test('an owner downloads a Palmer request, checks the returned file and reopens 
     checkRequest(firstRequest, first);
     const firstFile = await writeAnswer(firstDir, simulateHost(firstRequest));
 
+    await openWorkNavigation(owner);
     await click(owner, '#new-work');
     await fill(owner, { '#goal': otherGoal, '#criteria': 'Keep this work separate.' });
     await click(owner, '#save');
@@ -161,6 +169,7 @@ test('an owner downloads a Palmer request, checks the returned file and reopens 
     await refused(owner, 'different host, work or revision');
     assert.equal(await owner.eval('(saved.files ?? []).length'), 0);
 
+    await openWorkNavigation(owner);
     await click(owner, '#work-list button', goal);
     assert.deepEqual(await savedHead(owner, 1), first);
     await fill(owner, { '#non-goals': 'Exclude comparisons with other surveys.' });

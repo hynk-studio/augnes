@@ -1,8 +1,10 @@
+import { loungeActivities } from './public-activities';
 import { appearanceHead } from './web-appearance';
 import type { Access } from './access';
 import { escape } from './page';
 import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './workspace-home';
 
+const fallingwater = loungeActivities.find(activity => activity.id === 'watch');
 const visibilityChoice = `<fieldset id="project-visibility">
   <legend>Project visibility</legend>
   <div class="visibility-options">
@@ -43,7 +45,8 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
   <form id="project-create"><fieldset id="project-fields">
   ${entry.directory?visibilityChoice:''}
   <details id="project-templates"><summary>Use a template</summary>
-  <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option></select>
+  <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option><option value="design-review">Design Review · Fallingwater</option></select>
+  <p id="design-template-preview" hidden>Use the two simulated clips from the Fallingwater study kit. Save them under Files and review one at a time.${entry.directory && fallingwater?` Try the <a href="${fallingwater.path}" target="_blank" rel="noopener noreferrer">public exercise</a> or <a href="/connect#tools/choose/${fallingwater.id}" target="_blank" rel="noopener noreferrer">public AI brief</a> without sharing project files.`:''}</p>
   <p id="project-template-preview" hidden>Edit the starting plan below. After creating the project, you can save editorial rules and write a first article that cites the edition of the rules it used.</p>
   </details>
   <div class="plan-fields">

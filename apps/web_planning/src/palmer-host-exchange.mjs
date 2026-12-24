@@ -1,3 +1,4 @@
+import {reviewChallenge} from './host-review-binding.mjs';
 import {supportedReviewHost} from './palmer-review-basis.mjs';
 
 const sha256 = /^sha256:[0-9a-f]{64}$/;
@@ -23,9 +24,7 @@ export async function prepareHostPacket(target, host, evidence) {
     || ![workspace_id,project_id,work_id].every(id => typeof id === 'string' && uuid.test(id))
     || !Number.isSafeInteger(revision) || revision <= 0 || typeof fingerprint !== 'string' || !sha256.test(fingerprint))
     throw new Error('The selected Palmer review task or host is invalid.');
-  const basis = ['augnes_palmer_host_request.v1',origin,workspace_id,project_id,work_id,revision,fingerprint,
-    host,evidence.study,evidence.method_revision,evidence.source.revision,evidence.source.sha256];
-  const hash = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(basis)));
-  const challenge = 'sha256:' + Array.from(new Uint8Array(hash),byte => byte.toString(16).padStart(2,'0')).join('');
+  const challenge = await reviewChallenge('augnes_palmer_host_request.v1',target,
+    [host,evidence.study,evidence.method_revision,evidence.source.revision,evidence.source.sha256]);
   return {binding:{revision,fingerprint,challenge},evidence,instructions};
 }

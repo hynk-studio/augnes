@@ -39,6 +39,7 @@ function deny(){
   newsSentenceReview.reset();
   clearNewsWatchAccess();
   newsOriginal=null;
+  resetRecordingReview(null);
   preparedResearchReview=null;stagedResearchReviews.clear();
   reviewedWriting=null;pendingGrants.clear();grantDrafts.clear();consumerHead=null;clearExchange();releaseWaitReads.clear();releaseWaitWork=null;releaseWaitMayBeSaved=false;reviewedReleaseWaitCount=0;showEpoch++;sceneLoadEpoch++;eraseOutcome=null;directionRequest=null;sceneContextRequest=sceneReviewRequest=null;sceneBook=activeScene=sceneContext=sceneReviewPending=null;sceneModified=sceneUnknown=false;authored=null;authoredEpoch++;selectedFiles=[];fileSelectionVersion++;capacityEpoch++;clearTimeout(capacityTimer);accessLost=true;work=saved=saveTicket=pending=reviewed=eraseBinding=next=null;dirty=false;relationPending=comparison=branchCursor=null;comparisonCurrent=relationUnknown=false;directionDirty=false;$('private-view').replaceChildren();const p=document.createElement('p');p.id='status';p.setAttribute('role','status');p.textContent='Access is unavailable. Private content has been cleared. Sign in again to reopen.';$('private-view').append(p);}
 // Use the normal authenticated project entry. Never navigate, insert its HTML,
@@ -401,7 +402,7 @@ async function showOwnerRecord(head,citation=null){
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
   closeChronicle();
   newsSentenceReview.reset();
-  stagedResearchReviews.clear();clearResearchReview(r);
+  stagedResearchReviews.clear();clearResearchReview(r);resetRecordingReview(r);
   editingNewsArticle=false;
   $('news-watch-context').replaceChildren();$('news-watch-context').hidden=true;
   if(!r && location.hash.startsWith('#work=')) setWorkLocation(null);
@@ -1066,7 +1067,7 @@ $('rebase-draft').onclick=()=>{
   if(sceneUnknown||relationUnknown){status('Check the pending review outcome before changing its basis.');return;}
   if(!retainDraftOrigins(saved,reviewed))return;
   invalidateSceneContext();invalidateSceneReview();
-  saved=reviewed;clearResearchReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
+  saved=reviewed;clearResearchReview(saved);resetRecordingReview(saved);showOwnerRecord(saved);showReleaseWaitEditor(saved,reviewedReleaseWaitCount);
   rebaseNotebook(reviewedWriting.notebook);
   clearConflictReview();saveTicket=null;
   $('conflict').hidden=true;
@@ -1323,16 +1324,26 @@ $('research-review-file').onchange=async function(){
       ? error.message : 'The review could not be read. Choose the file again.';
   }
 };
+// Shared file transport. Each review kind retains its own evidence and validation rules.
+function reviewRequest(head,selection,answer){
+  const action=answer===undefined?'prepare':'assess';
+  return api('/api/work/'+head.work_id+'/host-review',{action,expected:binding(head),...selection,answer});
+}
+function downloadReviewRequest(packet,name){
+  downloadBytes(new Blob([JSON.stringify(packet,null,2)+'\n'],{type:'application/json'}),name);
+}
+async function readReviewAnswer(file,limit){
+  if(file.size>limit)throw new Error('host_answer_too_large');
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+}
 $('host-review-kind').oninput=event=>event.stopPropagation();
 $('host-review-kind').onchange=()=>clearResearchReview(saved);
 $('host-review-download').onclick=()=>run(async()=>{
   const head=saved,host=$('host-review-kind').value;
   if(!head||accessLost)return;
-  const packet=await api('/api/work/'+head.work_id+'/host-review',{action:'prepare',host,expected:binding(head)});
+  const packet=await reviewRequest(head,{host});
   if(accessLost||saved!==head||$('host-review-kind').value!==host)return;
-  const url=URL.createObjectURL(new Blob([JSON.stringify(packet,null,2)+'\n'],{type:'application/json'}));
-  const link=document.createElement('a');link.href=url;link.download='palmer-review-request.json';link.click();
-  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  downloadReviewRequest(packet,'palmer-review-request.json');
   $('host-review-state').textContent='Give palmer-review-request.json to your agent, then choose its result here.';
 });
 $('host-review-answer').oninput=event=>event.stopPropagation();
@@ -1343,11 +1354,10 @@ $('host-review-answer').onchange=async function(){
   if(!file||!head||accessLost)return;
   const current=()=>!accessLost&&saved===head&&this.isConnected&&this.files[0]===file&&$('host-review-kind').value===host;
   try{
-    if(file.size>8192)throw new Error('host_answer_too_large');
-    const answer=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+    const answer=await readReviewAnswer(file,8192);
     if(!current())return;
     if(!answer||Object.keys(answer).sort().join(',')!=='binding,claims')throw new Error('invalid_fields');
-    const {text}=await api('/api/work/'+head.work_id+'/host-review',{action:'assess',host,expected:binding(head),answer});
+    const {text}=await reviewRequest(head,{host},answer);
     const {prepareProjectReview}=await import('/planning-review.mjs');
     if(!current())return;
     const basis={...scope,work_id:head.work_id,...binding(head)};

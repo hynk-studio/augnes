@@ -277,6 +277,15 @@ const newsWatchPlan={
   'project-unfinished':'Which claim should the first article investigate?',
   'project-next':'Set the editorial rules and write the first article.',
 };
+const designPlan={
+  'project-name':'Fallingwater · Augnes Design Review',
+  'project-purpose':'Where did the client point when asking for a reading bench at Fallingwater? Preserve access to the existing features.',
+  'project-judgment':'R7 is the simulated request. Q2 tests timing only. The design and furniture are fictional. No placement has been approved.',
+  'project-source':'Fallingwater design study · Library of Congress, HABS PA-5346 · Sources.md',
+  'project-unfinished':'What does the glass enclosure protect, and would a different piece of furniture change the answer?',
+  'project-next':'Save the study files. Review each recording on its own, then compare the plan with the closed and open views.',
+  'project-criterion':'Identify the intended location from speech and pointer timing. Recheck the result against the archive before assessing a second furniture proposal.',
+};
 const filledByTemplate=new Map();
 const wantsListing=()=>p('project-public')?.checked===true;
 function projectSubmitLabel(){
@@ -288,18 +297,21 @@ if(p('project-visibility'))p('project-visibility').onchange=()=>{
 };
 p('project-template').onchange=()=>{
   if(pending||busy||denied)return;
-  const selected=p('project-template').value==='news-watch';
-  for(const [id,starter] of Object.entries(newsWatchPlan)){
+  const selected=p('project-template').value;
+  for(const [id,{initial,starter}] of filledByTemplate){
+    if(p(id).value===starter)p(id).value=initial;
+  }
+  filledByTemplate.clear();
+  const plan=selected==='design-review'?designPlan:selected==='news-watch'?newsWatchPlan:{};
+  for(const [id,starter] of Object.entries(plan)){
     const field=p(id);
-    if(selected&&!field.value.trim()){
-      filledByTemplate.set(id,field.value);
+    if(!field.value.trim()){
+      filledByTemplate.set(id,{initial:field.value,starter});
       field.value=starter;
-    }else if(!selected&&filledByTemplate.has(id)&&field.value===starter){
-      field.value=filledByTemplate.get(id);
     }
   }
-  if(!selected)filledByTemplate.clear();
-  p('project-template-preview').hidden=!selected;
+  p('project-template-preview').hidden=selected!=='news-watch';
+  p('design-template-preview').hidden=selected!=='design-review';
   p('project-submit').textContent=projectSubmitLabel();
 };
 p('project-create').oninput=event=>{projectDraft=true;filledByTemplate.delete(event.target.id);};

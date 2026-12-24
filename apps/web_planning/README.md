@@ -656,6 +656,62 @@ An authenticated browser session and a current form are required to change a con
 
 Each resource accepts its existing single client setting or one JSON list in `WORKOS_ACCOUNT_MCP_CLIENTS` or `WORKOS_PARTICIPANT_MCP_CLIENTS`. For example, use `[{"id":"client_first","name":"First assistant"},{"id":"client_second","name":"Second assistant"}]` with the registered public client IDs for that resource. Configure 1–16 distinct IDs, separate from browser sign-in. Setting both the single value and the list on one resource disables its use until corrected. The deployment defaults keep both resources off. [Local controls and host checks](../../docs/HOST_INTEGRATIONS.md#test-assistant-connections-without-external-accounts)
 
+### Review a saved recording with your own agent
+
+In an owner workspace, add a short MP4 under **Files** and save the revision.
+Choose **Review a recording with your own agent** in the same section. Each
+request covers one saved MP4 of up to 256 KiB and one question, such as
+“What changes on screen at the second beep?”
+
+1. Pick the recording and enter a single line of up to 240 characters. Download
+   both files. Match the suffixes on `recording-….mp4` and `question-….json`.
+   Keep the question file. After reopening, copy its `question` back into the
+   field for the same saved file and revision.
+2. Give only this pair to a session that can hash the original bytes, hear
+   audio and inspect timestamped frames. Ask it to follow the request.
+   Share only material you can disclose, including any metadata in the MP4.
+   Augnes makes no model call and sends nothing to the agent. The request
+   omits private identifiers, project notes, the original filename and the
+   expected file digest. The text you type is included.
+3. Choose `recording-result.json` (up to 4 KiB). Check the reported audio,
+   visual observation, time interval, finding and uncertainty. **Add observation
+   to this draft** stages an editable, unverified note. Save as usual and
+   reopen to compare with the original. Prepare new requests after a save.
+
+The `augnes.recording-review.v1` request includes the exact return shape.
+Copy `binding` unchanged and compute `recording_sha256` from the original MP4.
+Stop if hashing is unavailable. Report `audio` and `visual` for one interval
+in seconds (`start_s`, `end_s`). Use JSON `null` for missing observations or
+both missing times. Leave `finding` null if either channel or timing is
+unavailable, or if the answer is uncertain. Always describe `uncertainty`.
+The checks detect swapped questions, revisions and files. They cannot verify
+the reviewer, the content of the observation or the duration of an arbitrary
+MP4. Times above one hour are refused. A match grants no approval.
+
+**Fallingwater example.** Start with **Your projects → Use a template →
+Design Review · Fallingwater**. The separate study kit supplies the recordings,
+plan, photographs and credits. Only the two recognized six-second recordings
+offer inline playback and the default A/B question. R7 is the simulated
+request. Q2 is a timing control. Review each separately, stage both results
+before saving, then check the plan and the open and closed views. Changing the
+question permits a free-form finding. For the public exercise or public AI
+brief, use the existing Lounge and Connect links where available. Neither
+receives the private question or files.
+
+**Native snapshot.** Select a pre-execution revision with an attributed source
+`filename.mp4 · SHA-256 <64 lowercase hex digits>`. Use the exact packet ID,
+original MP4 and same UTF-8 question file for both commands. Only the two
+study clips accept `-` in place of `question.txt` for the default question.
+
+```sh
+node --import tsx scripts/recording-review.mjs prepare PROJECT.augnes-project.json PACKET_ID clip.mp4 question.txt
+node --import tsx scripts/recording-review.mjs assess PROJECT.augnes-project.json PACKET_ID clip.mp4 question.txt recording-result.json
+```
+
+The commands read selected files and print a request or proposed note. Web
+and Native requests have separate identities. A snapshot can reproduce an old
+review. Check the current work before carrying an observation forward.
+
 ### Review a published study
 
 Open `/research/palmer-penguins` and choose **Check the claims**. The browser
