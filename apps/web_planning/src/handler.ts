@@ -73,6 +73,7 @@ import { hasSceneFile } from "./file-relations";
 import { DIRECTION_EXPORT, directionExport, validateDirectionExport } from "./direction-recovery";
 import { prepareSceneContext, prepareSceneDraft, previewSceneReview, saveSceneReview } from "./scenes";
 import { type FileBody, FILE_EXPORT_REQUEST_BYTES, LARGE_EXPORT_REQUEST_BYTES, LARGE_PAIR_REQUEST_BYTES, EXCHANGE_REQUEST_BYTES, historyFiles, selectedFiles, validateFileExport } from "./files";
+import { loungeSigned } from './lounge-http';
 import { conversationResponse } from './conversation-http';
 import { conversationsEnabled, operatorInboxEnabled, login, authorize, authorizeApplicant, authorizeSharedHome, mcpConnectionsEnabled, csrfCookie, csrfToken, emailApplicantMode, enrollmentForm, listingProjectId, listingSelection, participantToolSession, readTicket, requireCsrf, requireScope, ticket, projectEntryEnabled, selectedProject, sharedHomeEnabled, signoutPath, type Access, type Environment, type Principal } from "./access";
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
@@ -254,6 +255,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const publicRead=await directoryResponse(request,env,url);
       if(publicRead) return publicRead;
     }
+    const talk=await loungeSigned(request,env,principal,url);
+    if(talk)return talk;
     const correspondence=await conversationResponse(request,env,principal,url,headers);
     if(correspondence)return correspondence;
     if(path==='/account/overview' || path==='/api/account/overview') {

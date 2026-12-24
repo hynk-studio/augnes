@@ -1,3 +1,4 @@
+import { loungeEntry } from './lounge-routes';
 import type { AgentAuthority } from './agent-connection';
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
@@ -20,6 +21,7 @@ export interface Environment extends AgenticInferenceEnvironment {
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string; BETA_AGENT_INTAKE?: string;
   BETA_AGENT_KEY_POLICY?: string; BETA_AGENT_KEY_TRIAL?: string; BETA_AGENT_KEY_CONTROL?: string; AGENT_KEY_EXCHANGES?: Database;
   BETA_AGENT_COLLABORATION?: string;
+  LOUNGE_TALK?: string; LOUNGE_DB?: Database;
   BETA_CONVERSATIONS?: string; BETA_CONVERSATION_KEY?: string;
   BETA_AGENT_CONTROL?: string; WORKOS_AGENT_TARGET_ISSUER?: string;
   BETA_AGENT_RESEARCH?: string; BETA_AGENT_PROJECTS?: string; BETA_AGENT_SUCCESSION?: string;
@@ -86,6 +88,7 @@ export function noteDestination(path:string) {
 // The sign-in return and the subsequent cross-site document navigation must
 // admit the same list links. A cursor only positions the signed-in user's list.
 export function recipientListEntry(path:string,env:Environment) {
+  if(loungeEntry(path,env) && emailApplicantMode(env))return true;
   if(conversationsEnabled(env) && emailApplicantMode(env) && (path==='/conversations' || path==='/conversations/suggest' ||
     noteProject(path) || noteDestination(path) || path==='/conversations?unread=1' ||
     ['/conversations?cursor=','/conversations?unread=1&cursor='].some(prefix=>path.startsWith(prefix) && UUID.test(path.slice(prefix.length)))))return true;
@@ -390,9 +393,10 @@ export function enrollmentForm(home:SharedHomeAccess):EnrollmentForm {
   return {operation:'enroll',env:home.env,principalHash:home.principalHash,local:false};
 }
 type ConnectionForm = { operation:'mcp-connections'; env:Environment; principalHash:string; local:false };
-type ConversationForm = { operation:'conversations'; env:Environment; principalHash:string; local:false };
+type ConversationForm = { operation:'conversations'|'lounge-member'|'lounge-review'; env:Environment; principalHash:string; local:false };
 type CsrfContext = Access | ApplicantAccess | EnrollmentForm | ConnectionForm | ConversationForm;
 function csrfCookieName(access:CsrfContext):string {
+  if('operation' in access && access.operation.startsWith('lounge-'))return COOKIE+'_'+access.operation;
   if('operation' in access && access.operation==='conversations')return COOKIE+'_conversations';
   if('operation' in access)return COOKIE+(access.operation==='enroll'?'_beta_enroll':'_mcp_connections');
   if('publicationId' in access)return COOKIE+'_apply_'+access.publicationId;

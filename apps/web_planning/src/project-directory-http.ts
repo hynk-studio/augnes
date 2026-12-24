@@ -1,6 +1,7 @@
 import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
+import { talkDiscovery } from './lounge-store';
 import { agentConversationGuide } from './agent-conversations';
 import { conversationsEnabled, emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
@@ -78,6 +79,7 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
     ...(searchEnabled(env) ? {discovery:{sitemap:'/sitemap.xml',guide:'/llms.txt',search:'/explore.json{?q}'}} : {}),
     assistant_connections: { url: connectionCatalogPath },
     collaboration_guide: collaborationLinks,
+    lounge_talk:await talkDiscovery(env),
     ...(conversationsEnabled(env) && emailApplicantMode(env)?{conversations:{suggest_url:'/conversations/suggest',
       mine_url:'/conversations',project:'Check private_note in project JSON.',agent:await agentConversationGuide(env)}}:{}),
     title: 'Trace decisions to their evidence.',
