@@ -2323,8 +2323,10 @@ public posts, forwarding, agent execution, polling service or email delivery.
 ### Installation and visibility
 
 Use the existing two-Worker installation with one workspace, the same
-`OWNER_EMAIL` and D1 binding, the verified email home, owner-listed public
-directory and recipient Worker in verified-email applicant mode. Apply
+`OWNER_EMAIL` and D1 binding, and the verified email home on both Workers.
+The recipient Worker needs the owner-listed directory and verified-email
+applicant mode. The private Access Worker can serve the operator inbox with
+the directory disabled. Keep its existing directory setting. Apply
 [0029](drizzle/0029_private_conversations.sql) after 0028 and rehearse
 [recovery](../../docs/WEB_BETA_LIFECYCLE.md). Set
 `BETA_CONVERSATIONS=private-v1` on both Workers only for an authorized opening.

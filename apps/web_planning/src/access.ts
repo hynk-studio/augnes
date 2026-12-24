@@ -65,8 +65,12 @@ export function sharedHomeEnabled(env:Environment) {
   return projectEntryEnabled(env) && env.PUBLIC_SUCCESSION_MODE==='verified-email-home-v1';
 }
 
+// An Access-only reviewer does not need to publish or browse listings.
+export function operatorInboxEnabled(env:Environment) {
+  return env.BETA_CONVERSATIONS==='private-v1' && sharedHomeEnabled(env) && workspaceConfigured(env);
+}
 export function conversationsEnabled(env:Environment) {
-  return env.BETA_CONVERSATIONS==='private-v1' && sharedHomeEnabled(env) && directoryEnabled(env) && workspaceConfigured(env);
+  return operatorInboxEnabled(env) && directoryEnabled(env);
 }
 export function noteProject(path:string) {
   const id=path.startsWith('/project-notes/')?path.slice('/project-notes/'.length):'';

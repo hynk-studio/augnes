@@ -1,5 +1,5 @@
 import { authorize, authorizeSharedHome, conversationsEnabled, csrfCookie, csrfToken, emailApplicantMode,
-  login, noteDestination, noteProject, requireCsrf, signoutPath, type Environment, type Principal } from './access';
+  login, noteDestination, noteProject, operatorInboxEnabled, requireCsrf, signoutPath, type Environment, type Principal } from './access';
 import { acknowledge, conversations, messageQuery, noteSource, noteSettings, privateNote, requireConversations, respond, sendConversation, setNoteIntake } from './conversations';
 import { compose, conversationPage, inbox } from './conversation-page';
 import { exact, fail, Refusal } from './contract';
@@ -17,7 +17,8 @@ export async function conversationResponse(request:Request,env:Environment,princ
   const operator=path==='/operator-inbox',suggest=path==='/conversations/suggest',sent=path==='/conversations';
   if(!operator && !projectId && !suggest && !note && !sent)return;
   const recipient=principal.ingress==='public-recipient',privateOwner=principal.ingress==='cloudflare-access';
-  if(!conversationsEnabled(env) || (recipient && !emailApplicantMode(env)) ||
+  const enabled=operator?operatorInboxEnabled(env):conversationsEnabled(env);
+  if(!enabled || (recipient && !emailApplicantMode(env)) ||
     (operator ? !privateOwner : projectId ? !privateOwner && !recipient : !recipient))fail('not_found',404);
   if(operator && login(principal.login)!==login(env.OWNER_EMAIL))fail('scope_denied',403);
   if(request.headers.has('authorization') || request.headers.has('x-web-planning-project'))fail('scope_denied',403);

@@ -56,10 +56,11 @@ function client(dispatch, host, session = '') {
 async function privateClient(server) {
   const { artifact, entrypoint } = await buildCloudflarePlanning(path.join(root, 'conversation-operator'));
   const { default: worker } = await import(pathToFileURL(path.join(artifact, entrypoint)).href);
-  const env = { ...server.env, ...mode, APP_ORIGIN: privateOrigin, DB: server.db,
+  const env = { ...server.env, ...mode, APP_ORIGIN: privateOrigin,
     ACCESS_AUDIENCE: accessSimulation.aud, REQUEST_APPLICATION_MODE: 'verified-email-applicant-v1',
     PUBLIC_RECIPIENT_ORIGIN: origin, PUBLIC_PROJECT_REQUEST_ORIGIN: origin };
-  return email => client((url, init) => worker.fetch(new Request(url, init), env,
+  // Miniflare replaces the D1 binding when the recipient policy changes.
+  return (email, settings = {}) => client((url, init) => worker.fetch(new Request(url, init), { ...env, ...settings, DB: server.db },
     { access: { aud: accessSimulation.aud, getIdentity: async () => ({ email }) } }), privateOrigin);
 }
 
@@ -124,6 +125,10 @@ try {
   assert.deepEqual((await sent()).map(item => item.body).sort(), [note.body, idea.body].sort());
   fixture.check();
 
+  // Email users can send both kinds of message without any agent registration.
+  await configure(mode);
+  assert.equal((await visit('/public-entry.json')).conversations.agent, null);
+  await registered(api, undefined, 404);
   const login = async (email, next) => recipient(await emailLogin(server, provider, email, next));
   const readerEmail = 'reader@example.test';
   const reader = await login(readerEmail, url);
@@ -134,7 +139,8 @@ try {
   const receipt = await (await reader(url)).submit('send-note', { body: emailNote });
   const thread = receipt.location.match(/^\/conversations#message-([a-f0-9-]+)$/)?.[1];
   assert(thread);
-  await (await reader('/conversations/suggest')).submit('send-suggestion', { body: emailIdea });
+  const suggestion = await (await reader('/conversations/suggest')).submit('send-suggestion', { body: emailIdea });
+  const suggestionId = suggestion.location.match(/^\/conversations#message-([a-f0-9-]+)$/)?.[1];
   const returned = (await reader('/conversations')).html;
   assert(returned.includes(emailNote) && returned.includes(emailIdea));
   assert(!returned.includes(note.body) && !returned.includes(idea.body));
@@ -171,18 +177,31 @@ try {
   assert(seen.includes(answer) && !seen.includes('id="' + read + '"'));
 
   const access = await privateClient(server);
-  await access(owner.email)(inbox, 403);
-  const operator = access(operatorEmail);
+  const privateOnly = { PUBLIC_PROJECT_DIRECTORY_MODE: undefined };
+  await access(operatorEmail)(inbox);
+  await access(operatorEmail, { ...privateOnly, BETA_CONVERSATIONS: undefined })(inbox, 404);
+  await access(operatorEmail, { ...privateOnly, PUBLIC_SUCCESSION_MODE: undefined })(inbox, 404);
+  const operator = access(operatorEmail, privateOnly);
   const suggestions = await operator(inbox);
+  await access(owner.email, privateOnly)(inbox, 403);
+  await operator(notes, 404);
+  await operator('/project-listing/' + palmer.scope.project_id, 404);
+  assert((await operator('/')).html.includes('href="/operator-inbox"'));
   assert(suggestions.html.includes(idea.body) && suggestions.html.includes(emailIdea));
   assert(!suggestions.html.includes(note.body) && !suggestions.html.includes(emailNote));
+  await suggestions.submit('respond-' + second.id, { csrf: '', status: 'accepted', body: 'Missing token.' }, 403);
   const defer = 'Waiting for the next release.';
   await suggestions.submit('respond-' + second.id, { status: 'deferred', body: defer });
+  const pending = await operator(inbox + '?pending=1');
+  assert(pending.html.includes(emailIdea) && !pending.html.includes(idea.body));
+  const operatorReply = 'We will check the unit labels.';
+  await pending.submit('respond-' + suggestionId, { status: 'under_review', body: operatorReply });
+  const updates = (await newSession('/conversations?unread=1')).html;
+  assert(updates.includes(operatorReply) && !updates.includes(defer));
+  await selected(independent, mode);
   const deferred = (await sent()).find(item => item.id === second.id);
   assert.equal(deferred.status, 'deferred');
   assert.equal(deferred.responses[0].body, defer);
-  const pending = (await operator(inbox + '?pending=1')).html;
-  assert(pending.includes(emailIdea) && !pending.includes(idea.body));
   const done = 'Data year added.';
   await (await operator(inbox)).submit('respond-' + second.id, { status: 'implemented', body: done });
   const items = await sent();
@@ -206,7 +225,7 @@ try {
   await registered(api + '?unread=1&unread=1', undefined, 400);
   for (const route of [card.project_url, card.project_json_url, '/public-projects.json', '/public-requests/' + palmer.id + '.json']) {
     const publicText = JSON.stringify(await visit(route));
-    for (const value of [note.body, idea.body, emailNote, emailIdea, answer, winner.body, defer, done, independent, palmer.scope.project_id]) {
+    for (const value of [note.body, idea.body, emailNote, emailIdea, answer, winner.body, operatorReply, defer, done, independent, palmer.scope.project_id]) {
       assert(!publicText.includes(value), 'private material in ' + route);
     }
   }
