@@ -130,7 +130,7 @@ export async function saveListing(s:Access,input:unknown):Promise<ListingState> 
 
 // The current issuer binding is required for every public read. Attached intake
 // uses the application's own live-source, grant, current-head and capacity rules.
-const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspace=d.workspace_id
+export const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspace=d.workspace_id
   JOIN web_planning_workspace w ON w.workspace_id=d.workspace_id AND w.project_id=d.project_id
     AND w.owner_login_hash=d.issuer_hash AND w.author_ref=d.issuer_ref
   WHERE d.material IS NOT NULL AND (c.multi=1 OR w.project_id=c.project)

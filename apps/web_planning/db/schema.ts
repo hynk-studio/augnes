@@ -449,3 +449,40 @@ export const agentResearch=sqliteTable('web_planning_agent_research',{
     AND json_valid(${t.payload}) AND json_extract(${t.payload},'$.kind') IS ${t.kind}
     AND ${t.payload_bytes}=length(CAST(${t.payload} AS BLOB)) AND ${t.payload_bytes} BETWEEN 1 AND 24576`),
 ]);
+
+// Consent is tied to one public revision. Rotate the intake on every toggle,
+// including close, so an old form cannot reopen it or send into a new intake.
+export const noteIntake=sqliteTable('web_planning_note_intake',{
+  workspace_id:text('workspace_id').notNull(), project_id:text('project_id').notNull(),
+  listing_id:text('listing_id').notNull(),revision:integer('revision').notNull(),
+  intake_id:text('intake_id').notNull(),enabled:integer('enabled').notNull(),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[projectListing.workspace_id,projectListing.project_id]}).onDelete('cascade'),
+  check('web_planning_intake_consent',sql`${t.enabled} IN (0,1) AND ${t.revision}>0`),
+]);
+
+// Private correspondence is never a work revision, offer, grant or public event.
+export const privateMessage=sqliteTable('web_planning_private_message',{
+  workspace_id:text('workspace_id').notNull(),id:text('id').primaryKey(),
+  sender_hash:text('sender_hash').notNull(),sender_kind:text('sender_kind').notNull(),operation_id:text('operation_id').notNull(),
+  target:text('target').notNull(),reviewer_hash:text('reviewer_hash').notNull(),
+  project_id:text('project_id'),listing_id:text('listing_id'),revision:integer('revision'),intake_id:text('intake_id'),
+  listing_name:text('listing_name'),history_position:integer('history_position'),history_title:text('history_title'),
+  body:text('body').notNull(),created_ms:integer('created_ms').notNull(),responses:text('responses').notNull().default('[]'),
+  seen:integer('seen').notNull().default(0),
+},t=>[
+  unique('web_planning_private_operation').on(t.workspace_id,t.sender_hash,t.operation_id),
+  index('web_planning_private_sent').on(t.workspace_id,t.sender_hash,t.created_ms,t.id),
+  index('web_planning_private_inbox').on(t.workspace_id,t.target,t.reviewer_hash,t.project_id,t.created_ms,t.id),
+  index('web_planning_private_window').on(t.workspace_id,t.created_ms),
+  check('web_planning_private_route',sql`${t.sender_kind} IN ('email','agent') AND (
+    (${t.target}='operator' AND ${t.project_id} IS NULL AND ${t.listing_id} IS NULL AND ${t.revision} IS NULL AND ${t.intake_id} IS NULL)
+    OR (${t.target}='project' AND ${t.project_id} IS NOT NULL AND ${t.listing_id} IS NOT NULL AND ${t.revision} IS NOT NULL
+      AND ${t.revision}>0 AND ${t.intake_id} IS NOT NULL))`),
+  check('web_planning_private_anchor',sql`(${t.target}='project')=(${t.listing_name} IS NOT NULL)
+    AND ((${t.history_position} IS NULL AND ${t.history_title} IS NULL) OR (${t.target}='project' AND ${t.history_position} IS NOT NULL
+      AND ${t.history_position} BETWEEN 1 AND 16 AND ${t.history_title} IS NOT NULL))`),
+  check('web_planning_private_text',sql`length(${t.body}) BETWEEN 1 AND 500 AND json_valid(${t.responses})
+    AND json_type(${t.responses})='array' AND json_array_length(${t.responses})<=8 AND ${t.seen} BETWEEN 0 AND json_array_length(${t.responses})`),
+]);

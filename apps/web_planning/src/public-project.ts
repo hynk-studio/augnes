@@ -1,8 +1,9 @@
 import { connectionCatalogPath } from '../../../lib/assistant-connections.mjs';
 import { applicationMode, requestOrigin, type Access, type Environment } from './access';
+import { privateNote } from './conversations';
 import { fail, Refusal } from './contract';
 import { listingForRequest, projectLookup } from './project-directory';
-import type { ListingMaterial } from './project-overview';
+import { publicHistory, type ListingMaterial } from './project-overview';
 import { readPublicRequest, type PublicRequestView } from './public-requests';
 import { httpsOrigin, publicOrigin } from './recipient-origins';
 import { boundedDatabase } from './store';
@@ -15,9 +16,7 @@ export const projectDiscovery = {
 
 type Listing = NonNullable<Awaited<ReturnType<typeof listingForRequest>>>;
 function contents({name,purpose,keywords,result_url,overview}:Omit<ListingMaterial,'publication_id'>,requestId:string|null,projectUrl='') {
-  const history=[...overview?.history??[]];
-  // An undated sequence stays in the order selected by its author.
-  if(history.every(step=>step.date))history.sort((a,b)=>a.date.localeCompare(b.date));
+  const history=publicHistory(overview);
   // Resolve positions only after sorting and filtering resources. A request
   // fragment follows the owner's choice even when another entry is inserted.
   const index=requestId ? history.findIndex(step=>step.request_focus) : -1;
@@ -93,6 +92,7 @@ export async function readPublicProject(env:Environment,id:string,recipient:bool
     const current=await lookup();
     if(current.project.revision!==project.revision || current.requestId!==requestId)fail('listing_changed',409);
   }
+  const private_note=recipient?await privateNote(settings,id,project.revision).catch(()=>null):null;
   const selected=selectedProject(project,open_request?requestId:null);
   const assistant_connections=guide(recipient);
   const next_actions=[
@@ -106,7 +106,7 @@ export async function readPublicProject(env:Environment,id:string,recipient:bool
   ];
   return {schema:'augnes.public-project.v1',access:'public_read',...selected,observed_at:new Date().toISOString(),
     request_status:open_request?'open':unavailable || requestId?'unavailable':'none_listed',
-    open_request,assistant_connections,next_actions,boundary};
+    open_request,assistant_connections,next_actions,...(private_note?{private_note}:{}),boundary};
 }
 
 export function listingOrigin(access:Access) {

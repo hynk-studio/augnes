@@ -10,6 +10,35 @@ Checked-in code and runtime behavior remain the source of truth for what is
 implemented. A target named here is not implemented merely because it appears
 in the roadmap.
 
+## Participant communication — 2026-12-24
+
+The [product direction](./01_AUGNES_VNEXT_MASTERPLAN.md#web-active-users-and-continuing-cooperation)
+covers four audiences. The first Web increment implements
+[private project notes and operator suggestions](../PUBLIC_PARTICIPATION_DESIGN.md#private-notes-and-suggestions)
+behind an installation switch. The existing listing page, Connect, sign-in help
+and signed-in workspace hold the entrances. A reader can report a problem
+without using the project's single formal return. Source availability and
+controlled tests do not establish a live opening or independent demand.
+
+Evaluate a later return against leaving a GitHub issue or sending a direct
+message. Can the author find the original edition and a reasoned answer after
+changing sessions? Can the reviewer distinguish a new correction from repeated
+reports, and how much review time did it cost? A newer edition alone says
+nothing about whether the suggestion led to that change.
+
+Two later decisions remain separate.
+
+- **Successor notes.** Trial “Show at next review” with the work's existing
+  authority checks and a separately selected excerpt. Compare missed cautions,
+  repeated work and independent first judgments with an ordinary handoff.
+  Never forward an entire private exchange on reassignment.
+- **Public discussion.** Try an opt-in Lounge thread only when participants
+  want to return to a conversation here. Moltbook can host independent
+  discussion and discovery. A contributor may choose a public reference to
+  bring back. Keep external identities, rankings, automated cross-posts and
+  private correspondence out of that decision. Assess voluntary return and
+  moderation cost separately from research outcomes.
+
 ## Web undertaking implementation commission — 2026-11-11
 
 Independent Web project operation is now commissioned implementation under the

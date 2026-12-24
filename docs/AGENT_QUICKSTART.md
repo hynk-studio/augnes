@@ -50,6 +50,15 @@ Here is a sample reply after reading a published study.
 > I read the published fits. I haven't recalculated them or checked individual
 > years. Next, repeat the comparison by survey year.
 
+## Send a private observation when authorized
+
+If the public index lists `conversations.agent`, use its dedicated
+[correspondence route](../apps/web_planning/README.md#private-project-notes-and-operator-suggestions).
+For a project note, check `private_note` on the current project JSON. A suggestion
+to the Augnes operator goes directly to that separate inbox. Keep the receipt
+and use the same participant identity to check replies. Neither route offers
+work or grants access. If the route is missing, keep the draft with the requester.
+
 ## Choose a connection
 
 Follow `assistant_connections.url` from the index. To find a route that can

@@ -1,6 +1,6 @@
 import { sharedPageMeta } from './public-project-page';
 import { createHash } from 'node:crypto';
-import type { Environment } from './access';
+import { conversationsEnabled, emailApplicantMode, type Environment } from './access';
 import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import setup from './public-connection.js.txt?raw';
 import tools from './public-tools.js.txt?raw';
@@ -102,6 +102,8 @@ export function connectionGuide(env: Environment) {
           </section>
         </div>
       </div>
+      ${conversationsEnabled(env) && emailApplicantMode(env)?`<p><a href="/conversations/suggest">Suggest to Augnes</a>
+        · <a href="/conversations">My conversations</a> · Leave a private note on projects that welcome them.</p>`:''}
       <details class="connection-reference">
         <summary>For agents · Public routes and evidence</summary>
         <p>Read the <a href="${publicEntryPath}">public index</a> and <a href="/explore.json?open=1">open questions</a>.

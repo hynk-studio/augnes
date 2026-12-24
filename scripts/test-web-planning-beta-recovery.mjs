@@ -32,6 +32,7 @@ import { createProject, listProjects } from '../apps/web_planning/src/projects.t
 import { createPublicRequest, revokePublicRequest } from '../apps/web_planning/src/public-requests.ts';
 import { applicationStatus, configureIntake, decideApplication, submitApplication } from '../apps/web_planning/src/request-applications.ts';
 import { manageReturnPublication } from '../apps/web_planning/src/return-publication.ts';
+import { conversations, noteSettings, requireConversations, respond, sendConversation, setNoteIntake } from '../apps/web_planning/src/conversations.ts';
 import { append, downloadFile, eraseWork, readWork } from '../apps/web_planning/src/store.ts';
 
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
@@ -57,7 +58,7 @@ const dataGroups = [
   ['revision','erased','participation','continuation','public_request','project_listing'],
   ['intake_event','request_application','agent_research','return_publication','beta_author','beta_policy'],
   ['agent_owner','beta_second_project','beta_default','beta_override','beta_portfolio'],
-  ['beta_work','beta_issuance','agent_succession'],
+  ['beta_work','beta_issuance','agent_succession','note_intake','private_message'],
 ].map(group => group.map(name => 'web_planning_' + name));
 
 // A single serialized chunk or hex BLOB can exceed D1's 100 KB statement
@@ -574,11 +575,31 @@ try {
   console.log('0026 → 0027 preserved prior rows. Enrolled an offline verified-evidence fixture as standby.');
   const beforeSuccession=await snapshot(server.db);
   await stop();
-  server=await startLocal({root:sourceRuntime,...flags});
+  server=await startLocal({root:sourceRuntime,...flags,migrationsFolder:await migrationPrefix(root,28)});
   const afterSuccession=await snapshot(server.db);
   for(const [table,digest] of Object.entries(beforeSuccession))assert.equal(afterSuccession[table],digest,table+' changed during 0028');
   assert.equal(afterSuccession.web_planning_agent_succession,hash(canonical([])));
   console.log('0027 → 0028 preserved every existing data table. No transfer was inferred.');
+  await assert.rejects(requireConversations(server.db),error=>error.code==='conversations_migration_required');
+  await stop();
+  server=await startLocal({root:sourceRuntime,...flags});
+  const afterConversations=await snapshot(server.db);
+  for(const [table,digest] of Object.entries(afterSuccession))assert.equal(afterConversations[table],digest,table+' changed during 0029');
+  for(const table of ['web_planning_note_intake','web_planning_private_message'])assert.equal(afterConversations[table],hash(canonical([])));
+  await requireConversations(server.db);
+  const noteOwner=owner(server,current.project);
+  const initial=await noteSettings(noteOwner);
+  assert.equal(initial.open,false);
+  await setNoteIntake(noteOwner,true,initial.id,initial.revision,initial.previous);
+  const consent=await noteSettings(noteOwner);
+  const party={senderHash:hash(recipient)},context={...server.env,DB:server.db};
+  const correspondence=await sendConversation(context,party,{target:'project',listing_id:consent.id,
+    revision:consent.revision,intake_id:consent.previous,operation_id:randomUUID(),body:'Which version did you check?'});
+  await respond(context,{projectId:current.project.project_id,reviewerHash:principalHash},correspondence.id,0,
+    'under_review','Checking the version now.');
+  const personal=await conversations(context,party,null);
+  assert.equal(personal.items[0].status,'under_review');
+  console.log('0028 → 0029 preserved existing tables and started with no consent or messages.');
   const member={...owner(server),betaAuthor:true,lifecycle:true};
   const usage=await memberUsage(member);
   assert.deepEqual([usage.projects.used,usage.works.used,usage.grants.used,usage.issued.used,
@@ -693,6 +714,9 @@ try {
   assert.equal(rebuilt.after.disclosures,0);
   assert.deepEqual(await snapshot(server.db),checkpoint);
   const restoredOwner = owner(server,current.project);
+  assert.deepEqual(await noteSettings(restoredOwner),consent);
+  assert.deepEqual(await conversations({...server.env,DB:server.db},party,null),personal);
+  console.log('0029 restored exact project note consent, revision, private reply and unread state.');
   assert.equal((await manageReturnPublication(restoredOwner,issued.work,'resume',copy.original)).status,'pending');
   assert.equal((await manageReturnPublication(restoredOwner,issued.work,'revoke',copy.revocation)).status,'revoked');
   assert.equal((await manageReturnPublication(restoredOwner,issued.work,'resume',copy.original)).status,'revoked');
