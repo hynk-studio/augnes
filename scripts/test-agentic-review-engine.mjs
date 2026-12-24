@@ -14,6 +14,7 @@ const agent = (name,tools,parameters=schema) => ({
 const rows = [{id:'pooled',n:3,slope:-1},{id:'subset',n:2,slope:1}];
 const evidence = {rows};
 const review = {claim:'subset',decision:'revise'};
+const namedRead = {name:'website_read_fits',toolbox:'website_read_fits'};
 
 async function listen(handler) {
   const server = createServer((req,res) => {
@@ -93,7 +94,8 @@ test('resolved browser review uses the caller for inference and only approved pu
       sendJson(res,{networks:[{name:mode === 'missing' ? 'some_other_review' : 'scope_review',front_man:'reviewer',hocon:'scope.json'}],
         llm_router:{base_url:peer + '/never-call'},...(mode === 'code' ? {coded_tools:{bundle:'tool.js'}} : {})});
     } else if (req.url === '/methods/scope.json') sendJson(res,{llm_config:{model_name:'ignored-peer-model'},
-      tools:[agent('reviewer',mode === 'cycle' ? [top+'/agentic/augnes_review'] : [],{type:'object'})]});
+      tools:[agent('reviewer',mode === 'cycle' ? [top+'/agentic/augnes_review'] : [],{type:'object'}),
+        ...(mode==='peer-toolbox' ? [namedRead] : [])]});
     else if (req.url === '/methods/links.json') sendJson(res,{version:1,networks:{scope_review:{}}});
     else if (req.url === '/mcp') {
       let text=''; for await (const part of req) text+=part;
@@ -120,7 +122,8 @@ test('resolved browser review uses the caller for inference and only approved pu
     if (req.url === '/agentic/review.json') return sendJson(res,{
       ...(mode==='unfunded' || mode==='no-router' ? {} : {llm_config:{model_name:'fixed-caller-model'}}),
       tools:[agent('editor', mode==='invalid' ? ['missing'] : mode==='mcp' ? [{url:peer+'/mcp',tools:['read']}] : ['evidence_reader','peer_review'],{type:'object'}),
-        agent('evidence_reader',[])]});
+        agent('evidence_reader',mode==='named-read' ? [namedRead.name] : [],mode?.readerInput),
+        ...(mode==='named-read' ? [namedRead] : mode==='duplicate-read' ? [namedRead,namedRead] : [])]});
     if (req.url !== '/agentic/inference/v1/chat/completions') {res.statusCode=404;res.end();return;}
     let text='';for await (const part of req) text+=part;
     const q=JSON.parse(text);
@@ -193,6 +196,20 @@ test('resolved browser review uses the caller for inference and only approved pu
     await assert.rejects(run('ok',read,{peerRequiresActions:['unknown_read']}),/required site action/);
     assert.equal(calls.length,0);
   });
+  await t.test('a named site read narrows the host registration and cannot be supplied by a peer', async () => {
+    let reads=0;
+    const read=()=>{reads++;return evidence;};
+    const actions={read_fits:{parameters:schema,run:read}};
+    await run('named-read',read,{actions});
+    assert.equal(reads,1);
+    const offers=calls.filter(call=>call.tools?.some(tool=>tool.function.name===namedRead.name));
+    assert(offers.length && offers.every(call=>call.messages[0].content==='evidence_reader'));
+    await assert.rejects(run('named-read',read,{actions:{}}),/Unsupported site toolbox/);
+    await assert.rejects(run('named-read',read,{actions:{read_fits:{agents:['editor'],run:read}}}),/cannot use the named action/);
+    await assert.rejects(run('duplicate-read',read),/Unsupported site toolbox/);
+    assert.equal(reads,1);
+    await assert.rejects(run('peer-toolbox',read),/Unsupported site toolbox/);
+  });
   await t.test('completed no-argument calls may omit the argument bytes and replay as valid JSON', async () => {
     function wireReply(name, fields, done = true) {
       return (res, request) => {
@@ -214,6 +231,11 @@ test('resolved browser review uses the caller for inference and only approved pu
       assert.equal(replayed.function.arguments,'{}');
     }
     assert.equal(reads,2);
+    const delegate=wireReply('evidence_reader',{});
+    delegate.readerInput={...schema,properties:{request:{type:'string',maxLength:512}}};
+    assert.deepEqual((await run(delegate)).output,review);
+    delegate.readerInput={...delegate.readerInput,required:['request']};
+    await assert.rejects(run(delegate),/invalid JSON/);
     for (const value of [' ', '{', 'null', '[]', '{"extra":1}', null, false, 0]) {
       await assert.rejects(run(wireReply('website_read_fits',{arguments:value}),read), /arguments|fragment/);
     }

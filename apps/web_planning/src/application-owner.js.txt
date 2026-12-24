@@ -54,8 +54,8 @@ function manageApplications(row, publication) {
   function field(parent, labelText, name, type) {
     const label = document.createElement('label');
     label.textContent = labelText;
-    const input = document.createElement(type === 'textarea' ? 'textarea' : 'input');
-    if (type !== 'textarea') input.type = type;
+    const input = document.createElement(type === 'select' || type === 'textarea' ? type : 'input');
+    if (input.tagName === 'INPUT') input.type = type;
     input.name = name;
     label.append(input);
     parent.append(label);
@@ -236,6 +236,8 @@ function manageApplications(row, publication) {
     paragraph(section, 'Status: ' + application.status + ' · Application expiry: ' + new Date(application.expires).toLocaleString());
     if (agent && application.owner_interested) paragraph(section, 'You expressed interest in this offer.');
     panel.append(section);
+    if (agent && listing.research_enabled === true)
+      researchOwner(section, base + '/' + application.id + '/research', button, field);
     const key = draftKey(application);
     const sent = applicationDrafts.get(key);
     let pending = retained(application.id);

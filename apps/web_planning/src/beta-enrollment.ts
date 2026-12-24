@@ -80,7 +80,11 @@ export async function betaSchemaReady(db:Database):Promise<boolean> {
 }
 
 function enrollmentLimit(env:Environment):number {
-  if (env.BETA_ENROLLMENT !== 'open' || typeof env.BETA_AUTHOR_LIMIT !== 'string' ||
+  return env.BETA_ENROLLMENT==='open' ? authorLimit(env) : 0;
+}
+
+export function authorLimit(env:Environment):number {
+  if (typeof env.BETA_AUTHOR_LIMIT !== 'string' ||
       !/^(?:[1-9][0-9]?|100)$/.test(env.BETA_AUTHOR_LIMIT)) return 0;
   return Number(env.BETA_AUTHOR_LIMIT);
 }
@@ -90,7 +94,7 @@ function enrollmentLimit(env:Environment):number {
 const noHistoricalBinding=`NOT EXISTS(SELECT 1 FROM web_planning_workspace
   WHERE workspace_id=? AND owner_login_hash=? AND creation_key GLOB 'beta:*')
   AND NOT EXISTS(SELECT 1 FROM web_planning_beta_portfolio WHERE workspace_id=? AND principal_hash=?)`;
-const configuredPolicy = `EXISTS(SELECT 1 FROM web_planning_beta_ready
+export const configuredPolicy = `EXISTS(SELECT 1 FROM web_planning_beta_ready
     JOIN web_planning_beta_default d ON d.singleton=1 JOIN web_planning_beta_policy p ON d.profile=p.profile)`;
 
 async function admissionReady(db:Database) {

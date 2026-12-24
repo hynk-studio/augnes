@@ -1,3 +1,4 @@
+import type { AgentAuthority } from './agent-connection';
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Buffer } from "node:buffer";
 import { binding, canonical, exact, fail, FINGERPRINT, hash, UUID, type Binding, type Scope } from "./contract";
@@ -14,8 +15,13 @@ export interface Environment extends AgenticInferenceEnvironment {
   PROJECT_ENTRY_MODE?: string; PROJECT_ADMITTED_EMAILS?: string; PUBLIC_REQUEST_MODE?: string; REQUEST_APPLICATION_MODE?: string;
   PUBLIC_SUCCESSION_MODE?: string; PUBLIC_RECIPIENT_ORIGIN?: string; PUBLIC_RECIPIENT_LEGACY_ORIGIN?: string;
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
+  PUBLIC_SEARCH_ORIGIN?: string; PUBLIC_SEARCH_PROJECTS?: string;
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
-  WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string;
+  WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string; BETA_AGENT_INTAKE?: string;
+  BETA_AGENT_KEY_POLICY?: string; BETA_AGENT_KEY_TRIAL?: string; BETA_AGENT_KEY_CONTROL?: string; AGENT_KEY_EXCHANGES?: Database;
+  BETA_AGENT_COLLABORATION?: string;
+  BETA_AGENT_CONTROL?: string; WORKOS_AGENT_TARGET_ISSUER?: string;
+  BETA_AGENT_RESEARCH?: string; BETA_AGENT_PROJECTS?: string; BETA_AGENT_SUCCESSION?: string;
   ACCOUNT_MCP_MODE?: string; WORKOS_ACCOUNT_MCP_ISSUER?: string; WORKOS_ACCOUNT_MCP_CLIENT_ID?: string;
   WORKOS_ACCOUNT_MCP_CLIENTS?: string; WORKOS_PARTICIPANT_MCP_CLIENTS?: string;
   PARTICIPANT_MCP_MODE?: string; WORKOS_PARTICIPANT_MCP_ISSUER?: string; WORKOS_PARTICIPANT_MCP_CLIENT_ID?: string;
@@ -43,6 +49,10 @@ export function sitesPrincipal(request: Request, env: Environment): Principal {
   // Leave disabled until the Sites deployment proves overwrite + no backend bypass.
   if (env.SITES_INGRESS_MODE !== "verified-private-sites" || !env.APP_ORIGIN?.startsWith("https://")) return {login:null};
   return {login:login(request.headers.get("oai-authenticated-user-email")),ingress:"sites"};
+}
+export function workspaceConfigured(env:Environment):boolean {
+  return !!login(env.OWNER_EMAIL) && UUID.test(env.WORKSPACE_ID) && UUID.test(env.PROJECT_ID) &&
+    UUID.test(env.AUTHOR_REF) && typeof env.REQUEST_SECRET==='string' && env.REQUEST_SECRET.length>=32;
 }
 export function projectEntryEnabled(env:Environment) { return env.PROJECT_ENTRY_MODE==='admitted-private-v1'; }
 export const mcpConnectionsPath = '/account/connections';
@@ -124,6 +134,7 @@ export function openRequestEnabled(env:Environment,publicRecipient:boolean) {
 // This context cannot be passed to a private work, project, or recipient reader.
 export interface ApplicationSubject {
   DB:Database; env:Environment; login:string; principalHash:string; publicationId:string;
+  agent?: AgentAuthority & {registrationAtOffer?:string};
 }
 export type ApplicantAccess = ApplicationSubject & {local:boolean; signout:string};
 
@@ -137,8 +148,7 @@ function authenticateRequest(request:Request,env:Environment,principal:Principal
   }
   let origin: URL;
   try { origin=new URL(env.APP_ORIGIN); } catch { refuse('configuration_origin','workspace_not_configured',503); }
-  if (origin.origin!==env.APP_ORIGIN || !login(env.OWNER_EMAIL) || !UUID.test(env.WORKSPACE_ID) || !UUID.test(env.PROJECT_ID) ||
-    !UUID.test(env.AUTHOR_REF) || typeof env.REQUEST_SECRET!=="string" || env.REQUEST_SECRET.length<32) refuse('configuration','workspace_not_configured',503);
+  if (origin.origin!==env.APP_ORIGIN || !workspaceConfigured(env)) refuse('configuration','workspace_not_configured',503);
   if(url.origin!==env.APP_ORIGIN) refuse('request_origin','same_origin_required',403);
   const requestOrigin=request.headers.get('origin');
   if(requestOrigin!==null && requestOrigin!==env.APP_ORIGIN) refuse('origin_header','same_origin_required',403);
@@ -174,7 +184,7 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
   const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests ||
     (principal.ingress==='public-recipient' && recipientListEntry(url.pathname+url.search,env)) ||
-    isAccountOverviewEntry(url.pathname+url.search));
+    isAccountOverviewEntry(url.pathname+url.search,principal.ingress==='public-recipient' && emailApplicantMode(env)));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -190,7 +200,9 @@ export async function authorize(request: Request, env: Environment, principal: P
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
   const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
-  const entry=request.method==='GET' && (listingEntry || (projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search)) || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
+  const overviewEntry=projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search,
+    principal.ingress==='public-recipient' && emailApplicantMode(env));
+  const entry=request.method==='GET' && (listingEntry || overviewEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
   let publicAuthor = false;

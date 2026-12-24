@@ -1,3 +1,4 @@
+import type { emailApplicationHistory } from './request-applications';
 import type { BetaUsage } from './beta-lifecycle';
 import { appearanceHead } from './web-appearance';
 import type { AccountOverview, AccountOverviewItem } from './account-overview';
@@ -100,7 +101,22 @@ function accountUsage(view: AccountOverview): string {
   </section>`;
 }
 
-export function accountOverviewPage(view: AccountOverview, signout: string, entry: WorkspaceEntry, params: URLSearchParams, connections = false): string {
+type Applications = Awaited<ReturnType<typeof emailApplicationHistory>>;
+
+function applicationsSection(page: Applications | null, continued: boolean) {
+  const states = {pending:'Awaiting the owner’s decision',approved:'Offer approved',declined:'Offer declined',expired:'Expired',unavailable:'No longer available'};
+  const items = page?.items.map(item => `<li class="context-note">
+    <h3><a href="/apply/${item.publication}">${escape(item.title ?? 'Application for an unavailable request')}</a></h3>
+    <p class="record-context">${states[item.state]} · Sent <time datetime="${escape(item.submitted)}">${escape(new Date(item.submitted).toUTCString())}</time></p></li>`).join('');
+  return `<section aria-labelledby="applications"><h2 id="applications" tabindex="-1">My applications</h2>
+    ${!page ? '<p>Applications could not be loaded. Try again or open your saved application link.</p>' :
+      items ? `<ul>${items}</ul>` : continued ? '<p>No more applications.</p>' : '<p>No applications to show for this email.</p>'}
+    ${page?.next ? `<p><a href="/account/overview?applications_after=${page.next}#applications">More applications</a></p>` : ''}
+    ${continued ? '<p><a href="/account/overview#applications">First page of applications</a></p>' : ''}</section>`;
+}
+
+export function accountOverviewPage(view: AccountOverview, signout: string, entry: WorkspaceEntry, params: URLSearchParams,
+  connections = false, applications?: Applications | null): string {
   const current = new URLSearchParams();
   for (const key of ['section', 'cursor']) {
     const value = params.get(key);
@@ -121,9 +137,10 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
     <title>Account overview · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
     <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
+    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a> · Pause, resume or disconnect a client.</p>' : ''}
     ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}
+    ${applications === undefined ? '' : applicationsSection(applications, params.has('applications_after'))}
     ${accountUsage(view)}
-    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a></p>' : ''}
     ${current.has('section') ? '<p><a href="/account/overview">View all sections</a></p>' : ''}${content}
-    <p><a href="${alternate}" type="application/json">Read this overview as JSON</a></p></main></body></html>`;
+    <p><a href="${alternate}" type="application/json">${applications === undefined ? 'Read this overview as JSON' : 'Projects, shared work and file requests as JSON'}</a></p></main></body></html>`;
 }

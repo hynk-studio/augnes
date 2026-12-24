@@ -5,15 +5,15 @@ import { escape } from './page';
 import { localSetup } from './public-shell';
 
 const projectRoutes = new Set([
-  '/', '/projects.js', '/client.js', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/palmer-review-basis.mjs', '/favicon.ico',
+  '/', '/projects.js', '/client.js', '/return-views.mjs', '/exchange-text.mjs', '/planning-notes.mjs', '/planning-review.mjs', '/palmer-review-basis.mjs', '/favicon.ico',
   '/api/projects', '/api/project', '/api/project/continuation', '/api/project/news-watch', '/api/project/news-watch/comparison', '/api/project/news-watch/sentence-review', '/api/works', '/api/works/search',
-  '/api/works/match', '/api/drafts', '/api/capacity',
+  '/api/works/match', '/api/drafts', '/api/capacity', '/api/project/chronicle', '/work-chronicle.mjs',
 ]);
 // Project-bound editor and file exchange. The optional project directory has
 // its own owner route. Deployment recovery and work succession stay separate.
 const workRoutes = new Set([
   '', 'ticket', 'save', 'resolve', 'erase', 'archive', 'context', 'history', 'export', 'reading-export',
-  'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review', 'design-review',
+  'capacity', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review',
   'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
   'release-wait-note', 'release-waits', 'return-timing', 'publication-delegate', 'publication-resume', 'publication-revoke',
   'branch-preview', 'compare', 'direction-export', 'incorporation-preview', 'relation-save',
@@ -34,6 +34,10 @@ export function betaPublicationEntry(path:string,env:Environment):boolean {
 export function betaPublicationRoute(path:string,env:Environment):boolean {
   if(env.PUBLIC_REQUEST_MODE!=='selected-public-request-v1')return false;
   if(path==='/publications.js' || betaPublicationEntry(path,env))return true;
+  if(env.BETA_AGENT_RESEARCH==='public-review-v1') {
+    const review=path.match(/^\/api\/work\/([^/]+)\/public-requests\/([^/]+)\/applications\/([^/]+)\/research$/);
+    if(review && review.slice(1).every(id=>UUID.test(id)))return true;
+  }
   const match=path.match(/^\/api\/work\/([^/]+)\/public-requests(?:\/(?:create|resolve|revoke)|\/([^/]+)\/applications(?:\/(?:intake|decide|resolve|interest))?)?$/);
   return !!match && UUID.test(match[1]) && (match[2]===undefined || UUID.test(match[2]));
 }
@@ -46,9 +50,9 @@ export function betaFileRoute(match:RegExpMatchArray):boolean {
 
 export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):string {
   if(status==='available' && csrf)return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Start your own work</h2>
-    <p>Manage private projects and invite reviewers. Account limits apply across your beta projects. You can read public research and respond to invitations without joining.</p>
+    <p>Create projects and invite reviewers. Account limits apply across your beta projects. You can read public research and respond to invitations without joining.</p>
     <form id="beta-enroll" method="post" action="/beta/enroll"><input type="hidden" name="csrf" value="${escape(csrf)}">
-    <button id="beta-join" class="primary" type="submit">Start a private project</button></form></section>`;
+    <button id="beta-join" class="primary" type="submit">Join and start a project</button></form></section>`;
   const message=status==='full'?'Enrollment for project owners is full.':'Enrollment for new project owners is paused.';
   return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Project owner beta</h2><p>${message} You can read public research and open requests shared with you without joining.</p>
     <p>${localSetup} to work independently on your computer. This does not create a web project.</p></section>`;

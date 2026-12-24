@@ -1,0 +1,210 @@
+function chronicleCanRecordTrial(view,editable,lookup){
+  return !!(view.latest&&editable&&view.event&&!lookup?.preview);
+}
+// Keep both claims visible when a statement is reused. Never attribute
+// a trial to a whole revision or to a neighboring file.
+function chronicleTrialCitation(t){
+  return t&&[t.reported_outcome,t.finding,t.material,t.input,t.performer,t.assistance,
+    'Independent reproduction unverified'].filter(Boolean).join(' · ');
+}
+function chronicleTrialHistory(view,canRecord,count=6){
+  // Only first authored occurrences in the timeline filter count. A
+  // retained selection still links back to that occurrence in evidence.
+  const recent=[];
+  let total=0;
+  for(let i=view.search.length-1;i>=0;i--){
+    const e=view.search[i];
+    for(const s of e.statements){
+      if(s.version!==6)continue;
+      total++;
+      if(recent.length<count)recent.push({ref:chronicleRef(e.r),statement:s.source_ref,
+        task:s.text,material:s.basis[0].role,input:s.input,performer:s.performer,assistance:s.assistance,
+        reported_outcome:s.outcome,finding:s.finding,attribution:s.source});
+    }
+  }
+  return {can_record:canRecord,trial_count:total,recent,more:total>recent.length};
+}
+function chronicleTrialCard(header,record,lens,ui){
+  const {field,hint,el,disclosure}=ui;
+  const t=record.trial;
+  const box=lens==='Capability'?el('section'):disclosure('Trial details');
+  box.classList.add('ch-trial');
+  const details=disclosure('Conditions and attribution');
+  const pair=el('div','ch-trial-pair');
+  field(pair,'Original conditions',t.conditions);
+  field(pair,'Trial environment',t.environment);
+  details.append(pair);
+  field(details,'Source',record.attribution);
+  field(details,'Account',t.account);
+  field(details,'Performed by',t.actor);
+  field(details,'Help or supervision',t.help);
+  details.append(hint('Attribution and independence are unverified.'));
+  box.append(el('strong','ch-trial-summary',[t.material,t.input,t.performer,t.assistance].filter(Boolean).join(' · ')));
+  if(t.material==='Answer only')box.append(hint('Earlier answer selected. Method transfer remains unknown.'));
+  if(t.account)box.append(hint(t.account+' · '+t.actor));
+  field(box,'Reported result',t.result);
+  if(t.finding&&t.finding!=='Not checked')field(box,'Reported check · '+t.finding,t.checker+' · '+t.check);
+  field(box,'Limits',t.limits);
+  if(record.outcome!=='Not tested'){
+    const proof=role=>record.basis.find(b=>role.includes(b.role));
+    const status=b=>!b?'no pin':!b.ref?'source unchecked':b.file?'saved file linked':
+      b.statement?'statement linked':'revision linked';
+    const result=proof(['Output','Failure record','Run record']);
+    const check=proof(['Check evidence']);
+    box.append(hint([(result?.role||'Result evidence')+' · '+status(result),
+      t.finding&&(t.finding==='Not checked'?t.finding:'Check · '+status(check))].filter(Boolean).join(' / ')));
+  }
+  box.append(details);
+  header.append(box);
+}
+
+// The starting save supplies the method or answer. The other roles use
+// the saved selections only, never an unsaved attachment or a preview.
+function chronicleTrialEditor({form,formData:d,view,trackChoice,ui,measure}){
+  const {el,mono,field,short,hint,disclosure}=ui;
+  const choices=chronicleTrialChoices;
+  const section=(title,parent=form)=>{
+    const area=el('fieldset','ch-trial-step');
+    area.append(el('legend','',title));parent.append(area);
+    return area;
+  };
+  function select(parent,label,name,values,placeholder,required=true){
+    const node=el('select'),wrap=el('label','',label);
+    node.dataset.trial=name;
+    node.required=required;
+    for(const [value,title] of [['',placeholder],...values]){
+      const opt=el('option','',title);opt.value=value;node.append(opt);
+    }
+    wrap.append(node);parent.append(wrap);
+    return node;
+  }
+  function entry(parent,label,name,limit=400){
+    const list=choices[name];
+    const node=list?select(parent,label,name,list.map(v=>[v,v]),'Choose…'):el(limit===125?'input':'textarea');
+    if(!list){
+      const wrap=el('label','',label);
+      node.dataset.trial=name;node.maxLength=limit;node.rows=2;node.required=true;
+      wrap.append(node);parent.append(wrap);
+    }
+    node.value=d[name]||'';
+    node.oninput=()=>{d[name]=node.value;sync();measure();};
+    return node;
+  }
+  const start=section('1 · What did you keep?');
+  const first=entry(start,'Material','material');
+  // A work selector bounds the revision menu to one chain. On restoration
+  // refresh each choice from this view. Never substitute another revision.
+  function anchor(parent,label,key,fixed=null,optional=false){
+    const area=el('div','ch-trial-pin');
+    parent.append(area);
+    const pointer=d[key]??={};
+    const work=fixed?null:select(area,label+' · work',key+'Work',view.rows.map(r=>[r.key,short(r.caption)+' · '+r.last.r.work_id.slice(0,8)]),
+      optional?'No evidence pinned':'Choose a saved work',!optional);
+    const picks=el('div'),details=el('div');
+    area.append(picks,details);
+    let current,part;
+    function identify(){
+      details.replaceChildren();
+      if(!current)return;
+      const info=disclosure('Check this source · Rev '+current.n);
+      const f=part.value.startsWith('file:')?current.r.files[Number(part.value.slice(5))]:null;
+      const s=current.statements.find(item=>item.source_ref===part.value);
+      const {goal,success_criteria,non_goals}=current.r.definition;
+      field(info,'Goal',goal);
+      field(info,'Success criteria',success_criteria.join('\n'));
+      field(info,'Exclusions',non_goals.join('\n'));
+      field(info,'Retained brief',current.r.contribution_request?.brief);
+      if(s){
+        field(info,s.source,s.text);
+        field(info,'Reported trial',chronicleTrialCitation(chronicleTrialReport(s)));
+      }
+      if(f)field(info,f.name,f.role+' · '+f.bytes+' B · '+f.digest);
+      field(info,'Revision fingerprint',current.id);
+      if(s)field(info,'Statement',s.source_ref);
+      details.append(info);
+    }
+    function revision(){
+      current=fixed||view.byId.get(pointer.id);
+      part?.parentElement.remove();part=null;details.replaceChildren();
+      if(!current)return;
+      const files=(current.r.files||[]).map((f,i)=>['file:'+i,'File · '+f.name+' · '+f.digest.slice(7,15)]);
+      const notes=current.statements.map(s=>[s.source_ref,s.source+' · '+short(s.text)]);
+      part=select(picks,label+' · saved item',key+'Item',[...files,...notes,['whole','Whole revision']],'Choose an item');
+      part.value=pointer.item||(!files.length&&!notes.length?'whole':'');
+      part.oninput=()=>{pointer.item=part.value;identify();measure();};
+      identify();
+    }
+    function populate(){
+      picks.replaceChildren();details.replaceChildren();current=null;part=null;
+      if(fixed){
+        picks.append(mono('Selected save · Rev '+fixed.n),el('div','ch-value',short(fixed.title)));
+      }else{
+        const row=view.rows.find(r=>r.key===work.value);
+        if(!row)return;
+        const rev=select(picks,label+' · revision',key+'Rev',row.visible.slice().reverse().map(e=>
+          [e.id,'Rev '+e.n+' · '+short(e.title)]),'Choose a save');
+        rev.value=pointer.id||'';
+        rev.oninput=()=>{pointer.id=rev.value;pointer.item='';revision();measure();};
+      }
+      revision();
+    }
+    if(work){
+      if(pointer.work&&!view.rows.some(r=>r.key===pointer.work)){
+        const unavailable=el('option','','Work left the timeline · choose again');
+        unavailable.value=pointer.work;work.append(unavailable);work.setCustomValidity('Choose a loaded work or clear this pin.');
+      }
+      work.value=pointer.work||'';
+      work.oninput=()=>{work.setCustomValidity('');pointer.work=work.value;pointer.id=pointer.item='';populate();measure();};
+    }
+    populate();
+    return role=>current&&part?.value?{event:current,role,pin:current.id,
+      ...(part.value.startsWith('file:')?{file:Number(part.value.slice(5))}:part.value==='whole'?{}:{note:part.value})}:null;
+  }
+  const material=anchor(start,'Original','original',view.event);
+  entry(start,'Where did it apply?','conditions');
+  start.append(hint('Link the exact file or statement when possible. Record the original settings here and any changes under Environment.'));
+  const task=section('2 · What was different?');
+  const input=anchor(task,'Input','task');
+  entry(task,'Input comparison','input');
+  entry(task,'Task and input','text');
+  entry(task,'Environment and changes','environment');
+  const report=section('3 · What happened?');
+  entry(report,'Outcome','outcome');
+  const run=section('Performance',report);
+  entry(run,'Account','account');
+  entry(run,'Performer','performer');
+  entry(run,'Who performed the work?','actor',125);
+  entry(run,'Help or supervision','assistance');
+  const helper=entry(run,'Who helped and how?','help');
+  entry(run,'Result, progress or failure','result');
+  const output=anchor(run,'Run evidence','output',null,true);
+  const review=section('Check',run);
+  entry(review,'Finding','finding');
+  const checked=section('Check details',review);
+  entry(checked,'Who checked?','checker',125);
+  entry(checked,'How was it checked?','check');
+  const proof=anchor(checked,'Check evidence','proof',null,true);
+  entry(report,'What remains uncertain?','limits');
+  entry(report,'Report source or attribution','source',125);
+  report.append(hint('Choose saved evidence to link it. A name or file alone cannot verify a result or prove independence.'));
+  function sync(){
+    run.hidden=run.disabled=!d.outcome||d.outcome==='Not tested';
+    helper.parentElement.hidden=helper.disabled=!['Original provider helped','Other help or supervision'].includes(d.assistance);
+    review.hidden=review.disabled=d.outcome==='In progress';
+    checked.hidden=checked.disabled=!d.finding||d.finding==='Not checked';
+  }
+  sync();
+  function build(){
+    const included=[material(d.material),input('Input')];
+    if(!run.disabled){
+      included.push(output(d.outcome==='Failed'?'Failure record':d.outcome==='In progress'?'Run record':'Output'));
+      if(!review.disabled&&!checked.disabled)included.push(proof('Check evidence'));
+    }
+    const basis=included.filter(Boolean);
+    const fields=Object.fromEntries(Object.entries(d).filter(([,v])=>typeof v==='string').map(([k,v])=>[k,v.trim()]));
+    const value=chronicleTrialValue({...fields,basis});
+    return {source:chronicleTrialPrefix+'Trial|'+fields.source,text:JSON.stringify(value),
+      included:basis.map(b=>({choice:trackChoice(b.event)}))};
+  }
+  return {first,build};
+}

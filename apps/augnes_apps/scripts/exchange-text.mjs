@@ -19,3 +19,11 @@ export function replaceExchangePassage(source, find, replacement) {
   if (edited.length > 32768) throw new Error('Edited file exceeds the 32 KiB text limit.');
   return edited;
 }
+
+// Match the Web write contract before creating a journal that /resolve cannot parse.
+export function invalidExchangeText({kind, message, next_action}) {
+  const invalid = (value, required) => typeof value !== 'string' || [...value].length > 500 ||
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value) || (required && !value.trim());
+  if (invalid(message, true)) return 'message';
+  if (invalid(next_action, kind === 'return')) return 'next action';
+}

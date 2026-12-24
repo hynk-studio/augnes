@@ -5,6 +5,7 @@ const usage = [
   'node apps/augnes_apps/scripts/host-review.mjs prepare SETUP HOST',
   'node apps/augnes_apps/scripts/host-review.mjs return SETUP HOST RESULT.json',
   'HOST is codex, pi, chatgpt or other. Pin the private task origin with AUGNES_WEB_ORIGIN.',
+  'Use AUGNES_HOST_REVIEW_SETUP_SHA256 to keep the same setup across launches.',
   'Review both claims in your own session. Return a JSON object with the original binding and your claims.',
 ].join('\n');
 
@@ -28,7 +29,7 @@ async function run(args) {
     }
   }
   try {
-    const task = await openHostReviewTask(setup, host);
+    const task = await openHostReviewTask(setup, host, process.env.AUGNES_HOST_REVIEW_SETUP_SHA256);
     const result = action === 'prepare' ? await task.prepare() : await task.submit(answer);
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {

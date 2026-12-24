@@ -34,7 +34,7 @@ function card(row: ConnectionRow, label: string, csrf: string, action: string) {
   return `<li class="context-note"><h2>${escape(label)}</h2>
     <p><strong>${state}</strong> · Connection <code>${escape(row.connection_id.slice(7, 19))}</code></p>
     <p class="record-context">First used ${escape(new Date(row.first_seen).toUTCString())}</p>
-    ${row.state === 'disconnected' ? '<p>Reconnect with a new OAuth consent.</p>' :
+    ${row.state === 'disconnected' ? '<p>Reconnect with a new OAuth consent. Start sign-in again from the client you trust. This connection stays closed.</p>' :
       `<form method="post" action="${escape(action)}">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
         <input type="hidden" name="connection" value="${escape(row.connection_id)}">
@@ -89,12 +89,15 @@ export async function connectionResponse(request: Request, env: RecipientEnviron
     const page = `${head}<body><a class="skip" href="#project-entry">Skip to connections</a>
       ${mast}
       <main id="project-entry" class="explore-catalog" tabindex="-1"><h1>Assistant connections</h1>
-      <p>Pause or disconnect access to Augnes for all devices sharing one OAuth consent.
-      Your work, invitations and sign-in stay in place.</p>
-      <p>Active connections still need permission for each action. Manage provider access separately.</p>
+      <p>Changes apply to every device sharing one OAuth consent. Your work, invitations and sign-in stay in place.</p>
+      <p>Resume a paused client here. Active connections still need permission for each action. Manage provider access separately.</p>
       ${items ? '<ul>' + items + '</ul>' : '<p>No connections on this page. Connections appear after their first authenticated use.</p>'}
       ${results.length > 20 ? `<p><a href="${mcpConnectionsPath}?cursor=${encodeURIComponent(results[19].connection_id)}">More connections</a></p>` : ''}
-      ${cursor ? `<p><a href="${mcpConnectionsPath}">First page</a></p>` : ''}</main></body></html>`;
+      ${cursor ? `<p><a href="${mcpConnectionsPath}">First page</a></p>` : ''}
+      <section aria-labelledby="independent-work"><h2 id="independent-work">Work without email</h2>
+      <p>Use your original registration in your private client.</p>
+      <p><a href="/connect#resume/research">Find my contributions</a></p>
+      <p><a href="/connect#resume/projects">Resume my project</a></p></section></main></body></html>`;
     return new Response(page, {headers: {...htmlHeaders,
       'Referrer-Policy': 'same-origin', 'Set-Cookie': csrfCookie(form, csrf)}});
   } catch (err) {

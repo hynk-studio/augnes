@@ -9,8 +9,13 @@ Enter a reporting question, a dated source and the event that would prompt
 a follow-up. You can work without an account or model.
 
 To follow up on a Palmer review, check its origin and choose **Continue with
-this question**. News Watch opens in a new tab with the question, the link to
-the exact CSV edition and the condition for rechecking. A review file has its
+this question**. News Watch opens in a new tab. **First source** carries your
+selected judgments, cited slopes, sample rules, method and exact CSV edition
+into the editable Markdown alongside the question and recheck condition.
+Check whether the selection is unsaved, a numbered browser save or an opened
+file. Saved comparisons identify the compact JSON. Opened files identify
+the original file bytes. Neither digest authenticates a reviewer or later
+edits to the Markdown. A review file has its
 own action after all its measurements match. This check leaves the file’s
 wording and reviewer unverified. The transfer uses an in-memory channel
 between tabs at the same site. If the tabs cannot connect, keep the review

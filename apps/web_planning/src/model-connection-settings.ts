@@ -40,13 +40,13 @@ export function modelConnectionSettings(siteModel: string | null, mode: 'review'
               <a href="https://otari.ai/dashboard#/keys" target="_blank" rel="noopener noreferrer">manage or revoke the key in Otari</a>.</p>
           </div>
           <label id="model-connection-key-label" for="model-connection-key">Connection key</label>
-          <input id="model-connection-key" type="password" autocomplete="off" autocapitalize="none"
+          <input id="model-connection-key" data-agent-check="key" type="password" autocomplete="off" autocapitalize="none"
             spellcheck="false" disabled aria-describedby="model-connection-key-help">
           <p id="model-connection-key-help" class="hint">Use a key with a spending limit. It stays in memory for this page. This tab can remember the model and gateway.</p>`}
       </div>
       <p id="model-connection-destination" class="hint"></p>
       <div class="actions" hidden>
-        <button type="button" id="model-connection-apply" aria-describedby="model-connection-destination">${preferences ? 'Save preference' : 'Use this connection'}</button>
+        <button type="button" id="model-connection-apply"${preferences ? '' : ' data-agent-check="key-save"'} aria-describedby="model-connection-destination">${preferences ? 'Save preference' : 'Use this connection'}</button>
         <button type="button" id="model-connection-revert" hidden>Cancel changes</button>
         <button type="button" id="model-connection-disconnect" hidden>Disconnect</button>
       </div>

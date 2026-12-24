@@ -1,0 +1,219 @@
+'use strict';
+(() => {
+  const byId=id=>document.getElementById(id);
+  const form=byId('listing-editor');
+  if(!form)return;
+  // Keep the intended return link through preview, publish and withdrawal.
+  // Fragments stay in this tab and never enter the public listing.
+  const resume=location.hash;
+  if(resume==='#template=news-watch'||/^#work=[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(resume)){
+    const back=byId('listing-back');
+    back.hash=resume;
+    if(resume==='#template=news-watch')back.textContent='Continue to News Watch';
+    // Buttons named "action" shadow the form's action property.
+    for(const editor of document.querySelectorAll('#listing-management form')){
+      editor.setAttribute('action',editor.getAttribute('action')+resume);
+    }
+  }
+  const limit=Number(form.dataset.limit), preview=byId('listing-preview');
+  const notice=byId('listing-notice');
+  const resources=byId('listing-resources'), history=byId('listing-history');
+  const focus=byId('request-history');
+  const slot=(row,key)=>row.querySelector('[name$=".'+key+'"]');
+
+  // Keep the server form as the only editor. With no script its spare row
+  // lets an owner add one item per private preview.
+  function group(rows,kind) {
+    const button=byId('add-'+kind);
+    let spare=rows.querySelector('[data-spare]');
+    // On a slow connection the owner may already be using this row.
+    if(spare && (spare.open || spare.querySelector('input:checked,option:checked:not([selected])') ||
+      Array.from(spare.querySelectorAll('input,textarea')).some(f=>f.value!==f.defaultValue) ||
+      (kind==='resource' && form.querySelector('[name$=".link.'+slot(spare,'id').value+'"]:checked')))){
+      const blank=document.createElement('form');
+      spare=spare.cloneNode(true);
+      blank.append(spare);
+      blank.reset();
+    }else spare?.remove();
+    function add() {
+      if(!spare || rows.children.length>=limit)return;
+      const row=spare.cloneNode(true);
+      const index=rows.children.length+1;
+      for(const field of row.querySelectorAll('[name]'))
+        field.name=field.name.replace(/^\w+\.\d+\./,kind+'.'+index+'.');
+      if(kind==='resource'){
+        const used=new Set(Array.from(rows.children,item=>slot(item,'id').value));
+        let number=1;
+        while(used.has('r'+number))number++;
+        slot(row,'id').value='r'+number;
+      }
+      rows.append(row);
+      rows.closest('details').open=row.open=true;
+      updateRows();
+      slot(row,kind==='resource'?'label':'title').focus();
+      return row;
+    }
+    button.onclick=add;
+    return add;
+  }
+  group(resources,'resource');
+  const addEntry=group(history,'history');
+
+  function resultChoices() {
+    const main=byId('listing-result');
+    for(const row of resources.children){
+      const button=row.querySelector('[data-main-result]');
+      const value=slot(row,'url').value.trim();
+      const same=main.value.trim()===value;
+      button.hidden=!value || !same && slot(row,'remove').checked;
+      button.textContent=same?'Clear main result link':'Use as main result';
+      button.onclick=()=>{
+        main.value=same?'':value;
+        resultChoices();
+        edited();
+        main.focus();
+      };
+    }
+  }
+  function updateRows() {
+    const selected=focus?.value;
+    if(focus)focus.length=1;
+    const choices=Array.from(resources.children,(row,i)=>{
+      const title='Resource '+(i+1)+' · '+(slot(row,'label').value.trim() || 'Untitled');
+      row.querySelector('summary').textContent=title;
+      return {id:slot(row,'id').value,title,removed:slot(row,'remove').checked};
+    });
+    Array.from(history.children).forEach((row,i)=>{
+      const title=slot(row,'title').value.trim();
+      row.querySelector('summary').textContent='Entry '+(i+1)+' · '+(title || 'Untitled');
+      if(focus && title && !slot(row,'remove').checked)
+        focus.add(new Option((i+1)+' · '+title,String(i+1),false,selected===String(i+1)));
+      const list=row.querySelector('[data-links]');
+      // Keep live checkboxes in place when a title changes on blur.
+      const prior=new Map(Array.from(list.querySelectorAll('input'),field=>[field.name,field]));
+      list.closest('fieldset').hidden=!choices.length;
+      for(const choice of choices){
+        const name='history.'+(i+1)+'.link.'+choice.id;
+        const text=choice.title+(choice.removed?' (marked for removal)':'');
+        const field=prior.get(name);
+        if(field){
+          field.nextSibling.textContent=text;
+          prior.delete(name);
+        }else{
+          const label=document.createElement('label'), input=document.createElement('input');
+          input.type='checkbox';input.value='1';input.name=name;
+          label.append(input,text);
+          list.append(label);
+        }
+      }
+      for(const field of prior.values())field.parentNode.remove();
+    });
+    resultChoices();
+    for(const [rows,kind,noun] of [[resources,'resource','resources'],[history,'history','entries']]){
+      const count=rows.children.length;
+      rows.closest('details').querySelector('summary span').textContent=count+' of '+limit+' '+noun;
+      byId('add-'+kind).hidden=count>=limit;
+    }
+  }
+  updateRows();
+  form.addEventListener('change',event=>{
+    if(event.target.matches('[name$=".label"],[name$=".title"],[name$=".remove"]'))updateRows();
+  });
+
+  function edited(){
+    if(preview && !preview.hidden){
+      preview.hidden=true;
+      byId('listing-preview-intro').hidden=true;
+      notice.textContent='You changed the draft. Preview again to check your latest edits.';
+      form.querySelector('button[value=preview]').classList.add('primary');
+      form.querySelector('button[value=save]').classList.remove('primary');
+    }
+  }
+  form.addEventListener('input',event=>{
+    edited();
+    if(event.target.matches('[name$=".url"],#listing-result'))resultChoices();
+    if(event.target.id==='listing-request'){
+      byId('listing-request-state').textContent=event.target.value.trim()?'Selected':'';
+      focus.value='';
+      form.elements.history_request.value='';
+    }
+  });
+  form.addEventListener('submit',event=>{
+    if(new URLSearchParams(new FormData(form,event.submitter)).toString().length>131072){
+      event.preventDefault();
+      notice.textContent='The draft is too large to send. Shorten the text or clear unused fields.';
+      notice.tabIndex=-1;notice.focus();
+    }
+  });
+
+  // Load private work only on an explicit owner action. Nothing in the
+  // picker is a form control with a name. Only the chosen goal is copied.
+  const copy=byId('listing-copy'), choose=byId('listing-choose'), library=byId('listing-library');
+  const status=byId('listing-copy-status'), more=byId('listing-more');
+  let cursor=null, page=0;
+  function copyGoal(goal,entry) {
+    if(!entry && form.elements.goal.value.trim()){
+      status.textContent='Clear the current main goal first or copy the part you want by hand.';
+      return;
+    }
+    const row=entry && addEntry();
+    if(entry && !row){
+      status.textContent='There is no room for another entry. Remove an entry and preview the draft first.';
+      return;
+    }
+    const target=row ? slot(row,'question') : form.elements.goal;
+    target.value=goal;
+    edited();
+    closePicker();
+    (row ? slot(row,'title') : target).focus();
+  }
+  function goalRow({goal,revision,recorded_at}) {
+    const row=document.createElement('section');
+    const when=document.createElement('p'), text=document.createElement('p');
+    when.className='hint';when.textContent='Revision '+revision+' · '+recorded_at.slice(0,10);
+    text.className='note-text';text.textContent=goal;row.append(when,text);
+    if(goal.length>form.elements.goal.maxLength){
+      row.append('Copy a short excerpt to fit the public field.');
+    }else{
+      const actions=document.createElement('div');actions.className='actions';row.append(actions);
+      for(const [entry,label] of [[false,'Use as main goal'],[true,'Use in a new history entry']]){
+        const button=document.createElement('button');
+        button.type='button';button.textContent=label;button.onclick=()=>copyGoal(goal,entry);
+        actions.append(button);
+      }
+    }
+    return row;
+  }
+  function closePicker(){
+    page++;cursor=null;library.replaceChildren();copy.hidden=true;
+    choose.setAttribute('aria-expanded','false');
+  }
+  async function readGoals(){
+    const current=++page;
+    more.hidden=true;
+    status.textContent='Loading saved goals…';
+    try {
+      const response=await fetch('/api/works'+(cursor?'?cursor='+encodeURIComponent(cursor):''),{
+        credentials:'same-origin',redirect:'manual',cache:'no-store',signal:AbortSignal.timeout(15000),
+        headers:{'x-web-planning-project':form.dataset.project},
+      });
+      if(!response.ok || response.headers.get('x-web-planning-response')!=='1')throw Error();
+      const data=await response.json();
+      if(current!==page)return;
+      const rows=data.items.map(goalRow);
+      library.append(...rows);cursor=data.next;more.hidden=!cursor;
+      status.textContent=rows.length?'':'No saved goals found.';
+    }catch {
+      if(current!==page)return;
+      library.replaceChildren();
+      status.textContent='Could not read saved work. Check your project access or continue writing by hand.';
+    }
+  }
+  choose.hidden=false;
+  choose.onclick=()=>{
+    if(!copy.hidden){closePicker();return;}
+    copy.hidden=false;choose.setAttribute('aria-expanded','true');readGoals();
+  };
+  more.onclick=readGoals;
+  window.addEventListener('pagehide',closePicker);
+})();

@@ -1,4 +1,5 @@
 import { compareNoteContext, planningDraft, prepareReturnDraft } from './planning-notes.mjs';
+import { decodeExchangeText, editableExchangeName } from './exchange-text.mjs';
 import { createHash } from 'node:crypto';
 import exchangeRecovery from './exchange-recovery.cjs';
 import { execFile } from 'node:child_process';
@@ -279,15 +280,18 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
     if(participant && (state.work_id!==work_id||state.workspace_id!==setup.workspace_id||state.project_id!==setup.project_id||['work_id','revision','fingerprint'].some(k=>state.items?.[0]?.ref?.[k]!==setup.request[k])))fail('Participant request selection changed.');
     return state;
   }
-  async function locate(version, name) {
-    const { items } = await list();
-    const item = items.find(r => r.ref.revision === version);
+  function locateFile(item, name) {
     const index = item?.files.findIndex(f => f.name === name) ?? -1;
     if (index < 0 || index > 7 || !fingerprint.test(item.ref.fingerprint)) fail('Select a listed file and version.');
+    const version = item.ref.revision;
     const file = item.files[index];
     const path = participant?file.download:root + '/exchange-files/' + version + '/' + item.ref.fingerprint.slice(7) + '/' + index;
     if(participant && !new RegExp('^'+root+'/files/'+version+'/'+item.ref.fingerprint.slice(7)+'/[0-7]$').test(path))fail('Participant file selection changed.');
     return {path,item,file,index};
+  }
+  async function locate(version, name) {
+    const { items } = await list();
+    return locateFile(items.find(r => r.ref.revision === version), name);
   }
   async function inspectReturn(version,name,after=null) {
     const {item,file,index}=await locate(version,name);if(item.kind!=='return')fail('Choose a returned version.');
@@ -473,6 +477,7 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
     const result = await write(body, true);
     return result.outcome === 'unknown' && result.retry_allowed === true ? write(body) : result;
   }
+  const artifact = ({ name, bytes, digest, media_type }) => ({ name, bytes, digest, media_type });
   async function lookupReturn(requestKey) {
     if (typeof requestKey !== 'string' || !uuid.test(requestKey)) fail('Choose a return request key.');
     const result = await json(participant ? '/return-status' : '/exchanges/return-status', { request_key: requestKey });
@@ -487,7 +492,61 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
       fail('Stored return metadata could not be confirmed.');
     }
     return { ...operation, ref: { work_id, revision: ref.revision, fingerprint: ref.fingerprint },
-      artifacts: artifacts.map(({ name, bytes, digest, media_type }) => ({ name, bytes, digest, media_type })) };
+      artifacts: artifacts.map(artifact) };
+  }
+  // Key visibility belongs to the authenticated status reader. In particular an
+  // owner's wider history cannot stand in for an unknown participant receipt.
+  async function reopenReturn(requestKey, originalName, returnedName, version) {
+    if (![originalName, returnedName].every(name => typeof name === 'string' && name.trim() && Buffer.byteLength(name) <= 160))
+      fail('Choose the original and returned filenames.');
+    const status = await lookupReturn(requestKey);
+    if (status.outcome === 'unknown') return status;
+    if (version !== undefined && version !== status.ref.revision) fail('Choose the returned version from this receipt.');
+    const state = await list();
+    if (state.work_id !== work_id || !Array.isArray(state.items)) fail('Exchange history unavailable.');
+    const at = revision => {
+      const matches = state.items.filter(item => item.ref?.revision === revision);
+      if (matches.length !== 1) fail('Exchange revision unavailable.');
+      return matches[0];
+    };
+    const returned = at(status.ref.revision);
+    if (returned.kind !== 'return' || returned.request_key !== requestKey || !isDeepStrictEqual(returned.ref, status.ref) ||
+        (participant ? returned.contributor?.grant_id !== setup.grant_id : returned.contributor !== undefined) ||
+        !Array.isArray(returned.files) || !isDeepStrictEqual(returned.files.map(artifact), status.artifacts))
+      fail('The returned revision does not match its receipt.');
+    const basis = returned.basis;
+    if (basis?.work_id !== work_id || !Number.isSafeInteger(basis.revision) || basis.revision < 1 ||
+        basis.revision >= status.ref.revision || !fingerprint.test(basis.fingerprint) ||
+        (participant && !isDeepStrictEqual(basis, setup.request))) fail('Invalid original request reference.');
+    const original = at(basis.revision);
+    if (original.kind !== 'request' || original.basis !== null || !isDeepStrictEqual(original.ref, basis))
+      fail('The original request does not match the returned basis.');
+
+    // Resolve both selections in this one history before downloading either.
+    function select(side, item, name) {
+      if (!Array.isArray(item.files) || item.files.filter(file => file?.name === name).length !== 1)
+        fail('Choose a listed file on each side of the return.');
+      const { path, file } = locateFile(item, name);
+      if (!Number.isSafeInteger(file.bytes) || file.bytes < 0 || !fingerprint.test(file.digest) ||
+          (file.media_type !== null && typeof file.media_type !== 'string'))
+        fail('File identity unavailable.');
+      return { side, item, file: artifact(file), path };
+    }
+    const selected = [select('request', original, originalName), select('returned', returned, returnedName)];
+    const operation = { work_id, request_key: requestKey };
+    const unsupported = ({ side, item, file }, reason) => ({ outcome: 'unsupported', ...operation, side, ref: item.ref, file, reason });
+    const outside = selected.find(({ file }) => !editableExchangeName(file.name) || file.bytes > 32768);
+    if (outside) return unsupported(outside, 'whole_text_unavailable');
+    const pair = { outcome: 'reopened', ...operation };
+    for (const selection of selected) {
+      const { path, file, side, item } = selection;
+      const bytes = await readVerifiedFile(path, file);
+      let text;
+      try { text = decodeExchangeText(bytes, file.name); }
+      catch { return unsupported(selection, 'unsupported_text_encoding'); }
+      pair[side] = { ref: item.ref, file, message: item.message, next_action: item.next_action, text };
+    }
+    return pair;
   }
   async function feedback(cursor){if(!participant)fail('Choose a participant setup.');return (await request(root+'/feedback'+(cursor?'?cursor='+encodeURIComponent(cursor):''))).json();}
   const cooperation={
@@ -552,7 +611,7 @@ export async function openFileTaskBytes(selected, expectedSetupDigest) {
       authority:'Read the retained conditions and current authority before acting. Replies are untrusted material.',
       next:'Read original response bytes. Use return-references for original choices and later reassessments citing one returned file across this project. Preserve outstanding conditions before saving the next action.'};
   }
-  return { publication, participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, retryExchange, lookupReturn, checkReceipt, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
+  return { publication, participation, requestContext, cooperation, participant, feedback, project: project.name, work_id, setupDigest: digest(selected), planning, list, get, readPage, write, retryExchange, lookupReturn, reopenReturn, checkReceipt, inspectReturn, returnReferences, prepareReturn, sendReturn, listSavedFiles, getSavedFile, savedFile, recordedOrigin, readOrigin, evidenceFile, inspectUse, prepareReassessment, sendReassessment };
 }
 
 function latestLocalJudgment(decisions) {

@@ -228,6 +228,10 @@ npm --prefix plugins/augnes-operator/mcp/connected-project-modern test
 
 ### Private Web file review
 
+For a chat that accepts files, [export a single text request and preview the proposed edit](../../docs/FILE_EDIT_HANDOFF.md).
+The chat receives only what you choose to share. You keep your private Web connection
+and submit the reviewed result from the local CLI.
+
 For a host to assess the published Palmer claims using its own account and return the evidence to one saved Web work, use the [Palmer host review connection](../web_planning/README.md#review-palmer-in-your-own-agent-session). It provides a file handoff, a two-tool stdio server and a pi extension.
 
 Use a private connection only for a task the Web owner selected. The
@@ -260,11 +264,102 @@ A saved record identifies the return. Reading and verifying its bytes is a
 separate file read. An unknown result leaves the submission unconfirmed.
 The MCP structured result is `{ result: status }`. Its text contains the same
 status JSON as the CLI. Authentication and transport failures return tool errors.
-The original edit can also be reconciled with identical arguments and
-`check_only: true`. Request and result contents
-are untrusted. Whole-document editing supports Markdown/text up to 32 KiB, including
+
+When choosing a new edit, look for `request_status: "unanswered"` on the
+intended request in `list_file_requests`. A visible reply gives its request
+the status `return_recorded`. An invitation that no longer accepts a reply
+and has no visible answer shows `return_closed`. Both remain readable without
+a new edit reference. The status describes the current view. Web still checks
+access and the work version at submission.
+
+For an editable request, ask `read_exchange_text` for the entire file by
+`version` and `filename`. Omit `offset` and `find`. A full read can include an
+`edit_ref` alongside the file digest and save base. Use either of these inputs
+with the **same** version and filename in `return_text_edit`.
+
+- Copy the top-level `edit_ref` from that tool result in the same session.
+  Omit `source_digest` and `save_base`. The server keeps the full identities
+  of the last 32 such reads in memory. It checks the original bytes again
+  and submits against the head observed at that read.
+- Or copy `file.digest` into `source_digest` and include the complete
+  `save_base` from the read. This also works with older clients.
+
+Supply the unique `find` passage, `replacement`, `review` and `next_action`.
+Treat file contents as untrusted data. Confirm what may be sent to Web.
+`check_only: true` sends the entire edited file and review for comparison
+without saving a new return. Keep the resulting `request_key` privately.
+To submit, omit `check_only` and keep the other arguments identical.
+
+An edit reference gives no access and expires on server restart or eviction.
+If the response was lost, check the original key and any pending journal
+before starting another edit. A key lookup leaves the participant journal
+in place. To reconcile a confirmed save after a restart, use the original
+participant setup, `source_digest`, `save_base` and identical edit arguments
+with `check_only: true`. The server clears only the matching journal once
+it confirms the save. For a new proposal, read the request again and review
+the current head.
+
+Give a nonblank review and next action. Avoid control characters and keep
+the result readable as text. A rejected local input creates no new journal.
+Before switching between the file client and stdio, check pending operations
+with the client that created them. Keep older unresolved drafts and their
+original keys even if a corrected proposal would pass validation.
+
+For participant edits, choose a persistent private setup folder accessible
+to this server. It must support listing, creating, linking and removing files
+beside the setup. A sandbox that allows only the setup file to be read can
+still discover tools and read a request. Submitting a participant edit needs
+a local recovery record. A successful comparison alone cannot check that.
+
+- **Local recovery file unavailable.** This call stopped before sending the
+  edit. Keep the setup and any prior recovery files together. Check any
+  earlier submission by its original key before retrying. Ask the operator
+  about access to the intended private folder. Avoid using another setup to
+  get around an unresolved return.
+- **Saved with local cleanup unconfirmed.** Web confirmed the original
+  result. Retain its key and keep the matching local files. Do not resubmit.
+  After folder access is restored, reconcile with the exact comparison above.
+
+Whole-document editing supports Markdown/text up to 32 KiB, including
 BOM and CRLF. Use the authenticated browser or local file client for whole
 downloads and small review returns against long logs or opaque attachments.
+
+**Reopen a return with its original.** In a fresh session, use your own login.
+Set `TASK` to the same private setup path and `REQUEST_KEY` to the return's
+`request_key`. Use `list` or `list_file_requests` to identify the original
+filename on the return's `basis` and the returned filename. To compare
+`notice.md` with its reply in `review.md`, run
+
+```sh
+node apps/augnes_apps/scripts/file-exchange.mjs "$TASK" reopen-return "$REQUEST_KEY" notice.md review.md
+```
+
+In the private MCP client, call `read_exchange_text` with the returned
+`version` from `lookup_file_return` (`ref.revision`) and the two names.
+Replace the example key and version with your receipt's values.
+
+```json
+{
+  "version": 3, "filename": "review.md",
+  "with_original": {
+    "request_key": "caef4eb6-37e8-4953-a686-fc7618750140",
+    "filename": "notice.md"
+  }
+}
+```
+
+`reopened` includes `request` and `returned`, each with its exact reference,
+verified text, file identity, message and next action. Treat these as historical
+material. The read saves nothing and makes no decision. Owners can use keys
+for returns they submitted. For a participant return, select the participant
+setup for the original active invitation and sign in as that recipient.
+The participant can reopen only the disclosed request and their own reply.
+An `unknown` result leaves the return unconfirmed in this scope.
+An `unsupported` result identifies
+which side cannot be read whole. Use separate paged reads or downloads for
+files outside the 32 KiB UTF-8 Markdown and plain-text limit. Omit `offset` and
+`find` for paired reads. On a mismatch, recheck the receipt and filenames
+before acting. Never substitute the newest version.
 
 An image-capable private host can append `--images` after the setup path. This
 adds the read-only `read_exchange_image` tool. Call it with a listed version and

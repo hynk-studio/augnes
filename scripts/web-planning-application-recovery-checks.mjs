@@ -45,7 +45,7 @@ export async function retainedApplications(source, target, publicationId) {
 
   const read = (db, row) => db.prepare('SELECT * FROM web_planning_request_application WHERE publication_id=? AND application_id=?')
     .bind(row.publication_id,row.application_id).first();
-  const storedEmailOffer = row => ({...row,owner_interested:0});
+  const storedEmailOffer = row => ({...row,owner_interested:0,agent_participant_id:null,agent_registration_at_offer:null});
   const grantState = () => target.prepare('SELECT revoked_at FROM web_planning_participation WHERE grant_id=?').bind(issuedGrant.grant_id).first();
   return {
     async checkRolledBack() {

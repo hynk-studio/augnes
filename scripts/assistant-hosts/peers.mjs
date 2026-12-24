@@ -7,18 +7,27 @@ import { assignment, checkOverview, lookup, overview, read, submit } from './fix
 
 // Each invocation creates a fresh host process. Only Hermes' private OAuth
 // profile survives between calls. Never forward the operator's environment.
-export function host(fixture, kind, peer, python, permission) {
+export function host(fixture, kind, peer, python, permission = [], recipient) {
   const {root, tls, calls, account, participant} = fixture;
   const openclaw = kind === 'openclaw';
+  // The interactive issuer has one user. A second synthetic user receives
+  // independently signed credentials for the supplied-bearer client.
+  assert(!recipient || openclaw);
+  const claims = recipient ? {sub: recipient.user, sid: recipient.consent, augnes_participant: {
+    user_id: recipient.user, email: recipient.email, email_verified: true,
+  }} : {};
+  const permissions = Array.isArray(permission) ? permission : [permission];
+  assert(permissions.every(scope => ['augnes:submit-review', 'augnes:read-return'].includes(scope)));
   const credentials = new Map();
   return async (name, args = {}, {expected = 200, logout = false, refusal = 'participation_unavailable'} = {}) => {
     const endpoint = name === overview ? account : participant;
     const {url, issuer, callback, provider} = endpoint;
-    const scope = name === overview ? endpoint.scopes[0] : 'augnes:read-request ' + permission;
-    if (!credentials.has(url)) credentials.set(url, openclaw ? {bearer: provider.token({scope})} :
+    const scope = name === overview ? endpoint.scopes[0] : ['augnes:read-request', ...permissions].join(' ');
+    if (!credentials.has(url)) credentials.set(url, openclaw ? {bearer: provider.token({scope, ...claims})} :
       {oauth: {client_id: endpoint.clientId, scope, redirect_port: endpoint.port}});
     const cwd = await mkdtemp(path.join(root, kind + '-'));
-    const tools = name === overview ? [overview] : [assignment, read, permission === 'augnes:submit-review' ? submit : lookup];
+    const tools = name === overview ? [overview] : [assignment, read,
+      ...permissions.map(scope => scope === 'augnes:submit-review' ? submit : lookup)];
     const input = {url, name, args, tools, logout, ...credentials.get(url)};
     await writeFile(path.join(cwd, 'input.json'), JSON.stringify(input), {mode: 0o600});
     const start = calls.length;
@@ -29,8 +38,9 @@ export function host(fixture, kind, peer, python, permission) {
       args: openclaw ? [path.join(import.meta.dirname, 'openclaw.mjs'), path.resolve(peer)] :
         ['-B', path.join(import.meta.dirname, 'hermes.py')],
       env: {PATH: process.env.PATH, HOME: cwd, TMPDIR: cwd, NO_PROXY: '127.0.0.1',
+        // Use Hermes' remote-session mode to keep the local consent URL out of the user's browser.
         ...(openclaw ? {NODE_EXTRA_CA_CERTS: tls.certificate, OPENCLAW_HOME: cwd} :
-          {PYTHONPATH: path.resolve(peer), HERMES_HOME: path.join(root, kind), SSL_CERT_FILE: tls.certificate})},
+          {SSH_CLIENT: 'local-fixture', PYTHONPATH: path.resolve(peer), HERMES_HOME: path.join(root, kind), SSL_CERT_FILE: tls.certificate})},
       stdout: {write() {}}, stderr: {write(chunk) {
         if (openclaw || approval) return;
         stderr += chunk;

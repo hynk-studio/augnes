@@ -1,5 +1,7 @@
 import { hash } from './contract';
-import { publishedPalmerRows, sourceHash, study } from './palmer-review-basis.mjs';
+import { publishedPalmerRows, sourceHash, sourceRevision, study } from './palmer-review-basis.mjs';
+
+export const penguinData = 'https://raw.githubusercontent.com/allisonhorst/palmerpenguins/' + sourceRevision + '/inst/extdata/penguins.csv';
 
 // The JS record is inferred from mixed arrays. Narrow it here, leaving the
 // published module (also used by standalone review readers) byte-for-byte intact.

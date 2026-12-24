@@ -16,6 +16,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { isLlamaRevisionField } from "./llama-revision-field.mjs";
@@ -82,14 +83,19 @@ function existingPath(value, kind, code, message) {
   refuse(code, message);
 }
 
-function readWebSetup(setupPath, origin) {
+// All private stdio hosts use the same downloaded setup and independently selected origin.
+export function inspectWebSetup(filename, origin) {
+  const setupPath = existingPath(filename, "file", "setup_unavailable", "Select an existing private Web task or participant setup file.");
   let parsedOrigin;
   try { parsedOrigin = new URL(origin); } catch { /* Refused below. */ }
   if (!parsedOrigin || parsedOrigin.protocol !== "https:" || parsedOrigin.origin !== origin) {
     refuse("invalid_origin", "Independently select an exact HTTPS origin without a path, credentials, query or trailing slash.");
   }
-  let setup;
-  try { setup = JSON.parse(readFileSync(setupPath, "utf8")); } catch {
+  let bytes, setup;
+  try {
+    bytes = readFileSync(setupPath);
+    setup = JSON.parse(bytes.toString("utf8"));
+  } catch {
     refuse("invalid_setup", "Select a readable downloaded Web task or participant JSON setup.");
   }
   if (!setup || typeof setup !== "object" || Array.isArray(setup) ||
@@ -109,7 +115,7 @@ function readWebSetup(setupPath, origin) {
     refuse("invalid_participant_setup", "The participant setup needs its exact grant and original request reference.");
   }
   // Setup fields never become a command, environment overlay or copied secret.
-  return { participant };
+  return { setupPath, participant, digest: "sha256:" + createHash("sha256").update(bytes).digest("hex") };
 }
 
 function jsonBlock(value) {
@@ -214,8 +220,7 @@ function prepareLlamaConnection(options) {
   if (local) {
     projectRoot = existingPath(options.projectRoot, "directory", "project_root_unavailable", "Select an existing project folder; preparation does not create or register it.");
   } else {
-    setupPath = existingPath(options.setup, "file", "setup_unavailable", "Select an existing private Web task or participant setup file.");
-    ({ participant } = readWebSetup(setupPath, options.origin));
+    ({ setupPath, participant } = inspectWebSetup(options.setup, options.origin));
   }
   const requestedOutput = path.resolve(options.output);
   const parent = existingPath(path.dirname(requestedOutput), "directory", "output_parent_unavailable", "The new private output directory's parent must already exist.");

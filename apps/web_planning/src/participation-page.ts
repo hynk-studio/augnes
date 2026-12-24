@@ -24,8 +24,20 @@ ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary
 <label for="message">What did you change or learn?<textarea id="message" required maxlength="500"></textarea></label>
 <label for="upload">Returned files<input id="upload" type="file" multiple></label><p>Choose files you edited on your device. Only the files you send go back with your message. Up to 8 files, 6 MiB each and 7 MiB together.</p>
 <label for="review">Or write a review as review.md<textarea id="review" rows="5"></textarea></label>
-<fieldset id="edit" hidden><legend>Replace one passage in the selected original</legend><p id="edit-name"></p><label for="find">Exact original passage<textarea id="find"></textarea></label><label for="replacement">Replacement<textarea id="replacement"></textarea></label><button id="cancel-edit" type="button">Use files or a review instead</button></fieldset>
-<label for="next">Suggested next action<input id="next" required maxlength="500"></label><p>A private recovery copy of your return is kept in this browser until the save is confirmed. Keep a downloaded copy before closing if access may end.</p><button id="send" type="submit" class="primary">Send return</button></fieldset></form>
+<fieldset id="edit" hidden><legend>Replace one passage in the selected original</legend><p id="edit-name"></p><label for="find">Exact original passage<textarea id="find"></textarea></label><label for="replacement">Replacement<textarea id="replacement"></textarea></label>
+<p id="edit-switch" role="status" hidden>Finish the current edit or cancel it before editing another original. Canceling clears both passage fields.</p>
+<button id="cancel-edit" type="button" aria-describedby="edit-switch">Cancel passage edit</button></fieldset>
+<label for="next">Suggested next action<input id="next" required maxlength="500"></label>
+<fieldset id="return-choice" class="usage-notice" hidden disabled aria-describedby="return-choice-help">
+<legend>Which files should go with your answer?</legend>
+<p id="return-choice-help">Choose one option. Keep a copy of anything else you need before sending. The form clears when the return is confirmed.</p>
+<label><input id="return-files" type="radio" name="return-source" required>Only my uploaded files</label>
+<label><input id="return-review" type="radio" name="return-source" required>Only my written review (review.md)</label>
+<label><input id="return-edit" type="radio" name="return-source" required>Only my edited copy of the original</label>
+</fieldset>
+<p>A private recovery copy of your return is kept in this browser until the save is confirmed. Keep a downloaded copy before closing if access may end.</p>
+<p id="return-preview" class="note-text" role="status" aria-atomic="true"></p>
+<button id="send" type="submit" class="primary" aria-describedby="return-preview">Send return</button></fieldset></form>
 <section id="recovery" hidden><h2>Pending returns in this browser</h2><p>Each return has its own recovery copy. Select and check its outcome before another submission.</p><label for="pending-choice">Pending return<select id="pending-choice"></select></label><pre id="pending-summary"></pre><button id="check">Check this save</button><button id="retry" hidden>Retry this exact save</button><button id="recover">Download recovery copy</button><button id="release" hidden>Keep recovery copy and release stale draft</button><button id="correct" hidden>Download and edit rejected draft</button></section>
 <section><h2>Your saved return</h2><div id="returned"></div></section><section><h2>Feedback shared by the owner</h2><p>Only committed decisions with deliberately shared feedback appear here. No feedback does not mean rejection.</p><div id="feedback"></div><button id="more" hidden>More shared feedback</button></section><button id="refresh">Refresh request and feedback</button>
 </main></body></html>`;

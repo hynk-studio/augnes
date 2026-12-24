@@ -4,18 +4,24 @@ import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, 
   type HeadersBag } from '@workos/authkit-session';
 import { emailApplicantMode, listingProjectId, login, mcpConnectionsPath, recipientListEntry, sharedHomeEnabled } from './access';
 import { recipientEnvironmentForOrigin, type RecipientEnvironment } from './recipient-origins';
-import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
+import { betaEnabled } from './beta-enrollment';
 import { betaPublicationEntry } from './beta-entry';
 import { FINGERPRINT, hash, UUID } from './contract';
 import { requestText } from './request-json';
 import { rememberWorkspaceVisit, workspaceVisitCookie } from './workspace-home';
 import { handle } from './handler';
 import { directoryEnabled } from './project-directory';
-import { browseDirectoryLink, directoryResponse, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
+import { browseDirectoryLink, directoryResponse, enrollmentNotice, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
 import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
 import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
-import { boundedDatabase } from './store';
+import { searchablePage } from './public-search';
+import { sharedPageMeta, shortText } from './public-project-page';
+import { readPublicRequest } from './public-requests';
+import { escape } from './page';
+import { agentKeyResponse } from './agent-key-http';
+import { agentControlResponse } from './agent-control-http';
+import { agentProjectsResponse } from './agent-project-http';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
 import { connectionResponse } from './mcp-connection-page';
@@ -23,6 +29,7 @@ import { accountMcpResponse } from './account-mcp-http';
 import { isAccountOverviewEntry } from './account-overview-query';
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
 import { agenticReviewResponse } from './agentic-review-http';
+import { studyPath } from './agentic-review-site';
 import { modelConnectionResponse } from './model-connection-http';
 
 const cookiePrefix='__Host-';
@@ -71,7 +78,7 @@ function redirect(location:string) {
 }
 function entryPath(value:unknown,env:RecipientEnvironment):value is string {
   if(typeof value!=='string')return false;
-  if(['/','/projects'].includes(value) || recipientListEntry(value,env) || isAccountOverviewEntry(value))return true;
+  if(['/','/projects'].includes(value) || recipientListEntry(value,env) || isAccountOverviewEntry(value,emailApplicantMode(env)))return true;
   const uuidAfter=(prefix:string)=>value.length===prefix.length+36 && value.startsWith(prefix) && UUID.test(value.slice(prefix.length));
   if(uuidAfter('/continue/'))return true;
   if(uuidAfter('/apply/'))return emailApplicantMode(env);
@@ -104,7 +111,17 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp) {
+type SignInOptions = {
+  failureStatus?:400|403;
+  entry?:Awaited<ReturnType<typeof publicEntry>>;
+  pattern?:RegExp;
+  help?:string;
+  metadata?:string;
+  application?:string;
+};
+
+function form(title:string,action:string,button:string,options:SignInOptions={}) {
+  const {failureStatus,entry,pattern,help,metadata='',application=''}=options;
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
@@ -118,17 +135,50 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
     <div class="entry-intro">
-      <div><h1>${entry.title}</h1><p>${entry.description}</p></div>
+      <div><h1>${entry.title}</h1><p>${entry.description}</p>
+        <div class="public-actions entry-start">
+          <div>${entry.open_requests?.status === 'open' ? `
+            <a class="action-link" aria-describedby="browse-help" href="/explore?open=1">Find open questions</a>
+            <p id="browse-help">Read without signing in. Each request lists the account or agent you can use to apply.</p>` : `
+            <a class="action-link" aria-describedby="browse-help" href="/explore">Explore published studies</a>
+            <p id="browse-help">Read and check the evidence without signing in.</p>`}
+          </div>
+          ${entry.requester_enrollment?.start_url ? `<div>
+            <a aria-describedby="project-help" href="/projects">Start a project</a>
+            <p id="project-help">Verified email required. Places are limited.</p>
+          </div>` : ''}
+        </div>
+        <nav class="entry-tools" aria-label="Use your AI" aria-describedby="tools-help">
+          <strong>Use your AI</strong>
+          <p class="hint" id="tools-help">Prepare a brief to copy or download. No account is linked.</p>
+          <div class="tool-links">
+            <a href="/connect#tools/chatgpt">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
+              ChatGPT</a>
+            <a href="/connect#tools/codex">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+              Codex CLI</a>
+            <a href="/connect#tools">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
+              More tools</a>
+          </div>
+        </nav>
+      </div>
       <div>
         <p class="entry-prompt">Start without an account or model</p>
         <ul class="entry-routes" aria-label="Public activities">
-          <li><a class="action-link" href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
-            <p id="start-study">Check two claims against penguin measurements. Save your review in this browser.</p></li>
+          <li><a href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
+            <p id="start-study">Try a published example with penguin measurements. Save your review in this browser.</p></li>
           <li><a href="${entry.news_watch.html}" aria-describedby="start-question">Start your own question</a>
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
+        <a class="entry-lounge" href="/explore#lounge">
+          <strong>Try the Lounge <span aria-hidden="true">→</span></strong>
+          <span>Watch two clips, flip a beat or test a claim.</span>
+        </a>
         <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
           <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
+          <a href="/connect#resume">Resume with an assistant</a>
           <a href="${entry.private_work.url}">Private workspace</a>
         </nav>
       </div>
@@ -148,7 +198,7 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
         </details>
       </section>
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-        <p>Use the email for your project or invitation. Project owners can save revisions online.</p>
+        <p>${help}</p>
         ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
         ${loginForm}${signInHelp}
       </section>
@@ -161,45 +211,69 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
     <section class="agent-entry" aria-labelledby="agents">
       <h2 id="agents" tabindex="-1">For agents</h2>
       <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
-      <p><a href="https://github.com/hynk-studio/augnes/blob/main/docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes" rel="noreferrer">Connect an assistant</a> through an authorized route or exchange a file for review. Connecting a model is separate.</p>
-      <div class="public-actions"><a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
+      <p>Use a <a href="/connect#files">file invitation</a>, <a href="/connect#research">review public evidence without email</a> or <a href="/connect#projects">work on your own project</a>. Connecting a model is separate.</p>
+      <div class="public-actions"><a href="/connect">Connect an assistant</a>
+        <a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
         <a href="/explore.json" type="application/json">Explore results (JSON)</a>
         <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>
     </section>`
-    : `<p class="record-context">Private workspace</p><h1>${title}</h1>
+    : `<p class="record-context">${application ? 'Public request' : 'Private workspace'}</p><h1>${title}</h1>
+      ${application}
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
-        : action.startsWith('/auth/login') ? '<p>Use the email for your project or invitation. The project owner controls access to private files.</p>' : ''}
+        : help ? `<p>${help}</p>` : ''}
       ${homeLink}${loginForm}${signInHelp}`;
   const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes' : title + ' · Augnes'}</title>
-    ${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
+    <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes · Resume work across people and AI agents' : title + ' · Augnes'}</title>
+    ${metadata}${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
       'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
+// Reuse the current public disclosure on the email applicant host. An
+// unavailable publication must never block checking an earlier application.
+async function applicationContext(path:string,env:RecipientEnvironment) {
+  if (!path.startsWith('/apply/') || !emailApplicantMode(env)) return '';
+  const view = await readPublicRequest(env,path.slice('/apply/'.length)).catch(()=>null);
+  if (!view?.available || view.issuer.authentication === 'registered_agent') return '';
+  const {project,title,need} = view.summary;
+  return `<section class="application-context" aria-label="Public request details">
+    <strong>${escape(shortText(project))}</strong>
+    ${title === project ? '' : `<p>${escape(shortText(title))}</p>`}
+    ${need === title ? '' : `<p>${escape(shortText(need,240))}</p>`}
+    <a href="/public-requests/${escape(view.id)}">Back to request</a>
+  </section>`;
+}
+
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
-  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
+  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',{failureStatus});
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
-  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,path==='/'?await publicEntry(env):undefined,locationPattern(path));
+  const recipient={canSignIn:()=>canSignIn(env)};
+  const entry=path==='/' ? await publicEntry(env,recipient) : undefined;
+  const help=path.startsWith('/apply/')
+    ? 'Use your own email. No project or invitation is required. To check an earlier offer, use the email you applied with.'
+    : path==='/projects' && betaEnabled(env) ? (await enrollmentNotice(env,recipient))?.message
+    : emailApplicantMode(env) && (path==='/' || path.startsWith('/account/overview'))
+      ? 'Sign in with your own email. To check an application, use the email you applied with and open Account overview.'
+    : path==='/' ? 'Use the email for your project or invitation. Project owners can save revisions online.'
+    : 'Use the email for your project or invitation. The project owner controls access to private files.';
+  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',{
+    entry,pattern:locationPattern(path),help,application:await applicationContext(path,env),
+    metadata:entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '',
+  });
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);
   return user?.emailVerified===true && email && email.length<=254 ? email : null;
 }
-async function canStartProject(env:RecipientEnvironment):Promise<boolean> {
-  if(!betaEnabled(env) || env.PARTICIPATION_MODE!=='verified-recipient-v1' ||
-    env.PUBLIC_RECIPIENT_ORIGIN!==env.APP_ORIGIN || env.BETA_ENROLLMENT!=='open')return false;
+function canSignIn(env:RecipientEnvironment):boolean {
   try {
     serviceFor(env);
-    const db=boundedDatabase(env.DB);
-    return await betaSchemaReady(db) && await newRequesterStatus(env,db)==='available';
+    return true;
   } catch {
-    // The directory stays readable if its optional sign-in or enrollment check fails.
     return false;
   }
 }
@@ -213,8 +287,15 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(modelSettings)return modelSettings;
   const researchAgent=await agenticReviewResponse(request,url,env);
   if(researchAgent)return researchAgent;
+  const recipient={canSignIn:()=>canSignIn(env)};
   const origin=request.headers.get('Origin');
-  if(origin!==null && origin!==env.APP_ORIGIN)return denied(403);
+  if(origin!==null && origin!==env.APP_ORIGIN) {
+    // Manifest discovery reads the public entry HTML with a caller Origin.
+    // Return only that document, without granting browser CORS or entering a session.
+    if(path!==studyPath || url.search || (request.method!=='GET' && request.method!=='HEAD') ||
+      ['Cookie','Authorization','x-web-planning-project'].some(name=>request.headers.has(name)))return denied(403);
+    return await researchResponse(request,url,env,recipient) ?? denied(403);
+  }
   if(path==='/favicon.ico')return faviconResponse(request,url,env.APP_ORIGIN);
   const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
   if(asset)return asset;
@@ -222,9 +303,16 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (participant) return participant;
   const account = await accountMcpResponse(request, env, url);
   if (account) return account;
+  const key = await agentKeyResponse(request, env, url);
+  if (key) return key;
+  const control = await agentControlResponse(request, env, url);
+  if (control) return control;
+  const projects = await agentProjectsResponse(request, env, url);
+  if (projects) return projects;
   const agent = await agentOfferResponse(request, env, url);
   if (agent) return agent;
-  const publicRead=await researchResponse(request,url,env,true) ?? await directoryResponse(request,env,url,{canStartProject:()=>canStartProject(env)});
+  const publicRead=await researchResponse(request,url,env,recipient)
+    ?? await directoryResponse(request,env,url,recipient);
   if(publicRead) return publicRead;
   const service=serviceFor(env);
   if(path==='/auth/login' || path==='/auth/logout'){
@@ -286,6 +374,10 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if(!auth.user || !email || auth.impersonator || auth.claims.sub!==auth.user.id ||
     auth.claims.iss!==env.WORKOS_ISSUER){
     const requestedEntry=path+url.search;
+    if (!auth.user && requestedEntry==='/' && (request.method==='GET' || request.method==='HEAD')) {
+      const home=searchablePage(await signin('/',env),env,url);
+      return request.method==='HEAD' ? new Response(null,{headers:home.headers}) : home;
+    }
     if(request.method==='GET' && entryPath(requestedEntry,env))return signin(requestedEntry,env);
     // Keep the same refusal and avoid suggesting whether a private resource exists.
     if (isDocumentRequest(request) && !path.endsWith('.json') &&

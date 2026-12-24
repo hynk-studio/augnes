@@ -6,7 +6,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
-import { RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedPathOwner, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection } from "./canonical-verification-selection.mjs";
+import {
+  RECIPIENT_BROWSER, RECIPIENT_CHECK_IDS, readVerificationSelection, reviewedPathOwner,
+  reviewObligationsBinding, targetedDependencies, TARGETED_DEPENDENCIES, validateVerificationSelection,
+} from "./canonical-verification-selection.mjs";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -87,8 +90,9 @@ export function planCanonicalChange({
     if (accepted) return { ...accepted, changes };
   }
 
+  const headTree = () => runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim();
   const review = selection === null ? null : validateVerificationSelection(selection, {
-    baseSha, headSha, treeSha: runGit(cwd, ["rev-parse", `${headSha}^{tree}`], { encoding: "utf8" }).stdout.trim(),
+    baseSha, headSha, treeSha: headTree(),
     allowedChecks: TARGETED_PHASE_ORDER.slice(1 + OWNER_TARGETED_DEPENDENCY_PHASE_IDS.length),
   });
   if (changes.length > MAX_CHANGED_PATHS) {
@@ -106,7 +110,8 @@ export function planCanonicalChange({
   const reviewedConsumers = review?.resolved_review_obligations;
   // A selection naming completed obligations must match the original list,
   // including paths for which selecting a check usually resolves the review.
-  const pathSelection = environmentPolicy && reviewedConsumers ? null : review;
+  const compact = reviewedConsumers !== undefined && !Array.isArray(reviewedConsumers);
+  const pathSelection = compact || (environmentPolicy && reviewedConsumers) ? null : review;
   const documentContext = createDocumentationContext({ cwd, baseSha, headSha, changes, reader });
   const classifications = changes.map(change => {
     const item = classifyChangeResponsibility(change, documentContext, pathSelection);
@@ -120,20 +125,18 @@ export function planCanonicalChange({
     obligations: [...unavailable].map(file => "inspect_accepted_planner_input:" + file) });
   const products = classifications.filter(item => item.kind === "targeted" || item.kind === "full" || item.fullReasons?.length || item.phaseIds?.length);
   const fullReasons = products.flatMap(item => item.kind === "full" ? [item.reason] : item.fullReasons ?? []);
-  const productPlan = fullReasons.length ? "full-canonical" : products.length || reviewedConsumers ? OWNER_TARGETED_PLAN : null;
+  const productPlan = fullReasons.length ? "full-canonical" : products.length ? OWNER_TARGETED_PLAN : null;
   const documentationOnly = classifications.every(item => item.kind === "documentation");
   const operatingPolicyOnly = !documentationOnly && classifications.every(item =>
     ["documentation", "policy-documentation"].includes(item.kind));
-  const targetedPhaseIds = productPlan === OWNER_TARGETED_PLAN
-    ? orderedTargetedPhases([...products.flatMap(item => item.phaseIds), ...(review?.checks ?? [])]) : [];
-  let browserPhaseIds = targetedPhaseIds.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
+  const productChecks = products.flatMap(item => item.phaseIds ?? []);
+  const browserChecks = ids => ids.filter(id => PERMANENT_BROWSER_PHASE_IDS.includes(id) || id === RECIPIENT_BROWSER);
+  let browserPhaseIds = [];
   if (productPlan === "full-canonical") {
     const fullChanges = changes.filter((_, i) => classifications[i].kind === "full" || classifications[i].fullReasons?.length);
     const browser = classifyCanonicalBrowserOwnership(fullChanges);
     const floor = new Set(browser.phase_ids);
-    for (const product of products) {
-      for (const id of product.phaseIds ?? []) floor.add(id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
-    }
+    for (const id of productChecks) floor.add(id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
     browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => floor.has(id));
     if (browser.unassigned_paths?.length && browserPhaseIds.length < PERMANENT_BROWSER_PHASE_IDS.length) {
       reviews.push({ kind: "review", obligations: browser.unassigned_paths.map(file => "inspect_browser_consumers:" + file) });
@@ -151,41 +154,10 @@ export function planCanonicalChange({
       !isVerificationToolPath(file) && !isDocumentationCandidate(file) && path.posix.extname(file).toLowerCase() !== ".md"));
   const verifierNeedsSeparateReview = reviews.some(item => item.kind === "verifier") &&
     (environmentPolicy !== DEPENDENCY_ENVIRONMENT_POLICY || !hasProductScope);
-  if (reviewedConsumers && (!reviews.length || unavailable.size || verifierNeedsSeparateReview ||
-      JSON.stringify(reviewedConsumers) !== JSON.stringify(obligations))) {
-    throw Object.assign(new Error("selection does not resolve the exact consumer review"), { code: "invalid_verification_selection" });
-  }
-  const pending = reviewedConsumers ? null : reviews.some(item => item.kind === "review") ? CONSUMER_REVIEW_PLAN
-    : reviews.length ? VERIFIER_REVIEW_PLAN : null;
-  const selectedPlan = pending ?? productPlan ?? (operatingPolicyOnly ? "operating-policy-only" : "documentation-only");
-
-  if (review && pending) {
-    throw Object.assign(new Error("resolve review obligations before selecting runtime checks"), { code: "invalid_verification_selection" });
-  }
-  if (review && (documentationOnly || operatingPolicyOnly)) {
-    throw Object.assign(new Error("static documentation plan has no runtime selection; use the ordinary planner"), { code: "invalid_verification_selection" });
-  }
-  if (review && selectedPlan === "full-canonical") {
-    // The full suites already include every named non-Browser check. Expand
-    // the owning Browser when a requested journey falls outside the floor.
-    const requested = review.checks.map(id => id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
-    browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => browserPhaseIds.includes(id) || requested.includes(id));
-  }
-  return boundedSummary({
+  const common = {
     schema_version: 2,
     event: eventName,
-    plan: selectedPlan,
     ...(environmentPolicy ? { environment_policy: environmentPolicy } : {}),
-    ...(review ? { verification_selection: review } : {}),
-    reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
-      : pending === CONSUMER_REVIEW_PLAN ? "resolve_consumers_before_selecting_checks"
-      : pending ? "review_affected_verifier_behavior" : operatingPolicyOnly
-      ? "documentation_responsibilities"
-      : documentationOnly
-        ? "ordinary_documentation_with_review_obligations"
-        : selectedPlan === OWNER_TARGETED_PLAN
-          ? "all_changes_have_owner_complete_targeted_coverage"
-          : "one_or_more_changes_require_full_canonical",
     base_sha: baseSha,
     head_sha: headSha,
     change_count: changes.length,
@@ -194,16 +166,64 @@ export function planCanonicalChange({
       .filter(Boolean)
       .slice(0, MAX_SUMMARY_PATHS),
     full_reasons: [...new Set(fullReasons)].sort(),
-    ...(pending && obligations.length ? { review_obligations: obligations } : {}),
-    ...(pending && productPlan ? { required_product_plan: { plan: productPlan,
-      targeted_phase_ids: targetedPhaseIds, browser_phase_ids: browserPhaseIds } } : {}),
     owner_ids: owners,
-    targeted_phase_ids: pending ? [] : targetedPhaseIds,
-    browser_phase_ids: pending ? [] : browserPhaseIds,
     documentation_responsibilities: classifications.flatMap((item) => item.documentation ?? []),
     documentation_checks: [...new Set(classifications.flatMap((item) => item.checks ?? []))].sort(),
     documentation_review_required: classifications.some((item) => item.documentation),
     changes,
+  };
+  const canResolve = obligations.length > 0 && !unavailable.size && !verifierNeedsSeparateReview;
+  const binding = canResolve && (compact || !review)
+    ? reviewObligationsBinding({ baseSha, headSha, treeSha: review?.tree ?? headTree() }, obligations) : null;
+  if (reviewedConsumers && (!canResolve ||
+      JSON.stringify(reviewedConsumers) !== JSON.stringify(compact ? binding : obligations))) {
+    throw Object.assign(new Error("selection does not resolve the exact consumer review"), { code: "invalid_verification_selection" });
+  }
+  if (reviews.length && !reviewedConsumers && review) {
+    throw Object.assign(new Error("resolve review obligations before selecting runtime checks"), { code: "invalid_verification_selection" });
+  }
+  // A compact resolution must have a complete, displayable ordinary review.
+  // Check the same preview bound before adding any proposed checks.
+  if (reviews.length && (!review || compact)) {
+    const consumer = reviews.some(item => item.kind === "review");
+    const required = productPlan === OWNER_TARGETED_PLAN ? orderedTargetedPhases(productChecks) : [];
+    const preview = boundedSummary({
+      ...common,
+      plan: consumer ? CONSUMER_REVIEW_PLAN : VERIFIER_REVIEW_PLAN,
+      reason: consumer ? "resolve_consumers_before_selecting_checks" : "review_affected_verifier_behavior",
+      review_obligations: obligations,
+      ...(binding ? { review_obligations_binding: binding } : {}),
+      ...(productPlan ? { required_product_plan: { plan: productPlan, targeted_phase_ids: required,
+        browser_phase_ids: required.length ? browserChecks(required) : browserPhaseIds } } : {}),
+      targeted_phase_ids: [],
+      browser_phase_ids: [],
+    });
+    if (!review) return preview;
+  }
+  if (review && (documentationOnly || operatingPolicyOnly)) {
+    throw Object.assign(new Error("static documentation plan has no runtime selection; use the ordinary planner"), { code: "invalid_verification_selection" });
+  }
+  const selectedPlan = productPlan ?? (reviewedConsumers ? OWNER_TARGETED_PLAN
+    : operatingPolicyOnly ? "operating-policy-only" : "documentation-only");
+  const targetedPhaseIds = selectedPlan === OWNER_TARGETED_PLAN
+    ? orderedTargetedPhases([...productChecks, ...(review?.checks ?? [])]) : [];
+  if (review && selectedPlan === "full-canonical") {
+    // The full suites already include every named non-Browser check. Expand
+    // the owning Browser when a requested journey falls outside the floor.
+    const requested = review.checks.map(id => id === RECIPIENT_BROWSER ? "e2e-project-experience" : id);
+    browserPhaseIds = PERMANENT_BROWSER_PHASE_IDS.filter(id => browserPhaseIds.includes(id) || requested.includes(id));
+  }
+  return boundedSummary({
+    ...common,
+    plan: selectedPlan,
+    ...(review ? { verification_selection: review } : {}),
+    reason: reviewedConsumers ? "consumer_review_resolved_with_registered_checks"
+      : operatingPolicyOnly ? "documentation_responsibilities"
+      : documentationOnly ? "ordinary_documentation_with_review_obligations"
+      : selectedPlan === OWNER_TARGETED_PLAN ? "all_changes_have_owner_complete_targeted_coverage"
+      : "one_or_more_changes_require_full_canonical",
+    targeted_phase_ids: targetedPhaseIds,
+    browser_phase_ids: targetedPhaseIds.length ? browserChecks(targetedPhaseIds) : browserPhaseIds,
   });
 }
 
@@ -1309,6 +1329,11 @@ function boundedSummary(summary) {
   delete publicSummary.changes;
   const serialized = JSON.stringify(publicSummary);
   if (Buffer.byteLength(serialized, "utf8") > MAX_SUMMARY_BYTES) {
+    // Never displace a previously visible obligation with the optional shortcut.
+    if (summary.review_obligations_binding) {
+      const { review_obligations_binding, ...original } = summary;
+      return boundedSummary(original);
+    }
     throw new Error("canonical planner summary exceeds the bounded output size");
   }
   return summary;

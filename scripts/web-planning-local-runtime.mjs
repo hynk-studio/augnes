@@ -87,17 +87,20 @@ export async function applyDirectLocalMigrations({ root, runtimeConfig, migratio
   const config = path.join(root, 'wrangler.local.json');
   const databases = runtimeConfig.d1_databases.map(db => ({ ...db, migrations_dir: migrationsFolder }));
   await writeFile(config, JSON.stringify({ ...runtimeConfig, d1_databases: databases }));
+  // A nonempty local Wrangler upgrade through 0028 took 43.53 s on Linux.
+  const suite = 'web-planning', timeoutMs = 90_000;
   const migrated = await runCanonicalChild({
-    suite: 'web-planning', label: 'direct-local-migrations', command: process.execPath,
+    suite, label: 'direct-local-migrations', command: process.execPath,
     args: [
       path.join(path.dirname(localRequire.resolve('wrangler/package.json')), 'bin/wrangler.js'),
       'd1', 'migrations', 'apply', 'DB', '--local', '--config', config, '--persist-to', path.join(root, 'state'),
     ],
     cwd: webRoot,
-    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false', CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false' },
-    timeoutMs: 30000,
+    env: { ...process.env, WRANGLER_SEND_METRICS: 'false', WRANGLER_WRITE_LOGS: 'false',
+      CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: 'false', CLOUDFLARE_CF_FETCH_ENABLED: 'false' },
+    timeoutMs,
   });
-  const failure = canonicalChildAcceptanceFailure(migrated, { requireNaturalExit: true });
+  const failure = canonicalChildAcceptanceFailure(migrated, { suite, timeoutMs, requireNaturalExit: true });
   if (failure) throw failure;
 }
 
@@ -110,7 +113,9 @@ export async function startLocal({root,port,production=false,direct=false,access
   if (direct && initialize) await applyDirectLocalMigrations({ root, runtimeConfig, migrationsFolder });
   let externalRequests=0;
   const Runtime=direct?wranglerRequire('miniflare').Miniflare:Miniflare;
-  let runtimeOptions={modules:true,script:built,compatibilityDate:runtimeConfig.compatibility_date,compatibilityFlags:runtimeConfig.compatibility_flags,
+  // Use Miniflare's offline Request.cf fixture, including on setOptions().
+  // The default can fetch cf.json outside the Worker's outboundService.
+  let runtimeOptions={cf:false,modules:true,script:built,compatibilityDate:runtimeConfig.compatibility_date,compatibilityFlags:runtimeConfig.compatibility_flags,
     host:'127.0.0.1',port,...(direct?{https:true,access:access??undefined}:{}),bindings:env,
     d1Databases:{DB:direct?runtimeConfig.d1_databases[0].database_id:'web-planning-local-only'},...(direct?{resourcePersistencePath:path.join(root,'state/v3')}:{d1Persist:path.join(root,'d1')}),
     log:direct?new (wranglerRequire('miniflare').Log)(LogLevel.NONE):new Log(LogLevel.NONE),handleStructuredLogs,outboundService:()=>{externalRequests++;return new Response('External network forbidden',{status:403});}};

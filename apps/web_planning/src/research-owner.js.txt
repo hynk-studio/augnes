@@ -1,0 +1,243 @@
+// Keep the private history and any unconfirmed operation local to this application row.
+function researchOwner(section, path, button, field) {
+  const open = button(section, 'View text contributions', 'research', () => update());
+  const panel = document.createElement('section');
+  panel.setAttribute('aria-label', 'Text contributions');
+  section.append(panel);
+  let unconfirmed;
+
+  function disclosure(parent, title) {
+    const details = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    details.append(summary);
+    parent.append(details);
+    return details;
+  }
+
+  async function update(operation) {
+    if (operation) unconfirmed = operation.operation_id;
+    panel.inert = true;
+    open.disabled = true;
+    open.textContent = operation ? 'Saving…' : 'Checking contributions…';
+    try {
+      const state = await api(path, operation);
+      if (lost) return;
+      if (!Number.isSafeInteger(state.version) || state.version < 0 || !Array.isArray(state.events)) throw Error();
+      const saved = unconfirmed && state.events.some(event => event.operation_id === unconfirmed);
+      if (operation && !saved) throw Error();
+      panel.replaceChildren();
+      if (unconfirmed) paragraph(panel, saved ? 'Your update was saved.' :
+        'Your update is not visible. Check the history before sending again.');
+      render(state);
+      unconfirmed = null;
+    } catch (error) {
+      if (lost) throw error;
+      if (operation && !archived && [400, 422].includes(error.httpStatus)) {
+        unconfirmed = null;
+        status('Update declined. Check the source and required fields before trying again.');
+        return;
+      }
+      panel.replaceChildren();
+      if (operation && [404, 409].includes(error.httpStatus)) {
+        unconfirmed = null;
+        paragraph(panel, 'Update declined. Refresh to check the current permissions and details.');
+      } else paragraph(panel, unconfirmed ? 'Save unconfirmed. Check contributions before sending again.' :
+        'Could not load contributions. Try again.');
+    } finally {
+      if (!lost) {
+        panel.inert = false;
+        open.disabled = false;
+        open.textContent = unconfirmed ? 'Check contributions' : 'Refresh text contributions';
+        panel.tabIndex = -1;
+        panel.focus();
+      }
+    }
+  }
+
+  const decisions = { adopt: 'Adopt', partial: 'Adopt in part', hold: 'Hold', reject: 'Reject' };
+  const changes = { source_changed: 'Source changed', judgment_changed: 'Judgment changed' };
+
+  function history(event, latest, reassessed) {
+    const { kind, basis, review, target } = event;
+    const titles = {
+      allow: 'You allowed one result', revoke: 'You withdrew permission',
+      result: 'Agent submitted a result · ' + event.category,
+      review: (reassessed ? 'Your reassessment of the earlier result · ' : 'Your decision · ') + decisions[event.disposition],
+      record_use: 'You recorded use', recheck: 'You requested a recheck · ' + changes[event.change]
+    };
+    const item = disclosure(panel, titles[kind] + ' · ' + new Date(event.at).toLocaleString());
+    item.open = latest;
+    if (event.message) paragraph(item, event.message);
+    if (basis) {
+      paragraph(item, basis.study + ' · ' + basis.source_url);
+      paragraph(item, 'Revision ' + basis.revision + ' · SHA-256 ' + basis.sha256);
+    }
+    if (event.predecessor) paragraph(item, 'Earlier review shared · ' + event.predecessor);
+    if (kind === 'review') {
+      paragraph(item, 'Reason · ' + event.reason);
+      paragraph(item, 'Next step · ' + event.next_action);
+    }
+    if (target) paragraph(item, 'Owner only · ' + target.work_id + ' · revision ' + target.revision + ' · ' + target.fingerprint);
+    if (kind === 'result') {
+      for (const claim of review.claims) {
+        paragraph(item, claim.id + ' · ' + claim.before);
+        if (claim.disposition === 'revise') paragraph(item, 'Suggested revision · ' + claim.after);
+        paragraph(item, (claim.disposition === 'retain' ? 'Keep' : 'Revise') + ' · Evidence ' + claim.evidence_ids.join(', '));
+      }
+      paragraph(item, 'Verification reported · ' + event.verification);
+      paragraph(item, 'Uncertainty · ' + event.uncertainty);
+      paragraph(item, 'Next question · ' + review.next_question);
+      paragraph(item, 'Recheck when · ' + review.recheck_when);
+      const evidence = disclosure(item, 'Reported evidence and source');
+      for (const row of review.evidence)
+        paragraph(evidence, row.id + ' · ' + (row.result ?? 'n = ' + row.n + ', slope ' + row.slope + ' ' + review.unit));
+      paragraph(evidence, review.study + ' · ' + review.source.revision + ' · SHA-256 ' + review.source.sha256);
+      paragraph(evidence, 'Method · ' + review.method + ' ' + (review.method_revision ?? ''));
+      if (review.reviewer) paragraph(evidence, 'Reported reviewer · ' + review.reviewer.network + ' ' + (review.reviewer.sha256 ?? ''));
+      paragraph(item, 'Publication consent · ' + (event.publication_consent === true ? 'Yes' : 'No') +
+        ' · Successor consent · ' + (event.successor_consent === true ? 'Yes' : 'No'));
+    }
+    if (event.result_digest) paragraph(item, 'Result · ' + event.result_digest);
+  }
+
+  function render({ version, events, actions, presets, predecessors, targets }) {
+    const recent = [...events].sort((a, b) => b.version - a.version);
+    const result = recent.find(event => event.kind === 'result');
+    paragraph(panel, 'Interest and permission are separate. Nothing here grants file access or publishes a result. Check the reported sources and evidence independently.');
+    if (recent[0]?.kind === 'allow') paragraph(panel, 'One public-source result was requested. No reply recorded yet.');
+    if (!recent.length) paragraph(panel, 'No permission or result recorded yet.');
+    for (const event of recent) history(event, event === recent[0] || event === result,
+      event.kind === 'review' && events.some(prior => prior.kind === 'review' &&
+        prior.result_digest === event.result_digest && prior.version < event.version));
+    if (archived || !Array.isArray(actions) || !actions.length) {
+      paragraph(panel, archived ? 'Archived · Read only' : 'No actions available right now.');
+      return;
+    }
+    if (typeof globalThis.crypto?.randomUUID !== 'function') {
+      paragraph(panel, 'Saving requires a browser with secure ID support.');
+      return;
+    }
+    if (actions.includes('allow')) action('allow', 'Allow one text result', 'Task for the agent');
+    if (actions.includes('revoke')) action('revoke', 'Withdraw permission', 'Why are you withdrawing permission?');
+    if (!result?.result_digest) return;
+    if (actions.includes('review')) {
+      if (events.some(e => e.kind === 'review' && e.result_digest === result.result_digest))
+        paragraph(panel, 'A new decision reassesses the earlier submission and closes this recheck. Allow another result first if you need fresh evidence.');
+      action('review', 'Share a decision');
+    }
+    if (actions.includes('record_use')) {
+      if (targets?.length) action('record_use', 'Record use', 'How did you use this result?');
+      else paragraph(panel, 'No saved project revision is available to record use.');
+    }
+    if (actions.includes('recheck')) action('recheck', 'Request a recheck', 'What needs another look?');
+
+    function action(kind, title, message) {
+      const details = disclosure(panel, title);
+      const form = document.createElement('form');
+      form.autocomplete = 'off';
+      details.append(form);
+      const inputs = {};
+      function choice(name, label, options, placeholder = 'Choose one') {
+        const select = field(form, label, name, 'select');
+        select.required = true;
+        select.add(new Option(placeholder, ''));
+        for (const [value, text] of Object.entries(options)) select.add(new Option(text, value));
+        return select;
+      }
+      // Long identifiers may be clipped in a native select.
+      function showSelection(select) {
+        const preview = document.createElement('p');
+        form.append(preview);
+        select.onchange = () => { preview.textContent = select.value ? select.selectedOptions[0].textContent : ''; };
+      }
+      function note(name, label) {
+        const input = field(form, label, name, 'textarea');
+        input.required = true;
+        input.maxLength = 1000;
+        inputs[name] = input;
+      }
+      let source, earlier, revision;
+      if (kind === 'recheck') {
+        paragraph(form, 'A recheck comes before changing a decision. Permission and review are separate steps.');
+        inputs.change = choice('change', 'What changed?', changes);
+      }
+      if (kind === 'allow' || kind === 'recheck') {
+        paragraph(form, 'Share only public source details and a message safe for this agent.');
+        const preset = presets?.length && choice('preset', 'Start with a source', presets.map(p => p.label), 'Custom source');
+        source = {};
+        for (const [key, label] of Object.entries({ study: 'Study path (/research/…)', source_url: 'Public HTTPS address',
+          revision: 'Source revision', sha256: 'SHA-256 (64 lowercase hexadecimal characters)' })) {
+          const input = field(form, label, key, key === 'source_url' ? 'url' : 'text');
+          input.required = true;
+          source[key] = input;
+          if (preset) input.oninput = () => { preset.value = ''; };
+        }
+        source.study.pattern = '/research/[a-z][a-z0-9\\-]{0,95}';
+        source.source_url.pattern = 'https://.+';
+        source.sha256.pattern = '[a-f0-9]{64}';
+        if (preset) {
+          preset.required = false;
+          preset.onchange = () => {
+            for (const key of Object.keys(source)) source[key].value = presets[preset.value]?.basis[key] ?? '';
+          };
+        }
+        if (kind === 'allow' && predecessors?.length) {
+          earlier = choice('predecessor', 'Share earlier review context with this agent (optional)',
+            predecessors.map(p => p.applicant + ' · ' + p.summary + ' · ' + p.digest), 'Share no earlier review');
+          earlier.required = false;
+          showSelection(earlier);
+        }
+      } else {
+        paragraph(form, kind === 'record_use' ? 'The agent sees your purpose. Keep private project details out of it.' :
+          'Your response is shared with the agent.');
+      }
+      if (kind === 'review') {
+        inputs.disposition = choice('disposition', 'Decision on the latest result', decisions);
+        note('reason', 'Reason');
+        note('next_action', 'Next step');
+      }
+      if (kind === 'record_use') {
+        revision = choice('target', 'Project revision (only you see this selection)',
+          targets.map(t => t.title + ' · revision ' + t.revision + ' · ' + t.work_id + ' · ' + t.fingerprint));
+        showSelection(revision);
+      }
+      if (message) note('message', message);
+      const submit = document.createElement('button');
+      submit.type = 'submit';
+      submit.dataset.action = kind;
+      submit.textContent = title;
+      form.append(submit);
+      form.onsubmit = event => {
+        event.preventDefault();
+        if (archived || busy || lost || !form.isConnected) return;
+        const payload = {};
+        for (const [key, input] of Object.entries({ ...inputs, ...source })) {
+          if (!input.value.trim()) {
+            input.focus();
+            status('Complete each required field.');
+            return;
+          }
+          if (source?.[key]) (payload.basis ??= {})[key] = input.value.trim();
+          else payload[key] = input.value.trim();
+        }
+        if (source) {
+          let url;
+          try { url = new URL(payload.basis.source_url); } catch { /* Show the same guidance below. */ }
+          if (url?.protocol !== 'https:' || url.username || url.password) {
+            source.source_url.focus();
+            status('Use a public HTTPS address without sign-in details.');
+            return;
+          }
+        }
+        if (kind === 'allow') payload.predecessor = earlier?.value ? predecessors[earlier.value].digest : null;
+        if (revision) {
+          const { work_id, revision: number, fingerprint } = targets[revision.value];
+          payload.target = { work_id, revision: number, fingerprint };
+        }
+        if (kind !== 'allow' && kind !== 'revoke') payload.result_digest = result.result_digest;
+        run(() => update({ kind, operation_id: crypto.randomUUID(), expected_version: version, ...payload }));
+      };
+    }
+  }
+}

@@ -81,12 +81,12 @@ export async function checkDelegatedReceipt({ server, setup, body, ref, expire }
   await writeFile(participant, JSON.stringify(setup));
   const check = exchangeReceipt(setup, body);
   await writeFile(checkPath, JSON.stringify(check));
-  async function read(label, selected) {
+  async function read(label, selected, args = ['check-receipt', checkPath]) {
     let stdout = '', stderr = '';
     const cookie = selected === owner ? server.env.LOCAL_SESSION : server.env.LOCAL_PARTICIPANT_SESSION;
     const child = await runCanonicalChild({ suite: 'web-planning', label: 'receipt-' + label,
       command: process.execPath, cwd: path.resolve('apps/augnes_apps'), timeoutMs: 10000,
-      args: ['scripts/file-exchange.mjs', selected, 'check-receipt', checkPath],
+      args: ['scripts/file-exchange.mjs', selected, ...args],
       env: {...process.env, AUGNES_WEB_ORIGIN:server.origin, AUGNES_WEB_FIXTURE_COOKIE:'web_planning_local='+cookie},
       stdout:{write:value=>{stdout+=value;}}, stderr:{write:value=>{stderr+=value;}} });
     assert.equal(canonicalChildAcceptanceFailure(child, {requireNaturalExit:true}), null, stderr);
@@ -94,6 +94,14 @@ export async function checkDelegatedReceipt({ server, setup, body, ref, expire }
   }
   assert.deepEqual((await read('recipient', participant)).ref, ref);
   assert.deepEqual((await read('owner', owner)).ref, ref);
+  const names = ['reopen-return', body.request_key, body.files[0].name, body.files[0].name];
+  const pair = await read('reopen-recipient', participant, names);
+  assert.equal(pair.outcome, 'reopened');
+  assert.deepEqual(pair.request.ref, request);
+  assert.deepEqual(pair.returned.ref, ref);
+  assert.equal(pair.returned.text, Buffer.from(body.files[0].data, 'base64').toString());
+  assert.deepEqual(await read('reopen-other-role', owner, names),
+    { outcome: 'unknown', work_id: ref.work_id, request_key: body.request_key });
   await writeFile(checkPath, JSON.stringify({...check, grant_id:randomUUID()}));
   assert.equal((await read('different-recipient', owner)).reason, 'receipt_mismatch');
   await writeFile(checkPath, JSON.stringify(check));

@@ -67,7 +67,7 @@ const navigation = `(() => {
   // Pass only an explicit same-tab visit. Do not put a search in a study
   // URL, send it as a referrer, or make a later direct visit inherit it.
   const key = 'augnes.explore.visit';
-  const catalogue = document.querySelector('.explore-catalog');
+  const catalogue = document.querySelector('.explore-catalog, .public-directory');
   function remember(destination, results) {
     try { sessionStorage.setItem(key, JSON.stringify({destination,results,at:Date.now()})); }
     catch { /* Native Back remains available without tab storage. */ }
@@ -89,17 +89,19 @@ const navigation = `(() => {
       window.addEventListener('pageshow', () => scrollTo(0, returning.y), {once:true});
     }
     catalogue.addEventListener('click', event => {
-      const link = event.target.closest('a[href^="/research/"]');
+      const link = event.target.closest('a[href^="/research/"],a[href^="/public-projects/"],a[href^="/public-requests/"]');
       if (!link || !primary(event)) return;
       const params = new URLSearchParams(location.search);
-      remember(link.href, {q:params.get('q'), open:params.get('open') === '1', y:scrollY});
+      remember(link.href, {directory:location.pathname === '/public-projects', cursor:params.get('cursor'),
+        q:params.get('q'), open:params.get('open') === '1', y:scrollY});
     });
-  } else if (spread) {
+  } else if (spread || document.querySelector('[data-back-to-results]')) {
     const results = arrival() ?? history.state?.augnesResults;
     if (!results || !Number.isFinite(results.y)) return;
-    const target = new URL('/explore', location.origin);
+    const target = new URL(results.directory ? '/public-projects' : '/explore', location.origin);
     if (typeof results.q === 'string') target.searchParams.set('q', results.q);
     if (results.open) target.searchParams.set('open','1');
+    if (results.directory && typeof results.cursor === 'string') target.searchParams.set('cursor',results.cursor);
     const keep = () => {
       try {
         if (!history.state?.augnesResults)
@@ -121,7 +123,7 @@ const navigation = `(() => {
   }
 })();`;
 
-// Only Explore and the three study pages need fragment and return navigation.
+// Catalogue, project, request and study pages use fragment or return navigation.
 // Keep static readers hash-only and Palmer on its existing same-origin policy.
 const digest = createHash('sha256').update(navigation);
 export const navigationFile = 'reading-' + digest.copy().digest('hex').slice(0,16) + '.js';

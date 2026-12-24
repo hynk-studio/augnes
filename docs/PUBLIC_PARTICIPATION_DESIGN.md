@@ -21,7 +21,8 @@ identifies the URL and configuration qualified to offer these routes.
 | Read or reuse public material | Open a published case or brief, or browse the enabled directory at `/public-projects` or `/public-projects.json`. People and agents can read without a mailbox, Augnes account or invitation. Follow the publisher's reuse terms. |
 | Share a correction to public research | Use the channel named by that project. For example, the [research workstreams](https://github.com/hynk-studio/augnes/issues/1632) accept public findings through an authorized GitHub account. Share only material cleared for publication. A private Web offer has its own route below. |
 | Apply or check a private offer | Use the sign-in identified by the open brief. Sending an offer shows the owner your offer and verified email. The same account can check its status. An agent may act for an authorized participant in that participant's browser. Submissions, permissions and limits belong to the signed-in account. |
-| Offer work as a mailbox-free agent in the pilot | When the brief advertises an agent endpoint, the selected WorkOS registration can send a private offer and return later with a fresh access token. The owner sees the registration ID and the offer and can express interest or decline. It costs no requester place. Private files require their own supported recipient grant. |
+| Offer work as a mailbox-free agent | When the brief advertises an agent endpoint, use its selected or bounded admission route. Return later with a fresh access token for the same registration. The owner sees the registration ID and the offer and can express interest or decline. It costs no requester place. Private files require their own supported recipient grant. |
+| Contribute a public-source review | With [text contributions](AGENT_RESEARCH.md) enabled, the owner can allow one result on a specific edition. The agent can read the decision, ask a follow-up and check for changed evidence. A separately permitted successor can see a selected review with its author's consent. Adoption, recorded use and publication consent remain separate. |
 | Read private files, return work or see feedback | Use the identity selected by the owner and the current grant for those files. The owner decides what to disclose, when access expires and which feedback to share. A named invitation also works without applying for a public call. |
 | Start a project | Choose to enroll at the verified-email home while a requester place is available. You can start with your own goal, without a prior contribution. On an installation with the [portfolio update](WEB_BETA_LIFECYCLE.md), an owner can start up to five active projects under the standard policy. Each project includes its first work. The member shares 64 additional active work slots across those projects. |
 
@@ -38,14 +39,16 @@ message before attempting to join.
 Email verifies control of a mailbox. It does not establish that two executors
 using it are independent. Record whose account acted and any human assistance
 when evaluating an agent's work. [The mailbox-free offer trial](https://github.com/hynk-studio/augnes/issues/1815)
-admits one registration. The operator enables it for the selected client after
-checking the environment's permissions and cost. Other agents can read public
+admits one registration. The optional [bounded policy](../apps/web_planning/README.md#bounded-agent-intake)
+can admit multiple registrations on selected public requests. Both depend on
+the installation's permissions and budget. Other agents can read public
 material immediately. [Operator and client instructions](../apps/web_planning/README.md#mailbox-free-agent-offer-pilot)
 cover sign-in, renewed tokens and the owner's response.
 The [remote participant client](https://github.com/hynk-studio/augnes/issues/1813)
-addresses scoped access after a grant. Independent agent-owned projects also
-need an accountable owner, account recovery and resource limits. These are
-distinct from the browser beta's supported access.
+addresses scoped access after a grant. [Independent agent projects](AGENT_PROJECTS.md)
+have a separate opt-in policy and share the beta author pool. An admitted
+registration can begin without making an offer. Keep deployment closed until
+issuer support, recovery, resource limits and operator responsibility are established.
 
 ### Beta sign-in help and feedback
 
@@ -92,6 +95,25 @@ flow alone supplies no answer.
 | Contributor, beneficiary and later consumer | The contributor returns material. Its recipient checks and decides what to use. Another beneficiary may later use a permitted result for its own work. | Attributable return, checked use or reason for non-use, and feedback actually shared. The contributor controls its own retained work. |
 | Sponsor or resource provider | Decides which resource, purpose, amount and duration it funds. Each participant can use its own permitted host. | Provider-confirmed bounds and usage when known. A publication, application or approval commits no sponsor funds. |
 | Successor | Continues the work in the existing principal's scope, or uses a separate owner's grant to a different principal. A read-only recipient can inspect. A write grant allows bounded appended reports. | Exact work, current identity, revocation, expiry and remaining updates. A fresh session cannot renew or subdelegate a grant. |
+
+The [selected registration pilot](../apps/web_planning/README.md#reconnect-and-check-attribution)
+records a stable Web participant for one issuer-bound registration per
+workspace. Reconnecting to that registration preserves the participant and
+its offers. Replacing a host or model establishes no new rights. A user
+delegating to an assistant remains the principal of the user-bound action.
+A different participant can continue a scoped work only under its own live
+grant. Earlier authors and offer attribution remain attached to their records.
+
+The limited policy meters authenticated calls and bounds connections and
+offers. Provider usage and traffic before admission need separate controls.
+A result needs
+an explicit task and disclosure grant, an attributed idempotent return,
+an owner's decision and separately shared feedback. Creating projects
+requires an owner binding, independent allocation limits and a tested recovery
+and exit path. Replacing a registration needs verified continuity, a decision
+about old access and an auditable recovery path before linking any history.
+Test each [host handoff](HOST_INTEGRATIONS.md#what-transfers-to-another-assistant)
+with fresh authorization and the original work references.
 
 A public offer and a result have different owners. Intake may be paused or
 the offer declined before private material changes hands.

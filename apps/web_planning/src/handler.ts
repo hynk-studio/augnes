@@ -6,13 +6,18 @@ import { CONTINUATION_EXPORT } from './continuation-contract';
 import { activeContinuation, continuationContext, continuationView, createContinuation, listContinuations, revokeContinuation, resolveContinuation, saveFollowUpQuestion, writeContinuation } from './continuation';
 import { continuationPage } from './continuation-page';
 import continuationClient from './continuation-client.js.txt?raw';
-import recordWorkspaceClient from './record-workspace.js.txt?raw';
-import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest } from './public-requests';
+import recordWorkspace from './record-workspace.js.txt?raw';
+import chronicleDeclarations from './chronicle-declarations.cjs?raw' with {type:'text'};
+import chronicleEvents from './chronicle-events.mjs?raw' with {type:'text'};
+import { createPublicRequest, listPublicRequests, ownedPublication, readPublicRequest, resolvePublicRequest, revokePublicRequest, sharedTextAdvice } from './public-requests';
 import { applicationPage, publicationPage, publicRequestResponse } from './public-request-page';
 import publicationClient from './publication-client.js.txt?raw';
 import applicantClient from './application-client.js.txt?raw';
 import applicationOwnerClient from './application-owner.js.txt?raw';
-import { applicationStatus, configureIntake, decideApplication, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
+import researchOwnerClient from './research-owner.js.txt?raw';
+import { researchThread } from './agent-research';
+import { researchAvailability } from './agent-offer-policy';
+import { applicationStatus, configureIntake, decideApplication, emailApplicationHistory, expressAgentInterest, listApplications, resolveApplicationDecision, submitApplication } from './request-applications';
 import { PARTICIPATION_EXPORT } from "./participation-contract";
 import { activeGrant, knownRecipient, createGrant, listGrants, participantContext, participantFeedbackView, participantFile, participantView, participantWrite, readParticipantReturnStatus, revokeGrant } from "./participation";
 import { participantPage, participantRecoveryPage } from "./participation-page";
@@ -37,18 +42,19 @@ import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
 import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
 import { readWorkResume } from './work-resume';
-import { followUpView } from './follow-up-questions';
+import { followUpOccurrences, followUpView } from './follow-up-questions';
 import newsWatchClient from './news-watch-client.js.txt?raw';
 import newsSentenceReviewClient from './news-watch-sentence-review-client.js.txt?raw';
-import { directoryEnabled, ownerListing, saveListing } from './project-directory';
+import { directoryEnabled, ownerListing, ownerListingDetails, previewListing, projectLinks, saveListing } from './project-directory';
 import { browseDirectoryLink, directoryResponse } from './project-directory-http';
 import { agenticReviewResponse } from './agentic-review-http';
-import {inspectDesignReview} from './design-review-http';
-import {designStudyClips} from './design-review.mjs';
-import designReviewScript from './design-review-client.js.txt?raw';
-import { inspectPalmerHostReview } from './palmer-host-http';
+import { inspectHostReview } from './host-review-http';
+import { recordingStudy } from './recording-review.mjs';
+import recordingScript from './recording-review-client.js.txt?raw';
 import { modelConnectionResponse } from './model-connection-http';
-import { listingPage } from './project-directory-page';
+import { listingPage } from './project-listing-editor';
+import { listingOrigin, presentRequest, previewProject } from './public-project';
+import { projectPreview } from './public-project-page';
 import { listingSubmission, listingErrorMessage } from './project-listing-form';
 import { applyReturn, inspectReturn } from "./return-continuation";
 import { inspectUse, previewReassessment, saveReassessment } from "./return-reassessment-ops";
@@ -71,10 +77,11 @@ import { authorize, authorizeApplicant, authorizeSharedHome, mcpConnectionsEnabl
 import { binding, canonical, exact, exportWork, fail, hash, makeRevision, normalizePayload, reference, Refusal, REQUEST_BYTES, requestFingerprint, sameBinding, UUID, validateExport, validateRetainedIncorporations, type Revision } from "./contract";
 import { inspectDraftCapacity } from "./capacity";
 import { readJsonBody as body, requestText } from "./request-json";
-import { append, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, readWorkHistory, reconstruct, reconstructWorks, requestRevision } from "./store";
+import { append, boundedDatabase, completeExport, downloadFile, erased, eraseWork, headBinding, headsCurrent, listWork, readEnvelopes, readNoteHistory, readWork, readWorkHistory, reconstruct, reconstructWorks, requestRevision } from "./store";
 import { page, renderContext, renderComparison, renderPreview, style } from "./page";
 import { compare, editedPayload, previewOperation, referenceAvailability, saveOperation, selectionHistories } from "./relations";
 import exchangeClient from "./exchange-client.js.txt?raw";
+import returnViews from "./return-views.mjs?raw" with { type: "text" };
 import exchangeRecovery from "../../augnes_apps/scripts/exchange-recovery.cjs?raw" with { type: "text" };
 import returnTimingClient from "./return-timing-client.js.txt?raw";
 import pngRules from "../../augnes_apps/scripts/exchange-image.cjs?raw" with { type: "text" };
@@ -86,12 +93,35 @@ import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" wit
 import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { type: "text" };
 import palmerReviewBasis from "./palmer-review-basis.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
-import historyClient from "./history-client.js.txt?raw";
+import historyTools from "./history-client.js.txt?raw";
+import { chronicleRead } from "./chronicle-reader";
+import chronicleSession from "./chronicle-session.js.txt?raw";
+import chronicleModel from "./chronicle-model.js.txt?raw";
+import chronicleOutlook from "./chronicle-outlook.js.txt?raw";
+import chronicleOutlookUI from "./chronicle-outlook-ui.js.txt?raw";
+import chronicleTermEditor from "./chronicle-term-editor.js.txt?raw";
+import chronicleQuestionEditor from "./chronicle-question-editor.js.txt?raw";
+import chronicleDecisions from "./chronicle-decisions.js.txt?raw";
+import chronicleImpacts from "./chronicle-impact.js.txt?raw";
+import chronicleTerms from "./chronicle-terms.js.txt?raw";
+import chronicleContinuity from "./chronicle-continuity.js.txt?raw";
+import chronicleRegister from "./chronicle-register.js.txt?raw";
+import chronicleReviewPanel from "./chronicle-review-panel.js.txt?raw";
+import chronicleEvidence from "./chronicle-evidence.js.txt?raw";
+import chronicleProjects from "./chronicle-projects.js.txt?raw";
+import chronicleCalendar from "./chronicle-calendar.js.txt?raw";
+import chronicleBrief from "./chronicle-brief.js.txt?raw";
+import chronicleCapability from "./chronicle-capability.js.txt?raw";
+import workChronicle from "./work-chronicle.js.txt?raw";
 import searchClient from "./search-client.js.txt?raw";
 import { readableExport } from "./readable-export";
 import { faviconResponse, workspaceAssetResponse } from './workspace-assets';
-const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient;
-const designReviewClient = 'const designStudyClips='+JSON.stringify(designStudyClips)+';\n'+designReviewScript;
+const recordWorkspaceClient = chronicleDeclarations + "\n" + recordWorkspace;
+const historyClient = historyTools + "\n" + chronicleSession;
+const chronicleTools = [chronicleEvents,chronicleModel,chronicleOutlook,chronicleOutlookUI,chronicleTermEditor,chronicleQuestionEditor,chronicleDecisions,chronicleTerms,chronicleContinuity,chronicleImpacts,chronicleRegister,chronicleReviewPanel,chronicleEvidence,chronicleProjects,chronicleCalendar,chronicleBrief,chronicleCapability,workChronicle,
+  "export {chronicleModel,chronicleTracks,renderChronicle};"].join("\n");
+const publicationsScript=betaUsageClient+'\n'+publicationClient+'\n'+applicationOwnerClient+'\n'+researchOwnerClient;
+const recordingClient = 'const recordingStudy='+JSON.stringify(recordingStudy)+';\n'+recordingScript;
 const originalImageScript = pngRules + '\n' + originalImageClient;
 const privateContinuationScript = betaUsageClient + '\n' + continuationClient + '\n' + recordWorkspaceClient + '\n' + originalImageScript;
 const headers={"Cache-Control":"no-store, private","Vary":"Cookie, oai-authenticated-user-email","X-Web-Planning-Response":"1","X-Content-Type-Options":"nosniff",
@@ -149,16 +179,25 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
   const csrf=csrfToken(access,request);
   const formHeaders={...headers,'Content-Type':'text/html; charset=utf-8','Referrer-Policy':'same-origin','Set-Cookie':csrfCookie(access,csrf)};
   if(request.method==='GET') {
-    const state=await ownerListing(access);
+    const {state,id}=await ownerListingDetails(access);
+    const publicUrl=id ? listingOrigin(access)+projectLinks(id).project_url : undefined;
     if(selected)await ownedPublication(access,selected.work,selected.publication);
-    return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived),{headers:formHeaders});
+    return new Response(listingPage(access,csrf,state,undefined,selected?.publication,(await workState(access,''))?.project_archived,{publicUrl}),{headers:formHeaders});
   }
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/x-www-form-urlencoded')
     fail('invalid_form',415);
-  const form=new URLSearchParams(await requestText(request,32_768));
+  // Accommodate percent-encoded UTF-8 plus repeatable form controls. The
+  // normalized public selection has its own byte limit shared with JSON.
+  const form=new URLSearchParams(await requestText(request,131_072));
   requireCsrf(access,request,form.get('csrf'));
   const input=listingSubmission(form,access.env);
   try {
+    if(form.get('action')==='preview') {
+      const {state,listing}=await previewListing(access,input);
+      const archived=(await workState(access,''))?.project_archived;
+      const preview=projectPreview(await previewProject(access,listing));
+      return new Response(listingPage(access,csrf,state,undefined,undefined,archived,{draft:listing,preview}),{headers:formHeaders});
+    }
     await saveListing(access,input);
   } catch(e) {
     const archived=betaQuotaRefusal(e)==='beta_project_archived';
@@ -171,7 +210,7 @@ async function manageListing(request:Request, access:Access, asPage:boolean):Pro
     if(!(e instanceof Refusal) || ![400,409,422].includes(e.status)) throw e;
     const current=await ownerListing(access);
     const conflict=e.status===409 || current.revision!==input.revision;
-    const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),
+    const feedback={kind:conflict?'conflict' as const:'validation' as const,message:listingErrorMessage(conflict?'listing_changed':e.code),field:sharedTextAdvice(e).field,
       draft:input.listing??undefined};
     return new Response(listingPage(access,csrf,current,feedback,undefined,(await workState(access,''))?.project_archived),{status:conflict?409:e.status,headers:formHeaders});
   }
@@ -214,11 +253,16 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     if(path==='/account/overview' || path==='/api/account/overview') {
       if(request.method!=='GET')fail('method_not_allowed',405);
-      const {section,cursor}=accountOverviewQuery(url.searchParams);
-      const overview=await readAccountOverview(request,env,principal,section,cursor);
-      return path==='/api/account/overview' ? json(overview)
-        : html(accountOverviewPage(overview,signoutPath(principal),workspaceNavigation(env,principal),url.searchParams,
-          principal.ingress==='public-recipient' && mcpConnectionsEnabled(env)));
+      const emailHistory=path==='/account/overview' && principal.ingress==='public-recipient' && emailApplicantMode(env);
+      const {section,cursor,applicationsAfter}=accountOverviewQuery(url.searchParams,emailHistory);
+      const account={...env,DB:boundedDatabase(env.DB)};
+      const overview=await readAccountOverview(request,account,principal,section,cursor);
+      if(path==='/api/account/overview')return json(overview);
+      const applications=emailHistory && !section && overview.sections.requests?.available
+        ? await emailApplicationHistory(authorizeSharedHome(request,account,principal),principal.login,applicationsAfter).catch(()=>null)
+        : undefined;
+      return html(accountOverviewPage(overview,signoutPath(principal),workspaceNavigation(env,principal),url.searchParams,
+        principal.ingress==='public-recipient' && mcpConnectionsEnabled(env),applications));
     }
     const listingPageId=listingProjectId(path);
     const listingRoute=listingPageId!==null || path==='/api/project-listing';
@@ -258,7 +302,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       try {
         if(request.method!=='GET')fail('method_not_allowed',405);
         if(url.search||url.origin!==env.APP_ORIGIN)fail('scope_denied',403);
-        return publicRequestResponse(await readPublicRequest(env,published[1]),!!published[2],200,env);
+        const bounded={...env,DB:boundedDatabase(env.DB)};
+        const view=await readPublicRequest(bounded,published[1]);
+        return publicRequestResponse(await presentRequest(bounded,view),!!published[2],200,env);
       } catch(e) {
         return publicRequestResponse({error:e instanceof Refusal?e.code:'storage_unavailable'},true,e instanceof Refusal?e.status:503);
       }
@@ -268,7 +314,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(applicant[1]==='apply' && !suffix && request.method==='GET'){
         await applicationStatus(access);
         const csrf=csrfToken(access,request);
-        return html(applicationPage(access.publicationId,csrf,access.signout,access.principalHash),{'Set-Cookie':csrfCookie(access,csrf)});
+        return html(applicationPage(access.publicationId,csrf,access.signout,access.principalHash,!!emailApplication),{'Set-Cookie':csrfCookie(access,csrf)});
       }
       if(applicant[1]==='api/applications'){
         if(request.method==='GET' && !suffix)return json(await applicationStatus(access));
@@ -288,6 +334,11 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(successor[1]==='continue'&&!suffix&&request.method==='GET'){
         const csrf=csrfToken(access,request);result=html(continuationPage(access,csrf,successor[2],context.g.max_updates===0?'read-only':'continue',workspaceNavigation(env,principal)),{'Set-Cookie':csrfCookie(access,csrf)});
       }else if(successor[1]!=='api/continuation')fail('scope_denied',403);
+      else if(request.method==='GET'&&!suffix&&request.headers.get('x-chronicle-history')==='1'){
+        const {g,chain}=context;
+        result=json({project_id:access.project_id,grant_id:g.grant_id,work_id:g.work_id,
+          history:chain,...followUpOccurrences(chain)});
+      }
       else if(request.method==='GET'&&!suffix){
         const view=continuationView(access,context);
         result=json({...view,resume:await readWorkResume(access,context.chain,view)});
@@ -420,9 +471,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const author=await authorize(request,env,principal,undefined,true);
       return await authorWorkspace(request,author,entry,visit,received,explore+empty);
     }
+    if(path==='/work-chronicle.mjs'&&request.method==='GET'&&!url.search){
+      await authorize(request,env,principal,undefined,projectEntryEnabled(env));
+      return new Response(chronicleTools,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
+    }
     const projectArchive=path.match(/^\/api\/projects\/([a-f0-9-]{36})\/archive$/);
     const accountEntry=projectEntryEnabled(env)&&(!!projectArchive||path==='/projects'||path==='/api/projects'||path==='/projects.js'||path==='/continuation.js'||path==='/publications.js'||
-      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
+      path==='/'&&!url.search&&!request.headers.has('x-web-planning-project')||['/style.css','/client.js','/return-views.mjs','/exchange-text.mjs','/planning-notes.mjs','/planning-review.mjs','/palmer-review-basis.mjs','/favicon.ico'].includes(path));
     const access=await authorize(request,env,principal,undefined,accountEntry);
     if(accountEntry){
       if(request.method==='GET'&&!url.search&&(path==='/'||path==='/projects')){
@@ -451,12 +506,23 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/projects.js'&&request.method==='GET'&&!url.search)return new Response(betaUsageClient+'\n'+projectsClient,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
     }
     if(listingRoute) return await manageListing(request,access,listingPageId!==null);
+    const contributions=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications\/([a-f0-9-]{36})\/research$/);
+    if(contributions && contributions.slice(1).every(id=>UUID.test(id))){
+      const [,work,pub,application]=contributions;
+      if(url.search || !['GET','POST'].includes(request.method))fail('method_not_allowed',405);
+      if(request.method==='POST')requireCsrf(access,request);
+      return json(await researchThread(access,pub,{owner:access,work,application},
+        request.method==='POST'?await body(request,32_768):undefined));
+    }
     const applications=path.match(/^\/api\/work\/([a-f0-9-]{36})\/public-requests\/([a-f0-9-]{36})\/applications(?:\/(intake|decide|resolve|interest))?$/);
     if(applications && UUID.test(applications[1]) && UUID.test(applications[2])){
       const [,workId,pub,operation]=applications;
       if(request.method==='GET' && !operation){
         if([...url.searchParams.keys()].some(k=>k!=='cursor') || url.searchParams.getAll('cursor').length>1)fail('invalid_cursor');
-        return json(await listApplications(access,workId,pub,url.searchParams.get('cursor')??''));
+        const listing=await listApplications(access,workId,pub,url.searchParams.get('cursor')??'');
+        const research=listing.applications.some(a=>'applicant_kind' in a) &&
+          await researchAvailability(access.DB,env).catch(()=>null);
+        return json(research ? {...listing,research_enabled:true} : listing);
       }
       if(request.method!=='POST' || !operation || url.search)fail('method_not_allowed',405);
       requireCsrf(access,request);
@@ -504,12 +570,14 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf),
           "Content-Security-Policy":headers["Content-Security-Policy"]+"; media-src blob:"});
       }
-      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+designReviewClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+recordingClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/return-views.mjs" && !url.search) return new Response(returnViews,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-review.mjs" && !url.search) return new Response(evidenceReviewContract,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/palmer-review-basis.mjs" && !url.search) return new Response(palmerReviewBasis,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/style.css" && !url.search) return new Response(style,{headers:{...headers,"Content-Type":"text/css; charset=utf-8"}});
+      if(path==='/api/project/chronicle')return json(await chronicleRead(request,access,principal));
       if(path==="/api/project" && !url.search) return json({workspace_id:access.workspace_id,project_id:access.project_id,
         author_ref:access.author_ref,name:access.projectName || "Private planning workspace",continuation_work_id:access.continuationWork??null,tasks:"/api/works"});
       if(path===droughtComparisonPath) return json(readDroughtComparison(url.searchParams));
@@ -582,6 +650,8 @@ export async function handle(request:Request,env:Environment,principal:Principal
           if(match[2]==="reading-export")return new Response(readableExport(chain,"files" in value?value.files:[]),{headers:{...headers,"Content-Type":"text/html; charset=utf-8","Content-Disposition":"attachment; filename=authored-work.html","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
           return new Response(canonical(value),{headers:{...headers,"Content-Type":"application/json","Content-Disposition":"attachment; filename=planning-work.json"}});
         }
+        if(match[2]==="history"&&request.headers.get('x-chronicle-history')==='1')
+          return json({revisions:chain,project_name:access.projectName||"Private planning workspace",...followUpOccurrences(chain)});
         if(match[2]==="history")return json({revisions:chain,...followUpView(chain),...await workState(access,match[1])});
         return json({saved:chain.at(-1),...await ownerResume(access,chain),exchanges:exchangeList(chain),...releaseWaitCount(chain)});
       }
@@ -596,14 +666,13 @@ export async function handle(request:Request,env:Environment,principal:Principal
     }
     requireCsrf(access,request);
     const exchange=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges\/(save|resolve)$/);
-    const designReview=path.match(/^\/api\/work\/([a-f0-9-]+)\/design-review$/);
     const hostReview=path.match(/^\/api\/work\/([a-f0-9-]+)\/host-review$/);
     const releaseWait=path.match(/^\/api\/work\/([a-f0-9-]+)\/(release-waits|release-wait-note)$/);
     const timing=path.match(/^\/api\/work\/([a-f0-9-]+)\/return-timing$/);
     const filePublication=path.match(/^\/api\/work\/([a-f0-9-]+)\/publication-(delegate|resume|revoke)$/);
     const extendedRestore=path==="/api/reconstruct-exchange" || path==="/api/reconstruct-directions";
     if(extendedRestore && env.RECONSTRUCTION_MODE!=="quiesced-empty-store")fail("reconstruction_disabled",403);
-    const limit=releaseWait||timing||filePublication||hostReview||designReview?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
+    const limit=releaseWait||timing||filePublication||hostReview?8_192:exchange?EXCHANGE_REQUEST_BYTES:path==="/api/reconstruct-exchange"?LARGE_EXPORT_REQUEST_BYTES:
       path==="/api/reconstruct-directions"?LARGE_PAIR_REQUEST_BYTES:path==="/api/reconstruct-files"?FILE_EXPORT_REQUEST_BYTES:REQUEST_BYTES;
     const input=await body(request,limit); if(!input || typeof input!=="object")fail("invalid_body");
     requireScope(access,input);
@@ -614,8 +683,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       return json(result,'error' in result?409:200);
     }
     if(path==='/api/project/news-watch') return json(await applyNewsWatch(access,input));
-    if(designReview && UUID.test(designReview[1]))return json(await inspectDesignReview(access,designReview[1],input));
-    if(hostReview && UUID.test(hostReview[1]))return json(await inspectPalmerHostReview(access,hostReview[1],input));
+    if(hostReview && UUID.test(hostReview[1]))return json(await inspectHostReview(access,hostReview[1],input));
     if(filePublication && UUID.test(filePublication[1]))return json(await manageReturnPublication(access,filePublication[1],filePublication[2],input));
     if(timing && UUID.test(timing[1]))return json(await inspectReturnTiming(access,timing[1],input));
     if(releaseWait && UUID.test(releaseWait[1])){

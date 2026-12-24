@@ -169,6 +169,88 @@ export const intakeEvent=sqliteTable('web_planning_intake_event',{
   check('web_planning_intake_enabled',sql`${t.enabled} IN (0, 1)`),
 ]);
 
+export const agentConnection=sqliteTable('web_planning_agent_connection',{
+  workspace_id:text('workspace_id').notNull(),
+  connection_key:text('connection_key').notNull(),
+  call_day:text('call_day').notNull().default(''),
+  calls:integer('calls').notNull().default(0),
+  participant_id:text('participant_id').notNull().default(sql`(lower(hex(randomblob(16))))`),
+  control_version:integer('control_version').notNull().default(0),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.connection_key]}),
+  unique('web_planning_agent_participant').on(t.workspace_id,t.participant_id),
+]);
+
+// Preserve the original connection key as the stable offer index. Only
+// confirmed steps advance the version. Expired approvals confer no control.
+export const agentControl=sqliteTable('web_planning_agent_control',{
+  workspace_id:text('workspace_id').notNull(),
+  participant_id:text('participant_id').notNull(),
+  operation_id:text('operation_id').notNull(),
+  expected_version:integer('expected_version').notNull(),
+  version:integer('version'),
+  action:text('action').notNull(),
+  source_key:text('source_key').notNull(),
+  target_key:text('target_key').notNull(),
+  approved_until:integer('approved_until').notNull(),
+  confirmed_at:integer('confirmed_at'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.operation_id]}),
+  unique('web_planning_agent_control_version').on(t.workspace_id,t.participant_id,t.version),
+  index('web_planning_agent_control_lookup').on(t.workspace_id,t.target_key,t.version),
+  foreignKey({columns:[t.workspace_id,t.participant_id],foreignColumns:[agentConnection.workspace_id,agentConnection.participant_id]}),
+  check('web_planning_agent_control_step',sql`${t.action} IN ('replace','enroll','recover','remove') AND ${t.source_key}<>${t.target_key}
+    AND ${t.expected_version} BETWEEN 0 AND 31 AND ((${t.version} IS NULL AND ${t.confirmed_at} IS NULL) OR
+    (${t.version} IS NOT NULL AND ${t.confirmed_at} IS NOT NULL AND ${t.version}=${t.expected_version}+1 AND ${t.confirmed_at}<${t.approved_until}))`),
+]);
+
+// A seat uses the durable participant, never the current issuing registration.
+// The nullable first project remains on the ordinary shared author record.
+export const agentOwner=sqliteTable('web_planning_agent_owner',{
+  workspace_id:text('workspace_id').notNull(),
+  participant_id:text('participant_id').notNull(),
+  principal_hash:text('principal_hash').notNull(),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.participant_id]}),
+  unique('web_planning_agent_seat').on(t.workspace_id,t.principal_hash),
+  foreignKey({columns:[t.workspace_id,t.participant_id],foreignColumns:[agentConnection.workspace_id,agentConnection.participant_id]}),
+  foreignKey({columns:[t.workspace_id,t.principal_hash],foreignColumns:[betaAuthor.workspace_id,betaAuthor.principal_hash]}),
+]);
+
+// Two owner seats confirm one private portfolio move. Historical revisions,
+// original authors and the first creation key remain independently bound.
+export const agentSuccession=sqliteTable('web_planning_agent_succession',{
+  workspace_id:text('workspace_id').notNull(),
+  transfer_id:text('transfer_id').notNull(),
+  project_id:text('project_id').notNull(),
+  from_id:text('from_id').notNull(),
+  to_id:text('to_id').notNull(),
+  from_version:integer('from_version').notNull(),
+  to_version:integer('to_version').notNull(),
+  lifecycle_version:integer('lifecycle_version').notNull(),
+  creation_key:text('creation_key').notNull(),
+  terms:text('terms').notNull(),
+  digest:text('digest').notNull(),
+  expires:integer('expires').notNull(),
+  offered_ms:integer('offered_ms').notNull(),
+  state:text('state').notNull(),
+  closed_ms:integer('closed_ms'),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.transfer_id]}),
+  index('web_planning_agent_transfer_from').on(t.workspace_id,t.from_id,t.creation_key),
+  index('web_planning_agent_transfer_to').on(t.workspace_id,t.to_id),
+  index('web_planning_agent_transfer_project').on(t.workspace_id,t.project_id),
+  foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[workspace.workspace_id,workspace.project_id]}),
+  foreignKey({columns:[t.workspace_id,t.from_id],foreignColumns:[agentOwner.workspace_id,agentOwner.participant_id]}),
+  foreignKey({columns:[t.workspace_id,t.to_id],foreignColumns:[agentOwner.workspace_id,agentOwner.participant_id]}),
+  check('web_planning_agent_transfer_bounds',sql`${t.from_id}<>${t.to_id} AND ${t.from_version}>0 AND ${t.to_version}>0
+    AND ${t.lifecycle_version}>0 AND json_valid(${t.terms}) AND length(CAST(${t.terms} AS BLOB))<=4096
+    AND ${t.expires}>${t.offered_ms} AND ${t.expires}<=${t.offered_ms}+604800000
+    AND ((${t.state}='offered' AND ${t.closed_ms} IS NULL) OR
+      (${t.state} IN ('accepted','declined','cancelled') AND ${t.closed_ms} IS NOT NULL
+        AND ${t.closed_ms}>=${t.offered_ms} AND ${t.closed_ms}<${t.expires}))`),
+]);
+
 export const requestApplication=sqliteTable('web_planning_request_application',{
   publication_id:text('publication_id').notNull().references(()=>publicRequest.publication_id),
   application_id:text('application_id').notNull(),
@@ -185,11 +267,14 @@ export const requestApplication=sqliteTable('web_planning_request_application',{
   grant_id:text('grant_id'),
   invalidated_at:text('invalidated_at'),
   owner_interested:integer('owner_interested').notNull().default(0),
+  agent_participant_id:text('agent_participant_id'),
+  agent_registration_at_offer:text('agent_registration_at_offer'),
 },t=>[
   primaryKey({columns:[t.publication_id,t.application_id]}),
   unique('web_planning_request_application_principal').on(t.publication_id,t.applicant_hash),
   unique('web_planning_request_application_operation').on(t.publication_id,t.decision_operation_id),
   unique('web_planning_request_application_grant').on(t.grant_id),
+  index('web_planning_application_history').on(t.applicant_hash,t.publication_id,t.agent_participant_id),
   index('web_planning_request_application_pending').on(t.applicant_hash,t.expires)
     .where(sql`${t.decision} IS NULL AND ${t.invalidated_at} IS NULL`),
   check('web_planning_request_application_offer',sql`length(${t.offer}) BETWEEN 1 AND 500`),
@@ -339,4 +424,28 @@ export const betaIssuance=sqliteTable('web_planning_beta_issuance',{
   foreignKey({columns:[t.workspace_id,t.project_id],foreignColumns:[betaPortfolio.workspace_id,betaPortfolio.project_id]}),
   index('web_planning_issuance_window').on(t.workspace_id,t.project_id,t.issued_ms),
   check('web_planning_disclosure_size',sql`typeof(${t.disclosure_bytes})='integer' AND ${t.disclosure_bytes}>0`),
+]);
+
+// Each event belongs to one exact application and retains its original
+// participant + issuer-bound applicant hash even after eligibility changes.
+export const agentResearch=sqliteTable('web_planning_agent_research',{
+  workspace_id:text('workspace_id').notNull(),project_id:text('project_id').notNull(),
+  publication_id:text('publication_id').notNull(),application_id:text('application_id').notNull(),
+  version:integer('version').notNull(), operation_id:text('operation_id').notNull(),
+  participant_id:text('participant_id').notNull(), applicant_hash:text('applicant_hash').notNull(),
+  material_fingerprint:text('material_fingerprint').notNull(),
+  kind:text('kind').notNull(), payload:text('payload').notNull(), payload_bytes:integer('payload_bytes').notNull(),
+  operation_digest:text('operation_digest').notNull(), result_digest:text('result_digest'),
+  recorded_at:text('recorded_at').notNull(),
+},t=>[
+  primaryKey({columns:[t.publication_id,t.application_id,t.version]}),
+  foreignKey({columns:[t.publication_id,t.application_id],foreignColumns:[requestApplication.publication_id,requestApplication.application_id]}),
+  unique('web_planning_agent_research_operation').on(t.publication_id,t.application_id,t.operation_id),
+  unique('web_planning_agent_research_result').on(t.publication_id,t.result_digest),
+  index('web_planning_agent_research_bytes').on(t.workspace_id,t.project_id,t.payload_bytes),
+  check('web_planning_agent_research_event',sql`typeof(${t.version})='integer' AND ${t.version} BETWEEN 1 AND 20
+    AND ${t.kind} IN ('allow','revoke','result','review','record_use','recheck')
+    AND (${t.kind}='result')=(${t.result_digest} IS NOT NULL)
+    AND json_valid(${t.payload}) AND json_extract(${t.payload},'$.kind') IS ${t.kind}
+    AND ${t.payload_bytes}=length(CAST(${t.payload} AS BLOB)) AND ${t.payload_bytes} BETWEEN 1 AND 24576`),
 ]);

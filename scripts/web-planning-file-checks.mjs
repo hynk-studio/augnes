@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
@@ -14,7 +15,7 @@ const fileUrl=(r,i)=>`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint
 export async function checkFiles({start,client,newWork,save,passed,root,open}) {
  // Upgrade the last accepted hosted source through its real writer and the
  // direct host's pinned Wrangler migration ledger, not a fabricated v0.2 row.
- const deployed='7d4320a4c6ebd08f2f8b4e530f5150d972a58ec1';
+ const deployed=webD1Revisions.files;
  let old=await start('nonempty-v2-direct',{direct:true,code:await predecessorCode(deployed,'apps/web_planning/src/cloudflare-worker.ts'),migrationsFolder:path.join(root,'pre-files-migrations')});
  let oc=await client(old,{entryHeaders:{'sec-fetch-site':'none','sec-fetch-mode':'navigate','sec-fetch-dest':'document'}});
  const ow=await newWork(oc);const or1=(await save(oc,ow)).data.saved;
@@ -27,7 +28,7 @@ export async function checkFiles({start,client,newWork,save,passed,root,open}) {
  await old.close();open.splice(open.indexOf(old),1);old=await start('nonempty-v2-direct',options);oc=await client(old);
  assert.equal(await (await old.mf.dispatchFetch(old.origin+`/api/work/${ow.id}/export`,{headers:{cookie:oc.cookies}})).text(),oldBytes);
  assert.deepEqual((await old.db.prepare('SELECT envelope FROM web_planning_revision ORDER BY revision').all()).results,rowsBefore);
- assert.deepEqual((await old.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results.map(r=>r.name),['0000_web_planning.sql','0001_schema_version.sql','0002_revision_files.sql','0003_cumulative_history.sql','0004_complete_exchange_files.sql','0005_return_destination.sql','0006_request_participation.sql','0007_independent_projects.sql','0008_work_continuation.sql','0009_public_requests.sql','0010_request_applications.sql','0011_received_work.sql','0012_read_only_sharing.sql','0013_beta_authors.sql','0014_return_reassessment_evidence.sql','0015_public_project_directory.sql','0016_first_contributor_requests.sql','0017_agent_offer_interest.sql','0018_return_publication.sql','0019_beta_second_project.sql','0020_mcp_connection.sql','0021_retained_file_inventory.sql','0022_beta_lifecycle.sql']);
+ assert.deepEqual((await old.db.prepare('SELECT name FROM d1_migrations ORDER BY id').all()).results.map(r=>r.name),['0000_web_planning.sql','0001_schema_version.sql','0002_revision_files.sql','0003_cumulative_history.sql','0004_complete_exchange_files.sql','0005_return_destination.sql','0006_request_participation.sql','0007_independent_projects.sql','0008_work_continuation.sql','0009_public_requests.sql','0010_request_applications.sql','0011_received_work.sql','0012_read_only_sharing.sql','0013_beta_authors.sql','0014_return_reassessment_evidence.sql','0015_public_project_directory.sql','0016_first_contributor_requests.sql','0017_agent_offer_interest.sql','0018_return_publication.sql','0019_beta_second_project.sql','0020_mcp_connection.sql','0021_retained_file_inventory.sql','0022_beta_lifecycle.sql','0023_agent_connection.sql','0024_agent_intake.sql','0025_agent_research.sql','0026_agent_owner.sql','0027_agent_control.sql','0028_agent_succession.sql']);
  passed('files: accepted hosted 7d4320a writer creates mixed v0.1/v0.2 history; pinned Wrangler upgrades nonempty D1 once with byte-identical envelopes/export');
  const server=await start('files'),c=await client(server);
  const count=async table=>(await server.db.prepare(`SELECT count(*) n FROM ${table}`).first()).n;

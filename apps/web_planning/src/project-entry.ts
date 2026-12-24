@@ -1,7 +1,20 @@
+import { loungeActivities } from './public-activities';
 import { appearanceHead } from './web-appearance';
 import type { Access } from './access';
 import { escape } from './page';
 import { workspaceHeader, workspaceHeading, type WorkspaceEntry } from './workspace-home';
+
+const fallingwater = loungeActivities.find(activity => activity.id === 'watch');
+const visibilityChoice = `<fieldset id="project-visibility">
+  <legend>Project visibility</legend>
+  <div class="visibility-options">
+    <label><input type="radio" id="project-private" name="visibility" value="private" autocomplete="off" checked>
+      <span><strong>Private project</strong><span class="hint">Work privately or invite reviewers. You can publish a page later.</span></span></label>
+    <label><input type="radio" id="project-public" name="visibility" value="public" autocomplete="off">
+      <span><strong>Public project</strong><span class="hint">Choose what appears in Explore. The page goes live when you select Publish listing.</span></span></label>
+  </div>
+  <p class="hint">Your plan, work history and original files stay private. You choose what to share separately.</p>
+</fieldset>`;
 
 export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,received='',other=''){
   const managed=a.betaAuthor||a.betaPortfolio;
@@ -21,18 +34,19 @@ export function projectEntryPage(csrf:string,a:Access,entry:WorkspaceEntry,recei
     ${managed?`<label id="project-state-label" hidden>Show projects
       <select id="project-state" aria-controls="projects"><option value="">All</option><option value="active">Active</option><option value="archived">Archived</option></select>
     </label><button type="submit" id="find-projects" hidden>Find projects</button>
-    <button id="start-project" type="button" class="primary" hidden>${a.betaAuthor?'New project':'New private project'}</button>`:''}
+    <button id="start-project" type="button" class="primary" hidden>${a.betaAuthor||entry.directory?'New project':'New private project'}</button>`:''}
     <p id="project-matches" class="hint" role="status"></p>
   </form>
   <ul id="projects"></ul><button id="projects-more" hidden>More projects</button><button id="projects-refresh">Refresh projects</button>
-  <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${a.betaAuthor?'Create your private project':'Create a continuing project'}</summary>
+  <details id="project-creation"${a.betaAuthor?' hidden':''}><summary>${entry.directory?'Create a project':a.betaAuthor?'Create your private project':'Create a continuing project'}</summary>
   ${a.betaAuthor&&a.lifecycle?'<p>The first work is saved with this project and uses no additional work slot.</p>':''}
-  ${a.betaPortfolio&&!a.betaAuthor?'<p>A private project created here is separate from your beta projects and uses no beta slots.</p>':''}
-  <p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>
+  ${a.betaPortfolio&&!a.betaAuthor?'<p>A project created here is separate from your beta projects and uses no beta slots.</p>':''}
+  ${entry.directory?'':'<p>Start with a short plan. It stays in this web workspace. You can revise it later or add separate work. No model or collaborator is required.</p>'}
   <form id="project-create"><fieldset id="project-fields">
+  ${entry.directory?visibilityChoice:''}
   <details id="project-templates"><summary>Use a template</summary>
   <label for="project-template">Project template</label><select id="project-template"><option value="">No template</option><option value="news-watch">News Watch</option><option value="design-review">Design Review · Fallingwater</option></select>
-  <p id="design-template-preview" hidden>Save the plan, then select the two recordings, plan detail, photographs and source credits from the Fallingwater kit. Review one recording at a time with GPT-6.3 Astra in your own session.</p>
+  <p id="design-template-preview" hidden>Use the two simulated clips from the Fallingwater study kit. Save them under Files and review one at a time.${entry.directory && fallingwater?` Try the <a href="${fallingwater.path}" target="_blank" rel="noopener noreferrer">public exercise</a> or <a href="/connect#tools/choose/${fallingwater.id}" target="_blank" rel="noopener noreferrer">public AI brief</a> without sharing project files.`:''}</p>
   <p id="project-template-preview" hidden>Edit the starting plan below. After creating the project, you can save editorial rules and write a first article that cites the edition of the rules it used.</p>
   </details>
   <div class="plan-fields">

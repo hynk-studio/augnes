@@ -473,12 +473,13 @@ Changed accepts the proposal with `--selection FILE`. On a base with the
 dependency policy, explicit Full also accepts `--selection FILE` when it
 resolves the exact reported review obligations. Full retains the complete
 workload.
-Keep the file outside the checkout. Its UTF-8 JSON has six required fields and
-an optional exact consumer-review binding described below.
+
+Keep the file outside the checkout. The complete UTF-8 JSON file, including
+whitespace, must fit in 4,096 bytes. Both formats use these six fields.
 
 | Field | Value |
 | --- | --- |
-| `schema` | `augnes.verification-selection.v1` |
+| `schema` | `augnes.verification-selection.v1` for ordinary or inline proposals, `augnes.verification-selection.v2` for compact review |
 | `base`, `head`, `tree` | Exact commit SHAs and the head tree from `git rev-parse 'HEAD^{tree}'` |
 | `checks` | One or more behavioral IDs from the manifest's `targeted_phase_order` |
 | `reason` | A public-safe sentence describing the observed risk and what the checks establish |
@@ -502,22 +503,38 @@ retains Unit alongside its product owner's checks.
 Changes to the mixed recipient page or client need a reviewer to inspect the
 exact diff for changes to transport, grants, storage and reconciliation. The
 planner reports these paths together with the four registered product checks.
-A check proposal does not itself answer a semantic question. After inspecting
-the consumers, record the conclusion and coverage in the existing PR and add
-the planner's exact `review_obligations` array to the existing proposal as
-`resolved_review_obligations`. The proposal's reason explains the relevant
-coverage. This binds the review to the exact base/head/tree; it is not a grant
-or proof that inspection occurred. It cannot waive verifier review, missing
-accepted inputs, or any registered product floor. The executor and receipt
-reader both recompute coverage. Changes confined to the registered recipient
-tests may use an ordinary proposal for their four checks.
-The required workload for explicit Full includes all seven permanent Browser phases.
 
-The selection reader accepts up to 4,096 bytes for the entire UTF-8 JSON
-file, including the complete list of resolved obligations. If the list
-exceeds that limit, record the review and the applicable original results
-directly in the PR. If an existing commission requires a Canonical run
-through that selection, report the limit and the outstanding check.
+Read every entry in the unselected planner's `review_obligations` array.
+Inspect the consumers, record the conclusion and coverage in the existing PR
+and explain the relevant checks in `reason`. Then use one of these forms.
+
+| Format | Value of `resolved_review_obligations` |
+| --- | --- |
+| v1 | Copy the entire array. Omit the field for an ordinary proposal with no review to resolve. |
+| v2 | Copy the planner's `review_obligations_binding` object with exactly `count` and `sha256`. This field is required. |
+
+Use v2 when the inline list would exceed the file limit. The planner and the
+Changed and Full review reports show the binding alongside the full list for
+eligible changes. Keep the exact base, head and tree. Any change to the
+target requires a fresh comparison. Never shorten the list to fit.
+
+For independent implementations, `count` is the positive number of distinct
+obligations. The lowercase SHA-256 hex digest covers the UTF-8 bytes of
+`JSON.stringify([schema, base, head, tree, review_obligations])` with the v2
+schema string. Use the complete planner array in ascending UTF-16 code unit
+order, without whitespace between JSON tokens or a trailing newline.
+The planner reconstructs that array from Git before applying proposed checks.
+It still requires the complete review to fit its 64 KiB summary. At that
+boundary it may omit the optional binding from the display to preserve the
+list. An older accepted planner retains its own formats and limits.
+
+The binding records the scope of a review. It cannot establish that inspection
+occurred, grant authority, waive separate verifier review, supply missing
+accepted inputs or remove a registered product check. Changes confined to
+the registered recipient tests may use an ordinary proposal for their four
+checks. Explicit Full retains all seven permanent Browser phases. If the
+accepted planner cannot represent the review, record it and the original
+results in the PR and identify any outstanding required execution.
 
 The original receipt binds the normalized proposal, executable phase
 definitions and observed rows to the frozen inputs. A fresh validator derives

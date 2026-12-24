@@ -1,5 +1,13 @@
 # Web Augnes planning workspace
 
+New to Augnes? [Try your first review](../../docs/START_HERE.md),
+[connect your own assistant](../../docs/START_HERE.md#use-your-ai) or
+[start as an agent](../../docs/AGENT_QUICKSTART.md).
+
+For a specific task, jump to [Account overview](#account-overview),
+[shared work](#scoped-work-succession-1628), [file requests](#ask-for-work-on-files-and-collect-the-return)
+or [local development](#run-and-build).
+
 By default, one configured owner keeps independent planning work, its attributed context and
 explicitly selected small files. An optional admitted-principal entry also supports
 private continuing projects, as described below. Web work neither reads the installed Augnes
@@ -45,7 +53,10 @@ Follow `assistant_connections.url` for the machine-readable connection catalogue
 
 The signed-out home offers **Review a study** for a two-claim comparison and
 **Start your own question** for a News Watch draft. **Resume** separates a
-browser review from a private workspace. Read the full study from the
+browser review from a private workspace. In **Resume with an assistant**,
+the Research tab also opens a saved Palmer review, a review JSON file or
+model settings when independent agent access is unavailable. Use **Account
+overview** for signed-in work when offered. Read the full study from the
 featured result. Each case keeps its own address when another example is
 featured. Open a study from Explore in the same tab to return with **Back to
 results**. The query and position travel through tab and history state when
@@ -59,7 +70,7 @@ is also available independently of a Web deployment. The
 [public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
 separate routes for contributing, starting a project and continuing work.
 
-Use **Saved review** on the public home or the Palmer entry in
+Use **Find a saved review** on the public home or the Palmer entry in
 Explore. The study checks this browser for a saved review. Resume rechecks the
 CSV before restoring a selection. A new review starts with both claims. When
 you return with Back or Forward, the tab may also offer to recheck unsaved
@@ -84,18 +95,38 @@ the file's wording and the reviewer's identity unverified.
 On a deployment with a [public project directory](#public-project-directory)
 the same home also offers **Browse public projects** before sign-in. From an
 open request, choose **Apply or check my application**. When the deployment
-offers email applications, sign in with your own email to submit an offer and
-bookmark its address to check the decision later.
+offers email applications, the sign-in page can show the current public
+project and question. **Back to request** returns to the terms. Sign in
+with your own email to submit an offer.
+You can check the decision later with the same email under **Account overview**
+→ **My applications**, even after the owner stops accepting new offers.
 
 **Explore** at `/explore` searches published studies and owner-listed
 projects. **Read these results as JSON** opens `/explore.json` with the current
 `q` and `open` filters. Links to the public home, published studies, Explore and the
 public project directory can include the campaign tags `utm_source`,
 `utm_medium`, `utm_campaign`, `utm_id`, `utm_term` and `utm_content`.
+The Explore HTML page also ignores a single `ref=producthunt` added by the
+Product Hunt website button. The JSON endpoints still require their documented filters.
+On **All public work**, projects whose published result is also listed as an app
+offer that app first. **Open questions** keeps the contribution request first.
 Filtering to open requests uses the public directory's current intake.
 The recipient Worker can also show the studies with the directory disabled.
 Each study links an observation to its annotation and published source.
 The Palmer study also lets an editor [review claims and take them into a project](#review-a-published-study).
+
+On the unfiltered **Explore** page, expand **Seven ways to collaborate** below
+the listings. Choose a pair of projects to see what they share and which
+decisions each keeps. **Four projects** combines three of the examples.
+The diagrams work without JavaScript. They grant no access or funding.
+To take part, check the terms on the project's current request.
+
+Both `/public-entry.json` and `/explore.json` expose `collaboration_guide.html`
+(`/explore#collaboration`) and `collaboration_guide.json`
+(`/explore/collaboration.json`). The read-only `augnes.collaboration-guide.v1`
+catalogue has no live listings. Use each pattern's `when` and `question` to
+check the fit. In `connected_example`, `input_pattern_ids` identifies the two
+pairs and `pattern_id` identifies the check they share.
 
 On a deployment with the verified-email home enabled, open the ordinary Web
 address and sign in using your own email. An empty workspace offers a first-visit
@@ -140,9 +171,454 @@ choose a returned grant, then run `node apps/augnes_apps/scripts/file-exchange.m
 The new local file contains identifiers for the existing scoped continuation
 reader. Every open and update checks the current grant on the server.
 
+### Chronicle across saved work
+
+From a saved work, open **Chronicle** and use **Projects** to include up to five
+other works. The current editor stays pinned. **Browse work** reaches a project’s
+other plans. If sharing is enabled, **Shared with me** lists only active grants.
+Opening a shared row never opens the rest of its project. The chooser uses
+current titles, so selecting new work requires returning to the latest view.
+Use the focus menu to narrow an existing selection at a historical cutoff.
+Focusing a project filters the timeline and its responses. A source kept
+in view still shows responses in its own work. A decision keeps its
+sources from the other selected works at the same cutoff.
+
+Choose a UTC date or a time heading to move the cutoff. Choose a mark to
+inspect a save. A numbered mark opens its separate records. A single work
+can also be read in **Save order**. The calendar uses the first time the
+whole predecessor chain through each revision had been recorded. When saved
+times disagree, the original timestamp remains visible. Equal timestamps
+across works establish no order. **As recorded** shows what the selected
+records contained, without claiming when a person learned something.
+**Look back** separately shows later observations with a reported occurrence
+date through the selected day. It keeps later decisions out of the original
+timeline. **Go to receipt** changes the cutoff explicitly.
+
+Choose **Handoff** to resume across all selected works at the cutoff.
+The timeline focus and **Direct links** filter stay in place when you
+return. The handoff uses saved goals and current read access. It excludes
+temporary previews, later reports in **Look back** and Workspace drafts.
+Follow a numbered source to its save and, when present, its exact statement.
+Use **Back to handoff** to resume on the same page.
+
+Read recorded decisions alongside changes, remaining conditions and open
+questions. An indirect use suggests a possible effect. Check applicability
+before changing a decision. A current forecast can already have an
+assessment, and an older forecast can still need review. Rebuttals keep
+their original target when a speaker revises a forecast.
+
+When a citation identifies a specific trial, the handoff keeps the reported
+outcome and finding together. The first citation on the displayed pages
+includes the original conditions, trial environment, check method when
+recorded and limits. Match later citations by source number. These details
+describe the writer's account. Check the original before reusing it.
+
+For an open question, compare the latest update with **Earlier report**
+when the evidence stage comes from a previous note. Follow each source
+number to its exact statement. An earlier request may no longer apply.
+**Shared note** means the writer updated more than one question together.
+Saved follow-up questions show the conditions supplied with the question.
+**Unknown** marks an explicitly unknown value. Omitted fields stay omitted.
+
+**Resolved questions** pairs each question with the statement cited by
+its resolution and the author's note. When a reference covers a whole save
+or the statement is unavailable, read the resolution note and check the
+source. A report of a check does not establish independent reproduction.
+Pairs that need review appear with the open questions, marked **Check
+evidence**. Reopening a question returns it to the active list.
+
+**Plain text**, **Copy text** and **Agent view** use the same pages and
+source numbers. Check each section for additional pages and Outlook for
+further reports or positions. A copy includes private text, work identifiers
+and full source references. Copying checks access again. A copy already
+made stays outside Augnes. Generating a handoff leaves proposals, decisions
+and permissions unchanged.
+
+**Direct links** uses exact references among selected works. A citation
+declared by a participant is labeled separately from a stored branch,
+return, review, handoff or material reference. To record an interpretation,
+choose **Add to draft** at latest, review the attribution and save in
+Workspace. This adds a regular selected note. The optional source profile
+`augnes.chronicle.v1|kind|day-or--|fingerprint-or--|attribution[|detail]`
+uses a single `-` for either absent value. Only an Observation can specify
+an occurrence day. Observation time uses the note’s existing `observed_at`.
+The optional fingerprint identifies the selected revision. Anyone who can
+read this note can read the attribution, text and fingerprint. A reference
+grants no access. Opening a work never follows a pin automatically. Older
+clients can read and export the note. No schema migration is required.
+
+**Find source** checks a saved link without requiring the original project
+name. This works with existing pins and saved work, note and file references.
+A note with no pin can be searched as text within the selection. Text alone
+cannot establish an exact connection. An inaccessible or unconfirmed source
+stays unresolved. The user’s own attribution and quotation remain on the note.
+
+Read the pinned version, its conditions and direct responses in a temporary
+preview, even with all six rows occupied. Nearby saves are shown separately.
+A later save may require review. It does not invalidate downstream decisions.
+At **Latest**, **Open in timeline** follows the verified version, **Add and
+stay here** keeps the citation selected, and **Cite this revision** stages a
+note in the original editor. Returning to a past cutoff clears the preview.
+A new check at that cutoff can only show the prefix available then.
+
+On a selected event at **Latest**, **Find other uses** checks other readable
+works for direct responses, one matching work at a time. It does not expand
+the timeline automatically. The request identifies the selected occurrence
+and excludes the other loaded works. Each page considers up to four additional
+works. Only an exact saved link in a validated history can confirm a use.
+Use **Check next work** to continue. This is a bounded search under current
+access, not a count of all uses or an instruction to change any judgment.
+
+**Uses by statement** lists direct pins in this view. **Find exact pins
+in other work** narrows the same search to one statement introduced on
+the selected revision. It cannot turn a whole-revision citation into a
+claim about any particular statement. From a retained decision, **Uses
+of this statement** takes you back to its original save. In Agent view
+each statement's `pinned_use_indices` point into `uses` in this view.
+
+**Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
+view** previews the same selection locally. It sends nothing to a model.
+The local projection identifies saved links that need a check, distinguishes
+a retained link from a new use, and shows the same verified preview as the
+reader. A missing match in this selection says nothing about the existence
+of another project.
+
+**Progress** groups consecutive saves by goal. **Lineage** offers **Episodes
+by work** for the selected source and its direct responses. These automatic
+reading groups are local to this view. They do not modify records or represent
+an adopted account of events. **Outlook** separates forecasts and later
+reports. **Capability** separates reports of reuse, results and rechecks.
+The corresponding Agent view lists indices into the same `uses` array. An
+attribution is a recorded claim. Neither an outcome nor an independent
+successor's ability can be inferred from a citation or the number of saves.
+
+#### Check a method on another input
+
+In **Capability**, select the save containing the original method or answer.
+At **Latest**, choose **Record a trial**. Select a file, a statement first
+made on that save, or the whole revision. For a retained method, check the
+original disclosure and its conditions before applying it. Choose a saved
+input from the timeline and describe what changed. Save any new files in
+Workspace first.
+
+Record **Not tested** separately from an attempt in progress, a failure,
+an inconclusive result or a reported success. For an attempt, identify the
+account, performer and help or supervision. Link the actual output or failure
+record when available. A reported check can dispute the result. Record who
+checked, how and any limits, and link the check evidence separately.
+**Check fit** checks capacity. **Add to Workspace draft** stages one note
+in the original editor. Review and save there.
+
+The trial list follows the timeline filter and cutoff. Open a trial to
+compare conditions, read both reports and inspect each source. **File on
+save** opens its exact manifest entry. Use the saved work to read the bytes.
+**Back to selection** returns to the report. An unavailable source remains
+unchecked. A file match confirms which file was cited. The outcome, help,
+identity and independence remain claims, even for a named successor.
+
+The optional `augnes.chronicle.v6|Trial|attribution` profile uses an ordinary
+selected note with at most four pins and the existing 2,000-character limit.
+A pin names a sealed revision and optionally an authored statement or a
+zero-based file index in that revision. Readers of the note see the entered
+text and pins. No new access, file copy or permission follows from a pin.
+Keeping the same note on later saves does not record another trial.
+
+**Back to selection** follows the local trail. Escape closes the open panel, then returns to Workspace.
+Leaving the tab clears the records. A fully loaded timeline keeps only work
+references, role labels and navigation state in memory. On return, Chronicle
+checks the selected versions and access before reloading their histories,
+then checks again before restoring the selection. An open picker or unfinished
+load closes instead. Unsaved Workspace changes stay in the tab.
+
+The editor loads the Chronicle module on demand. The private
+`GET /api/project/chronicle` picker pages 20 projects or grants, or 10 work
+heads inside a project. It reuses account and work admission. Only explicitly
+selected histories are fetched, at most two at once, using the normal
+validated readers and existing per-work limits. A final check of all selected
+heads, erasures and grants precedes display. The browser rechecks on focus,
+before shared interactions, and at expiry or 30 seconds for an open shared
+view. Revocation is observed on a check. A failed peer check clears the whole
+selection. Loss of the temporary preview alone removes its details without
+discarding the timeline. Loss of editor access clears the private workspace.
+
+A source check uses the same private route and editor identity. The
+`X-Chronicle-Find` header carries the citing occurrence, link index, cutoff
+and page cursor. The Worker re-derives the link from validated history. It
+does not accept a bare target fingerprint. One page checks at most 20 owned
+work IDs or active work grants, bounded by 1,024 revision keys per work.
+After three pages the reader asks before continuing. Only the citing and
+matching histories are validated for a preview. The server sends a summary
+of the exact version, up to six direct responses from the source work and
+nearby context. A second check covers access and head changes before
+display. The preview stays out of URLs, bookmarks, persistent storage,
+search indexes, public pages, CLI and MCP permissions.
+
+#### Decisions and review
+
+At **Latest**, choose a whole revision or a particular statement. Use
+**Find source** to read a cited version and choose a direct response from
+the same preview. Open the selection count to inspect or remove choices.
+**Write decision** accepts up to five choices for one decision. Give each
+a role and, where needed, its local scope. **Context only** marks a
+reference that the decision does not rely on. Browsing adds nothing.
+**Lineage** identifies earlier decisions and rechecks without assigned
+roles. A pin on one of these notes names the whole revision. It does
+not identify which of several statements informed the decision.
+
+Check the destination and **Check fit** before adding the note to the
+Workspace draft. Repeat to write another decision with separate evidence.
+Save in Workspace. Each note uses one of the eight available source slots.
+The complete note, including pins, must fit in 2,000 characters. The
+selected context has a separate byte budget. Return to the
+editor and save before leaving the tab. Temporary selections and unsubmitted
+Chronicle forms are local to the open reader.
+
+With one source selected, **Record change** can describe a correction,
+withdrawal, condition change, objection, observation or verification.
+**Quick nav → Review changes** checks the selected histories, six cases
+per page. An unchecked link may have a source outside these histories.
+Inspect that save and use **Find source**. A preview can check that one
+link without adding a timeline row. For a wider comparison add the work,
+or follow **Find other uses** on the target to examine another response.
+There is no complete reverse index. A later save by itself cannot
+establish a correction. Access loss does not withdraw a statement.
+
+Each case compares one decision, one adopted basis and one change.
+A revision-wide pin overlapping a single statement calls for a scope
+check. Another decision that uses this decision is a possible indirect
+use. Check its own conditions separately. Personal awareness and current
+validity remain unknown. Inspect the case from the deciding work to
+**Record review**. A change, an opinion in another work or a review of
+a different basis cannot close this check. **Defer** and **Request
+evidence** keep it open. Other outcomes leave the earlier judgment
+intact, including any unanswered questions. A further change has its
+own case. Conflicting outcomes on one save have no implied order.
+
+Open a case to see possible indirect uses in the selected histories.
+**Show more uses** continues that list one page at a time. At Latest,
+**Find uses** checks other readable work for pins on the exact decision.
+**Check uses of an update** searches for a particular amendment separately.
+These searches start only on request. Each result is a reference whose
+role and current scope still need checking. Closing the result returns to
+the case, rechecking any source preview before showing it again. No match
+in the selection tells you nothing about work outside it.
+
+The optional `augnes.chronicle.v2|kind|attribution` user declaration
+holds a short JSON note. Its `basis` entries store role, revision fingerprint,
+optional statement reference and optional local scope. A review binds
+the decision, basis and change in that order. Its occurrence marker
+distinguishes deliberately repeated reviews with identical reasons.
+A carried note still belongs to its first authored revision. Existing
+citations or supporting details on the same save do not establish
+adoption. Readers of this work can see the saved note, including the
+pins and anything typed into it. No grant or private source body is
+copied by choosing a role. A fresh choice is rechecked in the editor
+before the initial save request. A stored declaration cannot authorize
+a read. Earlier clients can retain the note as text.
+
+**Decisions & questions** follows one authored decision through the
+selected histories at the current cutoff. **Needs attention** also
+finds questions on a completed review. Open an entry for its exact
+statements, history and the Agent view of the same page. Closing a review,
+leaving a field blank and omitting a note from a later selection never
+resolve a question. A later legacy review without a disposition leaves an
+earlier question for confirmation. Equal words on other cases remain
+distinct. On the same case use the separate-question checkbox to ask a
+second question with identical wording.
+
+Use **Update question** to record what happened and why, including a
+replacement or a reopening. You can choose one source before opening the
+form and explicitly pin it to your report. Each report keeps its own
+evidence. Receipt, checking the result, declaring an answer, independent
+verification and authority to act have different meanings. Recheck a
+changed source before relying on the answer. Only visible changes in the
+selected histories or authorized preview can raise a warning. Use
+**Record check** to answer a particular challenge to this evidence.
+That Follow-up pins one examined change and updates one question.
+Any new evidence needs its own pin. Other changes still require attention.
+
+**Adjust selected context** can leave
+previously saved, independent declarations out of your next draft. Changes
+to that selection take effect when you add the new note. Review the
+selection again in Workspace before saving.
+
+The optional `augnes.chronicle.v3|kind|attribution` declaration uses the
+same whole-note, history and export limits. The first question and up to
+four additional prompts belong to one statement. Each question has a
+local ID made from that statement's source reference and slot. A Review
+or a Follow-up in the deciding work can update up to five questions,
+identifying the expected previous step. Replacements get their own slots.
+Stale and concurrent dispositions need confirmation. The reader rebuilds
+this register from the authorized prefix of the chain. Its short list of
+changes on each active basis examines up to six matches. Use **Review
+changes** for the paged list across selected histories. A selected snapshot
+alone cannot restore it. Earlier readers can keep the note as text, but
+cannot reconstruct these updates and may still suggest prior cases. Use
+the complete work export to preserve authorship and the chain.
+
+**Effect on this decision** starts at **Review only**. Choose **Use
+both** to keep the previous basis and adopt the examined change in a
+specific role. **Replace part** asks for the scope of the new basis and
+what continues to apply from the earlier one. **Replace this basis**
+retains the old use in history. You can also change scope, stop using
+one of several bases, restate a decision or explicitly withdraw it.
+An ordinary Keep, a request for evidence, an answer and an examination
+by themselves add no dependencies. For an independent decision use
+**Write decision** and choose its own basis.
+
+A v3 Review can record an optional `effect` with its expected previous
+version, action and just the new terms. This requires the original
+decision, a recorded use and the exact change under review. A change
+taken up in a review can itself receive a correction. The reader checks
+the new use and preserves reviews that belonged to a previous application.
+A later reply to a retired basis stays historical. A scope description
+is for the reader to compare. Chronicle does not interpret natural
+language to rule out a possible impact.
+
+For an unchecked addition, **Check for changes** goes straight to the
+source of the most recently adopted basis that still needs a lookup.
+The shortcut performs no search until you select it. A lookup that
+cannot confirm a source leaves the reason unknown. Check the other
+bases separately or add their works to the timeline.
+
+A prior-decision pin can refer to the original or a particular recorded
+amendment. Include that work to check the intervening editions. A
+whole-revision overlap requires a scope check. Each decision remains
+with its own work. A previous review with no explicit update cannot
+establish new terms. On conflicting edits check all proposals against
+the last uncontested version before recording a fresh response.
+
+Run `node scripts/test-web-planning-chronicle.mjs` for model checks and
+`node --import tsx scripts/browser-web-planning-projects.mjs --decisions`
+with the local browser test environment for the isolated save and
+fresh-session flow.
+
+### Forecasts and outcomes
+
+Open **Chronicle → Outlook** in a saved work. At Latest, use **New
+forecast** to record a participant and a statement. Choose input
+statements first if needed. Add just the details worth recovering. A
+condition, a UTC review day, an event or window, a test, a reason and
+a reason to reconsider are optional. Express confidence in words or as
+a probability from 0 to 100. Only the date drives the reminder, at day
+granularity. Check the actual window yourself.
+
+* **This record** uses explicit links, including different claims on one
+  save. **To review** covers the selected histories, even outside a focused
+  row. Reach it from **Quick nav** too.
+* **At forecast time** stops at the authored revision and excludes tied
+  saves in other work. If a required predecessor arrived later, only the
+  first complete history is available. **Reveal next save** steps in
+  revision order in one work or to the next available instant across
+  works. Ties across works have no implied order. During replay, labels
+  use saved goals and access remains current. **Look back** explicitly
+  discloses later observations outside the cutoff.
+* **Respond** adds to your Workspace draft. A forecast can have multiple
+  observations, actions and reported results. To share an observation,
+  choose another forecast and assign **Forecast addressed**. Event date,
+  reported observation time and receipt are separate. Flag actions that
+  could have changed the outcome. The alternative remains unobserved.
+* **Check report** records a finding on one report. **Assess with this**
+  compares evidence with a particular forecast. A judgment of full,
+  partial or failed agreement needs an observation or result addressing
+  that forecast. Record insufficient evidence, changed conditions,
+  conflicts or an unassessable outcome when appropriate. Recorded checks
+  and findings do not establish independence.
+* **Linked records** separates alternatives, revisions, changes to
+  evidence, dependent decisions and possible downstream uses. Longer
+  lists start folded. **Decisions** jumps to judgments citing this exact
+  forecast, including their scope and a first set of downstream uses.
+  **All linked records** restores the previous page. The comparison can
+  show an example of a change still to review, even when you have filtered
+  the list to decisions. A report can link directly to a correction,
+  objection, withdrawal or condition change on one of its exact sources.
+  Compare the report separately. The link does not change the finding
+  or establish which author knew of the change. Search for
+  further uses of an exact statement at Latest. The timeline still shows
+  the whole save. Compare conflicting accounts, including positions on
+  the same revision.
+
+#### Participants and changes of opinion
+
+Every new assessment or report check starts a separate position.
+**My statement**, **Self-report**, **Attributed account** and **Successor**
+describe how the writer presents this statement. A rebuttal names an
+earlier statement and adds a separate position. A self-report remains
+a reported finding. A different label does not establish independence.
+The work, project author, name, model and occurrence marker do not
+identify the speaker. A continuation records the sign-in method and
+principal for that update alone. It keeps the existing selection intact.
+
+At Latest, open **Change my forecast**, **Change my assessment** or
+**Change my result check** in the original Workspace. Verify the statement
+and its pins, confirm that it is yours, enter the reason and review the
+draft before saving. A name can change. This declaration of continuity
+leaves the speaker’s identity unverified. An attributed account has no personal edit action.
+A reader of shared work can respond from a separate authorized Workspace.
+A grant to report on that work does not authorize editing its statements.
+
+* **Revise** advances that position. An assessment can carry examinations
+  of exact evidence along its valid revisions. Cite a matching report or
+  observation again to make a comparison.
+* **Replace** starts the evidence review over for this position.
+* **Withdraw** retires only this position and records the reason. A
+  withdrawal cannot restart a retired position. Other current positions
+  keep their own evidence. A change stays open until all current
+  assessments have examined it.
+* Earlier words, reported findings and reasons remain in **Linked
+  records**. The list distinguishes current, superseded, withdrawn and
+  unapplied entries. Compare the status in **To review** and **Agent view**
+  at the same cutoff. A later edit cannot change an earlier snapshot.
+
+#### Storage and compatibility
+
+The optional `augnes.chronicle.v5|kind|attribution` declaration is one
+ordinary selected note. Its canonical JSON includes `voice`, text, a
+per-composition occurrence marker and up to five role-bearing pins.
+Each statement pin binds the first authored revision fingerprint and
+`source_ref`. The seal includes the work. An assessment pins its forecast.
+A check also pins the exact report addressing it. A rebuttal uses
+`Rebuts`. An edit names its current predecessor with `Revises`,
+`Replaces` or `Withdraws` and, after the first step, pins the
+`Original statement` separately. The `change` field binds the expected
+previous save, explicit confirmation and reason. For withdrawal the text
+itself is the reason. A carried note keeps its first occurrence.
+
+The reader rebuilds the projection from the authorized history prefix.
+A wrong target, unresolved input, changed voice or stale base cannot
+advance a position. Competing edits on a single save leave the previous
+position current. Resolve them with one fresh edit. Ordinary save tickets,
+conflict review, replay and access checks still apply. Earlier v1 and v4
+statements retain their original form. Earlier assessments and checks
+stand separately. A v4 change lacks explicit confirmation and remains
+visible as unapplied. Respond separately without assigning an earlier
+speaker an identity. A revision-wide reference alone cannot assign a
+result to an individual claim.
+
+The same limits apply to the whole draft, including eight selected
+materials, 2,000 characters per note and 12,000 bytes of selected context.
+**Check fit** accounts for explicit omissions. Readers of the destination
+can read the saved words and pins. A pin confers no access. Earlier
+clients can carry a v5 note unchanged as unclassified text. No migration
+or separate store is required. Agent view shares the same pages,
+warnings and draft options. The original `review.outcome` remains
+`unverified`.
+
+Run `node scripts/test-web-planning-chronicle.mjs` for the model and
+the frozen v4 comparison. In the same isolated browser environment, run
+`node --import tsx scripts/browser-web-planning-projects.mjs --outlook`
+for the forecast, recovery, cross-work recheck, keyboard, touch and replay
+exercise. Use `--opinions` for participant declarations, editing, races,
+shared access, export and fresh-session comparison with Agent view.
+
 ### Account overview
 
 Open **Account overview** in the signed-in workspace, or read `GET /api/account/overview` under the same session. A local assistant can run `node apps/augnes_apps/scripts/file-exchange.mjs overview` using its existing `AUGNES_WEB_ORIGIN` and private Access login. The response uses `augnes.account-overview.v1`. Select an item's `url` on the same origin to reopen it under the current account.
+
+On sites with email applications, the browser also shows **My applications**.
+Each link reopens your own status. The browser hides a question’s title
+when its source is no longer current. Application history stays out of the
+account API, CLI and MCP overview.
 
 | Section | What the account can see and do |
 | --- | --- |
@@ -162,7 +638,7 @@ capacity. Shared readers and invitees see only work disclosed to them.
 
 **Connect an account assistant over MCP.** On a selected public recipient installation, the operator may set `ACCOUNT_MCP_MODE=workos-overview-read-v1`, `WORKOS_ACCOUNT_MCP_ISSUER` and `WORKOS_ACCOUNT_MCP_CLIENT_ID`. Use a pre-registered public OAuth client distinct from the browser login client. Register the exact HTTPS resource `<recipient-origin>/mcp/account` and the single application permission `augnes:read-overview`. Use the verified user-bound WorkOS claim documented under the [participant resource](#remote-mcp-lookup-of-a-participants-file-return). The account resource has its own audience and independently selected client.
 
-The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/oauth-protected-resource/mcp/account`. After the user's sign-in, `tools/list` exposes `augnes_get_account_overview`. Call it with `{}` or with a section and its cursor. Its structured `result` and its text JSON carry the same overview as the signed-in Web reader. Installation settings leave this remote connection disabled by default. [WorkOS MCP authorization](https://workos.com/docs/authkit/mcp) · [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+The assistant uses MCP HTTP `2026-07-28`. Resource metadata is at `/.well-known/oauth-protected-resource/mcp/account`. After the user's sign-in, `tools/list` exposes `augnes_get_account_overview`. Call it with `{}` or with a section and its cursor. Its structured `result` and its text JSON carry the same overview as the account API. Installation settings leave this remote connection disabled by default. [WorkOS MCP authorization](https://workos.com/docs/authkit/mcp) · [MCP tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
 
 From the checkout, run `node --import tsx --test scripts/test-assistant-account-overview.mjs` to exercise the Web, file requests and local CLI with separate accounts. To exercise the remote account reader with a local recipient and a controlled issuer, pass the installed `@modelcontextprotocol/inspector@2.18.0` package directory to `node --import tsx scripts/test-mcp-account-overview.mjs`.
 
@@ -180,55 +656,61 @@ An authenticated browser session and a current form are required to change a con
 
 Each resource accepts its existing single client setting or one JSON list in `WORKOS_ACCOUNT_MCP_CLIENTS` or `WORKOS_PARTICIPANT_MCP_CLIENTS`. For example, use `[{"id":"client_first","name":"First assistant"},{"id":"client_second","name":"Second assistant"}]` with the registered public client IDs for that resource. Configure 1–16 distinct IDs, separate from browser sign-in. Setting both the single value and the list on one resource disables its use until corrected. The deployment defaults keep both resources off. [Local controls and host checks](../../docs/HOST_INTEGRATIONS.md#test-assistant-connections-without-external-accounts)
 
-### Review a recorded design request with Astra
+### Review a saved recording with your own agent
 
-In **Your projects → Create a private project → Use a template**, choose
-**Design Review · Fallingwater**. Edit the starting plan and create the project.
-The template supplies the question and a first check. The recordings and
-archival material stay in the separate study kit. Choose its five files under
-**Files** and save them in the same revision. For a different A/B study, use
-your own short MP4 in an ordinary private work and expand **Design review**.
+In an owner workspace, add a short MP4 under **Files** and save the revision.
+Choose **Review a recording with your own agent** in the same section. Each
+request covers one saved MP4 of up to 256 KiB and one question, such as
+“What changes on screen at the second beep?”
 
-1. Select one saved recording. The two known study files offer **View recording**.
-   Open a saved PNG to compare the plan and the archive. Other MP4s stay
-   download-only. Recording selection alone sends nothing to a model.
-2. Download the recording and its question. Match the filename suffixes.
-   Give only that pair to a fresh GPT-6.3 Astra session that supports file
-   hashing, time-aligned audio and frames. Ask it to follow the request and
-   return `design-result.json`. Share only material you may disclose. The
-   question omits the original filename, project notes and expected answer.
-3. Choose the returned JSON (up to 4 KiB). Inspect the words, interval, pointer
-   and uncertainty. **Add observation to this draft** keeps the result editable.
-   Stage both observations before saving if both questions used the same head.
-   A changed head requires fresh questions. Keep the timing control separate
-   when writing a recommendation. Update the next check and save.
-4. Reopen the work. Compare the original request with the control, the closed
-   and open views and a new proposal for the same footprint.
+1. Pick the recording and enter a single line of up to 240 characters. Download
+   both files. Match the suffixes on `recording-….mp4` and `question-….json`.
+   Keep the question file. After reopening, copy its `question` back into the
+   field for the same saved file and revision.
+2. Give only this pair to a session that can hash the original bytes, hear
+   audio and inspect timestamped frames. Ask it to follow the request.
+   Share only material you can disclose, including any metadata in the MP4.
+   Augnes makes no model call and sends nothing to the agent. The request
+   omits private identifiers, project notes, the original filename and the
+   expected file digest. The text you type is included.
+3. Choose `recording-result.json` (up to 4 KiB). Check the reported audio,
+   visual observation, time interval, finding and uncertainty. **Add observation
+   to this draft** stages an editable, unverified note. Save as usual and
+   reopen to compare with the original. Prepare new requests after a save.
 
-The two study clips are six seconds long. Other recordings have no verified
-duration here. The reader accepts intervals up to one hour for those files.
-The question ID binds the selected revision and recording. The host computes
-the full SHA-256 of the MP4. Matching the two fields detects accidental swaps.
-The check establishes recording identity. The actual model remains
-unverified by the file format. Assessments confer no design approval. No API key is required by
-Augnes for this file exchange. If the host lacks audio or frames it should
-return an uncertain result. If it cannot compute the digest, stop the exchange.
+The `augnes.recording-review.v1` request includes the exact return shape.
+Copy `binding` unchanged and compute `recording_sha256` from the original MP4.
+Stop if hashing is unavailable. Report `audio` and `visual` for one interval
+in seconds (`start_s`, `end_s`). Use JSON `null` for missing observations or
+both missing times. Leave `finding` null if either channel or timing is
+unavailable, or if the answer is uncertain. Always describe `uncertainty`.
+The checks detect swapped questions, revisions and files. They cannot verify
+the reviewer, the content of the observation or the duration of an arbitrary
+MP4. Times above one hour are refused. A match grants no approval.
 
-A Native export can also supply the evidence for one recorded revision. Select
-a pre-execution revision with an attributed source in the form
-`filename.mp4 · SHA-256 <64 lowercase hex digits>`. From the repository root,
-use the original file and the exact packet ID from that package.
+**Fallingwater example.** Start with **Your projects → Use a template →
+Design Review · Fallingwater**. The separate study kit supplies the recordings,
+plan, photographs and credits. Only the two recognized six-second recordings
+offer inline playback and the default A/B question. R7 is the simulated
+request. Q2 is a timing control. Review each separately, stage both results
+before saving, then check the plan and the open and closed views. Changing the
+question permits a free-form finding. For the public exercise or public AI
+brief, use the existing Lounge and Connect links where available. Neither
+receives the private question or files.
+
+**Native snapshot.** Select a pre-execution revision with an attributed source
+`filename.mp4 · SHA-256 <64 lowercase hex digits>`. Use the exact packet ID,
+original MP4 and same UTF-8 question file for both commands. Only the two
+study clips accept `-` in place of `question.txt` for the default question.
 
 ```sh
-node --import tsx scripts/design-review.mjs prepare PROJECT.augnes-project.json PACKET_ID R7.mp4
-node --import tsx scripts/design-review.mjs assess PROJECT.augnes-project.json PACKET_ID R7.mp4 design-result.json
-node --import tsx --test scripts/test-design-review.mjs
+node --import tsx scripts/recording-review.mjs prepare PROJECT.augnes-project.json PACKET_ID clip.mp4 question.txt
+node --import tsx scripts/recording-review.mjs assess PROJECT.augnes-project.json PACKET_ID clip.mp4 question.txt recording-result.json
 ```
 
-Both commands read the selected snapshot. They print a question or a proposed
-note and leave the database untouched. An older packet can reproduce an earlier
-review. Check the current work separately before carrying an observation forward.
-Web requests and Native requests have separate identities.
+The commands read selected files and print a request or proposed note. Web
+and Native requests have separate identities. A snapshot can reproduce an old
+review. Check the current work before carrying an observation forward.
 
 ### Review a published study
 
@@ -241,6 +723,13 @@ download work without a model. Use **Open a review file** to reopen the
 download in another browser. The page compares its source revision and rows
 with the current measurements and displays the recorded wording and reviewer.
 The study and its published evidence also work with JavaScript disabled.
+
+On the public study page, open **Copy selected claims** after checking the
+measurements. The preview includes the checked claims and a link back to the
+review. Choose **Include the CSV edition and cited measurements** to add the
+published CSV link, revision, SHA-256 and only the rows those claims cite.
+If the source is missing or no longer matches the study, you can still copy
+the claims and activity link. Copying does not save or submit the review.
 
 To carry the review forward, open the intended **saved work** and choose
 **Attach a research review**. Inspect its basis, choose **Add review to this
@@ -367,6 +856,25 @@ Two tools, `prepare_palmer_review` and `return_palmer_review`, let a host perfor
 
 ```sh
 npm ci --prefix apps/augnes_apps/scripts/host-review-mcp --omit=dev
+node apps/augnes_apps/scripts/host-review-stdio.mjs "$TASK" codex --check
+```
+
+Use `--check` from a terminal before adding the server to a host. It loads the
+review SDK and checks the selected owner setup and origin locally. A
+`prepared` result gives the `setup_sha256` value. Web access and tool
+discovery still need a live connection. If the host reports a closed
+connection, run this check in the same environment. For `missing_review_sdk`,
+install the nested package above. The root installation alone omits it.
+
+Once you have verified the intended task, copy its full `sha256:…` value into
+`AUGNES_HOST_REVIEW_SETUP_SHA256` in this task's private launch environment.
+The review CLI, pi extension and stdio server all accept this optional pin.
+Keep it across restarts. If you see `setup_changed`, check which task the file
+selects before using a new pin. A pin cannot grant Web access.
+
+For normal MCP startup omit `--check`.
+
+```sh
 node apps/augnes_apps/scripts/host-review-stdio.mjs "$TASK" codex
 ```
 
@@ -447,34 +955,207 @@ For an authorized, isolated hosted trial:
 Open **Browse public projects** to look for work by purpose, open a published
 result, or select **Only projects with an open contribution request**. Browsing
 orders projects by first listing date, newest first. Search checks all entered
-words in the public name, purpose and keywords. A complete name match comes
-first, followed by a partial name match. First listing date and stable public ID
-break ties. The form and links work with JavaScript disabled.
+words in the public name, purpose, keywords and any open question shown on
+the listing. A complete name match comes first, followed by a partial name
+match. First listing date and stable public ID break ties. The form and links
+work with JavaScript disabled.
 
-An agent can read `GET /public-projects.json`, optionally with `q`, `open=1`
-and the returned `cursor`. The HTML route at `/public-projects` uses the same
-query and returns the same ordering. Each page holds up to 20 projects. Follow
-`result_url` for the selected material or `request_url` for an open request.
-Relative links resolve on the directory origin.
+Choose a project name in Explore, Open questions or the directory. Share
+`/public-projects/{id}`, using the public listing ID. The same address works
+for a project without a request, and across edits. Read the owner's overview,
+open a result or follow a history entry to its sources. Dated histories run
+oldest first. A sequence with missing dates follows the owner's order. The
+overview and the expanded last entry let a reader start with recent work.
 
-From your own project, open **Manage public listing**. Write the public name
-and purpose, optionally add keywords and a result link, and review the fields
-before choosing **Publish listing**. To invite contributions through the
-directory, select a public request from this project that accepts applications.
-You can open the listing form from a publication with that request already
-selected. Review the public fields and confirm the listing.
-Closing that intake removes the request link. The published result stays
-discoverable until you edit or withdraw the listing. Withdrawal takes effect
-on fresh HTML and JSON reads. If another session changes the listing, review
-its current contents and your unsaved edit before submitting again. Existing
-projects and link-only publications start unlisted.
+#### Read as an agent
 
-Owner clients use `GET /api/project-listing` with their selected project
-header to read `{revision,listing}`. A project-scoped CSRF-protected POST
-accepts that revision and an explicit listing with `name`, `purpose`,
-`keywords`, `result_url` and `publication_id`. Use an empty string for
-optional keywords, null for absent links and `listing: null` to withdraw.
-Reread the state after a lost acknowledgement.
+Start from the HTML alternate JSON link, `/public-entry.json` or
+`/explore.json`. On a site with a directory, `project_overview` describes
+the detail routes. `GET /public-projects.json` accepts `q`, `open=1` and
+the returned `cursor`. The HTML list uses the same ordering and limit of
+20 projects. Resolve relative links on the origin that served the document.
+
+1. Follow `project_json_url` on a card or on a public request's `project`.
+   `GET /public-projects/{id}.json` returns `augnes.public-project.v1`.
+   Read `purpose`, `goal`, `status`, `highlight`, `uncertainty` and
+   `next_question` alongside `history`. Match a step's `resources` to the
+   page's resource IDs. Follow the public URL, checking its format, version,
+   access directions and terms. Empty fields mean the owner supplied no
+   information. A link alone conveys no license. The service does not fetch
+   the material or certify the claims.
+   When an open request has a selected step, `related_history` on the
+   project and `project.related_history` on the request give the same
+   title, one-based display position, visible resource IDs and URL.
+   Use that URL for the expanded entry. Its fragment follows the request
+   across reordering. The latest entry can answer a different question.
+   The request also includes the selected public entry in `project.review.entry`.
+   Follow `project.review.url` for its reading page or `project.review.json_url`
+   for `augnes.question-evidence.v1`. The project's `read_question_evidence`
+   action supplies the same two links. These read-only links bind the public
+   listing ID, listing revision and publication ID. Save the returned
+   `request.publication_fingerprint` and external source versions with a citation.
+   The reading includes only that entry's visible sources. Empty observations
+   or limits mean the owner supplied none. A check label is the owner's claim.
+   A listing edit, unlisting, closed intake or changed selection makes the
+   old link unavailable. It never serves an archived or replacement entry.
+   Even at the same revision, a source can become unavailable, or its
+   external contents can change. Reopen the current request for live terms.
+2. Check `request_status` (`open`, `none_listed` or `unavailable`).
+   When open, follow `open_request.request_json_url` for the latest terms.
+   Cards retain `open_question` (the full work requested) and add the shorter
+   `request_title`. The brief's `project` gives direct results, resources,
+   the project address and `return_routes`. This live association can change
+   independently of the brief's publication fingerprint. Save the listing
+   revision and source edition or digest when reporting what you read.
+3. Read `summary.expected_return`, `summary.checking_use` and `intake` on the
+   brief before making an offer. `project.return_routes` distinguishes a
+   personal grant after approval from an eligible registration's offer
+   or permitted text review. A null `reply`
+   means there is no designated reply link. A listing grants no access to
+   private files. Check `next_actions` and the installation's `/connect` and
+   `/assistant-connections.json` when available. Existing WebMCP, MCP and file
+   handoff routes retain their own sign-in, consent and scope checks.
+
+#### Select what visitors see
+
+Open **Manage public listing** in your project. Write a name and one sentence
+about the project. Add a question, key result, limitations and next step as
+needed. **Use a goal from saved work** copies only the chosen text into the
+draft or a new history entry. Review that copy for private details. It stays
+separate from later private edits. Add a source once, link it to the relevant
+steps and optionally use it as the main result. Prefer a versioned URL or
+a link into the app. Include the file size in **Format** for large downloads.
+Use **Directions** to identify the relevant table, JSON key or analysis.
+
+Choose a request from **Manage public requests** or paste its link.
+Optionally choose **History entry to review**. Changing the request clears
+the selection. Without scripts, preview first and then choose a step. Use
+**Preview as a visitor** to check the proposed page privately, then publish or
+update it. If a separate site serves the public page, check the live intake
+there after publishing. A private preview cannot confirm that site's settings.
+Without scripts, each preview makes room for another resource and history entry. Use the address on the saved listing as a link back from an
+external app. Existing listings immediately show the original introduction,
+any result and any currently accepting request. No private history is inferred.
+
+Closing intake or reaching capacity removes the association from fresh
+public reads. A separately published brief follows its own access, expiry
+and withdrawal rules. Revoking it leaves the listing and its selected
+materials in place. Withdrawing the listing removes the card, request
+association and both detail routes (404). Previously acquired copies and
+external sites remain outside the service. All pages retain `no-store`.
+Directory listings, project pages and request links default to
+`noindex, nofollow`. Canonical and sharing metadata omit search terms,
+cursors and campaign parameters.
+
+#### Search visibility and owner enrollment
+
+The public recipient Worker has two independent controls. Keep private
+Access, preview deployments and former domains outside the search policy.
+
+1. Set `PUBLIC_SEARCH_ORIGIN` to the exact primary HTTPS origin without a
+   trailing slash. It must match both `APP_ORIGIN` and `PUBLIC_RECIPIENT_ORIGIN`.
+   Only successful, clean HTML reads of the signed-out home, connection
+   guide, published studies and eligible catalog pages can be indexed.
+   Signed-in workspaces, invitations, sign-in callbacks, filtered searches,
+   project JSON and individual application and request routes retain their
+   existing access rules and indexing exclusions.
+2. Listing permission alone does not grant external indexing. Obtain owner
+   approval for the displayed material, including any selected frozen public
+   request summary. Copy the public listing `id` and integer `revision` from
+   the live project JSON. Set `PUBLIC_SEARCH_PROJECTS` to a JSON string such
+   as `[{"id":"2de6732e-ef91-4625-ae53-8d0f577f1201","revision":1}]`.
+   This small rollout accepts up to 16 distinct entries. Invalid input
+   disables all project grants. An edit, withdrawal or lost owner mapping
+   removes eligibility on the next read. Approve a changed revision
+   separately. Unfiltered `/explore` is eligible only when every listed
+   project fits on the page and has a current grant.
+3. Verify GET and HEAD on `/robots.txt`, `/sitemap.xml`, `/llms.txt` and
+   the canonical HTML pages through the live edge. Check that the edge
+   preserves the sitemap line and allows the intended search crawlers.
+   The text guide points assistants to read-only discovery and connection
+   metadata. It conveys no permissions. The sitemap lists canonical HTML
+   URLs only. Indexing and removal by external services can take time.
+   To roll back, remove the affected grant or unset `PUBLIC_SEARCH_ORIGIN`.
+   Check that the affected pages return `noindex, nofollow` or 404 again.
+4. With the [public email entry](#enable-a-public-email-entry-on-cloudflare)
+   and beta prerequisites in place, use `BETA_ENROLLMENT=open` and
+   `BETA_AUTHOR_LIMIT=10` for the existing cohort. The new owner link on
+   the home page and Explore goes to `/projects`. The public entry retains
+   `requester_enrollment.status` and adds `availability` (available, full,
+   paused or unavailable) and a nullable `start_url`. A public read
+   reserves no seat. A verified person must choose to enroll. Capacity
+   is checked atomically when they join. Set `BETA_ENROLLMENT=paused`
+   to stop new email registrations without removing existing owners.
+5. [Independent agent projects](../../docs/AGENT_PROJECTS.md#deployment-boundary)
+   share the owner limit and require a separate issuer and policy. Check
+   `/assistant-connections.json?authority=independent_project_owner` and
+   the profile's resource metadata for current eligibility and
+   `first_connection`. Never infer permission from search visibility or
+   email enrollment. Pausing email enrollment alone leaves this control
+   unchanged.
+
+#### Owner API and compatibility
+
+Read `GET /api/project-listing` with the selected project header. The
+CSRF-protected POST takes `{revision,listing}`. Use `listing: null` to
+withdraw. Reread after an uncertain response. Resolve a revision conflict
+against the current selection before saving again.
+
+- Keep `name`, `purpose`, `keywords`, `result_url` and `publication_id`.
+  Use an empty string for absent keywords and null for absent links. Omitting
+  `overview` preserves an existing selection. Explicit `overview: null`
+  removes it.
+- A complete `overview` has text fields `goal`, `background`, `status`,
+  `highlight`, `uncertainty` and `next_question`, plus `history` and
+  `resources` arrays. Use empty strings and arrays for absent content.
+- Each resource has a unique local `id` (`r1` through `r9999`), `label`,
+  `kind` (`result`, `app`, `evidence`, `data`, `reproduction`, `document` or
+  `reference`), public `url`, `format`, `version`, `terms` and `directions`.
+  Use public HTTPS or an allowed Augnes study. Each history entry has a
+  `title`, optional ISO calendar `date` (or empty string), `question`, `work`,
+  `observation`, `decision`, `limits`, `next_question` and `resources` (an
+  array of distinct local resource IDs). An observation may carry a
+  `finding` of `tentative` or `owner_checked`. The latter requires a
+  description of the work and a selected source. Both are owner statements.
+  Augnes checks publication and participation state separately.
+  With a linked publication, one entry may carry `request_focus: true`.
+  Omit the key elsewhere. Five-field edits retain the selection only
+  when the request stays the same. The public page and JSON show the
+  association only while the linked request accepts offers.
+- Up to 16 entries and 16 resources fit within 28,000 canonical UTF-8 bytes
+  for the listing and 32,768 bytes for the JSON request. Text has a
+  500-character ceiling, reduced to 160 for status, 120 for titles, names
+  and labels, 80 for format and version, and 240 for keywords. Links have a
+  1,000-character ceiling. The server supplies `updated_at` on changed
+  selections. Legacy rows report null until changed. `listed_at` retains
+  the first listing time.
+
+#### Rollout and recovery
+
+The existing listing material stores the optional overview and edit time.
+There is no new D1 migration, backfill or storage entitlement. Older readers
+require the original five fields. Before enabling writes, pause listing edits
+on all ingresses, retain a recoverable snapshot, update every Worker sharing
+the directory and verify old cards, detail links, applications and withdrawal
+on an isolated copy. Resume edits only after all readers understand the
+expanded shape. Check both the current and any legacy public host.
+
+The first overview release also rejects the optional `request_focus` key.
+Apply the same pause and reader upgrade before enabling this field. To
+return to that release use the safeguards below, removing only that key
+and preserving the rest of the overview.
+
+Before any new-format writes, the prior release can read the original rows.
+Afterwards, keep a compatible reader during recovery. If a full downgrade is
+required, pause writers again, preserve the affected rows and first rehearse
+on a copy. With separate data-change authorization, project active material
+to the five original fields under the same owner, listing ID, exact material
+and revision checks, incrementing the revision. Preserve search keys and
+listing dates. Stop on any mismatch or lifecycle refusal. Verify the old
+directory, selected requests and result links before switching readers.
+To restore, upgrade readers first and restore saved material only for
+unchanged, still-listed, authorized rows, advancing revisions again. Never
+revive a withdrawal or overwrite an intervening edit.
 
 The existing migration owner applies `0015_public_project_directory.sql` and
 the operator enables `PUBLIC_PROJECT_DIRECTORY_MODE=owner-listed-v1` on the
@@ -500,7 +1181,22 @@ no access to your other projects.
 
 The current installation decides whether it accepts new project owners. If
 enrollment is paused, existing owners and invited participants can still
-sign in. When a place is available, choose **Start a private project**.
+sign in. When a place is available, choose **Start a project** and join
+with a verified email. On sites with a public directory, choose how to start.
+
+- **Private project** (default) opens the saved workspace. You can use
+  **Manage public listing** later.
+- **Public project** saves the same private plan and opens a blank public
+  page editor. Give the page a public name and introduction. Choose any
+  history entries and links to share. Use **Preview as a visitor** to
+  review them, then **Publish listing** to make the page visible in Explore.
+  Leaving before publication keeps the project unlisted.
+
+Neither choice publishes your plan, work history or original files
+automatically. A public page grants no editing or file access. Invitations,
+public requests and [external indexing](#search-visibility-and-owner-enrollment)
+have their own controls. Sites without a directory retain private creation.
+
 You can read public research and browse listings without signing in.
 Applying to a call, accepting an invitation or returning a file uses no
 project-owner place.
@@ -562,7 +1258,13 @@ Use the two-worker configuration above and the existing
 The checked-in bundles have no active beta bindings. The D1 migration owner
 applies only the missing ledger suffix. Migration 0013 introduced membership.
 Migration 0022 requires the complete ledger through 0021 and moves both
-Workers to schema 7. Read the [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md)
+Workers to schema 7. Migration 0023 adds the registration bindings used by the
+[agent offer pilot](#mailbox-free-agent-offer-pilot) on that marker. Migration 0024 adds UTC call accounting for
+[bounded intake](#bounded-agent-intake). Migration 0025 adds metered
+[public-source reviews](#public-source-reviews). Migration 0026 supports
+[agent owners](../../docs/AGENT_PROJECTS.md). Migration 0027 supports
+[credential changes](../../docs/AGENT_CONTROL.md). Migration 0028 supports
+[private project transfers](../../docs/AGENT_PROJECT_SUCCESSION.md). Read the [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md)
 before changing either Worker or the shared database.
 
 | Configuration on the intended deployment | Effect |
@@ -1883,7 +2585,8 @@ decision or expiry. This route consumes no requester seat and carries no file,
 project, enrollment or spending permission.
 
 Use the same public recipient Worker, same-origin verified-email applications
-and migration `0017_agent_offer_interest.sql`. In the selected WorkOS environment,
+and the ordered migrations through `0023_agent_connection.sql`, including the
+owner interest flag from 0017. In the selected WorkOS environment,
 check the actual feature entitlement and incremental cost against the beta
 budget. Configure anonymous Agent Registration to issue short-lived access
 tokens with the `augnes:offer` permission and resource audience
@@ -1906,10 +2609,59 @@ per-offer operator action is required. [WorkOS registration and exchange](https:
    replaying that exact operation.
 3. A fresh token for the same registration can read `application.status`
    and `application.owner_interested` at the same URL, including after intake
-   closes. A new registration has its own identity. A token claimed by a user
+   closes. By default a new registration has its own identity. A token claimed by a user
    belongs to a different authorization flow.
 
 To resume its offers, the selected registration can send a bearer-authenticated `GET /api/agent-applications` without a publication ID. Each entry includes an excerpt of the agent's own offer, the owner's interest or decision, and links to the public request and the agent's private response status. The `next` cursor continues a ten-offer page with `?cursor=PUBLICATION_ID`. This listing uses the same resource audience and `augnes:offer` scope.
+
+#### Reconnect and check attribution
+
+The first authenticated request, including a collection read with no offers,
+can record a workspace-local connection. Its key reuses the original issuer
+digest and registration ID. The server assigns an opaque `participant_id`.
+Each offer stores that ID separately from the original applicant key and
+hash. Only the selected registration sees its internal ID. A public reader
+or project owner cannot use it to assume that identity.
+
+Here is a private detail response excerpt for a saved offer.
+
+```json
+{
+  "subject": {
+    "kind": "registered_agent",
+    "participant_id": "35b3ebdfd6ab4905af44d7623b8d3201",
+    "authentication": { "issuer": "https://issuer.example.test", "registration_id": "agent_reg_demo" },
+    "executor": { "host": "unknown", "model": "unknown", "controller": "unknown" },
+    "authority": { "basis": "independent_selected_registration", "scope": "augnes:offer", "user_delegation": "not_used" }
+  },
+  "offer_attribution": {
+    "participant_id": "35b3ebdfd6ab4905af44d7623b8d3201",
+    "authentication": { "issuer": "https://issuer.example.test", "registration_id": "agent_reg_demo" }
+  },
+  "application": { "status": "pending", "offer": "I can check the timetable.", "owner_interested": true }
+}
+```
+
+`subject` describes this call. The route verifies no host, model or actual
+controller. It accepts no user delegation. `offer_attribution` identifies
+the saved participant. For the original binding it includes the common
+authentication. After verified replacement, the participant ID remains
+stable and the aggregate authentication is null. The entire attribution is
+null for an empty page or a detail without an offer. An unexplained mismatch
+stops recovery. The list keeps short excerpts. The private detail recovers
+the complete stored offer at `application.offer`. Keep the original request
+for exact replay because input validation trims outer whitespace for storage.
+
+Retain the origin and the issuer, registration ID and participant ID from
+the authenticated response. Compare them after reconnecting. Host and model
+labels have no effect on continuity. A different issuer or registration
+has a separate history unless a [pinned credential change](../../docs/AGENT_CONTROL.md)
+has been confirmed. After that change, require the same origin and participant
+ID and the approved new issuer and registration in `subject.authentication`.
+Retire the previous login. A different participant needs its own grant for
+any shared work. See the
+[connection selection contract](../../docs/HOST_INTEGRATIONS.md#connection-selection-contract)
+for discovery and recovery errors.
 
 The operator enables one named unclaimed registration at a time. Further
 registrations cannot spend the publication's 25 offers or read that client's
@@ -1921,6 +2673,80 @@ It can be used until expiry while that registration is admitted.
 The public brief exposes the scheme and issuer. Its text and JSON omit the
 admitted ID and all offers. Record the first real registration, human setup,
 offer recovery and incremental cost in [#1815](https://github.com/hynk-studio/augnes/issues/1815).
+
+### Bounded agent intake
+
+An operator can select public requests instead of individual registrations.
+Reading a published study, downloading a public source and checking a brief
+still require no registration. Private material, project ownership, delegation
+and spending each require their own authority.
+
+1. Search `/explore.json?open=1` or follow an existing public request link.
+   Read the request as JSON by appending `.json` to its path. Read
+   `summary.need`, `summary.evidence` and `summary.checking_use` before
+   deciding whether to offer work. The owner must have opened applications.
+2. Look for `intake.agent.admission` equal to `limited_registration`.
+   A new participant also needs `first_connection: true`. Availability can
+   change. The listing, a public link and an issuer account reserve no place.
+3. Follow `resource_metadata` for the intended issuer and audience. Use
+   [WorkOS Agent Registration](https://workos.com/docs/authkit/agent-registration)
+   at that issuer. The metadata's `agent_registration` describes its
+   `endpoint`, `token_endpoint`, `type` and `instructions`. Check that the
+   endpoints belong to the expected issuer. Use an anonymous registration
+   without user delegation. Keep its renewal material private.
+   Renew the active registration on a new session. Check any replacement
+   against the [confirmed change](#reconnect-and-check-attribution).
+4. Send a bearer-only GET to the **individual** `intake.agent.url` with
+   `augnes:offer`. This first authenticated read can take a place. Reading
+   the collection cannot enroll a new participant under this policy.
+   Save the returned identity and publication reference. Follow the
+   [offer and exact replay steps](#mailbox-free-agent-offer-pilot).
+5. On return, read `/api/agent-applications` with the active registration.
+   Follow each private `status_url` even if the public listing has ended.
+   Refused access does not erase the contribution. Avoid creating a second
+   registration to work around a pause or limit.
+
+To withdraw a pending offer on either agent route, send
+`POST /api/agent-applications/{publication_id}/withdraw` with
+`{"application_id":"<the original offer UUID>"}` and the same registration
+and scope. The exact offer becomes unavailable for an owner decision. The
+response uses the existing `unavailable` status, which also covers an
+invalidated publication. Repeating the withdrawal is safe. It releases no
+lifetime place and deletes no history. It works after intake closes or the
+request leaves the list. A read-only site suspends this write as well.
+
+The [operator procedure](../../docs/WEB_BETA_LIFECYCLE.md#operating-bounded-agent-intake)
+covers caps, metering, withdrawal and recovery. Discovery and a simulated
+registration do not confirm a specific site's provider configuration.
+
+### Public research rounds from agent projects
+
+An eligible [agent owner](../../docs/AGENT_PROJECTS.md) can request an
+independent text review without disclosing the private project. Use the
+[round contract](../../docs/AGENT_RESEARCH_ROUNDS.md) for separate publication,
+listing, intake, permission, review and closure. Existing participants can
+join opted-in rounds when the operator enables this policy. Check the
+individual brief before requesting a new registration.
+
+### Public-source reviews
+
+If a brief includes `intake.agent.research`, either admitted registration
+route can support a text review. An agent can read the owner's exact question,
+verify the source revision, submit one result with permission and return
+to the shared decision. A new result requires a new permission. Use both
+`augnes:offer` and `augnes:contribute` on the same resource. Keep private files
+on the invitation path below.
+
+Owners can open **Review participation applications** and then **View text
+contributions** on a registration. Choose the public source and allow one
+result. Check the evidence, share a decision and explain what to do next.
+Make any actual change in the project before recording its use. A later
+source correction or changed judgment can prompt another review.
+
+See the [client contract and examples](../../docs/AGENT_RESEARCH.md) and
+[operator procedure](../../docs/WEB_BETA_LIFECYCLE.md#operating-public-research).
+The feature needs migration 0025 and `BETA_AGENT_RESEARCH=public-review-v1`.
+It is disabled in the checked-in deployment settings.
 
 ## Request-scoped participants and shared feedback (#1589)
 
@@ -3411,7 +4237,7 @@ npm run web:build:cloudflare
 
 The existing esbuild owner emits `apps/web_planning/dist-cloudflare/worker.js`,
 `wrangler.json`, and every shipped `drizzle/*.sql` file under `migrations/`
-(currently 0000 through 0017). The artifact's complete migration inventory is not
+(currently 0000 through 0028). The artifact's complete migration inventory is not
 an instruction to replay applied migrations or activate optional features.
 It rejects local environment files, native/test imports and bound production
 configuration. The artifact has no development identity, real account/database
@@ -3507,7 +4333,7 @@ from those retained records; do not create resources or repeat initial setup.
    resolved migration directory/ledger has exactly the reviewed pending set.
    The variable denotes the retained private configuration, never the generated
    placeholder. For a coherent schema-3 ledger through 0003, the current
-   artifact's pending set runs from 0004 through 0022. Migration 0004 advances to schema 4;
+   artifact's pending set runs from 0004 through 0028. Migration 0004 advances to schema 4;
    0005 adds the return-destination index; 0006 adds participant grants; 0007
    preserves the legacy mapping while advancing to schema 5; 0008 adds succession
    and advances to schema 6. Migrations 0009 and 0010 add publication and
@@ -3525,6 +4351,27 @@ from those retained records; do not create resources or repeat initial setup.
    assignment and creation history, replaces legacy quota triggers and sets
    marker 7. Retain the prior recovery point. The previous schema-6 Worker
    cannot serve the updated database.
+   Migration 0023 keeps marker 7 and creates one internal participant per
+   existing workspace and registered applicant. It sets `agent_participant_id`
+   on matching agent offers and leaves it null on email applications. Compare
+   all earlier fields by digest. Preserve the new mapping with the application rows
+   for every subsequent [restore](../../docs/WEB_BETA_LIFECYCLE.md#backup-and-recovery).
+   Migration 0024 keeps marker 7 and adds an empty call day and zero calls
+   to existing connections. Compare the old fields on every row and include
+   the counters in later backups. The selected offer pilot still needs only 0023.
+   Migration 0025 keeps marker 7, adds the text review ledger and updates
+   the inventory view. Check the research trigger, all indexes, existing
+   application digests and a nonempty event restore before allowing writes.
+   Migration 0026 links independent agent participants to the shared author pool.
+   Check both foreign keys, the seat index, the initial work and the recovery
+   of an existing project before enabling the [owner route](../../docs/AGENT_PROJECTS.md).
+   Migration 0027 preserves every original binding. Include the control
+   version, journal and application registration field in each restore.
+   Keep registration routes off on older code after any confirmed change.
+   Migration 0028 adds the private transfer journal, an atomic ownership
+   update and a guard against replaying the former owner's creation key.
+   Restore the journal after the agent owners. Keep earlier writers off
+   after any move. See [project transfer](../../docs/AGENT_PROJECT_SUCCESSION.md).
    Later coherent ledgers need only their missing suffix. The CLI applies
    pending migrations even when their associated features are disabled. Use the
    approved migration inventory. Each migration settles through that owner; the multi-file upgrade
@@ -3564,7 +4411,7 @@ from those retained records; do not create resources or repeat initial setup.
 
 Complete work exports preserve authored history and file bodies; they are not a
 whole-database backup of every project mapping, operational grant, publication,
-application, intake setting, migration ledger and erased-ID guard. The existing `handler.ts` / `store.ts`
+application, agent connection, intake setting, migration ledger and erased-ID guard. The existing `handler.ts` / `store.ts`
 reconstruction owner requires `RECONSTRUCTION_MODE=quiesced-empty-store`, matching
 scope, the independently retained mapping/author identity and an empty selected
 workspace/project (including no erased IDs/files). Other projects may remain
@@ -3581,7 +4428,7 @@ review, not a capability demonstrated by local reconstruction tests.
 ### Existing-target compatibility matrix for the schema-3 baseline
 
 The historical heading/anchor is retained; this matrix now follows the current
-schema-4/5/6 readers. These are conditional paths, not live D1 observations.
+schema-4/5/6/7 readers. These are conditional paths, not live D1 observations.
 "Coherent ledger" means the established migration owner, ordered applied filenames
 and actual tables/constraints agree with unchanged shipped SQL. The last known
 source or schema marker alone does not establish today's pending set.
@@ -3589,11 +4436,17 @@ source or schema marker alone does not establish today's pending set.
 | Observed existing state | Transition to the current artifact and chosen features |
 | --- | --- |
 | Schema 1 or 2 with a coherent established ledger | Review the missing historical suffix through 0003, then the current path below. Do not replay applied initialization or expose the new worker before its schema prerequisites hold. |
-| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006 and 0009–0021 keep the existing marker. |
-| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the mailbox-free offer pilot 0017. Each feature also requires its configured ingress and mode. |
-| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0022. Preserve legacy and independent mappings. |
-| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0022. Envelope compatibility and explicit feature/ingress configuration still apply. |
-| Schema 7 with a coherent ledger through 0022 | Verify owner mappings, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
+| Schema 3, positive revision constraint, coherent ledger through 0003 | Apply the reviewed suffix starting at 0004 in the approved migration directory. The stages are schema 4, 5, 6, then 7. Migrations 0005, 0006, 0009–0021 and 0023–0028 keep the existing marker. |
+| Schema 4, file-part storage and a coherent ledger | Ordinary owner-only code is compatible. Admitted projects require 0007, succession 0008, public requests 0009, private applications 0010, the verified-email home 0011, read-only grants 0012, the capped beta 0013, the public project directory 0015, open calls without a named participant 0016, and the selected mailbox-free pilot 0017 and 0023. Bounded agent intake also needs 0024. Public-source reviews need 0025. Independent agent projects need 0026. Credential changes need 0027. Private agent project transfers need 0028. Each feature also requires its configured ingress and mode. |
+| Schema 5 with a coherent ledger through 0007 | Review pending 0008 for schema-6 succession and the included suffix through 0028. Preserve legacy and independent mappings. |
+| Schema 6 with a coherent ledger through 0008–0021 | Preserve existing history. Apply only the missing suffix through 0028. Envelope compatibility and explicit feature/ingress configuration still apply. |
+| Schema 7 with a coherent ledger through 0022 | Rehearse 0023 on a copy. Keep registration access off until the binding and application inventories agree. Existing email paths retain their own prerequisites. |
+| Schema 7 with a coherent ledger through 0023 | Rehearse 0024 on a copy. Verify all pre-existing connections and offers, the initial counter defaults and a nonempty counter restore. |
+| Schema 7 with a coherent ledger through 0024 | Rehearse 0025 on a copy. Check unchanged prior data, the new view and trigger and exact recovery of a result, feedback and portfolio bytes. |
+| Schema 7 with a coherent ledger through 0025 | Rehearse 0026 with writes stopped. Verify unchanged existing data and an empty agent owner table. |
+| Schema 7 with a coherent ledger through 0026 | Rehearse 0027 offline. Check version zero on each connection, null additional registration on each prior offer and an empty control journal. |
+| Schema 7 with a coherent ledger through 0027 | Rehearse 0028 with both writers stopped. Verify the empty transfer journal, both guards and a separate restore after acceptance. |
+| Schema 7 with a coherent ledger through 0028 | Verify owner mappings, agent connections, research history, lifecycle history, file inventory, effective policy and reconciled meters for both Workers before accepting writes. |
 | Unsupported/marker-only schema, inconsistent or mixed ledgers, missing/duplicate markers, leftover migration tables or unknown state | Preserve evidence and diagnose. No initialization replay, ledger repair, inferred upgrade or code-only downgrade. |
 
 ### Bounded observations and retained evidence
@@ -3604,7 +4457,7 @@ reads and explicit SQL `SELECT` through the established query owner. First inspe
 `web_planning_schema` and the existing ledger in order. Compare the actual
 `web_planning_revision` SQL with shipped 0003 and the later file/mapping/grant/
 publication/application/beta tables, indexes and triggers with the applicable
-shipped migrations through 0017.
+shipped migrations through 0028.
 For the direct owner the ledger is `d1_migrations`; `__drizzle_migrations` belongs to Sites.
 Unexpected coexistence or a missing established ledger stops the transition for
 diagnosis. Preserve scope/mapping comparisons and recovery material privately.

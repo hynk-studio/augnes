@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id), grant=document.querySelector('meta[name
 const csrf=document.querySelector('meta[name="csrf-token"]');
 let state=null,pending=null,busy=false,edit=null,cursor=null,accessLost=false,pendingChoices=[];
 const participantReadTools=attachParticipantReadTools(()=>state,loseAccess);
-const signIn='Sign in again and reopen this request to check access and any pending return.';
+const accessNotice='Access to this request may have ended or your session may have expired. Reopen the request in this browser to check access and any pending return. Sign in again if prompted.';
 const status=text=>{$('status').textContent=text;};
 function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);}
 function button(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;}
@@ -30,6 +30,7 @@ function controls(){
   $('own-work').disabled=$('retain-fields').disabled=locked||!$('own-project').value;
   $('project-return-fields').disabled=locked||!state?.can_submit||!selectedOwnWork();
   $('fields').disabled=locked||!state?.can_submit;
+  $('return-preview').hidden=!state?.can_submit||!!pendingChoices.length;
   $('recovery').hidden=accessLost||!pendingChoices.length;
   $('pending-choice').disabled=busy||accessLost;
   for(const id of ['check','retry','recover','release','correct'])$(id).disabled=busy||accessLost||!pending;
@@ -38,7 +39,7 @@ async function run(fn){
   if(busy||accessLost)return;
   busy=true;controls();
   try{await fn();}
-  catch(e){status(accessLost?signIn:e.message.replaceAll('_',' ')+(pending?'. Your pending return is retained.':'. Unsent fields remain in this tab; keep a copy before leaving.'));}
+  catch(e){status(accessLost?accessNotice:e.message.replaceAll('_',' ')+(pending?'. Your pending return is retained.':'. Unsent fields remain in this tab; keep a copy before leaving.'));}
   finally{busy=false;controls();}
 }
 function loseAccess(){
@@ -47,9 +48,10 @@ function loseAccess(){
   pending=null;pendingChoices=[];
   $('cooperation').hidden=$('more').hidden=$('edit').hidden=true;
   for(const id of ['return','retain-form','project-return-form'])$(id).reset();
+  returnSource();
   for(const id of ['files','returned','feedback','brief','conditions','identity','edit-name','own-works',
     'own-project','own-work','result-files','retain-files','retained-link','pending-choice','pending-summary'])$(id).replaceChildren();
-  controls();status(signIn);
+  controls();status(accessNotice);
 }
 async function renewToken(){
   // The authenticated HTML reader checks this grant and recipient again. Never repeat a write here.
@@ -111,9 +113,18 @@ function drawFile(parent,file,original){
     });
     if(original&&file.bytes<=32768&&/\.(txt|md|markdown)$/i.test(file.name))button(section,'Edit '+file.name,async()=>{
       if(pendingChoices.length||!state.can_submit)throw Error('Check the pending or answered request first');
+      if(edit&&edit.file.download!==file.download&&($('find').value||$('replacement').value)){
+        $('edit-switch').hidden=false;
+        requestAnimationFrame(()=>$('cancel-edit').focus());
+        return;
+      }
       const m=await import(root+'/exchange-text.mjs'),data=await bytes(file);
       edit={file,source:m.decodeExchangeText(data,file.name),replace:m.replaceExchangePassage};
-      $('edit').hidden=false;$('edit-name').textContent=file.name;$('upload').disabled=$('review').disabled=true;$('find').focus();
+      $('edit-switch').hidden=true;
+      $('edit').hidden=false;$('edit-name').textContent=file.name;$('upload').disabled=$('review').disabled=true;
+      returnSource(true);
+      // run() re-enables the fieldset when this read finishes.
+      requestAnimationFrame(()=>{if(edit?.file===file)$('find').focus();});
     });
   }
   parent.append(section);
@@ -229,7 +240,7 @@ async function finishSaved(body){
   }else{
     state.can_submit=false;
     if(body.operation==='project-return')$('project-return-form').reset();
-    else{$('return').reset();edit=null;$('edit').hidden=true;$('upload').disabled=$('review').disabled=false;}
+    else{$('return').reset();edit=null;$('edit').hidden=true;$('upload').disabled=$('review').disabled=false;returnSource();}
   }
   try{choosePending(await journal('delete',body),null);}
   catch{return status(saved+' Check this save to clear its local recovery copy.');}
@@ -237,7 +248,7 @@ async function finishSaved(body){
     await refresh();
     if(body.operation)await loadOwnWorks();
   }catch{
-    return status(saved+' '+(accessLost?signIn:retained?'The view could not refresh. Open the saved work or read the list again.':'Refresh the request to see your return.'));
+    return status(saved+' '+(accessLost?accessNotice:retained?'The view could not refresh. Open the saved work or read the list again.':'Refresh the request to see your return.'));
   }
   status(saved+(retained?' Open it to assess the conditions and perform your own next step. Return selected saved results here only when appropriate.':' The owner can now inspect and decide.'));
 }
@@ -293,22 +304,64 @@ async function send(resolve, retry=false){
     status(allowed?'No matching save observed. Only retry this exact pending return; a request may still be in flight.':'This return was not recorded and its save basis is no longer eligible. Keep its recovery copy before starting again.');
   }
 }
-$('return').onsubmit=event=>{event.preventDefault();run(async()=>{
+// Derive the preview and the upload from the same choice. A change of
+// draft clears that choice before any recovery copy or request is made.
+function returnSource(reset=false){
+  const uploads=Array.from($('upload').files,f=>f.name);
+  const sources={
+    files:uploads.length?'Uploaded files\n'+uploads.join('\n'):'',
+    review:$('review').value.trim()?'Written review · review.md':'',
+    edit:edit?'Edited copy · '+edit.file.name:'',
+  };
+  const available=Object.keys(sources).filter(kind=>sources[kind]);
+  const conflict=available.length>1;
+  $('return-choice').hidden=$('return-choice').disabled=!conflict;
+  let choice=conflict?null:available[0];
+  for(const kind of Object.keys(sources)){
+    const radio=$('return-'+kind);
+    radio.parentElement.hidden=radio.disabled=!sources[kind];
+    if(reset||!conflict||radio.disabled)radio.checked=false;
+    if(radio.checked)choice=kind;
+  }
+  const summary=choice?'To send with your message and next action\n'+sources[choice]:
+    conflict?'Choose one option above before sending.':'Choose files, write a review or edit an original.';
+  if($('return-preview').textContent!==summary)$('return-preview').textContent=summary;
+  return choice;
+}
+$('upload').onchange=$('review').oninput=$('find').oninput=$('replacement').oninput=()=>returnSource(true);
+$('return-choice').onchange=()=>returnSource();
+returnSource();
+$('return').onsubmit=event=>{
+  event.preventDefault();
+  const choice=returnSource();
+  if(!choice){if($('return').reportValidity())$('upload').focus();return;}
+  return run(()=>submitReturn(choice));
+};
+async function submitReturn(choice){
   if(pendingChoices.length||!state.can_submit)return;
   if(!validText($('message').value)||!validText($('next').value))throw Error('Describe your return and suggest a next action');
-  let selected=Array.from($('upload').files);
-  if(edit){
+  let selected;
+  if(choice==='edit'){
     let find=$('find').value,replacement=$('replacement').value;
     if(find.includes('\n')||replacement.includes('\n')){const separators=new Set(edit.source.match(/\r\n|\r|\n/g));if(separators.size>1)throw Error('Use a single-line edit for mixed line endings');const [sep='\n']=separators;find=find.replaceAll('\n',sep);replacement=replacement.replaceAll('\n',sep);}
     selected=[new File([edit.replace(edit.source,find,replacement)],edit.file.name,{type:edit.file.media_type??''})];
-  }else if(!selected.length&&$('review').value.trim())selected=[new File([$('review').value],'review.md',{type:'text/markdown'})];
+  }else if(choice==='review')selected=[new File([$('review').value],'review.md',{type:'text/markdown'})];
+  else selected=Array.from($('upload').files);
   if(!selected.length||selected.length>8||selected.some(f=>f.size>6291456)||selected.reduce((n,f)=>n+f.size,0)>7340032)throw Error('Choose files within the stated limits');
   const files=[];for(const f of selected){const data=new Uint8Array(await f.arrayBuffer()),chunks=[];for(let i=0;i<data.length;i+=24576)chunks.push(btoa(String.fromCharCode(...data.subarray(i,i+24576))));files.push({name:f.name,bytes:data.length,digest:await digest(data),media_type:f.type||null,data:chunks.join('')});}
   const issue=fileIssue(files);if(issue)throw Error(issue);
   const body={expected:state.head,request_key:crypto.randomUUID(),kind:'return',basis:state.items[0].ref,message:$('message').value,next_action:$('next').value,files};
   choosePending(await journal('put',body),body.request_key);await send(false);
-});};
-$('cancel-edit').onclick=()=>{if(!busy&&!pending){edit=null;$('edit').hidden=true;$('upload').disabled=$('review').disabled=false;}};
+}
+$('cancel-edit').onclick=()=>{
+  if(busy||pending)return;
+  edit=null;
+  $('find').value=$('replacement').value='';
+  $('edit').hidden=$('edit-switch').hidden=true;
+  $('upload').disabled=$('review').disabled=false;
+  returnSource(true);
+  $('upload').focus();
+};
 $('check').onclick=()=>run(()=>send(true));$('retry').onclick=()=>run(()=>send(false,true));
 function recoveryCopy(){download(JSON.stringify({format:'augnes_participant_pending.v1',grant_id:grant,origin:location.origin,body:pending},null,2),'augnes-pending-return.json');}
 $('recover').onclick=()=>{if(pending)recoveryCopy();};
@@ -336,6 +389,7 @@ $('correct').onclick=()=>run(async()=>{
   if(!body.operation){
     $('return').reset();edit=null;$('edit').hidden=true;$('upload').disabled=$('review').disabled=false;
     $('upload').files=transfer.files;
+    returnSource();
   }
   if(body.operation==='project-return')drawResultFiles();
   const [first,next]=body.operation==='retain'?['own-title','own-next']:body.operation?['project-message','project-next']:['message','next'];

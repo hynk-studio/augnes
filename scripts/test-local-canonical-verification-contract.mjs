@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { WEB_PLANNING_D1_SEGMENTS, WEB_PLANNING_D1_TIMEOUTS } from "./web-planning-check-group.mjs";
+import { readImprovementOwnerRegistration } from "./local-canonical-improvement.mjs";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
 import { CODEX_REUSE_OWNER_IDS, CODEX_REUSE_PHASE_IDS } from "./codex-reuse-verification-ownership.mjs";
 import { assertVerificationDocumentation } from "./validate-canonical-docs-change.mjs";
@@ -1016,9 +1018,7 @@ assert.equal(
 );
 
 const integrationChildren = [
-  "web-planning-d1-foundation",
-  "web-planning-d1-returns",
-  "web-planning-d1-recovery",
+  ...WEB_PLANNING_D1_SEGMENTS.map(segment => "web-planning-d1-" + segment),
   "project-verify-material",
   "project-verify-lifecycle",
   "project-verify-production-lifecycle",
@@ -1166,9 +1166,18 @@ for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'req
   requireText(nativeMethodRegistration.block, fragment, "cross-project method use retains bounded native owners and process settlement");
 for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 150_000', 'requireNaturalExit: true', '"database"', '"migrations"', '"filesystem"', '"process-owning"', '"listener-port-owning"', '"mutable-module-state"', '"scripts/test-profile-task-continuation.ts"'])
   requireText(profileContinuationRegistration.block, fragment, "cross-task continuation retains bounded ordinary writers and process ownership");
-for (const segment of ['foundation', 'returns', 'recovery']) {
+assert.deepEqual(WEB_PLANNING_D1_TIMEOUTS, {
+  'foundation-core': 120_000, 'foundation-directory': 480_000,
+  'returns-delivery': 240_000, 'returns-projects': 270_000,
+  'recovery-content': 270_000, 'recovery-storage': 270_000,
+});
+for (const segment of WEB_PLANNING_D1_SEGMENTS) {
   const registration = readCanonicalChildRegistration(integrationSource, 'web-planning-d1-' + segment);
-  for (const fragment of ['group: "supporting-serial"', 'timeoutMs: 120_000', 'requireNaturalExit: true',
+  const observed = readImprovementOwnerRegistration(canonicalSuite, registration.id);
+  assert.equal(observed.suite, 'integration');
+  assert.equal(observed.bound_ms, WEB_PLANNING_D1_TIMEOUTS[segment]);
+  assert.deepEqual(observed.command, ['node', '--import', 'tsx', 'scripts/test-web-planning.mjs', segment]);
+  for (const fragment of ['group: "supporting-serial"', 'requireNaturalExit: true',
     'exclusive: true', `"scripts/test-web-planning.mjs", "${segment}"`, '"backup-restore"'])
     requireText(registration.block, fragment, "each web planning D1 segment retains a bounded storage and recovery owner");
 }
@@ -1846,23 +1855,35 @@ for (const fragment of [
 
 // Evidence-contract controls remain outside the maintenance aggregate whose
 // allowance they inspect. The child owns disposable synthetic accounting only.
-const allowanceResource=createCanonicalTestResourceRoot("ag-resource-test-");
-try {
-  const result=await runCanonicalChild({suite:"verification-contract",label:"direct maintenance measured allowance controls",command:process.execPath,
-    args:["--import","tsx","scripts/fixtures/local-canonical-reviewed-revision.mjs","--run-maintenance-allowance-fixtures"],cwd:repositoryRoot,
-    env:buildCanonicalChildEnvironment({temporaryRoot:allowanceResource.root}),resourceOwner:allowanceResource,timeoutMs:30000,
-    stdout:process.stdout,stderr:process.stderr,log(){}});
-  assert.equal(canonicalChildAcceptanceFailure(result,{requireNaturalExit:true,requireCompleteCleanup:true,timeoutMs:30000}),null);
-} finally { assert(cleanupCanonicalTestResources([allowanceResource]).every(v=>v.completed)); }
-
-const commonDriverResource=createCanonicalTestResourceRoot("ag-resource-test-");
-try {
-  const result=await runCanonicalChild({suite:"verification-contract",label:"material common-driver attribution controls",command:process.execPath,
-    args:["scripts/test-local-canonical-common-driver.mjs"],cwd:repositoryRoot,
-    env:buildCanonicalChildEnvironment({temporaryRoot:commonDriverResource.root}),resourceOwner:commonDriverResource,timeoutMs:10000,
-    stdout:process.stdout,stderr:process.stderr,log(){}});
-  assert.equal(canonicalChildAcceptanceFailure(result,{requireNaturalExit:true,requireCompleteCleanup:true,timeoutMs:10000}),null);
-} finally { assert(cleanupCanonicalTestResources([commonDriverResource]).every(v=>v.completed)); }
+// The two controls took 35.33 s and 9.19 s on Linux. Keep separate roots and
+// bounds so a blocked control cannot consume the other control's time.
+for (const { label, args, timeoutMs } of [
+  {
+    label: "direct maintenance measured allowance controls",
+    args: ["--import", "tsx", "scripts/fixtures/local-canonical-reviewed-revision.mjs", "--run-maintenance-allowance-fixtures"],
+    timeoutMs: 60_000,
+  },
+  {
+    label: "material common-driver attribution controls",
+    args: ["scripts/test-local-canonical-common-driver.mjs"],
+    timeoutMs: 20_000,
+  },
+]) {
+  const suite = "verification-contract";
+  const resource = createCanonicalTestResourceRoot("ag-resource-test-");
+  try {
+    const result = await runCanonicalChild({
+      suite, label, command: process.execPath, args, cwd: repositoryRoot, timeoutMs,
+      env: buildCanonicalChildEnvironment({ temporaryRoot: resource.root }),
+      resourceOwner: resource, stdout: process.stdout, stderr: process.stderr, log() {},
+    });
+    assert.equal(canonicalChildAcceptanceFailure(result, {
+      suite, timeoutMs, requireNaturalExit: true, requireCompleteCleanup: true,
+    }), null);
+  } finally {
+    assert(cleanupCanonicalTestResources([resource]).every(v => v.completed));
+  }
+}
 
 console.log(
   JSON.stringify(

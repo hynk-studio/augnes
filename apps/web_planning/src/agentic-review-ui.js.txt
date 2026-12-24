@@ -1,6 +1,8 @@
-import {compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
+import {checkScopeAction, compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
 import {matchesPalmerRecord, publishedPalmerRows} from '/agentic/palmer-review-basis.mjs';
+import {followupFormat, supportsFollowup, verifyHandoff} from '/agentic/palmer-followup.mjs';
+import {bindSuccessor} from '/agentic/followup-ui.js';
 import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
   personalReviewInference, validateEvidenceReview} from '/agentic/evidence-review-contract.mjs';
 
@@ -60,12 +62,32 @@ function canAsk(connection) {
     (connection ? connection.kind === 'direct' || connection.kind === 'otari' : Boolean(section.dataset.model));
 }
 
+const successor = bindSuccessor({download,route() {
+  const connection = settings?.current();
+  const available = Boolean(canAsk(connection));
+  const message = !available ? 'For agent review, return to the editor and connect a model.' :
+    (connection ? describePersonalModel(connection) + ' · ' + (connection.kind === 'otari' ? 'Your Otari workspace' : 'Your API account') + ' pays.'
+      : section.dataset.model + ' · Augnes pays, subject to limits.') + ' Up to two model requests.';
+  return {connection,available,message};
+}});
+
+function openSavedSuccessor() {
+  if (running || !latest || needsReload) return;
+  successor.open(latest.review,'Saved editor review · version ' + latest.revision);
+}
+el('successor-start').addEventListener('click',openSavedSuccessor);
+el('successor-saved').addEventListener('click',openSavedSuccessor);
+
 function showRoute() {
   const connection = settings?.current();
-  el('review-ask').disabled = running || !packet || !canAsk(connection);
+  // A returning reader chooses between recovery, resume and a fresh review.
+  const chooseFirst = !packet && (latest || !el('review-recover').hidden);
+  el('review-ask').disabled = running || Boolean(chooseFirst) || !canAsk(connection);
   if (!settings) return;
   let message;
-  if (editingModel) {
+  if (!section.dataset.model && !connection) {
+    message = 'No site default. Open Model connection to use your own model for this review.';
+  } else if (editingModel) {
     message = 'Apply or cancel the connection change before asking an agent.';
   } else if (connection?.kind === 'unavailable') {
     message = connection.model && connection.origin
@@ -75,13 +97,13 @@ function showRoute() {
     const payer = connection.kind === 'otari' ? 'your Otari workspace' : 'your API account';
     message = 'Key attached for ' + describePersonalModel(connection) + '. Requests use ' + payer +
       '. Your review file will include the model and origin.';
-  } else if (section.dataset.model) {
-    message = 'Site default · ' + section.dataset.model + '. Augnes pays, subject to usage limits. No personal model connected.';
   } else {
-    message = 'No site default or personal connection. Connect a model to ask an agent. Browser checks need no model.';
+    message = 'Site default · ' + section.dataset.model + '. Augnes pays, subject to usage limits. No personal model connected.';
   }
   if (canAsk(connection)) {
-    message += packet ? ' The agent reviews this public draft and its measurements.' : ' Check the claims first.';
+    message += packet ? ' The agent reviews this public draft and its measurements.'
+      : chooseFirst ? ' Choose a review to check before asking an agent.'
+      : ' This checks the CSV first, then sends the public draft and measurements for review.';
   }
   const route = el('review-route');
   if (route.textContent !== message) route.textContent = message;
@@ -173,6 +195,8 @@ function controls() {
   el('resume-here').disabled = running || needsReload;
   el('review-confirm').disabled = running || needsReload;
   el('review-recover').disabled = running || needsReload;
+  el('successor-start').disabled = el('successor-saved').disabled = running || needsReload;
+  el('successor-file').disabled = running;
   showRoute();
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
@@ -180,6 +204,7 @@ function controls() {
   el('review-guidance').inert = running;
   el('review-jump').hidden = !packet;
   if (packet && !running) summarize(selected);
+  refreshCopy?.();
   updateContinuation();
   if (store && el('review-save').hasAttribute('aria-busy')) el('review-save').textContent = 'Saving…';
 }
@@ -285,7 +310,6 @@ function showComparison(selection, resumed) {
     item.append(refs); container.append(item);
   }
   el('review-results').hidden = false;
-  el('review-model-option').hidden = false;
   el('review-resume').hidden = el('resume-here').hidden = true;
   el('start-review').hidden = true;
   el('review-choice').hidden = true;
@@ -504,6 +528,10 @@ function showSaved(record) {
   el('review-saved-method').textContent = 'Method · ' + record.review.method +
     (record.review.method_revision ? ' · ' + record.review.method_revision : '');
   el('review-saved').hidden = false;
+  const supported = supportsFollowup(record.review);
+  el('successor-start').hidden = el('successor-saved').hidden = !supported;
+  el('successor-intro').textContent = supported ? 'Test a new claim with saved version ' + record.revision + '.' :
+    'Save a check of the current Palmer edition to try a follow-up.';
 }
 
 function pending(value) {
@@ -573,6 +601,7 @@ function offerReturn() {
     Array.isArray(draft.ids) && draft.ids.length <= draftClaims.length && new Set(draft.ids).size === draft.ids.length &&
     draft.ids.every(id => draftClaims.some(claim => claim.id === id));
   recover.hidden = !compatible;
+  showRoute();
   notice.textContent = !draft ? '' : compatible
     ? 'This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.'
     : 'The data or saved review changed while you were away. Check the current version before choosing again.';
@@ -625,7 +654,6 @@ async function read(event, resume, returning) {
     packet = comparisons = null; reviewer = null; inference = null;
     el('review-results').hidden = true;
     el('start-review').hidden = false;
-    el('review-model-option').hidden = true;
     el('review-run').hidden = true;
     mustChooseLocal = false;
     status('Check incomplete. ' + (error.message || 'The measurement file could not be verified.') +
@@ -669,11 +697,23 @@ function showEvent(event) {
   if (lines[event.type]) el('review-events').append(node('li', lines[event.type]()));
 }
 
-async function ask() {
+async function ask(event) {
   const connection = settings?.current();
-  if (!packet || running || !canAsk(connection)) return;
+  if (running || el('review-ask').disabled || !canAsk(connection)) return;
   const controller = new AbortController();
   activeReview = controller;
+  if (!packet) {
+    try { await read(event); }
+    finally { activeReview = null; }
+    if (!packet) return;
+    // A connection can change (even away and back) while the CSV is loading.
+    // An earlier click never authorizes a different payer or a pending edit.
+    if (controller.signal.aborted || connection !== settings.current() || !canAsk(connection)) {
+      status('Model connection changed. No agent request was sent. Review the connection and try again.', 'warning');
+      return;
+    }
+    activeReview = controller;
+  }
   reviewer = null; inference = null; methodRevision = localMethodRevision; mustChooseLocal = false;
   setBusy(el('review-ask'), true);
   el('review-events').replaceChildren();
@@ -752,7 +792,8 @@ function download(review, version) {
   const a = document.createElement('a');
   const url = URL.createObjectURL(new Blob([JSON.stringify(review, null, 2) + '\n'], {type:'application/json'}));
   a.href = url;
-  a.download = version ? 'palmer-review-v' + version + '.json' : 'palmer-review-unsaved.json';
+  a.download = review.format === followupFormat ? 'palmer-followup-' + review.decision.id + '.json' :
+    version ? 'palmer-review-v' + version + '.json' : 'palmer-review-unsaved.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   return a.download;
@@ -878,10 +919,77 @@ function differenceSummary(recorded, fit, unit) {
   return fit.label + '\nRecorded ' + value(recorded, unit) + '\nRecalculated ' + value(fit, fit.unit);
 }
 
+// Copy and News Watch use the same publication and cited rows. A file cannot
+// supply a replacement URL, even if it mentions the current revision.
+function publishedCsv(review) {
+  const url = document.querySelector('a[data-study-csv][href]')?.href;
+  return sameEdition(review) && url === section.dataset.csv && url?.includes('/' + review.source.revision + '/') ? url : null;
+}
+
+function csvReferences(review, csv) {
+  return ['CSV revision · ' + review.source.revision + ' · ' + csv, 'CSV SHA-256 · ' + review.source.sha256];
+}
+
+function citedRows(review, claim) {
+  return claim.evidence_ids.map(id => {
+    const row = review.evidence.find(item => item.id === id);
+    return '- ' + id + ' · n=' + row.n + ' · ' + row.slope.toFixed(2) + ' g/mm';
+  });
+}
+
+// The visible selection alone is eligible. A saved receipt or opened file
+// beside it must never silently supply a missing selection.
+function bindReviewCopy(details) {
+  const option = el('include-evidence');
+  const refresh = bindResultCopy(details.querySelector('.result-copy'), include => {
+    const selection = packet && followup();
+    if (!selection) return {lines:[]};
+    const {review} = selection;
+    const csv = publishedCsv(review);
+    option.disabled = !csv;
+    if (!csv) option.checked = false;
+    const lines = [];
+    for (const claim of review.claims) {
+      lines.push((claim.disposition === 'revise' ? 'Revised' : 'Retained') + ' · ' + claim.after);
+      if (include && csv) lines.push(...citedRows(review, claim));
+    }
+    return {lines, references:include && csv ? csvReferences(review,csv) : []};
+  });
+  option.addEventListener('input', refresh);
+  details.addEventListener('toggle', refresh);
+  return refresh;
+}
+const refreshCopy = el('review-copy') && bindReviewCopy(el('review-copy'));
+
+// Keep the three News Watch fields, including the full evidence by default.
+function reviewSource(review, origin, csv, fingerprint) {
+  const [all, known] = publishedPalmerRows();
+  const lines = [
+    'Palmer penguins, 2007–2009 · ' + new URL(study, location.origin).href,
+    '- ' + origin + ' · ' + review.format,
+    '- Review method · ' + review.method + ' · ' + (review.method_revision ?? 'revision not recorded'),
+    ...csvReferences(review,csv).map(line => '- ' + line),
+    '- Recheck with ' + localMethodRevision + ' · OLS of body mass (g) on bill depth (mm) with an intercept. ' +
+      'Keep ' + all.n + ' birds with both measurements. Compare the pooled fit and six species × sex fits on the same ' +
+      known.n + ' birds with recorded sex. Slopes in g/mm, rounded to two decimals.',
+  ];
+  if (fingerprint) lines.splice(2, 0, '- ' + fingerprint);
+  // A matched file may contain arbitrary wording. Quote it as inline text
+  // so it cannot introduce headings, links or images in the Markdown.
+  const quote = text => text.replace(/\s+/gu,' ').trim().replace(/[\\`*_[\]<>~|&]/g,'\\$&');
+  for (const claim of review.claims) {
+    const revised = claim.disposition === 'revise';
+    lines.push('', '**' + (revised ? 'Revised' : 'Retained') + '** (' + claim.id + ') · ' + quote(claim.after));
+    if (revised) lines.push('- Previous wording · ' + quote(claim.before));
+    lines.push(...citedRows(review,claim));
+  }
+  return lines.join('\n');
+}
+
 let fileSelection = 0;
 // No review text in a URL, browser store or network request. A fresh
 // same-origin tab requests the three fields once, then both sides close.
-function continueQuestion(review, origin, region) {
+function continueQuestion(review, origin, region, fingerprint) {
   // Each tab owns its response. Replacing this node detaches a previous
   // transfer's late acknowledgement or timeout from the current selection.
   const status = document.createTextNode('');
@@ -889,14 +997,14 @@ function continueQuestion(review, origin, region) {
   const fallback = 'Could not transfer the question. Keep this review open and copy its question, source and next check into a blank draft.';
   let channel;
   try {
-    const csv = document.querySelector('[data-study-csv]')?.href;
-    if (!sameEdition(review) || !csv?.includes('/' + review.source.revision + '/')) {
+    const csv = publishedCsv(review);
+    if (!csv) {
       status.textContent = fallback;
       return;
     }
     const id = crypto.randomUUID();
     channel = new BroadcastChannel('augnes.news-watch.' + id);
-    const source = 'Palmer penguins, 2007–2009 · CSV ' + review.source.revision.slice(0, 8) + '\n' + csv;
+    const source = reviewSource(review, origin, csv, fingerprint);
     const timer = setTimeout(() => {
       channel.close();
       status.textContent = fallback;
@@ -930,7 +1038,8 @@ function followup() {
       return {review, origin:'Current comparison · not saved'};
   }
   if (latest && canResume(latest.review, {rows:publishedPalmerRows()}))
-    return {review:latest.review, origin:'Saved in this browser · version ' + latest.revision};
+    return {review:latest.review, origin:'Saved in this browser · version ' + latest.revision,
+      fingerprint:'Saved review SHA-256 (compact JSON) · ' + latest.digest};
   return null;
 }
 
@@ -943,7 +1052,7 @@ function updateContinuation() {
   previousFollowup = selection;
   button.hidden = !selection;
   el('review-draft-info').textContent = selection
-    ? 'Open an editable News Watch draft in a new tab with the question, CSV edition and next check.'
+    ? 'Open an editable News Watch draft in a new tab with your selected claims, cited slopes, CSV edition, question and next check.'
     : 'Check the claims and select one to carry this question into News Watch, or start a blank Markdown draft in a new tab.';
   el('review-origin').textContent = selection?.origin ?? 'Published study';
   el('review-next').textContent = selection?.review.next_question ?? nextQuestion;
@@ -951,11 +1060,14 @@ function updateContinuation() {
 }
 el('review-continue')?.addEventListener('click', () => {
   const selection = followup();
-  if (selection) continueQuestion(selection.review, selection.origin, el('review-transfer'));
+  if (selection) continueQuestion(selection.review, selection.origin, el('review-transfer'), selection.fingerprint);
 });
 
 async function openReviewFile(event) {
   const selection = ++fileSelection;
+  const switchRole = el('successor-file');
+  switchRole.hidden = true;
+  switchRole.onclick = null;
   const transfer = el('review-file-continue');
   if (transfer) {
     transfer.hidden = true;
@@ -976,8 +1088,13 @@ async function openReviewFile(event) {
   if (!file) return;
   try {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
-    const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
-    const review = validateEvidenceReview(JSON.parse(raw));
+    const bytes = await file.arrayBuffer();
+    const raw = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    const parsed = JSON.parse(raw);
+    const handoff = parsed?.format === followupFormat;
+    const review = validateEvidenceReview(handoff ? parsed.original : parsed);
+    if (handoff && !supportsFollowup(review)) throw new Error('Invalid follow-up basis.');
+    let verified, previous;
     let message, state = 'warning', checks = new Map(), unavailable = false, next;
     if (review.study !== study) {
       message = 'This retained review is for a different study. Its results have not been checked here.';
@@ -992,15 +1109,27 @@ async function openReviewFile(event) {
       message = 'This comparison requires values in g/mm. No measurements were checked.';
       next = ['Check the units before interpreting these slopes.', 'published-fits', 'See the published fits'];
     } else {
-      let verified;
-      try { verified = packet ?? await readPublicFits(); }
+      try { verified = handoff ? await readPublicFits() : packet ?? await readPublicFits(); }
       catch {
         unavailable = true;
         message = 'Opened the file. The CSV could not be verified, so the measurements are unconfirmed.';
       }
       if (verified) ({message, state, checks, next} = compareFileRows(review, verified));
+      if (verified && handoff && selection === fileSelection) {
+        previous = await verifyHandoff(parsed,verified,args => checkScopeAction.run(args,{},verified));
+        message = 'Follow-up rechecked against the original CSV. Open the successor view to read the decision. Authorship is unverified.';
+      }
     }
+    const fingerprint = transfer && state === 'match' && !handoff ? await sha256(bytes) : null;
     if (selection !== fileSelection) return;
+    if (state === 'match' && supportsFollowup(review)) {
+      switchRole.hidden = false;
+      switchRole.textContent = previous ? 'Open rechecked follow-up' : 'Switch to successor with this file';
+      switchRole.onclick = () => {
+        if (!running && selection === fileSelection && file === el('review-file-input').files[0])
+          successor.open(review,'Original review from file',verified,previous);
+      };
+    }
     retry.hidden = !unavailable;
     report.dataset.state = state;
     showEvidence(el('review-file-evidence'), review, checks);
@@ -1027,11 +1156,12 @@ async function openReviewFile(event) {
       return item;
     }));
     showFollowup(el('review-file-next'), review);
-    if (transfer && state === 'match') {
+    if (fingerprint) {
       transfer.hidden = false;
       transfer.onclick = () => {
         if (selection === fileSelection && file === el('review-file-input').files[0])
-          continueQuestion(review, 'Review file · measurements matched, wording unverified', el('review-file-transfer'));
+          continueQuestion(review, 'Review file · measurements matched, wording and authorship unverified',
+            el('review-file-transfer'), 'Review file SHA-256 · ' + fingerprint);
       };
     }
     el('review-file-record').hidden = false;
@@ -1185,9 +1315,11 @@ async function loadSettings() {
     settings = bindModelConnectionSettings(document, editing => {
       editingModel = editing;
       showRoute();
+      successor.routeChanged();
     });
     settings.subscribe(() => {
       activeReview?.abort();
+      successor.routeChanged();
       controls();
     });
   } catch {
@@ -1204,6 +1336,7 @@ restore().catch(() => {
   el('review-receipt').textContent = 'The saved review could not be verified on this device.';
 }).finally(async () => {
   offerReturn();
+  showRoute();
   updateContinuation();
   // Capture the reader's position before revealing controls. A layout read
   // after reveal can itself scroll to the fragment while leaving it closed.
@@ -1220,6 +1353,10 @@ restore().catch(() => {
     }
     if (!document.hidden) await new Promise(requestAnimationFrame);
   }
+  // On reload Chrome may have restored the previous scroll position before
+  // this module ran. Reopen the addressed file panel without stealing focus.
+  if (!follow && (hash === '#review-file' || hash === '#review-file-input') && hash === location.hash &&
+      performance.getEntriesByType('navigation')[0]?.type === 'reload') el('review-file').open = true;
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;

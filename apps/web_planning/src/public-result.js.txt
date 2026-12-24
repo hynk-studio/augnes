@@ -1,0 +1,53 @@
+// The activity owns its selection and any checked references. Rendering,
+// copying and manual fallback all use the same plain text.
+function bindResultCopy(panel, read) {
+  const preview = panel.querySelector('pre');
+  const button = panel.querySelector('button');
+  const status = panel.querySelector('[role=status]');
+  const hint = panel.querySelector('.result-hint');
+  const option = panel.querySelector('input');
+  let revision = 0;
+
+  function result() {
+    const {lines, references = [], incomplete = false} = read(!!option?.checked);
+    const text = lines.length
+      ? [panel.dataset.title, 'Activity · ' + panel.dataset.activity, ...lines, ...references].join('\n')
+      : '';
+    return {text, disabled:!text || incomplete};
+  }
+
+  function refresh() {
+    revision++;
+    const {text,disabled} = result();
+    if (preview.textContent !== text) {
+      preview.textContent = text;
+      preview.scrollTop = 0;
+    }
+    preview.hidden = !text;
+    button.disabled = disabled;
+    hint.hidden = !disabled;
+    status.textContent = '';
+  }
+  button.addEventListener('click', async () => {
+    const {text,disabled} = result();
+    if (disabled || text !== preview.textContent) {
+      refresh();
+      status.textContent = 'Nothing copied. Check the updated preview before copying again.';
+      return;
+    }
+    const request = ++revision;
+    try {
+      await navigator.clipboard.writeText(text);
+      if (revision === request) status.textContent = 'Copied. Paste this into your AI or notes.';
+    } catch {
+      if (revision !== request || !preview.getClientRects().length) return;
+      status.textContent = 'Copy unavailable. Copy the selected text manually.';
+      preview.focus();
+      window.getSelection()?.selectAllChildren(preview);
+    }
+  });
+  window.addEventListener('pageshow', refresh);
+  refresh();
+  panel.hidden = false;
+  return refresh;
+}

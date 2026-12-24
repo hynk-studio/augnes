@@ -1,8 +1,9 @@
 import { constants as fs } from 'node:fs';
-import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, rmdir } from 'node:fs/promises';
+import { open, readFile, unlink, link, rename, mkdir, readdir, lstat, realpath, rmdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
+import { invalidExchangeText } from './exchange-text.mjs';
 import { digest, exchangeReceipt, openFileTask, openFileProject, openFileProjects } from './web-file-client.mjs';
 
 const [setup, action, ...args] = process.argv.slice(2);
@@ -26,13 +27,6 @@ async function selectedFile(path) {
     return { name: basename(path), media_type, bytes: count, digest: digest(bytes), data: bytes.toString('base64') };
   } finally { await input.close(); }
 }
-// Match the Web write contract before creating a journal that /resolve cannot parse.
-function invalidExchangeText({kind, message, next_action}) {
-  const invalid = (value, required) => typeof value !== 'string' || [...value].length > 500 ||
-    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(value) || (required && !value.trim());
-  if (invalid(message, true)) return 'message';
-  if (invalid(next_action, kind === 'return')) return 'next action';
-}
 function draftSummary(body) {
   return { kind: body.kind, basis: body.basis, message: body.message, next_action: body.next_action,
     files: body.files.map(({ data, ...file }) => file) };
@@ -40,8 +34,11 @@ function draftSummary(body) {
 // Repeated preparation of the same exact disclosure uses the writer's existing
 // idempotency identity, even if concurrent callers outlive the pending slot.
 function scopeOperationId(request,expected,scope){
-  const hex=digest(Buffer.from(JSON.stringify([request.work_id,request.revision,request.fingerprint,expected.revision,expected.fingerprint,
-    scope.recipient,scope.brief,scope.next_action,scope.indices,scope.expires]))).slice(7,39).split('');
+  return operationId(digest(Buffer.from(JSON.stringify([request.work_id,request.revision,request.fingerprint,expected.revision,expected.fingerprint,
+    scope.recipient,scope.brief,scope.next_action,scope.indices,scope.expires]))));
+}
+function operationId(hash){
+  const hex=hash.slice(7,39).split('');
   hex[12]='4';hex[16]=(8+(parseInt(hex[16],16)&3)).toString(16);
   const value=hex.join('');return [value.slice(0,8),value.slice(8,12),value.slice(12,16),value.slice(16,20),value.slice(20)].join('-');
 }
@@ -221,6 +218,10 @@ async function run() {
     if (args.length !== 1) throw new Error('Use return-status REQUEST_KEY.');
     return client.lookupReturn(args[0]);
   }
+  if (action === 'reopen-return') {
+    if (args.length !== 3) throw new Error('Use reopen-return REQUEST_KEY ORIGINAL_FILENAME RETURNED_FILENAME.');
+    return client.reopenReturn(...args);
+  }
   if(action==='inspect-use' && (args.length===1||args.length===6)){
     const [version,evidenceSetup,evidenceVersion,name,kind,observation]=args;
     const pick=evidenceSetup?await (await openFileTask(evidenceSetup)).evidenceFile(Number(evidenceVersion),name,kind):null;
@@ -315,6 +316,51 @@ async function run() {
     await writeNewDownload(args[2], bytes);
     return file;
   }
+  if (action === 'export-edit' || action === 'preview-edit') {
+    const withSchema = action === 'export-edit' && args[0] === '--with-schema';
+    const selection = withSchema ? args.slice(1) : args;
+    if (selection.length !== 3) throw Error(action === 'export-edit'
+      ? 'Use export-edit REQUEST_VERSION NAME NEW_REQUEST.json or export-edit --with-schema REQUEST_VERSION NAME NEW_DIRECTORY.'
+      : 'Use preview-edit REQUEST_VERSION NAME REPLY.json.');
+    const { reviewFile, replySchema } = await import('./file-edit-handoff.mjs');
+    const state = await client.list();
+    if (action === 'export-edit') {
+      const [version, name, target] = selection;
+      const packet = await reviewFile(client, state, version, name);
+      if (withSchema) {
+        await mkdir(target, {mode:0o700});
+        try {
+          const directory = await realpath(target);
+          await newJson(join(directory, 'reply.schema.json'), replySchema(packet.binding));
+          await newJson(join(directory, 'request.json'), packet);
+        } catch {
+          throw Error('Incomplete export. Keep any partial files private. Export again to a new directory.');
+        }
+      } else await newJson(target, packet);
+      return {outcome:'exported', version:packet.request.version, filename:packet.file.name, digest:packet.file.digest};
+    }
+    const {preview,body} = await reviewFile(client, state, ...args);
+    const invalid = invalidExchangeText(body);
+    if (invalid) throw Error('Check the ' + invalid + ' in the reply.');
+    return preview;
+  }
+  const previewing = action === 'preview-follow-up';
+  const following = action === 'request-follow-up';
+  if (previewing || following) {
+    if (client.participant) throw Error('Use the owner task setup for a follow-up request.');
+    if (args.length !== (previewing ? 3 : 4))
+      throw Error('Use ' + action + ' RETURN_VERSION NAME QUESTION' + (following ? ' PREVIEW_CONFIRMATION.' : '.'));
+    if (invalidExchangeText({kind:'request', message:args[2], next_action:''}))
+      throw Error('Supply a nonempty follow-up question without control characters.');
+  }
+  async function followUp(state) {
+    const { reviewFollowUp } = await import('./file-follow-up.mjs');
+    const { preview, body } = await reviewFollowUp(client, state, args[0], args[1], args[2]);
+    if (invalidExchangeText(body)) throw Error('Shorten the question. The full message including both revisions must fit 500 characters.');
+    const request_key = operationId(preview.confirmation);
+    return { preview: { ...preview, request_key }, body: { ...body, request_key } };
+  }
+  if (previewing) return (await followUp(await client.list())).preview;
   await mkdir(pendingDir,{recursive:true,mode:0o700});
   const pending = await pendingFiles();
   let operation, journal, journalText, transfer;
@@ -324,7 +370,22 @@ async function run() {
   } else {
     if (pending.length) throw new Error('Check the previous pending file save first.');
     const state = await client.list();
-    if(action==='scope'){
+    if (following) {
+      const { preview, body } = await followUp(state);
+      if (args[3] !== preview.confirmation)
+        throw Error('Check this task, current head, returned file and question with preview-follow-up before sending.');
+      operation = {work_id:client.work_id, setup_digest:client.setupDigest, body};
+    } else if (action === 'return-edit') {
+      if (args.length !== 4) throw Error('Use return-edit REQUEST_VERSION NAME REPLY.json PREVIEW_CONFIRMATION.');
+      const { reviewFile } = await import('./file-edit-handoff.mjs');
+      const { pendingTextEdits } = await import('./file-text-edit.mjs');
+      if (client.participant && (await pendingTextEdits(setup)).length)
+        throw Error('Resolve the pending participant edit with its original connection first.');
+      const {preview,body} = await reviewFile(client, state, args[0], args[1], args[2]);
+      if (invalidExchangeText(body) || preview.confirmation !== args[3])
+        throw Error('Check the exact reply with preview-edit before sending.');
+      operation = {work_id:client.work_id, setup_digest:client.setupDigest, body};
+    } else if(action==='scope'){
       if(client.participant||args.length!==2)throw Error('Use an owner task: scope REQUEST_VERSION SCOPE.json.');
       const selected=state.items.find(r=>r.kind==='request'&&r.ref.revision===Number(args[0]));
       if(!selected)throw Error('Select a listed request version.');

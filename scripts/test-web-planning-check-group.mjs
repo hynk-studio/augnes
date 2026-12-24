@@ -3,10 +3,14 @@ import { fileURLToPath } from 'node:url';
 import { runFoundationLanes, runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 
 export async function checkWebPlanningGroupLifecycle() {
-  const segments = ['foundation', 'returns', 'recovery'];
+  const segments = ['foundation-core', 'foundation-directory', 'returns-delivery', 'returns-projects',
+    'recovery-content', 'recovery-storage'];
   assert.deepEqual(selectWebPlanningD1Segments([]), segments);
   for (const segment of segments) assert.deepEqual(selectWebPlanningD1Segments([segment]), [segment]);
-  for (const args of [['return'], [''], ['foundation', 'recovery']])
+  assert.deepEqual(selectWebPlanningD1Segments(['foundation']), segments.slice(0,2));
+  assert.deepEqual(selectWebPlanningD1Segments(['returns']), segments.slice(2,4));
+  assert.deepEqual(selectWebPlanningD1Segments(['recovery']), segments.slice(4));
+  for (const args of [['return'], [''], ['foundation-'], ['foundation', 'recovery'], ['returns-delivery', 'returns-delivery']])
     assert.throws(() => selectWebPlanningD1Segments(args), /one Web D1 segment/);
   const events = [], open = [], logs = [];
   const runtime = (name, failure) => ({ async close() {

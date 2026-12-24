@@ -1,0 +1,240 @@
+import {checkScopeAction, readPublicFits} from './review-data.js';
+import {compareClaims, sourceHash, study} from './palmer-review-basis.mjs';
+import {questions, assess, checkOriginal, confirmProposal, makeHandoff} from './palmer-followup.mjs';
+
+const get = name => document.getElementById('successor' + (name ? '-' + name : ''));
+const dialog = get();
+const select = get('question');
+const question = () => questions.find(item => item.id === select.value);
+const networkUrl = new URL('/agentic/followup/palmer_followup',location.href).href;
+const paths = {
+  reuse_pooled:'Reused the two pooled fits. No new fit was needed.',
+  compare_pairs:'Calculated three new fits from the same 333 birds, pooling both sexes and omitting one species at a time.',
+  request_region:'No matching regional survey is available here.',
+};
+const verdicts = {retain:'Supported by the original data',revise:'Counterexample found',unresolved:'New evidence needed'};
+// Keep the original omission label and evidence ID in exported decisions.
+const pairs = {
+  'without-adelie':'Chinstrap + Gentoo',
+  'without-chinstrap':'Adélie + Gentoo',
+  'without-gentoo':'Adélie + Chinstrap',
+};
+const node = (tag,text) => {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+};
+
+function showRows(target,rows) {
+  target.replaceChildren();
+  if (!rows.length) return;
+  const table = document.createElement('table');
+  const header = table.createTHead().insertRow();
+  for (const text of ['Sample','Birds','Slope (g/mm)']) header.append(node('th',text));
+  const body = table.createTBody();
+  for (const row of rows) {
+    const tr = body.insertRow();
+    tr.dataset.evidenceId = row.id;
+    if (row.id.startsWith('without-') && row.slope >= 0) tr.dataset.counterexample = '';
+    const sample = node('th',pairs[row.id] ?? row.label);
+    sample.scope = 'row';
+    if (pairs[row.id]) sample.append(node('br',''),node('small',row.label));
+    tr.append(sample,node('td',row.n),
+      node('td',(row.slope > 0 ? '+' : '') + row.slope.toFixed(2).replace('-','−')));
+  }
+  target.append(table);
+}
+
+function showOriginal(review,packet) {
+  get('claims').replaceChildren(...compareClaims(packet).map(claim => {
+    const item = document.createElement('li');
+    const selected = review.claims.some(saved => saved.id === claim.id);
+    item.append(node('strong',selected ? 'Selected · ' + (claim.disposition === 'retain' ? 'retained' : 'revised') :
+      'Checked · not selected'),node('p',claim.after));
+    const labels = claim.evidence_ids.map(id => packet.rows.find(row => row.id === id).label);
+    item.append(node('small',(selected ? 'Cited fits · ' : 'Available fits · ') + labels.join(', ')));
+    return item;
+  }));
+  showRows(get('fits'),packet.rows);
+  get('method').replaceChildren('Original method · ' + review.method + ' · ',node('code',review.method_revision),
+    node('br',''),'Source revision · ',node('code',review.source.revision),node('br',''),'SHA-256 · ',node('code',review.source.sha256),
+    node('br',''),node('strong','Original question · '),review.next_question,node('br',''),review.recheck_when);
+}
+
+function status(message,warning=false) {
+  get('status').dataset.state = warning ? 'warning' : '';
+  get('status').textContent = message;
+}
+
+function clearDecision() {
+  get('result').hidden = true;
+  get('choose').checked = false;
+  get('download').disabled = true;
+  get('export').textContent = 'Includes the original review. Reopen this file with Open review JSON on the study page.';
+  get('claim').textContent = question().claim;
+  status('');
+}
+
+function showDecision({result,decision,reviewer}, reopened=false) {
+  const route = reopened ? 'File rechecked · reported ' + (reviewer ? reviewer.route + ' model' : 'browser check') :
+    reviewer ? 'Agent result checked' : 'Browser check';
+  status(route + ' · ' + paths[result.operation]);
+  get('verdict').textContent = verdicts[decision.assessment];
+  get('finding').textContent = decision.finding;
+  showRows(get('rows'),result.rows);
+  get('next').replaceChildren(node('strong','Next check · '),decision.next_question);
+  get('choice').textContent = decision.assessment === 'unresolved' ? 'Keep this question open and request data' :
+    decision.assessment === 'revise' ? 'Reject only the new claim about every species pair' : 'Keep this finding for the recorded-sex sample';
+  get('result').hidden = false;
+  get('status').focus({preventScroll:true});
+  const room = dialog.getBoundingClientRect().bottom - get('status').getBoundingClientRect().top;
+  get('status').scrollIntoView({block:room < Math.min(340,dialog.clientHeight / 2) ? 'start' : 'nearest'});
+}
+
+async function ask(q,packet,connection,signal) {
+  const {runReviewNetwork} = await import('./runtime.js');
+  signal.throwIfAborted();
+  let result;
+  const claims = [{id:q.id,text:q.claim}];
+  const response = await runReviewNetwork({
+    networkUrl, signal, modelConnection:connection,
+    input:{study,source_sha256:sourceHash,claims,available:'Two pooled slopes and six slopes by species and sex from the Palmer survey.'},
+    singleUseTools:['website_check_scope'], jsonFrontResults:true,
+    actions:{check_scope:{...checkScopeAction,run:async (args,context) => {
+      if (args.operation !== q.operation) throw new Error('The agent requested the wrong evidence for this question.');
+      status('Agent selected · ' + args.operation.replaceAll('_',' ') + '. Checking the evidence…');
+      result = await checkScopeAction.run(args,context,packet);
+      return result;
+    }}},
+    finalInput:({actions}) => ({...actions.check_scope,claims}),
+  });
+  signal.throwIfAborted();
+  if (!result) throw new Error('The agent skipped the evidence check.');
+  const decision = assess(q,result);
+  confirmProposal(response.output,decision);
+  return {result,decision,reviewer:{route:connection ? 'personal' : 'site',method_revision:response.methodRevision}};
+}
+
+export function bindSuccessor({route,download}) {
+  for (const q of questions) select.add(new Option(q.label,q.id));
+  let original, packet, chosen, pending, asking;
+
+  function controls() {
+    const {available,message} = route();
+    get('route').textContent = message;
+    select.disabled = Boolean(pending) || !packet;
+    get('ask').disabled = select.disabled || !available;
+    get('local').disabled = select.disabled;
+    get('download').disabled = !chosen || !get('choose').checked || Boolean(pending);
+  }
+
+  function cancel() {
+    pending?.abort();
+    pending = asking = null;
+  }
+  dialog.addEventListener('close',() => {
+    if (dialog.open) return;
+    cancel();
+    original = packet = chosen = null;
+    clearDecision();
+  });
+  select.addEventListener('change',() => {
+    chosen = null;
+    clearDecision();
+    controls();
+  });
+
+  async function open(review,origin,verified,previous) {
+    if (dialog.open) return;
+    cancel();
+    const controller = pending = new AbortController();
+    original = review;
+    packet = chosen = null;
+    select.value = previous?.decision.id ?? questions[0].id;
+    get('origin').textContent = origin + ' · Demo roles do not establish authorship.';
+    get('basis').open = false;
+    get('claims').replaceChildren();
+    get('fits').replaceChildren();
+    get('method').replaceChildren();
+    get('source').textContent = 'Rechecking the original review…';
+    clearDecision();
+    controls();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    try {
+      const basis = verified ?? await readPublicFits({}, {signal:controller.signal});
+      if (pending !== controller) return;
+      checkOriginal(original,basis);
+      packet = basis;
+      showOriginal(original,packet);
+      get('source').textContent = 'Eight fits verified against the published CSV. The original selection stays intact.';
+      if (previous) {
+        chosen = previous;
+        showDecision(previous,true);
+      }
+    } catch {
+      if (pending === controller) get('source').textContent = 'Could not verify the original review. Return to the editor and recheck the CSV.';
+    } finally {
+      if (pending === controller) { pending = null; controls(); }
+    }
+  }
+
+  async function check(useAgent) {
+    if (!dialog.open || pending || !packet) return;
+    const {available,connection} = route();
+    if (useAgent && !available) return;
+    const controller = pending = new AbortController();
+    const q = question();
+    chosen = null;
+    clearDecision();
+    controls();
+    status(useAgent ? 'Asking the agent which evidence the new claim needs…' : 'Checking the claim in this browser…');
+    try {
+      let answer;
+      if (useAgent) {
+        asking = controller;
+        answer = await ask(q,packet,connection,controller.signal);
+        if (connection !== route().connection || !route().available) throw new Error('The model connection changed.');
+      } else {
+        const result = await checkScopeAction.run({operation:q.operation},{signal:controller.signal},packet);
+        answer = {decision:assess(q,result),result,reviewer:null};
+      }
+      if (pending !== controller || q !== question()) return;
+      chosen = answer;
+      showDecision(answer);
+    } catch {
+      if (pending === controller) status(useAgent ?
+        'Agent review incomplete. Check the connection, evidence choice and citations, or check in this browser.' :
+        'Could not verify the required measurements. Recheck the published CSV.',true);
+    } finally {
+      if (pending === controller) { pending = asking = null; controls(); }
+    }
+  }
+  get('ask').addEventListener('click',() => check(true));
+  get('local').addEventListener('click',() => check(false));
+  get('choose').addEventListener('change',controls);
+  get('download').addEventListener('click',async () => {
+    if (!chosen || pending || !get('choose').checked) return;
+    const selection = chosen;
+    const controller = pending = new AbortController();
+    controls();
+    try {
+      const file = await makeHandoff(original,selection.decision,selection.reviewer);
+      if (pending !== controller || selection !== chosen || !get('choose').checked) return;
+      const name = download(file);
+      get('export').textContent = 'Download requested · ' + name + '. Open this file in a fresh browser to verify both reviews.';
+    } catch {
+      if (pending === controller) get('export').textContent = 'Could not prepare this file. Your original review is unchanged.';
+    } finally {
+      if (pending === controller) { pending = null; controls(); }
+    }
+  });
+  return {open,routeChanged() {
+    if (!dialog.open) return;
+    if (asking) {
+      cancel();
+      status('Connection changed. Choose a model and start again.',true);
+    }
+    controls();
+  }};
+}

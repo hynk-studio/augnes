@@ -3,8 +3,17 @@
 import assert from 'node:assert/strict';
 import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
+import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
+import { transferReceipt } from '../apps/web_planning/src/agent-succession.ts';
+import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
+import { currentCredential, keyNamespace } from '../apps/web_planning/src/agent-control.ts';
+import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
+import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
+import { hash } from '../apps/web_planning/src/contract.ts';
 
-const counts=`SELECT
+const transferTable=async db=>!!await db.prepare(
+  "SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_succession'").first();
+const counts=transfers=>`SELECT
   (SELECT count(*) FROM web_planning_beta_ready) AS ready,
   (SELECT count(*) FROM web_planning_beta_author) AS owners,
   (SELECT count(*) FROM web_planning_beta_usage) AS measured,
@@ -16,7 +25,12 @@ const counts=`SELECT
       AND b.principal_hash=w.owner_login_hash)) AS missing_projects,
   (SELECT count(*) FROM web_planning_beta_projects p JOIN web_planning_workspace w USING(workspace_id,project_id)
     WHERE NOT EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=p.workspace_id AND r.project_id=p.project_id
-      AND r.work_id=p.initial_work_id AND r.revision=1 AND w.creation_key='beta:'||r.request_key)
+      AND r.work_id=p.initial_work_id AND r.revision=1 AND (w.creation_key='beta:'||r.request_key
+      ${transfers?`OR (w.creation_key='beta:received:'||p.project_id AND EXISTS(
+        SELECT 1 FROM web_planning_agent_succession s JOIN web_planning_agent_owner a
+          ON s.workspace_id=a.workspace_id AND s.to_id=a.participant_id
+        WHERE s.workspace_id=p.workspace_id AND s.project_id=p.project_id AND s.state='accepted'
+          AND a.principal_hash=p.principal_hash AND s.creation_key='beta:'||r.request_key))`:''}))
     AND NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=p.workspace_id AND e.project_id=p.project_id
       AND (p.initial_work_id IS NULL OR p.initial_work_id=e.work_id))) AS unknown_origins,
   (SELECT count(*) FROM web_planning_beta_history_source h LEFT JOIN web_planning_beta_work w USING(workspace_id,project_id,work_id)
@@ -40,13 +54,79 @@ const counts=`SELECT
   (SELECT count(*) FROM web_planning_beta_inventory WHERE inventory_bytes<>stored_bytes) AS project_totals`;
 
 export async function auditBetaUsage(db) {
-  return db.prepare(counts).first();
+  return db.prepare(counts(await transferTable(db))).first();
+}
+
+async function verifyTransfers(db) {
+  const released=new Set();
+  if(!await transferTable(db)) return released;
+  assert.equal(await db.prepare(`SELECT count(*) AS n FROM sqlite_master WHERE type='trigger' AND name IN
+    ('web_planning_agent_transfer_apply','web_planning_agent_transfer_replay')`).first('n'),2,'Missing transfer protections.');
+  const {results}=await db.prepare(`SELECT s.*,w.creation_key AS current_key,p.principal_hash,p.lifecycle_version AS current_version
+    FROM web_planning_agent_succession s JOIN web_planning_workspace w USING(workspace_id,project_id)
+    LEFT JOIN web_planning_beta_projects p USING(workspace_id,project_id)`).all();
+  const accepted=new Set();
+  for(const row of results) {
+    const {workspace_id:w,from_id:from,to_id:to,project_id:project}=row;
+    const {terms}=transferReceipt(row);
+    for(const [participant,version] of [[from,row.from_version],[to,row.to_version]]) {
+      const proof=await db.prepare(`SELECT connection_key,control_version FROM web_planning_agent_connection
+        WHERE workspace_id=? AND participant_id=?`).bind(w,participant).first();
+      assert(proof && proof.control_version>=version,'Missing transfer identity.');
+      await currentCredential(db,w,participant,proof.connection_key);
+    }
+    if(row.state!=='accepted')continue;
+    const key=w+'/'+project;
+    assert(!accepted.has(key),'Duplicate project transfer.');
+    accepted.add(key);
+    assert.equal(row.current_key,'beta:received:'+project);
+    assert.equal(row.principal_hash,ownerPrincipal(w,to));
+    assert(row.current_version>row.lifecycle_version);
+    const {work_id,revision,fingerprint}=terms.expected;
+    assert.equal(await db.prepare(`SELECT fingerprint FROM web_planning_revision
+      WHERE workspace_id=? AND project_id=? AND work_id=? AND revision=?`)
+      .bind(w,project,work_id,revision).first('fingerprint'),fingerprint,'Missing transferred head.');
+    released.add(ownerPrincipal(w,from));
+  }
+  assert.equal(accepted.size,await db.prepare(
+    "SELECT count(*) AS n FROM web_planning_workspace WHERE creation_key GLOB 'beta:received:*'").first('n'));
+  return released;
+}
+
+async function verifyResearch(db) {
+  if(!await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_research'").first())return;
+  const ready=await researchAvailability(db,{BETA_AGENT_RESEARCH:'public-review-v1'});
+  assert.equal(ready?.metered,1,'Restore the research meter before reconciling usage.');
+  const total=await db.prepare('SELECT count(*) AS n FROM web_planning_agent_research').first('n');
+  let publication='',application='',count=0;
+  while(count<total) {
+    const {results}=await db.prepare(`SELECT p.workspace_id,p.project_id,p.publication_id,p.material_fingerprint,
+      a.application_id,a.applicant_login,a.applicant_hash,c.participant_id
+      FROM web_planning_agent_research e JOIN web_planning_request_application a USING(publication_id,application_id)
+      JOIN web_planning_public_request p USING(publication_id,workspace_id,project_id)
+      JOIN web_planning_beta_projects b USING(workspace_id,project_id)
+      JOIN web_planning_agent_connection c ON c.workspace_id=p.workspace_id AND c.connection_key=a.applicant_login
+      WHERE (e.publication_id,e.application_id)>(?,?) AND e.version=1 AND b.principal_hash=p.issuer_hash
+        AND a.material_fingerprint=p.material_fingerprint AND a.agent_participant_id=c.participant_id
+      ORDER BY e.publication_id,e.application_id LIMIT 32`).bind(publication,application).all();
+    assert(results.length,'Missing research history or attribution.');
+    for(const binding of results) {
+      assert(storedAgentRegistration(binding.applicant_login));
+      assert.equal(hash(binding.applicant_login),binding.applicant_hash);
+      const events=await researchHistory(db,binding);
+      assert(events.length);
+      count+=events.length;
+      publication=binding.publication_id;
+      application=binding.application_id;
+    }
+  }
+  assert.equal(count,total,'Incomplete research history.');
 }
 
 // Replaying known history validators distinguishes damaged evidence from a
 // stale cache. Do this offline, one bounded work at a time. Partial responses
 // or missing bytes must never become permission to lower the meter.
-async function verifySources(db) {
+async function verifySources(db,unallocatedKeyCheckpoint) {
   assert.deepEqual((await db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   const inventory=await db.prepare(`SELECT
@@ -81,16 +161,51 @@ async function verifySources(db) {
     }
   }
   assert.deepEqual({works,shares},inventory);
+  await verifyResearch(db);
+  const released=await verifyTransfers(db);
+  let matchedPreallocation=0;
+  if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
+    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,c.connection_key,o.principal_hash,
+        EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
+          AND b.principal_hash=o.principal_hash) AS bound
+      FROM web_planning_agent_connection c LEFT JOIN web_planning_agent_owner o USING(workspace_id,participant_id)`).all();
+    for(const row of results) {
+      if (row.connection_key.startsWith('augnes-key/')) {
+        assert(keyNamespace(row.connection_key),'Invalid designated key binding.');
+        const {workspace_id,participant_id}=row;
+        const expected_version=await db.prepare(`SELECT control_version FROM web_planning_agent_connection
+          WHERE workspace_id=? AND participant_id=?`).bind(workspace_id,participant_id).first('control_version');
+        // Reconcile source records only. This does not check a live hold.
+        const {checkpoint}=await inspectAgentCustody(db,{workspace_id,participant_id,expected_version},[]);
+        if (checkpoint.allocation==='unallocated') {
+          assert.deepEqual(checkpoint,unallocatedKeyCheckpoint,
+            'Require the protected pre-allocation checkpoint before restoring an unassigned connection.');
+          matchedPreallocation++;
+        }
+      }
+      const principal=ownerPrincipal(row.workspace_id,row.participant_id);
+      const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
+        .bind(row.workspace_id,principal).first();
+      assert.equal(row.principal_hash,seat?principal:null,'Incorrect agent membership');
+      assert.equal(!!row.bound || (seat?.project_id===null && released.has(principal)),!!seat,'Missing agent project');
+    }
+    assert.equal(results.filter(row=>row.principal_hash).length,
+      await db.prepare('SELECT count(*) AS n FROM web_planning_agent_owner').first('n'),'Missing agent registration');
+  }
+  // A missing connection never enters the loop. A supplied checkpoint
+  // must be accounted for exactly once before any repair is permitted.
+  assert.equal(matchedPreallocation,unallocatedKeyCheckpoint===undefined?0:1,
+    'Missing or changed pre-allocation connection.');
 }
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,
 // original-work identity, historical timestamps or lost bodies from counters.
-export async function rebuildBetaUsage(db) {
+export async function rebuildBetaUsage(db,{unallocatedKeyCheckpoint}={}) {
   const before=await auditBetaUsage(db);
   const {ready,owners,measured,work_totals,disclosures,project_totals,...lineage}=before;
   assert.equal(ready,1,'Restore the complete schema first.');
   assert(Object.values(lineage).every(n=>n===0),'Restore the missing source records or lifecycle history first.');
-  await verifySources(db);
+  await verifySources(db,unallocatedKeyCheckpoint);
   if(work_totals||disclosures||project_totals) {
     await db.batch([
       db.prepare(`UPDATE web_planning_beta_work AS w SET head_revision=h.head_revision,recorded_at=h.recorded_at,

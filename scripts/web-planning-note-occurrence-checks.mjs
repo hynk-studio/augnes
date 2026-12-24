@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import { headBinding, reference } from '../apps/web_planning/src/contract.ts';
 import { planningDraft, selectHistoricalNote } from '../apps/augnes_apps/scripts/planning-notes.mjs';
@@ -10,7 +11,7 @@ export async function checkIncomingOccurrences({start,client,passed}) {
   // Both pinned predecessors require schema 4. Current owner-only code still
   // supports that schema; schema-5 migration/isolation has its own real D1 cases.
   const server=await start('incoming-occurrences',{migrationsFolder:await migrationPrefix(process.env.AUGNES_CANONICAL_TEMP_ROOT,6)}),current=server.code;
-  await server.setOptions({script:await predecessorCode('ddc53e87a4c0dfa5dceb9d343376e15be321d23c')});
+  await server.setOptions({script:await predecessorCode(webD1Revisions.initialOccurrences)});
   let c=await client(server);
   const ok=async req=>{const r=await req;assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};
   const refused=async(req,status,code)=>{const r=await req;assert.equal(r.data.error,code);assert.equal(r.status,status);};
@@ -97,7 +98,7 @@ export async function checkIncomingOccurrences({start,client,passed}) {
 
   // Outstanding tickets and historical rows must actually be produced by the
   // last Worker. Upgrade the same store, then restore a legacy export separately.
-  await server.setOptions({script:await predecessorCode('6deac89050dd1659510cdc2a6740ff29e71d2c46')});c=await client(server);
+  await server.setOptions({script:await predecessorCode(webD1Revisions.retainedOccurrences)});c=await client(server);
   const source=await create(draft('Press qualification',[X,Y,Z],[[1],[2],[]]));
   const fork=async base=>{
     const p=await ok(post(base,'branch-preview',{expected:headBinding(base),intent:{reason:'Check alternate conditions'}}));

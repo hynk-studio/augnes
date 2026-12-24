@@ -1,3 +1,4 @@
+import { agentWriteGate, type AgentAuthority } from './agent-connection';
 import { managedWorkPage, type ArchiveFilter } from './beta-lifecycle';
 import type { Access } from './access';
 import type { Connection } from './mcp-connections';
@@ -15,13 +16,21 @@ export interface Statement {
   run(): Promise<{ meta: { changes: number } }>;
 }
 export interface Database { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown[]> }
-export type Store = Scope & FileInventory & { DB: Database; mcpConnection?: Connection; contributionSource?: Scope & WorkRef;
+export type Store = Scope & FileInventory & { DB: Database; agentAuthority?: AgentAuthority; agentProjectOwner?: string; mcpConnection?: Connection; contributionSource?: Scope & WorkRef;
   disclosureGrant?: {workspace_id:string;project_id:string;work_id:string;id:string;recipient_hash:string;disclosure_fingerprint:string;request:WorkRef}; historyRead?: { rows:number; bytes:number }; continuationGrant?: { id:string; recipient_hash:string; issuer_hash:string }; participantGrant?: { id:string; recipient_hash:string; disclosure_fingerprint:string; credentialExpiry:number } };
 // Includes authentication and batch statements; leave ten queries below D1's
 // Free invocation ceiling. No retry or replica/session substitution is used.
 export function boundedDatabase(db:Database):Database {
+  return requestDatabaseBudget()(db);
+}
+
+// A recipient request using more than one D1 binding still has one budget.
+export function requestDatabaseBudget() {
   let queries=0;
   const take=(count:number)=>{if(queries+count>40)fail("operation_query_budget_exceeded",503);queries+=count;};
+  return (db:Database):Database=>meterDatabase(db,take);
+}
+function meterDatabase(db:Database,take:(count:number)=>void):Database {
   const raw=new WeakMap<Statement,Statement>();
   const wrap=(statement:Statement):Statement=>{
     const result:Statement={bind(...values){return wrap(statement.bind(...values));},
@@ -131,11 +140,15 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
   assertHistoryBudget([...chain,r]);
   if (bodies.length) historyFiles([...chain,r],s.fileHistoryLimit);
   // The predecessor test is inside the INSERT. A JS read is never the concurrency gate.
+  const actor=agentWriteGate(s.workspace_id,s.agentAuthority);
   const statement=s.DB.prepare(`INSERT INTO web_planning_revision
     (workspace_id,project_id,work_id,revision,fingerprint,request_key,request_fingerprint,envelope)
     SELECT ?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM web_planning_erased WHERE ${where})
     AND COALESCE((SELECT MAX(revision) FROM web_planning_revision WHERE ${where}),0) = ?
     AND (? = 0 OR EXISTS (SELECT 1 FROM web_planning_revision WHERE ${where} AND revision = ? AND fingerprint = ?))
+    ${actor.sql}
+    ${s.agentProjectOwner ? `AND EXISTS (SELECT 1 FROM web_planning_beta_projects
+      WHERE workspace_id=? AND project_id=? AND principal_hash=?)` : ""}
     ${s.mcpConnection ? `AND EXISTS (SELECT 1 FROM web_planning_mcp_connection WHERE workspace_id=? AND user_hash=?
       AND connection_id=? AND version=? AND state='active')` : ""}
     ${s.participantGrant ? `AND EXISTS (SELECT 1 FROM web_planning_participation WHERE workspace_id=? AND project_id=? AND grant_id=? AND work_id=?
@@ -158,6 +171,7 @@ export async function append(s: Store, chain: Revision[], r: Revision, source?: 
        (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=src.workspace_id AND e.project_id=src.project_id AND e.work_id=src.work_id)))` : ""}
     ON CONFLICT DO NOTHING`).bind(s.workspace_id,s.project_id,r.work_id,r.revision,r.fingerprint,r.request_key,r.request_fingerprint,canonical(r),
       ...args(s,r.work_id),...args(s,r.work_id),r.revision-1,r.revision-1,...args(s,r.work_id),r.revision-1,r.predecessor,
+      ...actor.args,...(s.agentProjectOwner?[s.workspace_id,s.project_id,s.agentProjectOwner]:[]),
       ...(s.mcpConnection?[s.workspace_id,s.mcpConnection.userHash,s.mcpConnection.id,s.mcpConnection.version]:[]),
       ...(s.participantGrant?[s.workspace_id,s.project_id,s.participantGrant.id,r.work_id,s.participantGrant.recipient_hash,s.participantGrant.disclosure_fingerprint,s.participantGrant.credentialExpiry]:[]),
       ...(s.continuationGrant?[s.workspace_id,s.project_id,s.continuationGrant.id,r.work_id,s.continuationGrant.recipient_hash,s.continuationGrant.issuer_hash]:[]),...(s.disclosureGrant?[s.disclosureGrant.workspace_id,s.disclosureGrant.project_id,s.disclosureGrant.id,s.disclosureGrant.work_id,s.disclosureGrant.recipient_hash,s.disclosureGrant.disclosure_fingerprint,s.disclosureGrant.request.revision,s.disclosureGrant.request.fingerprint]:[]),

@@ -130,7 +130,8 @@ p('project-filter').onsubmit=e=>{
 };
 if(p('start-project'))p('start-project').onclick=()=>{
   p('project-creation').open=true;
-  p('project-name').focus();
+  const selected=p('project-visibility')?.querySelector('input:checked');
+  (selected||p('project-name')).focus();
 };
 function archiveProject(project,button){
   if(busy||pending||denied){
@@ -282,13 +283,18 @@ const designPlan={
   'project-judgment':'R7 is the simulated request. Q2 tests timing only. The design and furniture are fictional. No placement has been approved.',
   'project-source':'Fallingwater design study · Library of Congress, HABS PA-5346 · Sources.md',
   'project-unfinished':'What does the glass enclosure protect, and would a different piece of furniture change the answer?',
-  'project-next':'Save the five study files. Review each recording in a fresh Astra session, then compare the plan with the closed and open views.',
+  'project-next':'Save the study files. Review each recording on its own, then compare the plan with the closed and open views.',
   'project-criterion':'Identify the intended location from speech and pointer timing. Recheck the result against the archive before assessing a second furniture proposal.',
 };
 const filledByTemplate=new Map();
+const wantsListing=()=>p('project-public')?.checked===true;
 function projectSubmitLabel(){
+  if(wantsListing())return 'Create project and prepare public page';
   return p('project-template').value==='news-watch'?'Create project and set up News Watch':'Create private project';
 }
+if(p('project-visibility'))p('project-visibility').onchange=()=>{
+  if(!pending&&!denied)p('project-submit').textContent=projectSubmitLabel();
+};
 p('project-template').onchange=()=>{
   if(pending||busy||denied)return;
   const selected=p('project-template').value;
@@ -313,7 +319,9 @@ p('projects-refresh').onclick=()=>projects().catch(report);
 p('projects-more').onclick=()=>projects(true).catch(report);
 p('project-create').onsubmit=async e=>{
   e.preventDefault();if(busy||denied)return;
-  pending??={template:p('project-template').value,body:{
+  // The choice determines the next screen only. A retry must keep that
+  // choice with the original request, even if the form has changed.
+  pending??={listing:wantsListing(),template:p('project-template').value,body:{
     request_key:crypto.randomUUID(),name:p('project-name').value,purpose:p('project-purpose').value,
     judgment:{text:p('project-judgment').value,source:p('project-source').value},unfinished:p('project-unfinished').value,next_action:p('project-next').value,
     ...(p('project-criterion').value.trim()?{success_criterion:p('project-criterion').value.trim()}:{}),
@@ -330,7 +338,8 @@ p('project-create').onsubmit=async e=>{
     if(initial!==undefined&&(!initial||initial!==result.saved?.work_id||result.saved.project_id!==id))
       throw Error('Project creation receipt could not be confirmed.');
     const original=initial&&initial!==result.project.continuation_work_id;
-    const destination='/?project='+id+(original?'#work='+initial:pending.template==='news-watch'?'#template=news-watch':'');
+    const resume=original?'#work='+initial:pending.template==='news-watch'?'#template=news-watch':'';
+    const destination=(pending.listing?'/project-listing/':'/?project=')+id+resume;
     projectDraft=false;pending=null;
     location.assign(destination);
   }
@@ -357,6 +366,6 @@ p('project-create').onsubmit=async e=>{
   }}
   finally{busy=false;updateCreation();}
 };
-window.addEventListener('beforeunload',e=>{if(!denied&&(pending||filter&&projectDraft)){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',e=>{if(!denied&&(pending||projectDraft)){e.preventDefault();e.returnValue='';}});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 projects().catch(report);

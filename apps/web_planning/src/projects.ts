@@ -1,4 +1,6 @@
 import { memberUsage, type ArchiveFilter } from './beta-lifecycle';
+import { ownerAdmission, type OwnerAdmission } from './agent-project-policy';
+import type { Payload, Scope } from './contract';
 import type { Access } from './access';
 import { betaEnrollment, betaProjectBindings, betaQuotaRefusal, currentBetaPrimary, type BetaBindings } from './beta-enrollment';
 import { boundedText, canonical, exact, fail, hash, makeRevision, normalizePayload, workRef, UUID } from './contract';
@@ -79,7 +81,7 @@ function activitySummary(serialized:string|null|undefined) {
   return {latest_activity:{ref,goal,recorded_at:String(recorded_at),...(activity.archived!=null?{archived:!!activity.archived}:{})}};
 }
 
-async function projectRows(s:Access,cursor:string,withSummary:boolean,state:ArchiveFilter='',query=''){
+async function projectRows(s:Access,cursor:string,projection:'list'|'heads'|'overview',state:ArchiveFilter='',query=''){
   if(!s.projectEntry)fail('scope_denied',403);
   if(cursor&&!UUID.test(cursor))fail('invalid_cursor');
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
@@ -87,17 +89,18 @@ async function projectRows(s:Access,cursor:string,withSummary:boolean,state:Arch
   const latestActivity=modern?`CASE WHEN p.project_id IS NULL THEN ${latestProjectActivity} ELSE ${latestBetaActivity} END`:latestProjectActivity;
   const unErased = `NOT EXISTS (SELECT 1 FROM web_planning_erased e WHERE e.workspace_id=w.workspace_id
     AND e.project_id=w.project_id AND e.work_id=w.continuation_work_id)`;
-  // The ordinary chooser reads only existence. The account overview reads the
-  // continuing plan and the newest visible work head in that same owner scope.
-  const columns = withSummary
-    ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal,
+  // A timeline picker needs a pointer to the continuing plan. Only the
+  // account overview needs to rank activity across every work in a project.
+  const overview = projection==='overview' ? `,
        COALESCE(r.envelope ->> '$.return_reassessment.next_action',r.envelope ->> '$.return_use.next_action') AS owner_action,
        r.envelope ->> '$.continuation.next_action' AS recipient_action, r.envelope ->> '$.exchange.kind' AS exchange_kind,
        r.envelope ->> '$.exchange.next_action' AS exchange_action, ${newNextCheck} AS next_check,
-       ${latestActivity} AS activity`
+       ${latestActivity} AS activity` : '';
+  const columns = projection!=='list'
+    ? `r.revision IS NOT NULL AS continuation_available,r.revision,r.fingerprint,r.envelope ->> '$.definition.goal' AS goal${overview}`
     : `(EXISTS (SELECT 1 FROM web_planning_revision r WHERE r.workspace_id=w.workspace_id
         AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id) AND ${unErased}) AS continuation_available`;
-  const latest = withSummary ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
+  const latest = projection!=='list' ? `LEFT JOIN web_planning_revision r ON r.workspace_id=w.workspace_id
     AND r.project_id=w.project_id AND r.work_id=w.continuation_work_id AND ${unErased}
     AND r.revision=(SELECT MAX(v.revision) FROM web_planning_revision v WHERE v.workspace_id=w.workspace_id
       AND v.project_id=w.project_id AND v.work_id=w.continuation_work_id)` : '';
@@ -112,7 +115,7 @@ async function projectRows(s:Access,cursor:string,withSummary:boolean,state:Arch
 }
 
 export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',query=''){
-  const {rows,next,bindings}=await projectRows(s,cursor,false,state,query);
+  const {rows,next,bindings}=await projectRows(s,cursor,'list',state,query);
   if(bindings==='web_planning_beta_projects'){
     const usage=await memberUsage(s);
     return {projects:rows.map(row=>view(s,row)),next,usage,
@@ -124,9 +127,9 @@ export async function listProjects(s:Access,cursor='',state:ArchiveFilter='',que
     ...(member ? {can_create_project:member.status==='enrolled' && (!member.projectId || !!member.secondProjectAvailable)} : {})};
 }
 
-export async function projectSummaries(s:Access,cursor:string) {
-  const {rows,next,bindings}=await projectRows(s,cursor,true);
-  const usage=bindings==='web_planning_beta_projects'||s.betaPortfolio?await memberUsage(s):undefined;
+export async function projectSummaries(s:Access,cursor:string,projection:'heads'|'overview'='overview') {
+  const {rows,next,bindings}=await projectRows(s,cursor,projection);
+  const usage=projection==='overview' && (bindings==='web_planning_beta_projects'||s.betaPortfolio)?await memberUsage(s):undefined;
   return {usage,items:rows.map(row=>{
     const ref=row.continuation_work_id && row.revision && row.fingerprint
       ? workRef({work_id:row.continuation_work_id,revision:row.revision,fingerprint:row.fingerprint}) : undefined;
@@ -149,9 +152,22 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   const material={name,purpose:input.purpose,judgment:input.judgment,unfinished,next_action,
     ...(hasCriterion ? {success_criterion:criterion} : {})};
   const fingerprint=hash(canonical(material)),key=String(input.request_key);
+  const {judgment}=input;
+  const payload=(scope:Scope)=>normalizePayload(scope,{goal:input.purpose,success_criteria:[criterion],non_goals:[]},[
+    {text:judgment.text,source:judgment.source,provenance:'derived_interpretation',observed_at:null,label:'New candidate'},
+    {text:unfinished,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Open question'},
+    {text:next_action,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
+  ]);
+  return createPlan(s,{key,name,fingerprint,payload});
+}
+
+type Plan = {key:string;name:string;fingerprint:string;payload:(scope:Scope)=>Payload};
+export async function createPlan(s:Access,{key,name,fingerprint,payload}:Plan,agent?:OwnerAdmission){
+  if(!s.projectEntry || agent && !s.betaAuthor)fail('scope_denied',403);
   const mappingKey=s.betaAuthor ? 'beta:'+key : key;
   const bindings=s.betaAuthor ? await betaProjectBindings(s.DB) : undefined;
   const managed=bindings==='web_planning_beta_projects';
+  if(agent && !managed)fail('agent_projects_migration_required',503);
   async function acknowledge(row:ProjectRow,replayed:boolean) {
     if(row.creation_fingerprint!==fingerprint)fail('altered_replay',409);
     // Reconcile exactly the original request even after the continuing plan
@@ -168,26 +184,23 @@ export async function createProject(s:Access,input:Record<string,unknown>){
   if(prior)return acknowledge(prior,true);
   const scope={workspace_id:s.env.WORKSPACE_ID,project_id:crypto.randomUUID(),author_ref:crypto.randomUUID()};
   const work_id=crypto.randomUUID();
-  const payload=normalizePayload(scope,{goal:input.purpose,success_criteria:[criterion],non_goals:[]},[
-    {text:input.judgment.text,source:input.judgment.source,provenance:'derived_interpretation',observed_at:null,label:'New candidate'},
-    {text:unfinished,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Open question'},
-    {text:next_action,source:scope.author_ref,provenance:'user_declaration',observed_at:null,label:'Next check'},
-  ]);
-  const revision=makeRevision(scope,work_id,{revision:0,fingerprint:null},key,payload,new Date().toISOString());
+  const revision=makeRevision(scope,work_id,{revision:0,fingerprint:null},key,payload(scope),new Date().toISOString());
   // The mapping and its ordinary continuing work commit together. A repeated
   // key can never create another project, including simultaneous submissions.
   const hasSecondSlot=bindings==='web_planning_beta_project_bindings';
   const secondVacancy=`EXISTS (SELECT 1 FROM web_planning_beta_second_project slot WHERE
     slot.workspace_id=b.workspace_id AND slot.principal_hash=b.principal_hash AND slot.project_id IS NULL AND ${currentBetaPrimary})`;
-  const vacancy=s.betaAuthor ? `EXISTS (SELECT 1 FROM web_planning_beta_author b
+  const admission=agent && ownerAdmission(s.DB,scope.workspace_id,s.principalHash,scope.project_id,agent);
+  const vacancy=admission?.predicate ?? (s.betaAuthor ? `EXISTS (SELECT 1 FROM web_planning_beta_author b
     WHERE b.workspace_id=? AND b.principal_hash=? ${managed?`AND (b.project_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM web_planning_beta_portfolio p
-      WHERE p.workspace_id=b.workspace_id AND p.principal_hash=b.principal_hash))`:'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true';
+      WHERE p.workspace_id=b.workspace_id AND p.principal_hash=b.principal_hash))`:'AND (b.project_id IS NULL'+(hasSecondSlot?' OR '+secondVacancy:'')+')'})` : 'true');
   const statements=[
     s.DB.prepare(`INSERT INTO web_planning_workspace(singleton,workspace_id,project_id,author_ref,owner_login_hash,name,continuation_work_id,creation_key,creation_fingerprint)
       SELECT (SELECT COALESCE(MAX(singleton),1)+1 FROM web_planning_workspace),?,?,?,?,?,?,?,?
       WHERE ${vacancy} ON CONFLICT DO NOTHING`)
       .bind(scope.workspace_id,scope.project_id,scope.author_ref,s.principalHash,name,work_id,mappingKey,fingerprint,
-        ...(s.betaAuthor ? [scope.workspace_id,s.principalHash] : [])),
+        ...(admission?.values ?? (s.betaAuthor ? [scope.workspace_id,s.principalHash] : []))),
+    ...(admission?.statements ?? []),
   ];
   if(s.betaAuthor) {
     const candidate=`EXISTS (SELECT 1 FROM web_planning_workspace
@@ -211,11 +224,13 @@ export async function createProject(s:Access,input:Record<string,unknown>){
       .bind(scope.workspace_id,scope.project_id,work_id,1,revision.fingerprint,key,revision.request_fingerprint,canonical(revision),scope.workspace_id,scope.project_id,mappingKey));
   try {await s.DB.batch(statements);}
   catch(error){
+    if(agent && String(error).includes('agent_project_transferred'))fail('agent_project_transferred',409);
     const refusal=betaQuotaRefusal(error);
     if(refusal)fail(refusal,refusal==='beta_quota_unavailable'?503:409);
     throw error;
   }
   const row=await createdProject(s,mappingKey,bindings);
+  if(!row && agent)fail('agent_project_limit',409);
   if(!row && s.betaAuthor) {
     const member=await s.DB.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
       .bind(scope.workspace_id,s.principalHash).first<{project_id:string|null}>();

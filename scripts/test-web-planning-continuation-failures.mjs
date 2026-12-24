@@ -5,7 +5,7 @@ import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {bounded,wait,listenerClosed,runDevelopmentChild,withDevelopmentFixture,writeJson} from './web-planning-continuation.mjs';
+import {bounded,wait,listenerClosed,runDevelopmentChild,withDevelopmentFixture,writeJson,closeDevelopmentCdp,finalCdpObservation} from './web-planning-continuation.mjs';
 import {createCanonicalTestResourceRoot,cleanupCanonicalTestResources} from './canonical-test-environment.mjs';
 import {runCanonicalChild} from './canonical-child-runner.mjs';
 const self=fileURLToPath(import.meta.url),flush=async()=>{for(let i=0;i<30;i++)await Promise.resolve();};
@@ -49,6 +49,80 @@ async function deadlineControls(){
     assert.equal(await listenerClosed(12345,{socketFactory:()=>new Socket()}),true);rows.push({check:'listener-refused-only-after-close',pass:true});
   }
   return rows;
+}
+async function closeControls() {
+  const results=[];
+  for(const mode of ['acknowledge','rejected','expired','pending','unsettled','late-close']) {
+    const clock=controlledClock(),commands=[],replies=[];
+    let closed=false;
+    const c={
+      ws:{readyState:WebSocket.OPEN}, handlers:[()=>{}], pending:new Map(),
+      send(method) {
+        commands.push(method);
+        return new Promise((resolve,reject)=>replies.push({resolve,reject}));
+      },
+      close() {
+        if(closed)return;
+        closed=true;
+        for(const reply of replies) reply.reject(injected('CLOSED'));
+        this.ws.readyState=mode==='late-close'?WebSocket.CLOSING:WebSocket.CLOSED;
+      }
+    };
+    if(mode==='pending')c.pending.set(1,{});
+    const task=closeDevelopmentCdp(c,mode!=='unsettled',clock);
+    await flush();
+    assert.equal(c.handlers.length,0);
+    const drain=mode!=='pending'&&mode!=='unsettled';
+    assert.deepEqual(commands,drain?['Network.disable','Runtime.disable']:[]);
+    if(drain) {
+      replies[0].resolve();
+      await flush();
+      assert(!closed);
+      if(mode==='expired') {
+        clock.fire(3000);
+        await assert.rejects(task,{code:'development_deadline',check_id:'cleanup.cdp',settlement:'observed-settled'});
+      } else if(mode==='rejected') {
+        replies[1].reject(injected('DISABLE_FAILED'));
+        await assert.rejects(task,{code:'DISABLE_FAILED'});
+      } else {
+        replies[1].resolve();
+        assert.equal(await task,mode!=='late-close');
+      }
+    } else assert.equal(await task,true);
+    assert(closed);
+    assert.equal(clock.timers.size,0);
+    results.push(mode);
+  }
+  {
+    const c={ws:{readyState:WebSocket.OPEN},handlers:[],pending:new Map(),
+      send:async()=>{},close:async()=>{c.ws.readyState=WebSocket.CLOSED;}};
+    assert.equal(await closeDevelopmentCdp(c,true),true);
+    assert.deepEqual(finalCdpObservation(c,'observed-settled'),{state:'observed-settled',closed:true});
+    assert.deepEqual(finalCdpObservation(c,'unresolved'),{state:'unresolved',closed:true});
+    c.ws.readyState=WebSocket.CLOSING;
+    assert.deepEqual(finalCdpObservation(c,'observed-settled'),{state:'unresolved',closed:false});
+    results.push('changed-after-close');
+  }
+  {
+    const clock=controlledClock();
+    let release,calls=0;
+    const closing=new Promise(resolve=>{release=resolve;});
+    const c={ws:{readyState:WebSocket.OPEN},handlers:[],pending:new Map(),
+      send:async()=>{},close:()=>{calls++;return closing;}};
+    const task=closeDevelopmentCdp(c,true,clock);
+    await flush();
+    assert.equal(calls,1);
+    clock.fire(3000);
+    await flush();
+    assert.equal(calls,2);
+    clock.fire(3000);
+    await assert.rejects(task,{code:'development_deadline',check_id:'cleanup.cdp',settlement:'unresolved'});
+    release();
+    await flush();
+    assert.equal(clock.timers.size,0);
+    results.push('unsettled-cancellation');
+  }
+  return results;
 }
 async function parentControls(output){
   const rows=[];
@@ -120,6 +194,6 @@ if(process.argv[2]==='--fail-before-fixture')throw injected('BEFORE_FIXTURE_INJE
 else if(process.argv[2]==='--holding-child')await wait(()=>existsSync(path.join(process.env.AUGNES_CANONICAL_TEMP_ROOT,'release')),'test.release',{ms:3000,intervalMs:5});
 else{
   assert.equal(process.argv.length,3);const output=path.resolve(process.argv[2]);await mkdir(output,{recursive:false});
-  const result={synthetic_faults:true,R1:await deadlineControls(),R2:[...await parentControls(output),...await fixtureControls(output)],final_retained_roots:[],all_test_recoveries_observed:true,deciding_verification:false};
-  await writeJson(path.join(output,'result.json'),result);console.log(JSON.stringify({R1_controls:result.R1.length,R2_controls:result.R2.length,final_retained_roots:result.final_retained_roots}));
+  const result={synthetic_faults:true,R1:await deadlineControls(),R2:[...await parentControls(output),...await fixtureControls(output)],cdp:await closeControls(),final_retained_roots:[],all_test_recoveries_observed:true,deciding_verification:false};
+  await writeJson(path.join(output,'result.json'),result);console.log(JSON.stringify({R1_controls:result.R1.length,R2_controls:result.R2.length,cdp_controls:result.cdp.length,final_retained_roots:result.final_retained_roots}));
 }

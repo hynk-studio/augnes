@@ -1,0 +1,710 @@
+// Chrome, a real loopback HTTPS recipient and its disposable D1. The browser
+// has no sign-in or bearer. Only the fixture sets up the two publications.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
+import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot } from './canonical-test-environment.mjs';
+import { digest, expectedFits, sourceRows } from './fixtures/agentic-review-model.mjs';
+
+async function managed() {
+  const owner = createCanonicalTestResourceRoot('ag-suite-');
+  try {
+    for (const dir of ['home','runtime-state']) mkdirSync(path.join(owner.root, dir));
+    const env = buildCanonicalChildEnvironment({
+      ambientEnvironment:process.env, temporaryRoot:owner.root, resourceRoot:owner.root,
+    });
+    const result = await runCanonicalChild({
+      suite:'web-planning', label:'connection-guide', command:process.execPath,
+      args:['--import','tsx',import.meta.filename,'--browser'], cwd:path.dirname(import.meta.dirname),
+      env, resourceOwner:owner, timeoutMs:120000,
+    });
+    const failure = canonicalChildAcceptanceFailure(result, {requireNaturalExit:true});
+    if (failure) throw new Error(failure);
+  } finally {
+    assert(cleanupCanonicalTestResources([owner])[0].completed, 'connection guide cleanup');
+  }
+}
+
+async function browser(root) {
+  assert(root, 'owned_browser_root_required');
+  const { fixtureTLS, listenTLS } = await import('./web-planning-participant-oauth-fixture.mjs');
+  const { researchFixture } = await import('./web-planning-agent-research-fixture.mjs');
+  const { downloadBrowserFiles } = await import('./web-planning-cdp.mjs');
+  const { startBetaBrowser, click, fill, ready, readText, wait } = await import('./web-planning-beta-browser-fixture.mjs');
+  let fixture, chrome, change;
+  const requests = [];
+  const listener = await listenTLS(await fixtureTLS(root), async request => {
+    const url = new URL(request.url);
+    requests.push(url.pathname + url.search);
+    assert.equal(request.method, 'GET');
+    assert(!request.headers.has('authorization') && !request.headers.has('cookie'));
+    assert(!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/auth/login'));
+    const response = await fixture.server.mf.dispatchFetch(request.url, {
+      headers:Object.fromEntries(request.headers), redirect:'manual',
+    });
+    assert(!response.headers.has('set-cookie'));
+    return change?.(url.pathname, response) ?? response;
+  });
+  const {origin} = listener;
+  try {
+    fixture = await researchFixture({directory:path.join(root, 'worker'), origin});
+    const {palmer, watch, server} = fixture;
+    const configure = mode => fixture.configure({
+      BETA_AGENT_INTAKE:JSON.stringify({mode, publications:[palmer.id,watch.id],
+        max_participants:2, daily_calls:100, daily_calls_per_participant:90, suspended:[]}),
+      BETA_AUTHOR_LIMIT:'5',
+      BETA_AGENT_PROJECTS:JSON.stringify({mode, eligible:'limited', max_owners:2, max_projects:2}),
+    });
+    await configure('open');
+    const accounting = () => server.db.prepare(`SELECT
+      (SELECT count(*) FROM web_planning_agent_connection) AS participants,
+      (SELECT coalesce(sum(calls),0) FROM web_planning_agent_connection) AS calls,
+      (SELECT count(*) FROM web_planning_beta_author) AS seats,
+      (SELECT count(*) FROM web_planning_agent_owner) AS owners,
+      (SELECT count(*) FROM web_planning_beta_projects) AS projects,
+      (SELECT count(*) FROM web_planning_request_application) AS offers,
+      (SELECT count(*) FROM web_planning_agent_research) AS contributions,
+      (SELECT count(*) FROM web_planning_participation) AS invitations,
+      (SELECT sum(stored_bytes) FROM web_planning_beta_inventory) AS bytes`).first();
+    const before = await accounting();
+    assert.equal(before.seats, 1);
+    assert.equal(before.projects, 2);
+    chrome = await startBetaBrowser(root, origin);
+    const page = await chrome.publicPage();
+    const traffic = [], errors = [];
+    page.handlers.push(({method,params}) => {
+      if (method === 'Network.requestWillBeSent') {
+        const url = new URL(params.request.url);
+        traffic.push({origin:url.origin, path:url.pathname, method:params.request.method});
+      }
+      if (method === 'Runtime.exceptionThrown') errors.push(params.exceptionDetails.text);
+    });
+    await page.send('Runtime.enable');
+    // Capture only deliberate button output, without touching the system clipboard.
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {source:`
+      window.copies = [];
+      Object.defineProperty(navigator, 'clipboard', {value:{writeText:async value => copies.push(value)}});
+    `});
+    const go = async dest => {
+      const navigation = await page.send('Page.navigate', {url:origin + dest});
+      assert(!navigation.errorText);
+      await ready(page, 'location.href === ' + JSON.stringify(origin + dest) + ' && document.readyState === "complete"',dest);
+    };
+    const checkRoute = async (hash, text) => {
+      await go('/connect' + hash);
+      // Enrollment can already mention existing owners while the independent route is pending.
+      await ready(page, 'document.querySelector("#connection-status")?.textContent === "" && ' +
+        'document.querySelector("#connection-route")?.innerText.includes(' + JSON.stringify(text) + ')', text);
+    };
+    const commands = async key => {
+      await fill(page, {'#host':key});
+      return page.eval('Array.from(document.querySelectorAll("#instructions pre"), el => el.textContent)');
+    };
+    const resume = async (task, prompt, check) => {
+      await fill(page, {'#return-task':task});
+      const value = await readText(page, '#return-instructions pre');
+      assert.match(value, prompt);
+      assert.match(value, /use read tools only/);
+      assert.match(value, /Do not submit, retry or publish/);
+      assert.match(await readText(page, '#return-instructions ul'), check);
+      assert(!value.includes(origin) && !value.includes(palmer.id) && !value.includes(watch.id));
+      const count = requests.length;
+      await click(page, '#return-instructions button');
+      assert.equal(await page.eval('copies.at(-1)'), value);
+      assert.equal(requests.length, count);
+    };
+    const grid = async selector => {
+      for (const width of [320,390,768,1360]) {
+        await page.send('Emulation.setDeviceMetricsOverride', {width,height:width === 1360 ? 900 : 720,deviceScaleFactor:1,mobile:false});
+        await page.eval('document.fonts.ready.then(()=>true)');
+        assert(await page.eval(`(async()=>{
+          if(document.documentElement.scrollWidth > innerWidth) return false;
+          const controls = [...document.querySelectorAll(${JSON.stringify(selector)})].filter(el=>el.checkVisibility());
+          for (const el of controls) {
+            el.scrollIntoView({block:'center'});
+            const r = el.getBoundingClientRect();
+            if (r.left < -1 || r.right > innerWidth + 1 || r.top < 0 || r.bottom > innerHeight ||
+                !el.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) return false;
+          }
+          return controls.length > 0;
+        })()`), selector + ' at ' + width);
+      }
+    };
+    const appearance = async skin => {
+      await click(page,'.appearance-button');
+      await click(page,'.appearance-dialog input[value="' + skin + '"]');
+      await click(page,'.appearance-dialog button');
+      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
+    };
+    const publication = '/public-requests/' + palmer.id;
+    const research = '#research/' + palmer.id;
+    const catalog = '/assistant-connections.json';
+    const meta = '/.well-known/oauth-protected-resource/api/agent-';
+    await go('/');
+    const themedGrid = async selector => {
+      for (const skin of ['ink','blue','light']) {
+        await appearance(skin);
+        await grid(selector);
+      }
+    };
+    await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge');
+    assert.match(await readText(page,'#tools-help'), /brief.*copy or download.*No account is linked/i);
+    await click(page, '.entry-tools a[href="/connect#tools/codex"]');
+    await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'Codex first');
+    await click(page, '#tool-private a[href="#files/codex"]');
+    await ready(page, 'document.querySelector("#host")?.value === "codex"', 'Codex file setup');
+    assert.match(await readText(page, '#instructions'), /codex mcp list/);
+    await click(page, '#tools-link');
+    await ready(page, 'document.activeElement === document.querySelector("#tool-choice h2")', 'tool focus');
+    assert(await page.eval('document.querySelector("#setup-guide").hidden && !document.querySelector("#instructions").textContent'));
+    await click(page, '#tool-choice summary');
+    await themedGrid('.connection-mode a, #tool-choice a, #tool-routes a');
+    const clients = await page.eval('Array.from(document.querySelectorAll("#tool-choice .tool-links a"), el => el.hash.split("/").at(-1))');
+    assert.deepEqual(clients.slice().sort(), ['antigravity','chatgpt','claude-code','cline','codex','copilot','cursor','hermes',
+      'openclaw','opencode','opencode-v2','other','pi']);
+    for (const client of clients) {
+      await go('/connect#tools/' + client + '/check');
+      await ready(page, 'document.querySelector("#brief-activity")?.value === "check" && document.querySelector("#tool-choice h2").textContent !== "Choose a tool"', 'public tool ' + client);
+      assert(await page.eval('document.querySelector("#tool-brief textarea").value.includes("168 of 723")'));
+      await go('/connect#tools');
+      await ready(page, 'document.querySelector("#tool-choice summary")?.checkVisibility()', 'tool list');
+    }
+    await click(page, '#tool-choice summary');
+    await click(page, '#tool-choice a[href="#tools/cursor"]');
+    await ready(page, 'document.querySelector("#tool-choice")?.innerText.includes("Only file tool discovery")', 'discovery limits');
+    await go('/connect');
+    await ready(page, 'document.querySelector("#tools-link").getAttribute("aria-current") === "location" && document.querySelector("#tool-routes").checkVisibility()', 'tools by default');
+    await go('/');
+    await click(page, '.entry-tools a[href="/connect#tools"]');
+    await ready(page, 'document.querySelector("#tool-routes")?.checkVisibility()', 'more tools from home');
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#tool-routes a"), a=>a.getAttribute("href"))'),
+      ['/public-entry.json',catalog,'/explore.json?open=1','#files','#projects','#resume','/settings/models']);
+    await go('/');
+    await click(page, '.entry-tools a[href="/connect#tools/chatgpt"]');
+    await ready(page, 'document.querySelector("#tool-brief textarea")?.readOnly', 'manual public brief');
+    const preview = () => page.eval('document.querySelector("#tool-brief textarea").value');
+    assert.match(await preview(), /10010010/);
+    assert.equal(await page.eval('copies.length'), 0);
+    assert(await page.eval(`[...document.querySelectorAll('#tool-brief a')].some(a =>
+      a.href === 'https://chatgpt.com/' && a.target === '_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer'))`));
+    const publicReads = requests.length;
+    await page.eval('document.querySelector("#brief-activity").focus()');
+    await fill(page, {'#brief-activity':'palmer'});
+    await ready(page, 'document.querySelector("#tool-brief textarea")?.value.includes("333")', 'change activity');
+    assert.equal(await page.eval('document.activeElement.id'), 'brief-activity');
+    assert.equal(await page.eval('document.querySelector("#tools-link").hash'), '#tools/choose/palmer');
+    const palmerText = await preview();
+    assert.match(palmerText, /https:\/\/augnes.com\/research\/palmer-penguins#review-study/);
+    await click(page, '#tool-brief button');
+    assert.equal(await page.eval('copies.at(-1)'), palmerText);
+    const file = 'augnes-palmer.txt';
+    await downloadBrowserFiles(page, root, [file], wait, () => click(page, '#tool-brief [download]'), 'public text file');
+    assert.equal(readFileSync(path.join(root, file), 'utf8'), palmerText);
+    await click(page, '#tool-choice a[href="#tools/choose/palmer"]');
+    await click(page, '#tool-choice a[href="#tools/codex/palmer"]');
+    await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'switch client');
+    assert.equal(await preview(), palmerText);
+    assert(await page.eval('document.querySelector("#tool-brief a[target]") === null'));
+    await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
+    await click(page, '#tool-brief button');
+    assert.equal(await page.eval('window.getSelection().toString()'), palmerText);
+    await themedGrid('#tool-choice select, #tool-choice a, #tool-brief button, #tool-brief a, #tool-private a');
+    await go('/connect#tools/other/unlisted');
+    await ready(page, 'document.querySelector("#tool-brief").hidden', 'reject unknown activity');
+    assert(!await page.eval('!!document.querySelector("#tool-brief textarea")'));
+    assert.equal(requests.length, publicReads);
+    // Enter from home and use a touch on the first card. No cross-site
+    // navigation, clipboard write or authenticated request is needed to try it.
+    await go('/');
+    await page.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+    const tap = async selector => {
+      const point = await page.eval(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        element.scrollIntoView({block:'center'});
+        const rect = element.getBoundingClientRect();
+        return {x:rect.x+rect.width/2, y:rect.y+rect.height/2};
+      })()`);
+      await page.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      await page.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    };
+    await page.eval('document.fonts.ready.then(()=>true)');
+    assert(await page.eval('new Set([...document.querySelectorAll(".entry-tools a")].map(a=>a.offsetTop)).size === 1'));
+    await tap('.entry-lounge');
+    await ready(page, 'location.hash === "#lounge" && document.readyState === "complete" && document.querySelector("#lounge")', 'Lounge');
+    await page.eval('document.fonts.ready.then(()=>true)');
+    await tap('a[href="#lounge-watch"]');
+    await ready(page, 'document.querySelector("#lounge-watch").checkVisibility()', 'clip choices');
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:false});
+    assert(await page.eval(`document.querySelector('#lounge-watch a[target="_blank"]').href === 'https://augnes-fallingwater.hynk1240.chatgpt.site/'`));
+    await click(page, '#lounge-watch input[value="Unsure"]');
+    await fill(page, {'#clip-note':'local-only cue'});
+    await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note, #lounge-watch button');
+    await click(page, '#lounge-watch a[href="#lounge"]');
+    await click(page, 'a[href="#lounge-play"]');
+    assert(await page.eval('!document.querySelector("#lounge-watch").checkVisibility()'));
+    await page.eval('document.querySelector(".beat-pick input").focus()');
+    for (const type of ['keyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+    }
+    await ready(page, 'document.querySelector(".beat-pick input:checked")?.value === "2"', 'choose a beat by keyboard');
+    await click(page, '.beat-pick label:nth-child(4)');
+    assert(await page.eval(`[...document.querySelectorAll('.beat-pick strong')].filter(el=>el.checkVisibility()).length === 1 &&
+      document.querySelector('.beat-pick input:checked').value === '4'`));
+    assert(await page.eval('document.querySelector("#lounge-play button").disabled'));
+    await fill(page, {'#beat-title':'local-only title'});
+    await themedGrid('#lounge-play a, .beat-pick label, #beat-title, #lounge-play button');
+    await click(page, 'a[href="#lounge-check"]');
+    await fill(page, {'#claim-note':'   '});
+    assert(await page.eval('document.querySelector("#lounge-check button").disabled'));
+    await fill(page, {'#claim-note':'local-only prediction <b>literal</b>\nsecond line'});
+    await grid('#lounge-check a, #claim-note, #lounge-check button');
+    assert(await page.eval('!document.querySelector("#lounge form") && copies.length === 0'));
+    const loungeReads = requests.length;
+    const copyResult = async (selector = '.lounge-task:target') => {
+      const before = await page.eval('copies.length');
+      await click(page,selector + ' .result-copy button');
+      assert.equal(await page.eval('copies.length'), before + 1);
+      const copy = await page.eval('copies.at(-1)');
+      assert.equal(copy,await page.eval('document.querySelector(' + JSON.stringify(selector + ' .result-copy pre') + ').textContent'));
+      return copy;
+    };
+    const activityURL = copy => copy.match(/^Activity · (https:\/\/\S+)$/m)?.[1];
+    await page.eval('history.replaceState(null, "", "/explore?q=private-context#lounge-check")');
+    const prediction = await copyResult();
+    assert.equal(activityURL(prediction),origin + '/explore#lounge-check');
+    assert.equal(prediction.match(/https?:\/\//g).length,1);
+    assert.match(prediction,/untested.*local-only prediction <b>literal<\/b>\nsecond line/);
+    assert(!prediction.includes('local-only cue') && !prediction.includes('local-only title'));
+    await click(page,'a[href="#lounge-watch"]');
+    const clips = await copyResult();
+    assert.equal(activityURL(clips),origin + '/explore#lounge-watch');
+    assert.match(clips,/simulated design brief/);
+    assert.match(clips,/^Clips · https:\/\/augnes-fallingwater\.hynk1240\.chatgpt\.site\/$/m);
+    assert.match(clips,/Clip 1 · Unsure/);
+    assert(!clips.includes('Clip 2') && !clips.includes('local-only'));
+    await click(page,'#include-cue');
+    assert.equal(await readText(page,'#lounge-watch [role=status]'),'');
+    assert.match(await copyResult(),/^Timing cue · local-only cue$/m);
+    await page.eval('document.querySelector("#lounge-watch a[target=_blank]").setAttribute("href","")');
+    await click(page,'#include-cue');
+    const withoutClips = await copyResult();
+    assert.equal(activityURL(withoutClips),activityURL(clips));
+    assert(!withoutClips.includes('Clips ·') && !withoutClips.includes('local-only') && !withoutClips.includes('private-context'));
+    await click(page,'a[href="#lounge-play"]');
+    let flip;
+    for (const position of [4,1,2,3,5,6,7,8]) {
+      await click(page,'.beat-pick input[value="' + position + '"]');
+      const result = await copyResult();
+      assert.match(result,/fictional exercise/);
+      assert.equal(activityURL(result),origin + '/explore#lounge-play');
+      assert.equal(result.match(/https?:\/\//g).length,1);
+      flip = result;
+      const digits = result.match(/My result · ([01]{8})\n/)[1];
+      assert.deepEqual([...digits].flatMap((bit,i)=>bit !== '10010010'[i] ? [i+1] : []),[position]);
+      assert(result.includes('position · ' + position + ' ') && result.endsWith('local-only title'));
+      assert(!result.includes('local-only cue') && !result.includes('local-only prediction'));
+    }
+    await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
+    await click(page,'#lounge-play button');
+    await ready(page,'document.activeElement.matches("#lounge-play pre") && window.getSelection().toString() === copies.at(-1)','select result for manual copy');
+    await click(page,'a[href="#lounge-check"]');
+    assert.equal(requests.length,loungeReads,'editing and copying stay on the page');
+    const codaLinks = () => page.eval(`Array.from(document.querySelectorAll('#lounge a[href^="/public-projects/"]'),a=>a.pathname)`);
+    assert.deepEqual(await codaLinks(),[]);
+    for (const [activity, client, expectedText] of [
+      ['check','other',/168 of 723/], ['watch','openclaw',/six-second/], ['play','chatgpt',/10010010/],
+    ]) {
+      await click(page, '#lounge-' + activity + ' a[href^="/connect"]');
+      await click(page, '#tool-choice a[href="#tools/' + client + '/' + activity + '"]');
+      await ready(page, 'document.querySelector("#brief-activity")?.value === ' + JSON.stringify(activity), 'activity preserved');
+      const text = await preview();
+      assert.match(text, expectedText);
+      assert(!text.includes('local-only') && !text.includes(origin));
+      if (activity === 'watch') {
+        await go('/explore#lounge-play');
+      } else {
+        await click(page, '#tool-brief a[href="/explore#lounge-' + activity + '"]');
+        await ready(page, 'document.querySelector(".lounge-task:target")?.checkVisibility()', 'reopen exercise');
+        if (activity === 'check') await click(page, 'a[href="#lounge-watch"]');
+      }
+    }
+    await go('/explore?q=bills');
+    assert(!await page.eval('!!document.querySelector("#lounge")'));
+    // Pin one disposable listing to the editorial example. No live service is contacted.
+    const listing = await server.db.prepare("SELECT listing_id, material FROM web_planning_project_listing WHERE json_extract(material,'$.publication_id')=?").bind(watch.id).first();
+    const replace = (from,to,material) => server.db.prepare('UPDATE web_planning_project_listing SET listing_id=?,material=? WHERE listing_id=?').bind(to,material,from).run();
+    const coda = '892dba94-cc4e-4d87-9c72-cb74a63975fb';
+    await replace(listing.listing_id,coda,JSON.stringify({...JSON.parse(listing.material),name:'CodaBridge',
+      result_url:'https://codabridge-android-check.hynk1240.chatgpt.site/'}));
+    try {
+      await go('/explore#lounge-play');
+      assert.deepEqual(await codaLinks(),Array(2).fill('/public-projects/'+coda));
+      await click(page,'a[href="#lounge-check"]');
+      await fill(page,{'#claim-note':'An untested idea'});
+      const listed = await copyResult();
+      assert.equal(activityURL(listed),activityURL(prediction));
+      assert.equal(listed.match(/https?:\/\//g).length,1,'a live project is not evidence for a prediction');
+      await click(page,'a[href="#lounge-play"]');
+      await click(page,'#lounge-play a[href="/public-projects/' + coda + '"]');
+      await ready(page,'document.querySelector(".project-home h1")?.textContent.includes("CodaBridge")','listed project from Flip');
+    } finally { await replace(coda,listing.listing_id,listing.material); }
+
+    // The free check supplies the actual research judgment. A clip choice,
+    // a fictional exercise and a prediction cannot acquire this evidence.
+    await go('/research/palmer-penguins#review-study');
+    await click(page,'#review-check');
+    await click(page,'#choose-pooled-trend');
+    await click(page,'#review-copy summary');
+    const simple = await copyResult('#review-copy');
+    assert.equal(activityURL(simple),origin+'/research/palmer-penguins#review-study');
+    assert.match(simple,/Revised · Within each/);
+    assert(!simple.includes('Retained') && !simple.includes(digest) && !simple.includes('CSV'));
+    await click(page,'#include-evidence');
+    const measured = await copyResult('#review-copy');
+    assert.equal(activityURL(measured),activityURL(simple));
+    assert(measured.includes(digest));
+    assert.deepEqual(sourceRows.filter(id=>measured.includes('- '+id+' · n=')),sourceRows.slice(2));
+    await grid('#review-copy summary, #review-copy label, #review-copy button, #review-copy pre');
+    await click(page,'#choose-within-group-trend');
+    assert(await page.eval('document.querySelector("#review-copy button").disabled && !document.querySelector("#review-copy pre").textContent'));
+    await click(page,'#choose-pooled-trend');
+    const pooled = await copyResult('#review-copy');
+    assert.deepEqual(sourceRows.filter(id=>pooled.includes('- '+id+' · n=')),sourceRows.slice(0,2));
+    // Losing the original between preview and click must not copy a stale link.
+    const writes = await page.eval('copies.length');
+    await page.eval(`{
+      const source = document.querySelector('[data-study-csv]');
+      source.href = source.href.replace('/penguins.csv','/other.csv');
+    }`);
+    await click(page,'#review-copy button');
+    assert.equal(await page.eval('copies.length'),writes);
+    assert(await page.eval('document.querySelector("#include-evidence").disabled && !document.querySelector("#review-copy pre").textContent.includes("CSV")'));
+    await page.eval('document.querySelector("[data-study-csv]").href = document.querySelector("#review-study").dataset.csv');
+    await click(page,'#review-copy summary');
+    await click(page,'#review-copy summary');
+    await ready(page,'!document.querySelector("#include-evidence").disabled','original available again');
+    await click(page,'#include-evidence');
+    await page.eval('document.querySelector("[data-study-csv]").remove()');
+    await click(page,'#review-copy button');
+    assert.equal(await page.eval('copies.length'),writes);
+    const noSource = await copyResult('#review-copy');
+    assert.equal(activityURL(noSource),activityURL(simple));
+    assert(!noSource.includes(digest) && !noSource.includes('CSV') && !noSource.includes(' · n='));
+
+    // A second browser profile gets the clipboard text only. Use exactly
+    // the links in it after the temporary project has left the directory.
+    const readerRoot = path.join(root,'reader');
+    mkdirSync(readerRoot);
+    const independent = await startBetaBrowser(readerRoot,origin);
+    try {
+      for (const copy of [flip,prediction,clips,measured]) {
+        const url = activityURL(copy);
+        const reader = await independent.publicPage();
+        assert.equal(new URL(url).origin,origin);
+        const nav = await reader.send('Page.navigate',{url});
+        assert(!nav.errorText);
+        await ready(reader,'location.href === '+JSON.stringify(url)+' && document.readyState === "complete" && document.querySelector(":target")?.checkVisibility()',url);
+        assert(await reader.eval('window.opener === null'));
+        if (copy !== measured) {
+          assert(await reader.eval(`document.querySelector('.lounge-task:target .result-copy button')?.disabled &&
+            !document.querySelector('.lounge-task:target pre').textContent && !document.querySelector('#lounge a[href^="/public-projects/"]')`));
+          if (copy === clips) assert.equal(await reader.eval('document.querySelector(":target a[target=_blank]").href'),
+            copy.match(/^Clips · (\S+)$/m)[1]);
+          continue;
+        }
+        const [,revision,csv] = copy.match(/^CSV revision · (\w+) · (\S+)$/m);
+        assert(csv.includes('/'+revision+'/'));
+        assert.equal(await reader.eval('document.querySelector("[data-study-csv]").href'),csv);
+        assert.equal(await reader.eval('document.querySelector(":target").dataset.revision'),revision);
+        const bytes = await reader.eval(`fetch(document.querySelector('a[download="penguins.csv"]').href).then(r=>r.text())`);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'),copy.match(/^CSV SHA-256 · (\w+)$/m)[1]);
+        await click(reader,'#review-check');
+        await ready(reader,'document.querySelector("#review-status")?.dataset.state === "verified"','recipient recalculated the CSV');
+        assert(await reader.eval('document.querySelectorAll("#review-proposals input:checked").length === 2'),
+          'the reader has not inherited the sender’s selection');
+        const citations = [...copy.matchAll(/^- ([a-z-]+) · n=(\d+) · (-?[\d.]+) g\/mm$/gm)];
+        assert.deepEqual(citations.map(match => match[1]),sourceRows.slice(2));
+        for (const [,id,n,slope] of citations) {
+          const row = await reader.eval(`Array.from(document.getElementById(${JSON.stringify('fit-'+id)}).cells,
+            cell=>cell.textContent).slice(1)`);
+          const received = [Number(n),Number(slope)];
+          assert.deepEqual(received,expectedFits[sourceRows.indexOf(id)]);
+          assert.deepEqual([Number(row[0]),Number(row[1].replace('−','-'))],received);
+        }
+      }
+    } finally { await independent.close(); }
+    console.log('Fresh profile reopened four activities, matched the pinned CSV and rechecked the selected references.');
+    await go('/');
+    await click(page,'.entry-intro a[href="/explore?open=1"]');
+    await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
+    assert(!await page.eval('!!document.querySelector("#lounge")'));
+    await grid('.context-note .action-link, .search-line button');
+    await fill(page, {'#explore-query':'Palmer'});
+    await click(page, '.search-line button');
+    await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".context-note").length === 1', 'filtered');
+    assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
+    await click(page, '.project-card a[href^="/public-projects/"]');
+    await ready(page, 'document.querySelector(".project-home") && document.querySelector("#participate")', 'project home');
+    await grid('.project-intro .public-actions a, #participate .public-actions a');
+    await click(page, '[data-back-to-results]');
+    await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".project-card").length === 1', 'filtered return');
+    assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
+    await click(page, 'a[href="' + publication + '"]');
+    await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
+    assert.match(await readText(page,'.request-access'), /verified email or an eligible agent registration/);
+    await click(page,'a[href="' + origin + '/apply/' + palmer.id + '"]');
+    await ready(page,'document.querySelector(".application-context")?.checkVisibility()','application context before sign-in');
+    const applying = await readText(page,'.application-context');
+    assert.match(applying,/Palmer penguins/);
+    assert.match(applying,/Do the pooled and within-group slopes agree/);
+    assert(!applying.includes('PRIVATE_') && !applying.includes('News Watch'));
+    assert.equal(await page.eval('new URL(document.querySelector("main form").action).searchParams.get("next")'),'/apply/'+palmer.id);
+    await grid('.application-context a, main form button');
+    await click(page,'.application-context a');
+    await ready(page,'location.pathname === '+JSON.stringify(publication)+' && document.querySelector("#request-terms")','same public question');
+    await click(page,'.request-access a[href="#request-apply"]');
+    await ready(page,'document.activeElement.id === "request-apply"', 'jump from the summary to application options');
+    assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);
+    await click(page,'a[href="#request-source"]');
+    await ready(page,'document.querySelector("#request-source").checkVisibility()', 'visible source');
+    await grid('.request-state a, .request-access a, .record-handoff .public-actions a');
+    const start = requests.length;
+    await click(page, 'a[href="/connect' + research + '"]');
+    await ready(page, 'document.querySelector("#host")?.checkVisibility()', 'research setup');
+    const json = requests.slice(start).filter(r => r.includes('.json') || r.startsWith(meta));
+    assert.deepEqual(json, ['/public-entry.json','/explore.json?open=1',publication + '.json',catalog,meta + 'applications']);
+    assert.match(await readText(page,'#connection-brief'), /pooled and within-group/);
+    await page.eval('document.querySelector("#host").focus()');
+    await page.send('Input.dispatchKeyEvent', {type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9, modifiers:8});
+    await page.send('Input.dispatchKeyEvent', {type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9, modifiers:8});
+    assert(await page.eval('document.activeElement.matches("summary:focus-visible") && getComputedStyle(document.activeElement).outlineStyle !== "none"'));
+    const checks = {pi:'pi mcp list --json',openclaw:'openclaw mcp probe augnes --json',hermes:'hermes mcp test augnes'};
+    for (const [key,probe] of Object.entries(checks)) {
+      const [launcher,generate,test] = await commands(key);
+      assert(launcher.includes('agent-host-stdio.mjs') && !/--projects|--write/.test(launcher));
+      assert.equal(generate, 'node scripts/assistant-host-config.mjs ' + key + ' --agent-launcher "$HOME/private/launch-research"');
+      assert.equal(test,probe);
+      assert.match(await readText(page, '#instructions'), /L5.*L6/);
+      assert.equal(await page.eval('copies.length'),0);
+    }
+    for (const key of ['cursor','antigravity']) {
+      await commands(key);
+      assert.match(await readText(page, '#instructions'), /L1.*L6/);
+    }
+    const expected = await commands('pi');
+    await page.eval('for (const button of document.querySelectorAll(".setup-step button")) button.click()');
+    assert.deepEqual(await page.eval('copies'),expected);
+    assert(!expected.join('').includes(origin) && !expected.join('').includes(palmer.id));
+    assert(!await page.eval('document.querySelector("main input, main textarea, main form") !== null'));
+    for (const skin of ['light','ink','blue']) {
+      await appearance(skin);
+      await grid('.connection-paths a, #host, .setup-step button');
+    }
+
+    await checkRoute('#projects','New owners may qualify');
+    assert(requests.includes(meta + 'projects'));
+    assert(await page.eval('document.activeElement.id === "route-title"'));
+    const project = await commands('openclaw');
+    assert(project[0].endsWith(' --projects') && project[1].includes('launch-projects'));
+    await checkRoute('#files','private task setup');
+    const files = await commands('hermes');
+    assert.equal(files[0],'node scripts/assistant-host-config.mjs hermes "$TASK" "$ORIGIN" --read-only');
+    assert.equal(files[1],checks.hermes);
+    const beforeJump = requests.length;
+    await page.eval('document.querySelector(".skip").focus()');
+    for (const type of ['keyDown','keyUp'])
+      await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await ready(page, 'document.activeElement.id === "main" && location.hash === "#files"', 'skip keeps file setup');
+    await click(page, '.public-footer a[href="#top"]');
+    await ready(page, 'document.activeElement.id === "top" && location.hash === "#files"', 'top keeps file setup');
+    assert.equal(await page.eval('document.querySelector("#host").value'), 'hermes');
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#instructions pre"), el => el.textContent)'), files);
+    assert.equal(requests.length, beforeJump);
+    await checkRoute('#account','Open account overview');
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    await checkRoute('#research','Search all open questions');
+    // Existing work remains reachable without a current listing, a private
+    // browser sign-in or an identity passed in the URL.
+    await go('/');
+    const returning = requests.length;
+    await click(page, '.entry-return a[href="/connect#resume"]');
+    await ready(page, 'document.querySelector("#return-task")?.checkVisibility()', 'resume from home');
+    assert.deepEqual(requests.slice(returning).filter(r => r.includes('.json') || r.startsWith(meta)),
+      ['/public-entry.json',catalog,meta + 'applications']);
+    await resume('Decisions and next questions', /my_applications.*read_research/, /recheck_required.*inspect_follow_up/s);
+    await resume('Missing research receipt', /operation_id.*unconfirmed/, /original input/);
+    await resume('Changed client or author', /participant_id.*authentication/, /different author.*digest/s);
+    await resume('Short or missing history', /continue_with.*page_mismatch/, /index_window.restart.*remaining_bytes/s);
+    await page.eval('navigator.clipboard.writeText = async () => { throw new Error("copy denied") }');
+    await click(page, '#return-instructions button');
+    await ready(page, 'document.activeElement.matches("#return-instructions pre") && window.getSelection().toString() === document.activeElement.textContent', 'manual copy fallback');
+    await page.eval('navigator.clipboard.writeText = async value => copies.push(value)');
+    const pinned = await commands('pi');
+    assert(!pinned.join('').includes('--write'));
+    assert.match(await readText(page, '#instructions'), /--participant/);
+    for (const skin of ['light','ink','blue']) {
+      await appearance(skin);
+      await grid('.connection-mode a, .connection-paths a, #return-task, #return-instructions button, #return-instructions summary');
+    }
+    await click(page,'.connection-paths a[href="#resume/projects"]');
+    await ready(page, 'document.querySelector("#return-task").value === "Current plan and next steps"', 'projects');
+    assert.equal(await page.eval('document.activeElement.id'), 'route-title');
+    await resume('Current plan and next steps', /my_projects.*read_project.*resume.next_steps/, /list_project_work/);
+    await resume('Missing project receipt', /request_key.*receipt/, /offset.*limit/);
+    await resume('Earlier revisions', /project_history.*next_offset/, /full revisions/);
+    await click(page, '#return-instructions summary');
+    assert.match(await readText(page, '#return-instructions details'), /can_create_project/);
+    await grid('#return-task, #return-instructions button, #return-instructions summary');
+    await click(page, '#setup-link');
+    await ready(page,'location.hash === "#projects" && document.querySelector("#host").checkVisibility()', 'project setup');
+    assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions pre")'));
+    await checkRoute('#resume/files', 'Local file tools');
+    await resume('Compare a saved return', /list_file_requests.*with_original.*read_exchange_text/, /new request/);
+    const comparison = await readText(page, '#return-instructions pre');
+    assert.match(comparison, /32 KiB.*omit with_original.*offset 0.*next/);
+    await fill(page, {'#return-task':'Missing file receipt'});
+    const priorRequest = await readText(page, '#return-instructions pre');
+    await click(page, '.public-footer a[href="#top"]');
+    assert.equal(await page.eval('location.hash'), '#resume/files');
+    assert.equal(await readText(page, '#return-instructions pre'), priorRequest);
+    await resume('Missing file receipt', /lookup_file_return.*request_key/, /cleanup failed/);
+    await resume('What did my preview share?', /Do not run a comparison/, /preview-edit.*check_only.*full edited file/s);
+    await grid('#return-task, #return-instructions button, #host');
+    await checkRoute('#resume/account','Manage assistant connections');
+    assert(await page.eval('!!document.querySelector(\'#connection-brief a[href="/account/overview"]\') && document.querySelector("#return-guide").hidden'));
+    await fixture.selected();
+    assert(!Object.hasOwn((await fixture.visit(publication + '.json')).intake.agent, 'first_connection'));
+    await checkRoute(research,'Only the registration selected');
+    await checkRoute('#resume/research','original registration');
+    assert(await page.eval('document.querySelector("#return-task").checkVisibility()'));
+    await configure('paused');
+    await checkRoute('#projects','Existing owners');
+    assert.match(await readText(page, '#connection-options'), /Save a revision/);
+    await checkRoute(research,'New registrations are paused');
+    for (const task of ['projects','research']) {
+      await checkRoute('#resume/' + task, 'Check the issuer');
+      await click(page, '#return-instructions summary');
+      const current = await readText(page, '#return-instructions details');
+      assert.match(await readText(page, '#connection-brief'), /paused/);
+      assert.match(current, task === 'projects' ? /save in the current actions/ : /submit_result/);
+      assert.doesNotMatch(current, /can_create_project/);
+    }
+    await configure('read_only');
+    await checkRoute('#projects','Read only');
+    assert.doesNotMatch(await readText(page,'#connection-options'), /Save a revision|start a project/);
+    await checkRoute(research,'not accepting independent offers');
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    for (const task of ['projects','research']) {
+      await checkRoute('#resume/' + task, 'Check the issuer');
+      await click(page, '#return-instructions summary');
+      assert.match(await readText(page, '#return-instructions details'), /Read only/);
+      assert.doesNotMatch(await page.eval('document.querySelector("#return-guide").textContent'),
+        /save in the current actions|can_create_project|submit_result/);
+      assert(!(await commands('hermes')).join('').includes('--write'));
+      assert.doesNotMatch(await page.eval('document.querySelector("#instructions").textContent'), /--write/);
+    }
+
+    // Simulate skew between two reads, a missing capability, and a failed
+    // metadata response without changing production settings or the database.
+    await configure('open');
+    const mutate = (path, edit) => (route, response) => {
+      if (route === path) return response.json().then(data => Response.json(edit(data)));
+    };
+    change = mutate(publication + '.json', data => {
+      data.intake.agent.first_connection = false;
+      return data;
+    });
+    await checkRoute(research, 'No new place is confirmed');
+    assert.doesNotMatch(await readText(page, '#connection-options'), /New registrations can request/);
+    change = mutate(meta + 'projects', data => ({...data, first_connection:false}));
+    await checkRoute('#projects', 'No new owner place is confirmed');
+    await click(page, '#connection-options details:last-child summary');
+    assert.match(await readText(page, '#connection-options details:last-child'), /unobserved.*Unchecked until you authenticate/s);
+    const missingOwner = mutate(catalog, data => {
+      const p = data.profiles.find(p => p.authority === 'independent_project_owner');
+      data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
+      delete p.operations.resume_work;
+      return data;
+    });
+    const missing = 'independent agent connection';
+    change = missingOwner;
+    await checkRoute('#resume/projects', missing);
+    assert(await page.eval('document.querySelector("#host-setup").hidden'));
+    const projectLinks = () => page.eval('Array.from(document.querySelectorAll("#connection-brief a"), a => a.getAttribute("href"))');
+    assert.deepEqual(await projectLinks(), ['/#private-work']);
+    await checkRoute('#projects', missing);
+    assert.deepEqual(await projectLinks(), ['/#private-work','/news-watch/first-edition']);
+    assert.match(await readText(page, '#connection-brief'), /paused/);
+    for (const [availability,start_url] of [['available','/projects'], ['full',null], ['unavailable',null],
+      ['available','https://other.example.test/projects']]) {
+      const entry = mutate('/public-entry.json', data => ({...data,requester_enrollment:{
+        availability,start_url,status:'check_after_sign_in',message:'Enrollment ' + availability,
+      }}));
+      change = (path,response) => entry(path,response) ?? missingOwner(path,response);
+      await checkRoute('#files','private task setup');
+      await checkRoute('#projects', missing);
+      assert.deepEqual(await projectLinks(), [start_url === '/projects' ? '/projects' : '/#private-work','/news-watch/first-edition']);
+      assert(await page.eval('document.querySelector("#host-setup").hidden'));
+      if (start_url === '/projects') await grid('#connection-route a');
+    }
+    change = mutate(catalog, data => {
+      const p = data.profiles.find(p => p.authority_scope === 'own_offers');
+      data.profiles.push({...p, availability:'source_declaration'}, {...p,authority_scope:'account'});
+      delete p.operations.read_feedback;
+      return data;
+    });
+    await checkRoute('#resume/research', 'No matching research profile');
+    assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions button")'));
+    await themedGrid('#resume-choices a');
+    await click(page,'#resume-web a');
+    await ready(page,'location.pathname === "/account/overview" && document.querySelector("main form button")','account sign-in');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#resume-review"]');
+    await ready(page,'location.hash === "#resume-review" && document.querySelector("#resume-review")','browser review');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#review-file"]');
+    await ready(page,'document.querySelector("#review-file-input")?.checkVisibility()','review file picker');
+    change = pathname => pathname === catalog ? new Response(null,{status:503}) : undefined;
+    await go('/connect#resume');
+    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#resume-web").hidden','unknown account capabilities');
+    await click(page,'#resume-choices a[href="/settings/models"]');
+    await ready(page,'document.querySelector(".model-settings-page")?.checkVisibility()','model settings despite unavailable catalogue');
+    change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
+    await checkRoute('#files','private task setup');
+    await go('/connect#projects');
+    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#host-setup").hidden','failed lookup');
+    change = undefined;
+    await click(page,'#connection-options button');
+    await ready(page,'document.querySelector("#host").checkVisibility()', 'manual retry');
+    change = mutate(publication + '.json', data => ({...data, available:false, status:'expired'}));
+    await checkRoute(research,'expired');
+    change = mutate(publication + '.json', data => ({...data,intake:null,intake_at_capacity:{}}));
+    await checkRoute('#projects','New owners may qualify');
+    await checkRoute(research,'application limit');
+    change = mutate('/explore.json', data => ({...data,directory:{status:'unavailable',projects:[]}}));
+    await checkRoute('#research','Availability is unknown');
+    change = undefined;
+    await go('/explore?q=missing&open=1');
+    assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
+    await grid('main .public-actions a, main .entry-choice a');
+    await click(page,'main a[href="/connect#projects"]');
+    await ready(page,'location.hash === "#projects" && document.querySelector("#host")?.checkVisibility()','project choices from empty search');
+    assert(traffic.every(r => r.origin === origin && r.method === 'GET' && !r.path.startsWith('/api/')));
+    assert.deepEqual(errors, []);
+    fixture.check();
+    const after = await accounting();
+    assert.deepEqual(after, before);
+    console.log(JSON.stringify({browser:chrome.version, widths:[320,390,768,1360], skins:['light','ink','blue'],
+      brief_clients:clients, lounge_activities:['watch','play','check'], hosts:Object.keys(checks), public_requests:requests.length, authenticated_api_calls:0, before, after}));
+  } finally {
+    try { await chrome?.close(); }
+    finally { try { await listener.close(); } finally { await fixture?.server.close(); } }
+    assert.deepEqual(listener.failures, []);
+  }
+}
+
+if (process.argv[2] === '--browser') await browser(process.env.AUGNES_CANONICAL_TEMP_ROOT);
+else await managed();

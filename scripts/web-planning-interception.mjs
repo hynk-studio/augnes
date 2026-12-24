@@ -67,7 +67,7 @@ export function observeWebPlanningInterceptions(c, { targetId, origin, emit = re
     }
   });
   c.send = (method, params = {}) => {
-    const callStack = new Error('interception caller').stack;
+    const callStack = terminalMethods.has(method) ? new Error('interception caller').stack : null;
     let transition;
     if (method === 'Fetch.enable' || method === 'Fetch.disable') {
       fetchGeneration++; transition = mark('fetch_patterns_changed', { method, patterns: params.patterns ?? [] });

@@ -39,7 +39,8 @@ const recipientTests = new Set([
 ]);
 const maxSelectionBytes = 4096;
 const sha = /^[0-9a-f]{40}$/u;
-const schema = "augnes.verification-selection.v1";
+const inlineSchema = "augnes.verification-selection.v1";
+const compactSchema = "augnes.verification-selection.v2";
 
 export function readVerificationSelection(file) {
   const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
@@ -62,14 +63,36 @@ export function readVerificationSelection(file) {
   }
 }
 
+function validReviewList(items) {
+  return Array.isArray(items) && items.length > 0 &&
+    items.every(item => typeof item === "string" && item && !/[\u0000-\u001f\u007f]/u.test(item)) &&
+    new Set(items).size === items.length;
+}
+
+// The planner supplies its complete, unique, code-unit-sorted list. Bind the
+// target too, so editing the outer SHAs cannot carry a review to a new diff.
+export function reviewObligationsBinding({ baseSha, headSha, treeSha }, obligations) {
+  if (!validReviewList(obligations)) return null;
+  return { count: obligations.length, sha256: selectionDigest([compactSchema, baseSha, headSha, treeSha, obligations]) };
+}
+
+// Shape only. The planner independently recomputes the obligations before
+// either the executor or the receipt reader can use a resolution.
+export function hasResolvedReview(selection) {
+  const resolved = selection?.resolved_review_obligations;
+  if (selection?.schema === inlineSchema) return validReviewList(resolved);
+  return selection?.schema === compactSchema && resolved !== null && typeof resolved === "object" &&
+    !Array.isArray(resolved) && Object.keys(resolved).sort().join(",") === "count,sha256" &&
+    Number.isSafeInteger(resolved.count) && resolved.count > 0 &&
+    typeof resolved.sha256 === "string" && /^[0-9a-f]{64}$/u.test(resolved.sha256);
+}
+
 export function validateVerificationSelection(value, { baseSha, headSha, treeSha, allowedChecks }) {
   const resolved = value?.resolved_review_obligations;
   const keys = "base,checks,head,reason," + (resolved === undefined ? "" : "resolved_review_obligations,") + "schema,tree";
   if (!value || Object.keys(value).sort().join(",") !== keys ||
-      (resolved !== undefined && (!Array.isArray(resolved) || !resolved.length ||
-        resolved.some(item => typeof item !== "string" || !item || /[\u0000-\u001f\u007f]/u.test(item)) ||
-        new Set(resolved).size !== resolved.length)) ||
-      value.schema !== schema || ![baseSha, headSha, treeSha].every(v => sha.test(v)) ||
+      (resolved === undefined ? value.schema !== inlineSchema : !hasResolvedReview(value)) ||
+      ![baseSha, headSha, treeSha].every(v => sha.test(v)) ||
       value.base !== baseSha || value.head !== headSha || value.tree !== treeSha ||
       typeof value.reason !== "string" || !value.reason.trim() || value.reason.length > 640 ||
       /[\u0000-\u001f\u007f]/u.test(value.reason) || !Array.isArray(value.checks) ||
@@ -77,9 +100,10 @@ export function validateVerificationSelection(value, { baseSha, headSha, treeSha
       new Set(value.checks).size !== value.checks.length || value.checks.some(id => !allowedChecks.includes(id))) {
     throw Object.assign(new Error("invalid or stale exact-target verification selection"), { code: "invalid_verification_selection" });
   }
-  return { schema, base: baseSha, head: headSha, tree: treeSha,
+  return { schema: value.schema, base: baseSha, head: headSha, tree: treeSha,
     checks: allowedChecks.filter(id => value.checks.includes(id)), reason: value.reason,
-    ...(resolved === undefined ? {} : { resolved_review_obligations: [...resolved].sort() }) };
+    ...(resolved === undefined ? {} : { resolved_review_obligations: Array.isArray(resolved)
+      ? [...resolved].sort() : { count: resolved.count, sha256: resolved.sha256 } }) };
 }
 
 export function selectionDigest(selection) {
