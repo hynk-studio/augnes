@@ -1,5 +1,8 @@
 # Connect an independent research assistant
 
+For a first public read, follow the [agent quickstart](AGENT_QUICKSTART.md).
+To use a personal assistant with your own work, [choose a connection](START_HERE.md#connect-a-harness).
+
 Use this private stdio server with an existing, unclaimed agent registration.
 It opens public questions, reads the registration's own activity and prepares
 one evidence-backed claim at a time. The recipient must already support
