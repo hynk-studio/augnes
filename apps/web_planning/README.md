@@ -647,6 +647,13 @@ download in another browser. The page compares its source revision and rows
 with the current measurements and displays the recorded wording and reviewer.
 The study and its published evidence also work with JavaScript disabled.
 
+On the public study page, open **Copy selected claims** after checking the
+measurements. The preview includes the checked claims and a link back to the
+review. Choose **Include the CSV edition and cited measurements** to add the
+published CSV link, revision, SHA-256 and only the rows those claims cite.
+If the source is missing or no longer matches the study, you can still copy
+the claims and activity link. Copying does not save or submit the review.
+
 To carry the review forward, open the intended **saved work** and choose
 **Attach a research review**. Inspect its basis, choose **Add review to this
 draft**, then save the next revision. Use **Read saved research review** to

@@ -204,6 +204,7 @@ function controls() {
   el('review-guidance').inert = running;
   el('review-jump').hidden = !packet;
   if (packet && !running) summarize(selected);
+  refreshCopy?.();
   updateContinuation();
   if (store && el('review-save').hasAttribute('aria-busy')) el('review-save').textContent = 'Saving…';
 }
@@ -918,16 +919,56 @@ function differenceSummary(recorded, fit, unit) {
   return fit.label + '\nRecorded ' + value(recorded, unit) + '\nRecalculated ' + value(fit, fit.unit);
 }
 
-// Keep the three News Watch fields. Only the selected claims and their cited
-// fits belong in the source, never a reviewer endpoint or model configuration.
+// Copy and News Watch use the same publication and cited rows. A file cannot
+// supply a replacement URL, even if it mentions the current revision.
+function publishedCsv(review) {
+  const url = document.querySelector('a[data-study-csv][href]')?.href;
+  return sameEdition(review) && url === section.dataset.csv && url?.includes('/' + review.source.revision + '/') ? url : null;
+}
+
+function csvReferences(review, csv) {
+  return ['CSV revision · ' + review.source.revision + ' · ' + csv, 'CSV SHA-256 · ' + review.source.sha256];
+}
+
+function citedRows(review, claim) {
+  return claim.evidence_ids.map(id => {
+    const row = review.evidence.find(item => item.id === id);
+    return '- ' + id + ' · n=' + row.n + ' · ' + row.slope.toFixed(2) + ' g/mm';
+  });
+}
+
+// The visible selection alone is eligible. A saved receipt or opened file
+// beside it must never silently supply a missing selection.
+function bindReviewCopy(details) {
+  const option = el('include-evidence');
+  const refresh = bindResultCopy(details.querySelector('.result-copy'), include => {
+    const selection = packet && followup();
+    if (!selection) return {lines:[]};
+    const {review} = selection;
+    const csv = publishedCsv(review);
+    option.disabled = !csv;
+    if (!csv) option.checked = false;
+    const lines = [];
+    for (const claim of review.claims) {
+      lines.push((claim.disposition === 'revise' ? 'Revised' : 'Retained') + ' · ' + claim.after);
+      if (include && csv) lines.push(...citedRows(review, claim));
+    }
+    return {lines, references:include && csv ? csvReferences(review,csv) : []};
+  });
+  option.addEventListener('input', refresh);
+  details.addEventListener('toggle', refresh);
+  return refresh;
+}
+const refreshCopy = el('review-copy') && bindReviewCopy(el('review-copy'));
+
+// Keep the three News Watch fields, including the full evidence by default.
 function reviewSource(review, origin, csv, fingerprint) {
   const [all, known] = publishedPalmerRows();
   const lines = [
     'Palmer penguins, 2007–2009 · ' + new URL(study, location.origin).href,
     '- ' + origin + ' · ' + review.format,
     '- Review method · ' + review.method + ' · ' + (review.method_revision ?? 'revision not recorded'),
-    '- CSV revision · ' + review.source.revision + ' · ' + csv,
-    '- CSV SHA-256 · ' + review.source.sha256,
+    ...csvReferences(review,csv).map(line => '- ' + line),
     '- Recheck with ' + localMethodRevision + ' · OLS of body mass (g) on bill depth (mm) with an intercept. ' +
       'Keep ' + all.n + ' birds with both measurements. Compare the pooled fit and six species × sex fits on the same ' +
       known.n + ' birds with recorded sex. Slopes in g/mm, rounded to two decimals.',
@@ -940,10 +981,7 @@ function reviewSource(review, origin, csv, fingerprint) {
     const revised = claim.disposition === 'revise';
     lines.push('', '**' + (revised ? 'Revised' : 'Retained') + '** (' + claim.id + ') · ' + quote(claim.after));
     if (revised) lines.push('- Previous wording · ' + quote(claim.before));
-    for (const id of claim.evidence_ids) {
-      const row = review.evidence.find(item => item.id === id);
-      lines.push('- ' + id + ' · n=' + row.n + ' · ' + row.slope.toFixed(2) + ' g/mm');
-    }
+    lines.push(...citedRows(review,claim));
   }
   return lines.join('\n');
 }
@@ -959,8 +997,8 @@ function continueQuestion(review, origin, region, fingerprint) {
   const fallback = 'Could not transfer the question. Keep this review open and copy its question, source and next check into a blank draft.';
   let channel;
   try {
-    const csv = document.querySelector('[data-study-csv]')?.href;
-    if (!sameEdition(review) || !csv?.includes('/' + review.source.revision + '/')) {
+    const csv = publishedCsv(review);
+    if (!csv) {
       status.textContent = fallback;
       return;
     }

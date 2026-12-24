@@ -219,6 +219,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 .result-copy label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 .result-copy pre {
   margin: .5rem 0 .8rem; padding: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: min(50vh, 26rem); overflow-y: auto;
   background: var(--soft); color: var(--ink); font: inherit; font-size: .93rem; user-select: all;
 }
 .result-copy [role=status]:empty { margin: 0; }

@@ -3,12 +3,15 @@ import { reviewConfiguration, studyPath } from './agentic-review-site';
 import { modelConnectionSettings } from './model-connection-settings';
 import { escape } from './page';
 import { draftClaims, nextQuestion, recheckWhen } from './palmer-review-basis.mjs';
+import { penguinData } from './palmer-plot';
+import { palmerActivity } from './public-activities';
+import { resultCopy } from './public-result';
 import { localTransfer, newsWatchPath } from './public-shell';
 
 export function penguinReviewSection(env:Environment, sourceRevision:string, recipient:boolean) {
   const {model,peerUrl}=reviewConfiguration(env);
   return `<section id="review-study" tabindex="-1" aria-labelledby="review-heading" data-revision="${escape(sourceRevision)}"
-    data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
+    data-csv="${escape(penguinData)}" data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
     <div class="public-title"><h2 id="review-heading">Review the claims against the measurements</h2>
       <a href="#review-file-input" id="resume-link" hidden>Open review JSON ↓</a></div>
     <div class="review-scope">
@@ -60,6 +63,11 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <fieldset id="review-selection" tabindex="-1" aria-label="Claims to save"><div id="review-proposals"></div></fieldset>
         <p id="review-save-help" class="hint"></p>
         <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save review</button>
+        ${recipient ? `<details id="review-copy">
+          <summary>Copy selected claims</summary>
+          ${resultCopy(env,palmerActivity,'Complete the check and select at least one claim.',
+            {id:'include-evidence',label:'Include the CSV edition and cited measurements'})}
+        </details>` : ''}
       </div>
     </div>
     <div class="review-handoff">
