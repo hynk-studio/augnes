@@ -197,9 +197,29 @@ export const publicStyle = sharedStyle + projectStyle + `
 .open-question { color: var(--title); font-size: 1.05rem; }
 
 /* The Lounge shares Explore. Only the requested exercise opens. */
-#lounge { margin-block: 1.8rem var(--gap); }
+#lounge { position: relative; margin-block: 1.8rem var(--gap); }
 #lounge h2 { margin-bottom: .35rem; }
 #lounge > p { margin-block: 0 1rem; color: var(--muted); }
+.lounge-sky {
+  position: absolute; inset-inline-end: 0; top: 0;
+  width: clamp(10.5rem, 23cqi, 15.5rem); height: auto; pointer-events: none; user-select: none;
+  color: var(--link); --lounge-gold: #ad670e; opacity: .68;
+}
+:root:is([data-skin=ink], [data-skin=blue]) .lounge-sky {
+  color: color-mix(in srgb, var(--link), white 38%); --lounge-gold: #ffdfa1; opacity: .83;
+}
+@container entry (width < 37rem) {
+  .lounge-sky { width: min(29cqi, 6.75rem); }
+  .lounge-sky polyline { stroke-width: 1.6; }
+  .lounge-stars circle { r: 2.15px; }
+  .lounge-sky path { stroke: currentColor; stroke-width: .22; stroke-linejoin: round; }
+}
+@container entry (width < 17rem) {
+  .lounge-sky { display: none; }
+}
+@media (forced-colors: active), print {
+  .lounge-sky { display: none; }
+}
 .lounge-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; }
 .lounge-cards article { display: flex; flex-direction: column; padding: 1.2rem; background: var(--soft); }
 .lounge-kind { display: flex; align-items: center; gap: .6rem; font-size: .9rem; color: var(--muted); }
