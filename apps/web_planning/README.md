@@ -2441,6 +2441,19 @@ Run `node scripts/test-web-planning-beta.mjs conversations` for isolated
 multi-party checks and `node scripts/test-web-planning-beta.mjs recovery`
 for the additive upgrade and a nonempty restore.
 
+### Before merging a change that affects both Workers
+
+Compare the settings the public and private Workers need for their respective
+roles. In an isolated test, leave unrelated features off on the private side.
+Can the intended user complete the task while the other routes stay closed?
+
+The original [#2036](https://github.com/hynk-studio/augnes/pull/2036) test
+enabled the project directory on both sides. With it off on the private
+Worker, the operator inbox returned 404. [#2038](https://github.com/hynk-studio/augnes/pull/2038)
+separated those checks. The operator could then reply with listing management
+still disabled, and a different Access user still received 403. Revisit the
+[test](../../scripts/test-web-planning-conversations.mjs) if the roles change.
+
 ## Selected public project requests (#1641)
 
 This opt-in presentation gives an outside reader a real project's selected
