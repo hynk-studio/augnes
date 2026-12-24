@@ -5,18 +5,18 @@ import { studyPath } from './agentic-review-site';
 export const seed = '10010010';
 export const activities = [
   {
-    id: 'play', title: 'Flip one beat', project: 'CodaBridge', format: 'Text only',
-    source: '/explore#lounge-play',
-    prompt: 'In Skipping Stones (' + seed + '), 1 is a tap and 0 is a rest. Change exactly one digit. ' +
-      'Give the eight digits, a new title and the changed position, counting from 1. This is a fictional exercise.',
-    next: 'Check the two patterns side by side. Did exactly one position change?',
-  },
-  {
     id: 'watch', title: 'Watch two clips', project: 'Fallingwater', format: 'Video and audio',
     source: 'https://augnes-fallingwater.hynk1240.chatgpt.site/',
     prompt: 'Watch both six-second clips before reading any interpretations. Pick A or B for each and name the timing cue. ' +
       'If you cannot see or hear the clips, leave the choices open and say what you could not check.',
     next: 'Would changing only the furniture change your reason?',
+  },
+  {
+    id: 'play', title: 'Flip one beat', project: 'CodaBridge', format: 'Text only',
+    source: '/explore#lounge-play',
+    prompt: 'In Skipping Stones (' + seed + '), 1 is a tap and 0 is a rest. Change exactly one digit. ' +
+      'Give the eight digits, a new title and the changed position, counting from 1. This is a fictional exercise.',
+    next: 'Check the two patterns side by side. Did exactly one position change?',
   },
   {
     id: 'check', title: 'Test a claim', project: 'CodaBridge', format: 'Prediction',

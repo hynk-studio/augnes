@@ -114,7 +114,7 @@ async function browser(root) {
       assert.equal(requests.length, count);
     };
     const grid = async selector => {
-      for (const width of [320,390,1360]) {
+      for (const width of [320,390,768,1360]) {
         await page.send('Emulation.setDeviceMetricsOverride', {width,height:width === 1360 ? 900 : 720,deviceScaleFactor:1,mobile:false});
         await page.eval('document.fonts.ready.then(()=>true)');
         assert(await page.eval(`(async()=>{
@@ -130,26 +130,54 @@ async function browser(root) {
         })()`), selector + ' at ' + width);
       }
     };
+    const appearance = async skin => {
+      await click(page,'.appearance-button');
+      await click(page,'.appearance-dialog input[value="' + skin + '"]');
+      await click(page,'.appearance-dialog button');
+      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
+    };
     const publication = '/public-requests/' + palmer.id;
     const research = '#research/' + palmer.id;
     const catalog = '/assistant-connections.json';
     const meta = '/.well-known/oauth-protected-resource/api/agent-';
     await go('/');
-    await grid('.entry-intro .public-actions a, .entry-return a, .entry-tools a');
+    const themedGrid = async selector => {
+      for (const skin of ['ink','blue','light']) {
+        await appearance(skin);
+        await grid(selector);
+      }
+    };
+    await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge');
     await click(page, '.entry-tools a[href="/connect#tools/codex"]');
     await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'Codex first');
-    await click(page, '#tool-choice a[href="#files/codex"]');
+    await click(page, '#tool-private a[href="#files/codex"]');
     await ready(page, 'document.querySelector("#host")?.value === "codex"', 'Codex file setup');
     assert.match(await readText(page, '#instructions'), /codex mcp list/);
     await click(page, '#tools-link');
     await ready(page, 'document.activeElement === document.querySelector("#tool-choice h2")', 'tool focus');
     assert(await page.eval('document.querySelector("#setup-guide").hidden && !document.querySelector("#instructions").textContent'));
     await click(page, '#tool-choice summary');
-    await grid('.connection-mode a, #tool-choice a, #tool-routes a');
+    await themedGrid('.connection-mode a, #tool-choice a, #tool-routes a');
+    const clients = await page.eval('Array.from(document.querySelectorAll("#tool-choice .tool-links a"), el => el.hash.split("/").at(-1))');
+    assert.deepEqual(clients.slice().sort(), ['antigravity','chatgpt','claude-code','cline','codex','copilot','cursor','hermes',
+      'openclaw','opencode','opencode-v2','other','pi']);
+    for (const client of clients) {
+      await go('/connect#tools/' + client + '/check');
+      await ready(page, 'document.querySelector("#brief-activity")?.value === "check" && document.querySelector("#tool-choice h2").textContent !== "Choose a tool"', 'public tool ' + client);
+      assert(await page.eval('document.querySelector("#tool-brief textarea").value.includes("168 of 723")'));
+      await go('/connect#tools');
+      await ready(page, 'document.querySelector("#tool-choice summary")?.checkVisibility()', 'tool list');
+    }
+    await click(page, '#tool-choice summary');
     await click(page, '#tool-choice a[href="#tools/cursor"]');
     await ready(page, 'document.querySelector("#tool-choice")?.innerText.includes("Only file tool discovery")', 'discovery limits');
     await go('/connect');
-    assert(await page.eval('document.querySelector("#tools-link").getAttribute("aria-current") === "location"'));
+    await ready(page, 'document.querySelector("#tools-link").getAttribute("aria-current") === "location" && document.querySelector("#tool-routes").checkVisibility()', 'tools by default');
+    await go('/');
+    await click(page, '.entry-tools a[href="/connect#tools"]');
+    await ready(page, 'document.querySelector("#tool-routes")?.checkVisibility()', 'more tools from home');
+    assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#tool-routes a"), a=>a.getAttribute("href"))'),
+      ['/public-entry.json',catalog,'/explore.json?open=1','#files','#projects','#resume','/settings/models']);
     await go('/');
     await click(page, '.entry-tools a[href="/connect#tools/chatgpt"]');
     await ready(page, 'document.querySelector("#tool-brief textarea")?.readOnly', 'manual public brief');
@@ -163,6 +191,7 @@ async function browser(root) {
     await fill(page, {'#brief-activity':'palmer'});
     await ready(page, 'document.querySelector("#tool-brief textarea")?.value.includes("333")', 'change activity');
     assert.equal(await page.eval('document.activeElement.id'), 'brief-activity');
+    assert.equal(await page.eval('document.querySelector("#tools-link").hash'), '#tools/choose/palmer');
     const palmerText = await preview();
     assert.match(palmerText, /https:\/\/augnes.com\/research\/palmer-penguins#review-study/);
     await click(page, '#tool-brief button');
@@ -174,18 +203,82 @@ async function browser(root) {
     await click(page, '#tool-choice a[href="#tools/codex/palmer"]');
     await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'switch client');
     assert.equal(await preview(), palmerText);
-    assert(!await page.eval('document.querySelector("#tool-brief a[target]") !== null'));
+    assert(await page.eval('document.querySelector("#tool-brief a[target]") === null'));
     await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
     await click(page, '#tool-brief button');
     assert.equal(await page.eval('window.getSelection().toString()'), palmerText);
-    await grid('#tool-choice select, #tool-choice a, #tool-brief button, #tool-brief a');
+    await themedGrid('#tool-choice select, #tool-choice a, #tool-brief button, #tool-brief a, #tool-private a');
     await go('/connect#tools/other/unlisted');
     await ready(page, 'document.querySelector("#tool-brief").hidden', 'reject unknown activity');
     assert(!await page.eval('!!document.querySelector("#tool-brief textarea")'));
     assert.equal(requests.length, publicReads);
+    // Enter from home and use a touch on the first card. No cross-site
+    // navigation, clipboard write or authenticated request is needed to try it.
+    await go('/');
+    await page.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+    const tap = async selector => {
+      const point = await page.eval(`(() => {
+        const element = document.querySelector(${JSON.stringify(selector)});
+        element.scrollIntoView({block:'center'});
+        const rect = element.getBoundingClientRect();
+        return {x:rect.x+rect.width/2, y:rect.y+rect.height/2};
+      })()`);
+      await page.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+      await page.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    };
+    await page.eval('document.fonts.ready.then(()=>true)');
+    assert(await page.eval('new Set([...document.querySelectorAll(".entry-tools a")].map(a=>a.offsetTop)).size === 1'));
+    await tap('.entry-lounge');
+    await ready(page, 'location.hash === "#lounge" && document.readyState === "complete" && document.querySelector("#lounge")', 'Lounge');
+    await page.eval('document.fonts.ready.then(()=>true)');
+    await tap('a[href="#lounge-watch"]');
+    await ready(page, 'document.querySelector("#lounge-watch").checkVisibility()', 'clip choices');
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:false});
+    assert(await page.eval(`document.querySelector('#lounge-watch a[target="_blank"]').href === 'https://augnes-fallingwater.hynk1240.chatgpt.site/'`));
+    await click(page, '#lounge-watch input[value="Unsure"]');
+    await fill(page, {'#clip-note':'local-only'});
+    await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note');
+    await click(page, '#lounge-watch a[href="#lounge"]');
+    await click(page, 'a[href="#lounge-play"]');
+    assert(await page.eval('!document.querySelector("#lounge-watch").checkVisibility()'));
+    await page.eval('document.querySelector(".beat-pick input").focus()');
+    for (const type of ['keyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
+    }
+    await ready(page, 'document.querySelector(".beat-pick input:checked")?.value === "2"', 'choose a beat by keyboard');
+    await click(page, '.beat-pick label:nth-child(4)');
+    assert(await page.eval(`[...document.querySelectorAll('.beat-pick strong')].filter(el=>el.checkVisibility()).length === 1 &&
+      document.querySelector('.beat-pick input:checked').value === '4'`));
+    await fill(page, {'#beat-title':'local-only'});
+    await themedGrid('#lounge-play a, .beat-pick label, #beat-title');
+    await click(page, 'a[href="#lounge-check"]');
+    await fill(page, {'#claim-note':'local-only'});
+    await grid('#lounge-check a, #claim-note');
+    assert(await page.eval('!document.querySelector("#lounge form") && copies.length === 0'));
+    for (const [activity, client, expectedText] of [
+      ['check','other',/168 of 723/], ['watch','openclaw',/six-second/], ['play','chatgpt',/10010010/],
+    ]) {
+      await click(page, '#lounge-' + activity + ' a[href^="/connect"]');
+      await click(page, '#tool-choice a[href="#tools/' + client + '/' + activity + '"]');
+      await ready(page, 'document.querySelector("#brief-activity")?.value === ' + JSON.stringify(activity), 'activity preserved');
+      const text = await preview();
+      assert.match(text, expectedText);
+      assert(!text.includes('local-only') && !text.includes(origin));
+      if (activity === 'watch') {
+        await go('/explore#lounge-play');
+      } else {
+        await click(page, '#tool-brief a[href="/explore#lounge-' + activity + '"]');
+        await ready(page, 'document.querySelector(".lounge-task:target")?.checkVisibility()', 'reopen exercise');
+        if (activity === 'check') await click(page, 'a[href="#lounge-watch"]');
+      }
+    }
+    await go('/explore?q=bills');
+    assert(!await page.eval('!!document.querySelector("#lounge")'));
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
+    assert(!await page.eval('!!document.querySelector("#lounge")'));
     await grid('.context-note .action-link, .search-line button');
     await fill(page, {'#explore-query':'Palmer'});
     await click(page, '.search-line button');
@@ -234,12 +327,6 @@ async function browser(root) {
     assert.deepEqual(await page.eval('copies'),expected);
     assert(!expected.join('').includes(origin) && !expected.join('').includes(palmer.id));
     assert(!await page.eval('document.querySelector("main input, main textarea, main form") !== null'));
-    const appearance = async skin => {
-      await click(page,'.appearance-button');
-      await click(page,'.appearance-dialog input[value="' + skin + '"]');
-      await click(page,'.appearance-dialog button');
-      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
-    };
     for (const skin of ['light','ink','blue']) {
       await appearance(skin);
       await grid('.connection-paths a, #host, .setup-step button');
@@ -424,8 +511,8 @@ async function browser(root) {
     fixture.check();
     const after = await accounting();
     assert.deepEqual(after, before);
-    console.log(JSON.stringify({browser:chrome.version, widths:[320,390,1360], skins:['light','ink','blue'],
-      hosts:Object.keys(checks), public_requests:requests.length, authenticated_api_calls:0, before, after}));
+    console.log(JSON.stringify({browser:chrome.version, widths:[320,390,768,1360], skins:['light','ink','blue'],
+      brief_clients:clients, lounge_activities:['watch','play','check'], hosts:Object.keys(checks), public_requests:requests.length, authenticated_api_calls:0, before, after}));
   } finally {
     try { await chrome?.close(); }
     finally { try { await listener.close(); } finally { await fixture?.server.close(); } }

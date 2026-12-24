@@ -403,20 +403,22 @@
     const tools = !location.hash || /^#tools(?:\/|$)/.test(location.hash);
     const fileHost = hosts.find(([id]) => location.hash === '#files/' + id);
     byId('tools-link').hidden = false;
+    byId('tools-link').href = '#tools';
     byId('tool-guide').hidden = !tools;
     const keepActivityFocus = document.activeElement?.id === 'brief-activity';
     byId('tool-choice').replaceChildren();
     byId('tool-brief').replaceChildren();
+    byId('tool-private').replaceChildren();
     byId('setup-guide').hidden = tools;
     const selection = new RegExp('^#research/(' + publication + ')$').exec(location.hash);
     const resume = /^#resume(?:\/(research|projects|files|account))?$/.exec(location.hash);
     const returning = !!resume;
     const key = fileHost ? 'files' : selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
     const task = Object.hasOwn(guide, key) ? key : 'research';
-    byId('guide-title').textContent = tools ? 'Use your AI' : returning ? 'Resume with an assistant' : 'Connect an assistant';
+    byId('guide-title').textContent = tools ? 'Connect' : returning ? 'Resume with an assistant' : 'Connect an assistant';
     document.title = byId('guide-title').textContent + ' · Augnes';
     byId('guide-lead').textContent = tools
-      ? 'Try a public activity with your own tool. Nothing is sent and no account is linked here.'
+      ? 'Prepare a public brief. Nothing is sent and no account is linked.'
       : returning
       ? 'Private work stays in your signed-in account or trusted client. This page only checks public routes.'
       : 'Preview setup without signing in, reserving a place or installing anything.';

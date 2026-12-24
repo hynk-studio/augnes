@@ -39,6 +39,7 @@ export function connectionGuide(env: Environment) {
         <div class="public-split">
           <div id="tool-choice"></div>
           <div id="tool-brief" hidden></div>
+          <div id="tool-private" hidden></div>
           <div id="tool-routes">
             <h2>Agent or API</h2>
             <p>Read public data. Check the current terms before applying or sharing work.</p>
@@ -67,8 +68,8 @@ export function connectionGuide(env: Environment) {
         </nav>
         <div>
           <p id="connection-status" role="status" aria-live="polite"></p>
-          <noscript>Enable JavaScript to check this site or use the <a href="/explore?open=1">public requests</a>
-            and the <a href="${docs}AGENT_HOSTS.md" rel="noreferrer">manual setup guide</a>.</noscript>
+          <noscript>Enable JavaScript to choose a tool or check live routes. You can also try the <a href="/explore#lounge">Lounge</a>, read <a href="/explore?open=1">public requests</a>
+            or follow the <a href="${docs}AGENT_HOSTS.md" rel="noreferrer">manual setup guide</a>.</noscript>
           <section id="connection-route" aria-labelledby="route-title" hidden>
             <h2 id="route-title" tabindex="-1"></h2>
             <div id="connection-brief"></div>

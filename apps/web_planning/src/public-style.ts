@@ -120,6 +120,10 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .tool-links svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .tool-links a:is(:hover,:focus-visible) { background: var(--chosen); border-color: currentColor; color: var(--selected); }
+@container entry (width < 26rem) {
+  .entry-tools .tool-links { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .35rem; }
+  .entry-tools a { flex-direction: column; justify-content: center; text-align: center; gap: .28rem; padding: .45rem .1rem; font-size: .875rem; }
+}
 .entry-choice { padding-top: var(--inset); border-top: 1px solid var(--line); }
 .entry-intro .entry-prompt { color: var(--title); font-weight: 600; margin: 0 0 1rem; }
 .entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: 1.5rem; }
@@ -133,6 +137,12 @@ export const publicStyle = sharedStyle + projectStyle + `
   padding: .68rem 0; line-height: 1.35; font-size: .975rem; font-weight: 650;
 }
 .entry-routes p { margin: .6rem 0 0; max-width: 31ch; font-size: .96rem; color: var(--muted); }
+.entry-lounge {
+  display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: 1.15rem; padding: .8rem 1rem;
+  background: var(--soft); align-items: center; text-decoration: none; min-height: 44px;
+}
+.entry-lounge:hover strong { text-decoration: underline; }
+.entry-lounge > span { color: var(--muted); font-size: .93rem; }
 .entry-return {
   display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.25rem; margin-top: 1.1rem; padding-top: .4rem;
   border-top: 1px solid var(--line); font-size: .93rem;
@@ -182,6 +192,43 @@ export const publicStyle = sharedStyle + projectStyle + `
 .explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
 .open-question { color: var(--title); font-size: 1.05rem; }
 
+/* The Lounge shares Explore. Only the requested exercise opens. */
+#lounge { margin-block: 1.8rem var(--gap); }
+#lounge h2 { margin-bottom: .35rem; }
+#lounge > p { margin-block: 0 1rem; color: var(--muted); }
+.lounge-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; }
+.lounge-cards article { display: flex; flex-direction: column; padding: 1.2rem; background: var(--soft); }
+.lounge-kind { display: flex; align-items: center; gap: .6rem; font-size: .9rem; color: var(--muted); }
+.lounge-kind svg { width: 1.65rem; height: 1.65rem; flex-shrink: 0; fill: none; stroke: var(--selected); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#lounge h3 { margin: .65rem 0 .35rem; font-size: 1.15rem; }
+.lounge-cards p { margin: 0 0 .85rem; }
+.lounge-cards .public-actions { margin-top: auto; }
+.lounge-task:not(:target) { display: none; }
+.lounge-task {
+  display: grid; grid-template-columns: minmax(0,1.5fr) minmax(0,1fr); gap: 1.25rem var(--gap);
+  padding: var(--inset); border: 1px solid var(--line); border-top: 3px solid var(--selected);
+  margin-top: 1rem; background: var(--sheet);
+}
+.lounge-task .action-link { margin-top: .5rem; }
+.lounge-task .clip-pick { margin-block: .5rem; }
+.clip-pick label { display: inline-flex; align-items: center; min-height: 44px; padding-right: 1.2rem; margin: 0; cursor: pointer; }
+.beat-pick { display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
+.beat-pick label {
+  display: grid; place-items: center; min-height: 48px; position: relative; margin: 0; cursor: pointer;
+  font: 1.2rem var(--mono); border: 1px solid var(--control-line);
+}
+.public-page .beat-pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.beat-pick label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.beat-pick label:has(:checked) { color: var(--selected); background: var(--chosen); border: 2px solid; }
+.beat-pick :checked + span, .beat-pick input:not(:checked) ~ strong { display: none; }
+@container entry (width < 53rem) {
+  .lounge-cards, .lounge-task { grid-template-columns: minmax(0,1fr); }
+  .lounge-cards article { padding: 1rem; }
+}
+@container entry (width < 28rem) {
+  .beat-pick { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+
 /* The guide keeps one public route and its setup in the same reading order. */
 .connection-guide { container: guide / inline-size; }
 .connection-mode { display: flex; flex-wrap: wrap; gap: 0 clamp(.7rem, 3vw, 1.5rem); border-bottom: 1px solid var(--line); }
@@ -190,17 +237,29 @@ export const publicStyle = sharedStyle + projectStyle + `
 .connection-mode a:hover { text-decoration: underline; }
 #guide-lead { color: var(--muted); margin-block: 1rem 1.5rem; }
 .connection-guide [hidden] { display: none; }
-#tool-guide { margin-top: 1.6rem; }
+#tool-guide .public-split { padding: 0; row-gap: 1rem; }
+#tool-choice h2 { margin-bottom: 0; }
+#tool-private .public-actions { margin: 0; }
+#tool-choice > p:last-child { margin-bottom: 0; }
+@container guide (width >= 47rem) {
+  #tool-guide .public-split:has(#tool-brief:not([hidden])) {
+    grid-template-columns: minmax(0,.85fr) minmax(0,1.15fr); grid-template-rows: auto 1fr;
+  }
+  #tool-brief { grid-column: 2; grid-row: 1 / 3; }
+}
 #tool-brief, #tool-routes { padding: var(--inset); background: var(--soft); }
 #tool-choice label { display: block; font-weight: 600; margin-bottom: .35rem; }
 #brief-activity { width: 100%; max-width: 25rem; min-height: 44px; }
-#tool-brief textarea { width: 100%; min-height: 16rem; resize: vertical; font: 1rem/1.5 var(--body); }
-#tool-brief [role=status] { margin-block: .5rem; color: var(--selected); }
+#tool-brief textarea { width: 100%; min-height: 16rem; field-sizing: content; max-height: 28rem; resize: vertical; font: 1rem/1.5 var(--body); }
+#tool-brief [role=status] { margin-block: .65rem; color: var(--selected); }
 #tool-brief .public-actions, #tool-routes .public-actions { margin-top: .3rem; }
 #tool-routes p { margin-block: .5rem; }
 @container guide (width < 47rem) {
   #tool-guide .public-split { grid-template-columns: minmax(0,1fr); }
   .connection-mode { font-size: .9rem; }
+  #tool-guide .public-actions { gap: .25rem .85rem; }
+  #tool-guide h2 { font-size: 1.15rem; }
+  #tool-brief h2 { margin-bottom: .4rem; }
 }
 .connection-layout { display: grid; grid-template-columns: minmax(15rem, 1fr) minmax(0, 2fr); gap: var(--gap); align-items: start; }
 .connection-paths { display: grid; border-top: 1px solid var(--line); }

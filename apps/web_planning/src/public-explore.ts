@@ -1,3 +1,4 @@
+import { lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
@@ -90,6 +91,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query || open?'<a href="/explore">Clear search</a>':''}</div>
+  ${entryPath && !query && !open ? lounge(projects.find(project =>
+    project.id === '892dba94-cc4e-4d87-9c72-cb74a63975fb' &&
+    project.result_url === 'https://codabridge-android-check.hynk1240.chatgpt.site/')?.project_url) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>

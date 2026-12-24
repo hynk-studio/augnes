@@ -10,13 +10,19 @@
     const suffix = activity && !invalid ? '/' + activity.id : '';
     byId('tool-routes').hidden = !!selected;
     byId('tool-brief').hidden = !selected;
+    const privateWork = byId('tool-private');
+    privateWork.hidden = !selected;
     const chat = chats.some(([key]) => key === id);
     const limited = key => ['cursor', 'antigravity'].includes(key);
     const agent = key => ['pi', 'openclaw', 'hermes'].includes(key);
-    const title = add(choice, 'h2', selected ? selected[1] : 'Choose a tool');
+    const heading = add(choice, 'div', null, 'public-title');
+    const title = add(heading, 'h2', selected ? selected[1] : 'Choose a tool');
     title.tabIndex = -1;
     if (selected) {
-      const current = activity ?? activities[0];
+      const current = activity ?? activities.find(item => item.id === 'play');
+      const changeTool = '#tools/choose/' + current.id;
+      byId('tools-link').href = changeTool;
+      link(heading, changeTool, 'Change tool');
       const label = add(choice, 'label', 'Activity');
       label.htmlFor = 'brief-activity';
       const select = add(choice, 'select');
@@ -27,10 +33,9 @@
       add(choice, 'p', chat ? 'Paste the text into a chat or attach the file if supported. Review it before sending.' :
         'Paste the text into your agent session or ask it to read the downloaded file. No terminal command is needed.');
       if (limited(id)) note(choice, 'Only file tool discovery has been tested for this client.');
-      const links = add(choice, 'div', null, 'public-actions');
-      link(links, '#tools/choose/' + current.id, 'Change tool');
+      const links = add(privateWork, 'div', null, 'public-actions');
       link(links, chat ? '#files' : '#files/' + id, 'File invitation or MCP setup');
-      const saved = add(choice, 'details');
+      const saved = add(privateWork, 'details');
       add(saved, 'summary', 'Review a saved Palmer work');
       add(saved, 'p', 'In the original editable work, choose “Attach a research review” → “Review Palmer with your own agent”. Download a fresh request and give only that file to your tool.');
       add(saved, 'p', 'Check palmer-review-result.json in the same work before saving. A public text brief or a saved browser review cannot replace the request.');
@@ -64,11 +69,6 @@
     ].join('\n\n');
     const title = add(panel, 'h2', 'Public brief');
     title.id = 'brief-title';
-    const preview = add(panel, 'textarea');
-    preview.setAttribute('aria-labelledby', title.id);
-    preview.readOnly = true;
-    preview.spellcheck = false;
-    preview.value = text;
     const actions = add(panel, 'div', null, 'public-actions');
     const copy = add(actions, 'button', 'Copy brief', 'primary');
     copy.type = 'button';
@@ -76,6 +76,16 @@
     file.download = 'augnes-' + activity.id + '.txt';
     const feedback = add(panel, 'p', '', 'hint');
     feedback.setAttribute('role', 'status');
+    if (id === 'chatgpt') {
+      const open = link(actions, 'https://chatgpt.com/', 'Open ChatGPT ↗');
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+    }
+    const preview = add(panel, 'textarea');
+    preview.setAttribute('aria-labelledby', title.id);
+    preview.readOnly = true;
+    preview.spellcheck = false;
+    preview.value = text;
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(text);
@@ -88,16 +98,11 @@
       }
     });
     const next = add(panel, 'div', null, 'public-actions');
-    if (id === 'chatgpt') {
-      const open = link(next, 'https://chatgpt.com/', 'Open ChatGPT ↗');
-      open.target = '_blank';
-      open.rel = 'noopener noreferrer';
-    }
     const original = link(next, activity.source, 'View original');
     if (activity.source.startsWith('https://')) {
       original.target = '_blank';
       original.rel = 'noopener noreferrer';
       original.textContent += ' ↗';
     }
-    add(panel, 'p', 'Return to the original to check the reply. This text file is for reading only.', 'hint');
+    add(next, 'span', 'Check the reply against the source.', 'hint');
   }

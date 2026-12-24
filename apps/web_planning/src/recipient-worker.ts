@@ -159,6 +159,10 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
           <li><a href="${entry.news_watch.html}" aria-describedby="start-question">Start your own question</a>
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
+        <a class="entry-lounge" href="/explore#lounge">
+          <strong>Try the Lounge <span aria-hidden="true">→</span></strong>
+          <span>Watch two clips, flip a beat or test a claim.</span>
+        </a>
         <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
           <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
           <a href="/connect#resume">Resume with an assistant</a>
