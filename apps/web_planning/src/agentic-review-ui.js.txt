@@ -918,10 +918,40 @@ function differenceSummary(recorded, fit, unit) {
   return fit.label + '\nRecorded ' + value(recorded, unit) + '\nRecalculated ' + value(fit, fit.unit);
 }
 
+// Keep the three News Watch fields. Only the selected claims and their cited
+// fits belong in the source, never a reviewer endpoint or model configuration.
+function reviewSource(review, origin, csv, fingerprint) {
+  const [all, known] = publishedPalmerRows();
+  const lines = [
+    'Palmer penguins, 2007–2009 · ' + new URL(study, location.origin).href,
+    '- ' + origin + ' · ' + review.format,
+    '- Review method · ' + review.method + ' · ' + (review.method_revision ?? 'revision not recorded'),
+    '- CSV revision · ' + review.source.revision + ' · ' + csv,
+    '- CSV SHA-256 · ' + review.source.sha256,
+    '- Recheck with ' + localMethodRevision + ' · OLS of body mass (g) on bill depth (mm) with an intercept. ' +
+      'Keep ' + all.n + ' birds with both measurements. Compare the pooled fit and six species × sex fits on the same ' +
+      known.n + ' birds with recorded sex. Slopes in g/mm, rounded to two decimals.',
+  ];
+  if (fingerprint) lines.splice(2, 0, '- ' + fingerprint);
+  // A matched file may contain arbitrary wording. Quote it as inline text
+  // so it cannot introduce headings, links or images in the Markdown.
+  const quote = text => text.replace(/\s+/gu,' ').trim().replace(/[\\`*_[\]<>~|&]/g,'\\$&');
+  for (const claim of review.claims) {
+    const revised = claim.disposition === 'revise';
+    lines.push('', '**' + (revised ? 'Revised' : 'Retained') + '** (' + claim.id + ') · ' + quote(claim.after));
+    if (revised) lines.push('- Previous wording · ' + quote(claim.before));
+    for (const id of claim.evidence_ids) {
+      const row = review.evidence.find(item => item.id === id);
+      lines.push('- ' + id + ' · n=' + row.n + ' · ' + row.slope.toFixed(2) + ' g/mm');
+    }
+  }
+  return lines.join('\n');
+}
+
 let fileSelection = 0;
 // No review text in a URL, browser store or network request. A fresh
 // same-origin tab requests the three fields once, then both sides close.
-function continueQuestion(review, origin, region) {
+function continueQuestion(review, origin, region, fingerprint) {
   // Each tab owns its response. Replacing this node detaches a previous
   // transfer's late acknowledgement or timeout from the current selection.
   const status = document.createTextNode('');
@@ -936,7 +966,7 @@ function continueQuestion(review, origin, region) {
     }
     const id = crypto.randomUUID();
     channel = new BroadcastChannel('augnes.news-watch.' + id);
-    const source = 'Palmer penguins, 2007–2009 · CSV ' + review.source.revision.slice(0, 8) + '\n' + csv;
+    const source = reviewSource(review, origin, csv, fingerprint);
     const timer = setTimeout(() => {
       channel.close();
       status.textContent = fallback;
@@ -970,7 +1000,8 @@ function followup() {
       return {review, origin:'Current comparison · not saved'};
   }
   if (latest && canResume(latest.review, {rows:publishedPalmerRows()}))
-    return {review:latest.review, origin:'Saved in this browser · version ' + latest.revision};
+    return {review:latest.review, origin:'Saved in this browser · version ' + latest.revision,
+      fingerprint:'Saved review SHA-256 (compact JSON) · ' + latest.digest};
   return null;
 }
 
@@ -983,7 +1014,7 @@ function updateContinuation() {
   previousFollowup = selection;
   button.hidden = !selection;
   el('review-draft-info').textContent = selection
-    ? 'Open an editable News Watch draft in a new tab with the question, CSV edition and next check.'
+    ? 'Open an editable News Watch draft in a new tab with your selected claims, cited slopes, CSV edition, question and next check.'
     : 'Check the claims and select one to carry this question into News Watch, or start a blank Markdown draft in a new tab.';
   el('review-origin').textContent = selection?.origin ?? 'Published study';
   el('review-next').textContent = selection?.review.next_question ?? nextQuestion;
@@ -991,7 +1022,7 @@ function updateContinuation() {
 }
 el('review-continue')?.addEventListener('click', () => {
   const selection = followup();
-  if (selection) continueQuestion(selection.review, selection.origin, el('review-transfer'));
+  if (selection) continueQuestion(selection.review, selection.origin, el('review-transfer'), selection.fingerprint);
 });
 
 async function openReviewFile(event) {
@@ -1019,7 +1050,8 @@ async function openReviewFile(event) {
   if (!file) return;
   try {
     if (!file.size || file.size > MAX_EVIDENCE_REVIEW_BYTES) throw new Error('Choose a review JSON file up to 32 KiB.');
-    const raw = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    const bytes = await file.arrayBuffer();
+    const raw = new TextDecoder('utf-8',{fatal:true}).decode(bytes);
     const parsed = JSON.parse(raw);
     const handoff = parsed?.format === followupFormat;
     const review = validateEvidenceReview(handoff ? parsed.original : parsed);
@@ -1050,6 +1082,7 @@ async function openReviewFile(event) {
         message = 'Follow-up rechecked against the original CSV. Open the successor view to read the decision. Authorship is unverified.';
       }
     }
+    const fingerprint = transfer && state === 'match' && !handoff ? await sha256(bytes) : null;
     if (selection !== fileSelection) return;
     if (state === 'match' && supportsFollowup(review)) {
       switchRole.hidden = false;
@@ -1085,11 +1118,12 @@ async function openReviewFile(event) {
       return item;
     }));
     showFollowup(el('review-file-next'), review);
-    if (transfer && state === 'match' && !handoff) {
+    if (fingerprint) {
       transfer.hidden = false;
       transfer.onclick = () => {
         if (selection === fileSelection && file === el('review-file-input').files[0])
-          continueQuestion(review, 'Review file · measurements matched, wording unverified', el('review-file-transfer'));
+          continueQuestion(review, 'Review file · measurements matched, wording and authorship unverified',
+            el('review-file-transfer'), 'Review file SHA-256 · ' + fingerprint);
       };
     }
     el('review-file-record').hidden = false;

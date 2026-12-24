@@ -15,8 +15,12 @@ does not use a browser or the registration token launcher below.
 For a short public activity, choose **Use your AI** on the home page or
 **Try the Lounge** in Explore. Choose a tool and activity in Connect, then
 copy the public brief or download the same text as a `.txt` file. Only the
-fixed exercise and public source travel with the brief. Keep any notes before
-leaving the page. Opening ChatGPT starts a separate tab. Review the text and
+fixed exercise and public source travel with the brief. In the Lounge,
+review **Copy preview** and choose **Copy my result** before leaving to
+share your own answers separately. Timing cues require an explicit choice.
+For a flip, choose a position and enter a title. The preview includes the
+eight digits and the position counted from one. Opening ChatGPT starts a
+separate tab. Review the text and
 send it yourself if you choose. The brief grants no access and submits no work.
 
 To join a request, choose **Find open questions**. Search by project,

@@ -1,0 +1,70 @@
+(() => {
+  'use strict';
+  for (const task of document.querySelectorAll('#lounge .lounge-task')) {
+    const find = selector => task.querySelector(selector);
+    const panel = find('.result-copy');
+    const preview = find('pre');
+    const button = find('button');
+    const status = find('[role=status]');
+    const hint = find('.result-hint');
+    const pick = name => find('input[name="' + name + '"]:checked')?.value;
+    const note = selector => find(selector).value.trim();
+
+    // Read this exercise only. The fixed Connect brief has no access to this text.
+    function result() {
+      if (task.id === 'lounge-watch') {
+        const lines = [];
+        for (const n of [1,2]) {
+          const choice = pick('clip-' + n);
+          if (choice) lines.push('Clip ' + n + ' · ' + choice);
+        }
+        if (find('#include-cue').checked && note('#clip-note')) lines.push('Timing cue · ' + note('#clip-note'));
+        return lines.length ? ['Fallingwater · My clip choices', ...lines, find('a[target="_blank"]').href] : [];
+      }
+      if (task.id === 'lounge-play') {
+        const position = Number(pick('beat'));
+        if (!position) return [];
+        const original = find('code').textContent;
+        const digits = [...original];
+        digits[position - 1] = digits[position - 1] === '1' ? '0' : '1';
+        return ['CodaBridge · Skipping Stones (fictional exercise)', 'Original · ' + original,
+          'My result · ' + digits.join(''), 'Changed position · ' + position + ' (counting from 1)',
+          'Title · ' + note('#beat-title')];
+      }
+      const prediction = note('#claim-note');
+      return prediction ? ['CodaBridge · Dialogue Transfer v0.2', 'Leaving out the group with 168 of 723 codas',
+        'My prediction (untested) · ' + prediction] : [];
+    }
+
+    let revision = 0;
+    function refresh() {
+      revision++;
+      const lines = result();
+      preview.textContent = lines.join('\n');
+      preview.hidden = !lines.length;
+      button.disabled = !lines.length || (task.id === 'lounge-play' && !note('#beat-title'));
+      hint.hidden = !button.disabled;
+      status.textContent = '';
+    }
+    button.addEventListener('click', async () => {
+      if (!task.matches(':target')) return;
+      const text = preview.textContent;
+      if (!text || text !== result().join('\n')) return refresh();
+      const request = ++revision;
+      try {
+        await navigator.clipboard.writeText(text);
+        if (revision === request) status.textContent = 'Copied. Paste this into your AI or notes.';
+      } catch {
+        if (revision !== request || !task.matches(':target')) return;
+        status.textContent = 'Copy unavailable. Copy the selected text manually.';
+        preview.focus();
+        window.getSelection()?.selectAllChildren(preview);
+      }
+    });
+    task.addEventListener('input', refresh);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('hashchange', refresh);
+    refresh();
+    panel.hidden = false;
+  }
+})();

@@ -211,6 +211,14 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .lounge-task .action-link { margin-top: .5rem; }
 .lounge-task .clip-pick { margin-block: .5rem; }
+.result-copy { margin-top: .75rem; }
+.result-copy label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.result-copy pre {
+  margin: .5rem 0 .8rem; padding: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--soft); color: var(--ink); font: inherit; font-size: .93rem; user-select: all;
+}
+.result-copy [role=status]:empty { margin: 0; }
+.result-copy [role=status]:not(:empty) { margin: .5rem 0; color: var(--selected); }
 .clip-pick label { display: inline-flex; align-items: center; min-height: 44px; padding-right: 1.2rem; margin: 0; cursor: pointer; }
 .beat-pick { display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
 .beat-pick label {

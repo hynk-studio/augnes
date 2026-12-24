@@ -11,7 +11,8 @@ import { publicStyle } from './public-style';
 import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirectory } from './project-directory';
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
-import { publicExplore, publicExplorePage } from './public-explore';
+import { publicExplore, publicExplorePage, showsLounge } from './public-explore';
+import { loungePolicy } from './public-lounge';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
 import { presentRequest, projectDiscovery, readPublicProject, readQuestionEvidence } from './public-project';
@@ -92,9 +93,9 @@ const headers = {
   'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function readResponse(request:Request, value:string, type:string, status=200, navigation=false) {
+function readResponse(request:Request, value:string, type:string, status=200, scripts='') {
   return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type,
-    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy + (navigation ? navigationPolicy : '')} : {})}});
+    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy + scripts} : {})}});
 }
 function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
@@ -121,7 +122,8 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
     const enrollment = recipient && request.method==='GET' ? await enrollmentNotice(env,recipient) : null;
     const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined,enrollment);
-    const response=readResponse(request,html,'text/html; charset=utf-8',200,true);
+    const scripts = navigationPolicy + (showsLounge(catalogue,!!recipient) ? loungePolicy : '');
+    const response=readResponse(request,html,'text/html; charset=utf-8',200,scripts);
     const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     if (recipient && !url.search && catalogue.directory?.status !== 'unavailable') {
@@ -248,7 +250,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   const page=publicResearchPages.get(url.pathname);
   if(page) {
     if(request.method!=='GET' && request.method!=='HEAD')return readOnly();
-    const response=readResponse(request,page(env,!!recipient,palmerPlot),'text/html; charset=utf-8',200,true);
+    const response=readResponse(request,page(env,!!recipient,palmerPlot),'text/html; charset=utf-8',200,navigationPolicy);
     if(url.pathname===studyPath) {
       const peer=reviewConfiguration(env).peerUrl;
       response.headers.set('Content-Security-Policy',headers['Content-Security-Policy']+modelPageSources(env,peer));
@@ -292,7 +294,7 @@ export async function directoryResponse(
       }
       const value=await readPublicProject(env,id,!!recipient);
       if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
-      const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,true);
+      const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy);
       page.headers.set('Link',`<${value.project_json_url}>; rel="alternate"; type="application/json"`);
       return recipient && approvedListing(searchGrants(env),value) ? searchablePage(page,env,url) : page;
     }
@@ -303,7 +305,7 @@ export async function directoryResponse(
       if(json)return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
       const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(params)
         && !!(await enrollmentNotice(env,recipient))?.start_url;
-      const page=readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8',200,true);
+      const page=readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy);
       page.headers.set('Link',`</public-projects.json${params.size?'?'+params.toString():''}>; rel="alternate"; type="application/json"`);
       return page;
     }

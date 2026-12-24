@@ -1,5 +1,14 @@
 import { activities, seed } from './public-activities';
 import { escape } from './page';
+import { createHash } from 'node:crypto';
+import client from './public-lounge.js.txt?raw';
+
+export const loungePolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'";
+const hints = {
+  watch: 'Choose a clip response or include a timing cue.',
+  play: 'Flip one position and enter a title to copy.',
+  check: 'Enter a prediction to copy.',
+};
 
 const prompts = {
   watch: 'The gesture stays the same. Does the speaker mean the same spot in both clips?',
@@ -12,13 +21,13 @@ const icons = {
   check: 'M4 4v16h17M8 16v-5m5 5V7m5 9v-3',
 };
 
-function exercise(id: keyof typeof prompts, source: string, project?: string) {
+function exercise(id: keyof typeof prompts, source: string) {
   switch (id) {
     case 'watch':
       return `<a class="action-link" href="${escape(source)}" target="_blank" rel="noopener noreferrer">Open both clips ↗</a>
         <p>Watch before reading the interpretations. If you can’t see or hear a clip, leave it open.</p>
         ${[1, 2].map(n => `<fieldset class="clip-pick"><legend>Clip ${n}</legend>
-          ${['A', 'B', 'Unsure'].map(pick => `<label><input type="radio" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
+          ${['A', 'B', 'Unsure'].map(pick => `<label><input type="radio" autocomplete="off" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
         </fieldset>`).join('')}
         <label for="clip-note">What timing cue did you use?</label><textarea autocomplete="off" id="clip-note" rows="2"></textarea>`;
     case 'play':
@@ -27,7 +36,7 @@ function exercise(id: keyof typeof prompts, source: string, project?: string) {
           <div class="beat-pick">${[...seed].map((digit, index) => {
             const changed = digit === '1' ? '0' : '1';
             return `<label>
-              <input type="radio" name="beat" value="${index + 1}" aria-label="Position ${index + 1}, change ${digit} to ${changed}">
+              <input type="radio" autocomplete="off" name="beat" value="${index + 1}" aria-label="Position ${index + 1}, change ${digit} to ${changed}">
               <span aria-hidden="true">${digit}</span><strong aria-hidden="true">${changed}</strong>
             </label>`;
           }).join('')}</div>
@@ -38,13 +47,11 @@ function exercise(id: keyof typeof prompts, source: string, project?: string) {
           What would make you narrow a claim about timing if that group were left out?</p>
         <label for="claim-note">My prediction</label>
         <textarea autocomplete="off" id="claim-note" rows="3" placeholder="If … then I would limit the claim to …"></textarea>
-        <p class="hint">This is a prediction. No data download or calculation is needed.</p>
-        ${project ? `<a href="${escape(project)}">Read the listed project</a>` : ''}`;
+        <p class="hint">This is a prediction. No data download or calculation is needed.</p>`;
   }
 }
 
-// Native fragment navigation keeps each exercise addressable without a new
-// script. Scratch answers have no submit action or path into the fixed brief.
+// Native fragment navigation and scratch fields also work without scripting.
 export function lounge(codaProject?: string) {
   const cards = activities.filter(activity => activity.id !== 'palmer');
   return `<section id="lounge" tabindex="-1" aria-labelledby="lounge-title">
@@ -65,14 +72,27 @@ export function lounge(codaProject?: string) {
     </div>
     ${cards.map(({ id, title, next, source }) => `
       <section class="lounge-task" id="lounge-${id}" tabindex="-1" aria-labelledby="${id}-title">
-        <div><h3 id="${id}-title">${title}</h3>${exercise(id, source, codaProject)}</div>
+        <div>
+          <h3 id="${id}-title">${title}</h3>${exercise(id, source)}
+          <div class="result-copy" hidden>
+            ${id === 'watch' ? '<label><input id="include-cue" type="checkbox" autocomplete="off">Include my timing cue</label>' : ''}
+            <h3 id="${id}-preview">Copy preview</h3>
+            <p class="hint result-hint">${hints[id]}</p>
+            <pre tabindex="0" aria-labelledby="${id}-preview" hidden></pre>
+            <button type="button" class="primary" disabled aria-describedby="${id}-privacy">Copy my result</button>
+            <p role="status"></p>
+            <p class="hint" id="${id}-privacy">Only the preview is copied. Augnes does not save or send your answers.</p>
+          </div>
+          <noscript>Copy your answers manually before leaving. Augnes does not save them.</noscript>
+        </div>
         <div>
           <h3>Next check</h3><p>${next}</p>
-          <p class="hint">Copy any notes you want to keep before leaving. Augnes does not save them. Only the original prompt goes into the AI brief.</p>
+          ${id !== 'watch' && codaProject ? `<a class="action-link" href="${escape(codaProject)}">Open CodaBridge project</a>` : ''}
+          <p class="hint">Use my AI prepares the public prompt only. Copy your result before leaving to share it separately.</p>
           <div class="public-actions">
             <a href="/connect#tools/choose/${id}">Use my AI</a><a href="#lounge">Back to activities</a>
           </div>
         </div>
       </section>`).join('')}
-  </section>`;
+  </section><script>${client}</script>`;
 }

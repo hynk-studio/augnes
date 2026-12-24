@@ -138,7 +138,10 @@ function receiveQuestion() {
       origin.textContent = unavailable;
     }, 12000);
     channel.onmessage = ({data}) => {
-      if (!data || ![data.question,data.source,data.trigger,data.origin].every(value =>
+      // A 32 KiB review can expand when quoted. Preserve the full local
+      // source and keep the existing 2,000-character project warning.
+      if (!data || typeof data.source !== 'string' || !data.source.trim() || data.source.length > 128 * 1024 ||
+          ![data.question,data.trigger,data.origin].every(value =>
           typeof value === 'string' && value.trim() && value.length <= 2000)) return;
       clearTimeout(timer);
       const occupied = fields.some(({field}) => field.value);
@@ -146,6 +149,7 @@ function receiveQuestion() {
         origin.textContent = 'Your existing draft is unchanged. Copy the question from the review tab if needed.';
       } else {
         for (const {field} of fields) field.value = data[field.name];
+        form.elements.source.rows = 10;
         origin.textContent = 'From Palmer review (' + data.origin + '). Edits here leave the review unchanged.';
         updatePreview();
       }

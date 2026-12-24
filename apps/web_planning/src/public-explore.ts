@@ -48,6 +48,10 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
 }
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
+export function showsLounge(data:Catalogue, recipient:boolean) {
+  return recipient && !data.query && !data.open_requests_only;
+}
+
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
   const label=open && hasDirectory?directorySearchLabel:hasDirectory?'Search studies, projects or open questions':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
@@ -91,7 +95,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query || open?'<a href="/explore">Clear search</a>':''}</div>
-  ${entryPath && !query && !open ? lounge(projects.find(project =>
+  ${showsLounge(data,!!entryPath) ? lounge(projects.find(project =>
     project.id === '892dba94-cc4e-4d87-9c72-cb74a63975fb' &&
     project.result_url === 'https://codabridge-android-check.hynk1240.chatgpt.site/')?.project_url) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">

@@ -203,7 +203,7 @@ async function checkReadingNavigation(page, origin) {
 
 // Exercise the actual newly opened tab. A different review file can carry a
 // different question even when all of its measurements match the saved review.
-async function checkDraftTransfer(page, button, review) {
+async function checkDraftTransfer(page, button, review, dir) {
   const endpoint='http://'+new URL(page.ws.url).host+'/json/list';
   const url=await page.eval('document.getElementById("review-blank").href');
   await page.send('Page.bringToFront');
@@ -224,7 +224,27 @@ async function checkDraftTransfer(page, button, review) {
     assert(await draft.eval('window.opener===null'));
     assert.equal(await draft.eval('document.getElementById("question").value'),review.next_question);
     assert.equal(await draft.eval('document.getElementById("trigger").value'),review.recheck_when);
-    assert((await draft.eval('document.getElementById("source").value')).includes(review.source.revision));
+    const name = await draft.eval('document.getElementById("edition").dataset.filename');
+    await mkdir(dir);
+    await downloadBrowserFiles(draft,dir,[name],waitFor,()=>click(draft,'#edition button[type=submit]'),'News Watch Markdown');
+    const markdown = await readFile(path.join(dir,name),'utf8');
+    assert.equal(markdown,await draft.eval('document.getElementById("edition-preview").textContent'));
+    await draft.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
+    assert(await draft.eval('document.documentElement.scrollWidth <= innerWidth'),'long digests fit a narrow page');
+    for (const term of [review.next_question, review.recheck_when, review.source.revision, review.source.sha256,
+      review.method_revision, study, 'OLS', 'body mass (g)', 'bill depth (mm)', '342', '333', 'species × sex']) {
+      assert(markdown.includes(term),term);
+    }
+    assert(!markdown.includes(review.reviewer.network) && !markdown.includes(canary));
+    for (const claim of review.claims) {
+      for (const term of [claim.before,claim.after,claim.id,claim.disposition === 'retain' ? 'Retained' : 'Revised'])
+        assert(markdown.includes(term),term);
+    }
+    for (const {id,n,slope} of review.evidence) {
+      assert.equal(markdown.includes(id + ' · n=' + n + ' · ' + slope.toFixed(2) + ' g/mm'),
+        review.claims.some(claim=>claim.evidence_ids.includes(id)),id);
+    }
+    return markdown;
   } finally {
     await page.send('Target.closeTarget',{targetId:target.id});
     await draft.close();
@@ -329,7 +349,7 @@ async function checkEvidenceLinks(page) {
   assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
 }
 
-async function checkSavedSelection(page, other, root, filename) {
+async function checkSavedSelection(page, other, root, filename, originalReview) {
   const checked=tab=>tab.eval('Array.from(document.querySelectorAll("#review-proposals input:checked"),i=>i.value)');
   const run=async (tab,action)=>{
     await click(tab,action);
@@ -355,6 +375,10 @@ async function checkSavedSelection(page, other, root, filename) {
   await click(page,'#review-proposals input[value="pooled-trend"]');
   assert.match(await readText(page,'#review-counts'),/1 of 2 claims selected/);
   assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
+  const currentDraft = await checkDraftTransfer(page,'#review-continue',
+    {...originalReview,method_revision:'palmer-ols.v1', claims:[originalReview.claims[1]]},path.join(root,'current-draft'));
+  assert(currentDraft.includes('not saved') && !currentDraft.includes(originalReview.method_revision));
+  assert(!currentDraft.includes('Saved in this browser') && !currentDraft.includes(originalReview.claims[0].after));
   // Native section links change the reading position, never the draft or receipt.
   const receipt=await readText(page,'#review-receipt');
   assert.equal(await suggestion(page),'#review-save');
@@ -713,7 +737,10 @@ test('public evidence and peer review travel into an authorized project revision
       tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
     const matches = review.evidence.map(()=>'match');
     assert.deepEqual((await fileRows()).map(row=>row.outcome), matches);
-    await checkDraftTransfer(page,'#review-continue',review);
+    const savedDraft = await checkDraftTransfer(page,'#review-continue',review,path.join(root,'saved-draft'));
+    assert.match(savedDraft,/Saved in this browser · version 1/);
+    assert(savedDraft.includes(sha256(JSON.stringify(review))));
+    assert(savedDraft.length < 2000,'standard selection still fits a project note');
     // Hold the first tab's reply through file replacement. The next file
     // still takes the real browser route. Only its own result can label it.
     await page.eval(`(() => {
@@ -728,13 +755,15 @@ test('public evidence and peer review travel into an authorized project revision
         document.getElementById('review-file-continue').click();
       } finally { Object.assign(window,{open,BroadcastChannel}); }
     })()`);
-    const otherQuestion = {...review, next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
+    const otherQuestion = {...review, claims:[review.claims[1]], next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
     const legacyFile = path.join(root,'augnes-palmer-penguins-review.json');
     await writeFile(legacyFile,JSON.stringify(otherQuestion));
     await pick(page,'#review-file-input',legacyFile);
     await ready(page,'document.querySelector("#review-file-next").textContent.includes("survey dates")','legacy file question');
     assert.equal(await readText(page,'#review-file-transfer'), '');
-    await checkDraftTransfer(page,'#review-file-continue',otherQuestion);
+    const fileDraft = await checkDraftTransfer(page,'#review-file-continue',otherQuestion,path.join(root,'file-draft'));
+    assert(fileDraft.includes(sha256(await readFile(legacyFile))) && fileDraft.includes('unverified'));
+    assert(!fileDraft.includes('Saved in this browser') && !fileDraft.includes(review.claims[0].after));
     await ready(page,'document.getElementById("review-file-transfer").textContent.includes("Draft opened")', 'new file acknowledged');
     const confirmed = await readText(page, '#review-file-transfer');
     assert.deepEqual(await page.eval(`(() => {
@@ -746,6 +775,7 @@ test('public evidence and peer review travel into an authorized project revision
     })()`),[review.next_question,true]);
     assert.equal(await readText(page,'#review-file-transfer'),confirmed,'an earlier tab cannot overwrite the new file result');
     assert.equal(await readText(page,'#review-next'), review.next_question, 'opening a file leaves the saved review intact');
+    assert.equal(await readText(page,'#review-receipt'),receipt,'neither draft changed the saved review');
     const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
     const unverified = descriptions.map(()=>'unverified');
     const different = [{...review.evidence[0], n:1}, ...review.evidence.slice(1)];
@@ -800,7 +830,7 @@ test('public evidence and peer review travel into an authorized project revision
       assert.equal(await readText(page,'#review-receipt'), receipt);
     }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
-    await checkSavedSelection(page,stale,root,'palmer-review-v2.json');
+    await checkSavedSelection(page,stale,root,'palmer-review-v2.json',review);
     assert.equal(model.calls.length,callsAtSave,'resuming and starting a new review require no model');
 
     await click(owner,'#research-review-import summary');
