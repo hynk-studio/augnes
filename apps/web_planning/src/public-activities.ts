@@ -11,7 +11,7 @@ const codaBridge = {
 const exercises = [
   {
     id: 'watch', title: 'Watch two clips', project: 'Fallingwater', format: 'Video and audio',
-    result: 'My clip choices', material: 'https://augnes-fallingwater.hynk1240.chatgpt.site/',
+    result: 'My clip choices (simulated design brief)', material: 'https://augnes-fallingwater.hynk1240.chatgpt.site/',
     prompt: 'Watch both six-second clips before reading any interpretations. Pick A or B for each and name the timing cue. ' +
       'If you cannot see or hear the clips, leave the choices open and say what you could not check.',
     next: 'Would changing only the furniture change your reason?',

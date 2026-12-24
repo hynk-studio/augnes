@@ -281,6 +281,7 @@ async function browser(root) {
     await click(page,'a[href="#lounge-watch"]');
     const clips = await copyResult();
     assert.equal(activityURL(clips),origin + '/explore#lounge-watch');
+    assert.match(clips,/simulated design brief/);
     assert.match(clips,/^Clips · https:\/\/augnes-fallingwater\.hynk1240\.chatgpt\.site\/$/m);
     assert.match(clips,/Clip 1 · Unsure/);
     assert(!clips.includes('Clip 2') && !clips.includes('local-only'));

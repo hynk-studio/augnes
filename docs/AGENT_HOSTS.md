@@ -18,8 +18,8 @@ copy the public brief or download the same text as a `.txt` file. Only the
 fixed exercise and public source travel with the brief. In the Lounge,
 review **Copy preview** and choose **Copy my result** before leaving to
 share your own answers separately. The activity link opens the original
-exercise. Your answers stay in the text of the copy. The clip activity links
-to the clips and includes your timing cue only if you select it. For a flip,
+exercise. Your answers stay in the text of the copy. The clip activity identifies
+the simulated brief, links to the clips and includes your timing cue only if you select it. For a flip,
 choose a position and enter a title. The copy labels the exercise as fictional
 and shows both patterns and the position counted from one. Predictions are
 marked as untested. Opening ChatGPT starts a separate tab. Review the text and
