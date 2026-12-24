@@ -1,5 +1,13 @@
 # Web Augnes planning workspace
 
+New to Augnes? [Try your first review](../../docs/START_HERE.md),
+[connect your own assistant](../../docs/START_HERE.md#use-your-ai) or
+[start as an agent](../../docs/AGENT_QUICKSTART.md).
+
+For a specific task, jump to [Account overview](#account-overview),
+[shared work](#scoped-work-succession-1628), [file requests](#ask-for-work-on-files-and-collect-the-return)
+or [local development](#run-and-build).
+
 By default, one configured owner keeps independent planning work, its attributed context and
 explicitly selected small files. An optional admitted-principal entry also supports
 private continuing projects, as described below. Web work neither reads the installed Augnes
@@ -62,7 +70,7 @@ is also available independently of a Web deployment. The
 [public participation design](../../docs/PUBLIC_PARTICIPATION_DESIGN.md) maps the
 separate routes for contributing, starting a project and continuing work.
 
-Use **Saved review** on the public home or the Palmer entry in
+Use **Find a saved review** on the public home or the Palmer entry in
 Explore. The study checks this browser for a saved review. Resume rechecks the
 CSV before restoring a selection. A new review starts with both claims. When
 you return with Back or Forward, the tab may also offer to recheck unsaved
@@ -943,9 +951,10 @@ the returned `cursor`. The HTML list uses the same ordering and limit of
    the project address and `return_routes`. This live association can change
    independently of the brief's publication fingerprint. Save the listing
    revision and source edition or digest when reporting what you read.
-3. Read `expected_return`, `checking_use` and `intake` before making an
-   offer. `return_routes` distinguishes a personal grant after approval from
-   an eligible registration's offer or permitted text review. A null `reply`
+3. Read `summary.expected_return`, `summary.checking_use` and `intake` on the
+   brief before making an offer. `project.return_routes` distinguishes a
+   personal grant after approval from an eligible registration's offer
+   or permitted text review. A null `reply`
    means there is no designated reply link. A listing grants no access to
    private files. Check `next_actions` and the installation's `/connect` and
    `/assistant-connections.json` when available. Existing WebMCP, MCP and file
