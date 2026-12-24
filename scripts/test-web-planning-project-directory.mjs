@@ -136,7 +136,7 @@ async function checkPrivateOwnerRecipientOrigins(server, owner, material, root) 
 }
 
 const cookiePair = value => value.split(';')[0];
-async function emailLogin(server, provider, email, next = '/', recipient = publicOrigin) {
+export async function emailLogin(server, provider, email, next = '/', recipient = publicOrigin) {
   const prompt = await server.mf.dispatchFetch(recipient + next);
   const html = await prompt.text();
   assert.equal(prompt.status, 200, html);

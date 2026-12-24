@@ -20,6 +20,7 @@ export interface Environment extends AgenticInferenceEnvironment {
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string; BETA_AGENT_INTAKE?: string;
   BETA_AGENT_KEY_POLICY?: string; BETA_AGENT_KEY_TRIAL?: string; BETA_AGENT_KEY_CONTROL?: string; AGENT_KEY_EXCHANGES?: Database;
   BETA_AGENT_COLLABORATION?: string;
+  BETA_CONVERSATIONS?: string;
   BETA_AGENT_CONTROL?: string; WORKOS_AGENT_TARGET_ISSUER?: string;
   BETA_AGENT_RESEARCH?: string; BETA_AGENT_PROJECTS?: string; BETA_AGENT_SUCCESSION?: string;
   ACCOUNT_MCP_MODE?: string; WORKOS_ACCOUNT_MCP_ISSUER?: string; WORKOS_ACCOUNT_MCP_CLIENT_ID?: string;
@@ -64,9 +65,26 @@ export function sharedHomeEnabled(env:Environment) {
   return projectEntryEnabled(env) && env.PUBLIC_SUCCESSION_MODE==='verified-email-home-v1';
 }
 
+export function conversationsEnabled(env:Environment) {
+  return env.BETA_CONVERSATIONS==='private-v1' && sharedHomeEnabled(env) && directoryEnabled(env) && workspaceConfigured(env);
+}
+export function noteProject(path:string) {
+  const id=path.startsWith('/project-notes/')?path.slice('/project-notes/'.length):'';
+  return UUID.test(id)?id:null;
+}
+export function noteDestination(path:string) {
+  const parts=path.split('/');
+  if(parts.length!==5 || !path.startsWith('/conversations/note/') || !UUID.test(parts[3]) ||
+    !/^[1-9]\d{0,15}$/.test(parts[4]) || !Number.isSafeInteger(Number(parts[4])))return null;
+  return {listing_id:parts[3],revision:Number(parts[4])};
+}
+
 // The sign-in return and the subsequent cross-site document navigation must
 // admit the same list links. A cursor only positions the signed-in user's list.
 export function recipientListEntry(path:string,env:Environment) {
+  if(conversationsEnabled(env) && emailApplicantMode(env) && (path==='/conversations' || path==='/conversations/suggest' ||
+    noteProject(path) || noteDestination(path) || path==='/conversations?unread=1' ||
+    ['/conversations?cursor=','/conversations?unread=1&cursor='].some(prefix=>path.startsWith(prefix) && UUID.test(path.slice(prefix.length)))))return true;
   if(path==='/shared-work')return true;
   const shared='/shared-work?cursor=';
   if(path.startsWith(shared))return UUID.test(path.slice(shared.length));
@@ -102,7 +120,7 @@ export function listingProjectId(path:string):string|null {
 }
 export function selectedProject(request:Request):string|null {
   const url=new URL(request.url),management=url.pathname.match(/^\/(?:delegations|publications)\/([a-f0-9-]{36})\/([a-f0-9-]{36})$/);
-  const query=management?.[1]??listingProjectId(url.pathname)??(url.pathname==='/'?url.searchParams.get('project'):null),header=request.headers.get('x-web-planning-project');
+  const query=management?.[1]??listingProjectId(url.pathname)??noteProject(url.pathname)??(url.pathname==='/'?url.searchParams.get('project'):null),header=request.headers.get('x-web-planning-project');
   if(url.pathname==='/' && url.search && (url.searchParams.getAll('project').length!==1 || [...url.searchParams.keys()].some(k=>k!=='project')) ||
     query!==null && header!==null && query!==header || [query,header].some(v=>v!==null&&!UUID.test(v)))fail('scope_denied',403);
   return header??query;
@@ -199,7 +217,7 @@ export async function authorize(request: Request, env: Environment, principal: P
   const multi=projectEntryEnabled(env);
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
-  const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
+  const listingEntry=multi && !url.search && (listingProjectId(url.pathname)!==null || conversationsEnabled(env) && noteProject(url.pathname)!==null);
   const overviewEntry=projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search,
     principal.ingress==='public-recipient' && emailApplicantMode(env));
   const entry=request.method==='GET' && (listingEntry || overviewEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
@@ -368,8 +386,10 @@ export function enrollmentForm(home:SharedHomeAccess):EnrollmentForm {
   return {operation:'enroll',env:home.env,principalHash:home.principalHash,local:false};
 }
 type ConnectionForm = { operation:'mcp-connections'; env:Environment; principalHash:string; local:false };
-type CsrfContext = Access | ApplicantAccess | EnrollmentForm | ConnectionForm;
+type ConversationForm = { operation:'conversations'; env:Environment; principalHash:string; local:false };
+type CsrfContext = Access | ApplicantAccess | EnrollmentForm | ConnectionForm | ConversationForm;
 function csrfCookieName(access:CsrfContext):string {
+  if('operation' in access && access.operation==='conversations')return COOKIE+'_conversations';
   if('operation' in access)return COOKIE+(access.operation==='enroll'?'_beta_enroll':'_mcp_connections');
   if('publicationId' in access)return COOKIE+'_apply_'+access.publicationId;
   if(!projectEntryEnabled(access.env))return COOKIE;

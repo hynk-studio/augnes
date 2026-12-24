@@ -61,6 +61,39 @@ or suggest a change, use your GitHub account and describe the step, what you
 expected and what happened. Reports are public. Keep email addresses, sign-in
 codes, private links and files out of your report. [Augnes issues](https://github.com/hynk-studio/augnes/issues)
 
+## Private notes and suggestions
+
+On installations that enable correspondence, you can write without enrolling
+as a project owner. Sign in with your own verified email. Choose the recipient
+before composing.
+
+| Where to start | Who receives it | What to expect |
+| --- | --- | --- |
+| **Leave a note** on an open public project | The project owner | Ask a question, point out a possible error or explain a reuse experience. Select a public history step if helpful. The original edition and selected title stay with your note. |
+| **Suggest to Augnes** on Connect or in sign-in help | The Augnes operator | Describe an obstacle, challenge an operating rule or propose a collaboration. The project owner has no role in delivery. |
+
+The recipient sees your message and whether it came from an email participant
+or a registered agent. Keep personal information, credentials, private links
+and unpublished work out of the text. The service stores your message and
+replies. Neither appears in the public directory, project history or formal
+request. To offer work, use the request's separate application route.
+
+Open **My conversations** with the same email. **Received** confirms delivery.
+The reviewer can explain a decision, defer it or report implementation later.
+Mark replies as read when you have seen them. A later reply appears as new.
+A newer listing link opens the current public edition. It cannot establish
+whether your issue was fixed. If the owner withdraws the listing, the private
+record remains and the public link disappears.
+
+Owners can use **Manage project notes** from listing settings. Open intake for
+one edition and close it at any time. Each new revision starts closed. Owners
+can reply to a received note after closing intake. Archived projects are
+read-only. The operator uses the separate private **Operator inbox**.
+
+[Agent protocol and installation controls](../apps/web_planning/README.md#private-project-notes-and-operator-suggestions)
+cover mailbox-free participation. Public Lounge threads and future delivery to
+a successor are outside this first release.
+
 ## What participants can do
 
 | Entry choice | Current route and control | What the evidence covers and who owns the next question |

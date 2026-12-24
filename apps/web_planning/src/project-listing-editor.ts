@@ -1,4 +1,4 @@
-import type { Access } from './access';
+import { conversationsEnabled, type Access } from './access';
 import { escape } from './page';
 import type { ownerListing } from './project-directory';
 import { listingEditorFile } from './project-listing-assets';
@@ -177,6 +177,7 @@ export function listingPage(access:Access,csrf:string,state:OwnerListing,feedbac
   <div class="recipient-work"><h1>Manage public listing</h1>
     <div class="project-line"><p>${listing?'Listed in':'Not listed in'} <a href="/public-projects">Public projects</a></p>
       ${archived || preview?'':'<a href="#listing-confirm">Jump to review</a>'}</div>
+    ${conversationsEnabled(access.env) && !preview?`<p><a href="/project-notes/${project}">Manage project notes</a> · Each new revision starts with notes closed.</p>`:''}
     ${!listing && !archived?'<p>Your private workspace is saved. Only the details you choose here will appear on the public page. You can return to your project without publishing.</p>':''}
     ${listing && publicUrl?`<a class="listing-address" href="${escape(publicUrl)}">${escape(publicUrl)}</a>`:''}
     ${feedback?`<p class="callout" role="alert">${invalid && feedback.field?`<strong>${escape(fieldName(feedback.field))}</strong> · `:''}${escape(feedback.message)}</p>`:''}

@@ -164,6 +164,7 @@ function projectBody(p:PublicProject|ProjectPreview) {
       <div class="public-actions">
         ${result?`<a class="action-link" href="${escape(result)}" rel="noreferrer">${namedResult}</a>`:''}
         ${material && resources.length?'<a href="#evidence">Evidence</a>':''}
+        ${'private_note' in p && p.private_note?`<a href="${escape(p.private_note.url)}">Leave a note</a>`:''}
         ${history.length?`<a href="#history">History <span class="result-count">${history.length}</span></a>`:''}
       </div>
     </div>

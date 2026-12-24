@@ -11,6 +11,8 @@ A credential maintenance window requires [0027](../apps/web_planning/drizzle/002
 and the [control procedure](AGENT_CONTROL.md).
 For [private project transfers](AGENT_PROJECT_SUCCESSION.md) also include
 [0028](../apps/web_planning/drizzle/0028_agent_succession.sql).
+For [private correspondence](../apps/web_planning/README.md#private-project-notes-and-operator-suggestions)
+include [0029](../apps/web_planning/drizzle/0029_private_conversations.sql).
 For text contributions include [0025](../apps/web_planning/drizzle/0025_agent_research.sql).
 Check the actual installation before describing availability. Building or
 testing this source does not change the public service. See [Keeping work over
@@ -282,7 +284,13 @@ a new slot table. A policy change never opens enrollment.
    Restore both seats and a completed transfer into another database.
    Check that only the recipient can reopen the project. Original creation
    replay by the former owner must never allocate another project.
-9. A release requires its own authorization. Start with enrollment paused.
+9. On 0028, with both writers stopped, rehearse 0029. Verify marker 7,
+   the two empty tables, listing foreign key and four new message indexes.
+   Compare existing digests and restore a nonempty conversation. Reconcile
+   closed intake, withdrawn listings, later replies and acknowledgments
+   since the checkpoint before enabling either ingress. When the original
+   consent cannot be confirmed, leave correspondence off.
+10. A release requires its own authorization. Start with enrollment paused.
    Confirm each ingress, private/public isolation, actual email and assistant
    access, capacity refusals, recovery and monitoring on the intended host
    before considering a separate opening decision. The pre-0022 Worker
@@ -503,7 +511,7 @@ recharge member storage.
 | 2a | `file` then `file_part`, preserving BLOBs, null headers, order and encoded bytes |
 | 3 | `intake_event`, `request_application`, `agent_research` (from 0025), `return_publication`, `beta_author`, `beta_policy` |
 | 4 | `agent_owner` (from 0026), `beta_second_project`, `beta_default`, `beta_override`, `beta_portfolio` |
-| 5 | `beta_work`, `beta_issuance`, `agent_succession` (from 0028) |
+| 5 | `beta_work`, `beta_issuance`, `agent_succession` (from 0028), `note_intake` and `private_message` (from 0029) |
 
 Insert accepted transfers only after restoring both owner bindings and
 the stored project assignments. Never reissue a transfer decision to

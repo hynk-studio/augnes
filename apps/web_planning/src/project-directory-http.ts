@@ -1,7 +1,8 @@
 import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
 import { readerPolicy } from './web-appearance';
-import { emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
+import { agentConversationGuide } from './agent-conversations';
+import { conversationsEnabled, emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
 import { betaEnabled, betaSchemaReady, newRequesterStatus } from './beta-enrollment';
 import { fail, Refusal, UUID } from './contract';
 import { isDocumentRequest, newsWatchPath, publicEntryPath, publicErrorPage } from './public-shell';
@@ -77,6 +78,8 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
     ...(searchEnabled(env) ? {discovery:{sitemap:'/sitemap.xml',guide:'/llms.txt',search:'/explore.json{?q}'}} : {}),
     assistant_connections: { url: connectionCatalogPath },
     collaboration_guide: collaborationLinks,
+    ...(conversationsEnabled(env) && emailApplicantMode(env)?{conversations:{suggest_url:'/conversations/suggest',
+      mine_url:'/conversations',project:'Check private_note in project JSON.',agent:agentConversationGuide(env)}}:{}),
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
     news_watch: newsWatchDraft,

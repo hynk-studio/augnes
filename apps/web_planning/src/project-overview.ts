@@ -28,6 +28,13 @@ export interface ProjectOverview {
   goal:string; background:string; status:string; highlight:string; uncertainty:string; next_question:string;
   history:ProjectMilestone[]; resources:ProjectResource[];
 }
+// Positions in private correspondence use the same ordering as the public reader.
+export function publicHistory(overview?:ProjectOverview|null) {
+  const history=[...overview?.history??[]];
+  if(history.every(step=>step.date))history.sort((a,b)=>a.date.localeCompare(b.date));
+  return history;
+}
+
 export interface ListingMaterial {
   name:string;
   purpose:string;
