@@ -16,7 +16,9 @@ import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
 import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { searchablePage } from './public-search';
-import { sharedPageMeta } from './public-project-page';
+import { sharedPageMeta, shortText } from './public-project-page';
+import { readPublicRequest } from './public-requests';
+import { escape } from './page';
 import { agentKeyResponse } from './agent-key-http';
 import { agentControlResponse } from './agent-control-http';
 import { agentProjectsResponse } from './agent-project-http';
@@ -109,7 +111,17 @@ const signInHelp = `<details id="sign-in-help"><summary>Sign-in help and beta fe
   Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
 </details>`;
 
-function form(title:string,action:string,button:string,failureStatus?:400|403,entry?:Awaited<ReturnType<typeof publicEntry>>,pattern?:RegExp,help?:string,metadata='') {
+type SignInOptions = {
+  failureStatus?:400|403;
+  entry?:Awaited<ReturnType<typeof publicEntry>>;
+  pattern?:RegExp;
+  help?:string;
+  metadata?:string;
+  application?:string;
+};
+
+function form(title:string,action:string,button:string,options:SignInOptions={}) {
+  const {failureStatus,entry,pattern,help,metadata='',application=''}=options;
   const homeLink=failureStatus ? '<p><a href="/">Check your sign-in on the home page</a></p>' : '';
   // A retry needs its Origin header. Keep the callback query out of recovery requests.
   const referrerPolicy=failureStatus ? 'strict-origin' : 'same-origin';
@@ -136,8 +148,9 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
             <p id="project-help">Verified email required. Places are limited.</p>
           </div>` : ''}
         </div>
-        <nav class="entry-tools" aria-label="Use your AI">
+        <nav class="entry-tools" aria-label="Use your AI" aria-describedby="tools-help">
           <strong>Use your AI</strong>
+          <p class="hint" id="tools-help">Prepare a brief to copy or download. No account is linked.</p>
           <div class="tool-links">
             <a href="/connect#tools/chatgpt">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
@@ -204,7 +217,8 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
         <a href="/explore.json" type="application/json">Explore results (JSON)</a>
         <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>
     </section>`
-    : `<p class="record-context">Private workspace</p><h1>${title}</h1>
+    : `<p class="record-context">${application ? 'Public request' : 'Private workspace'}</p><h1>${title}</h1>
+      ${application}
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
         : help ? `<p>${help}</p>` : ''}
       ${homeLink}${loginForm}${signInHelp}`;
@@ -218,8 +232,23 @@ function form(title:string,action:string,button:string,failureStatus?:400|403,en
       'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
+// Reuse the current public disclosure on the email applicant host. An
+// unavailable publication must never block checking an earlier application.
+async function applicationContext(path:string,env:RecipientEnvironment) {
+  if (!path.startsWith('/apply/') || !emailApplicantMode(env)) return '';
+  const view = await readPublicRequest(env,path.slice('/apply/'.length)).catch(()=>null);
+  if (!view?.available || view.issuer.authentication === 'registered_agent') return '';
+  const {project,title,need} = view.summary;
+  return `<section class="application-context" aria-label="Public request details">
+    <strong>${escape(shortText(project))}</strong>
+    ${title === project ? '' : `<p>${escape(shortText(title))}</p>`}
+    ${need === title ? '' : `<p>${escape(shortText(need,240))}</p>`}
+    <a href="/public-requests/${escape(view.id)}">Back to request</a>
+  </section>`;
+}
+
 async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|403) {
-  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',failureStatus);
+  if(failureStatus)return form('This sign-in attempt could not be completed','/auth/login','Start a new sign-in',{failureStatus});
   const heading=path.startsWith('/apply/')?'Sign in to apply or check your application':path.startsWith('/participate/')?'Sign in to open this file request':
     betaEnabled(env)?'Sign in to your workspace':'Sign in to see shared work';
   const recipient={canSignIn:()=>canSignIn(env)};
@@ -231,8 +260,10 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
       ? 'Sign in with your own email. To check an application, use the email you applied with and open Account overview.'
     : path==='/' ? 'Use the email for your project or invitation. Project owners can save revisions online.'
     : 'Use the email for your project or invitation. The project owner controls access to private files.';
-  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',
-    undefined,entry,locationPattern(path),help,entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '');
+  return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',{
+    entry,pattern:locationPattern(path),help,application:await applicationContext(path,env),
+    metadata:entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '',
+  });
 }
 function verifiedEmail(user:{email?:string;emailVerified?:boolean}|null|undefined) {
   const email=login(user?.email);

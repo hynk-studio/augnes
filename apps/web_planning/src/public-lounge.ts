@@ -88,7 +88,7 @@ export function lounge(codaProject?: string) {
         <div>
           <h3>Next check</h3><p>${next}</p>
           ${id !== 'watch' && codaProject ? `<a class="action-link" href="${escape(codaProject)}">Open CodaBridge project</a>` : ''}
-          <p class="hint">Use my AI prepares the public prompt only. Copy your result before leaving to share it separately.</p>
+          <p class="hint">Copy your result before leaving. The AI brief includes only the public prompt.</p>
           <div class="public-actions">
             <a href="/connect#tools/choose/${id}">Use my AI</a><a href="#lounge">Back to activities</a>
           </div>

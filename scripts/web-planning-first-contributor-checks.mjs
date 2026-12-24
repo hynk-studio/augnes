@@ -149,6 +149,10 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
   if (emailApplicantLogin) {
     const signIn = await publicRead(applyUrl);
     assert(signIn.includes('No project or invitation is required') && signIn.includes('email you applied with'));
+    for (const field of [summary.project,summary.title,summary.need,'href="/public-requests/'+id+'"'])
+      assert(signIn.includes(field),field);
+    for (const value of ['PRIVATE_', 'owner-only.txt', 'count.txt', beta.email, '/participate/'])
+      assert(!signIn.includes(value), 'applicant sign-in omitted ' + value);
     assert((await publicRead('/account/overview')).includes('email you applied with'));
     const unsigned = await server.mf.dispatchFetch(requestOrigin + api, {
       headers: { 'oai-authenticated-user-email': approvedEmail },
@@ -347,6 +351,10 @@ export async function checkFirstContributor({ server, beta, publicOrigin, reques
     assert.deepEqual(await publicRead(created.link + '.json'), { schema: 'augnes.public-request.v2', id, status: 'withdrawn', available: false });
     const retired = await history(approvedEmail);
     assert(retired.includes(applicationLink) && !retired.includes(summary.title));
+    const retiredSignIn = await publicRead(applyUrl);
+    assert(retiredSignIn.includes('/auth/login?next='+encodeURIComponent('/apply/'+id)));
+    for (const field of [summary.project,summary.title,summary.need,'class="application-context"'])
+      assert(!retiredSignIn.includes(field),'withdrawn request omitted from sign-in');
     assert(!(await publicRead(created.link)).includes(applicationLink));
   }
   await applicantHost();

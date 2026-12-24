@@ -415,6 +415,11 @@
     const returning = !!resume;
     const key = fileHost ? 'files' : selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
     const task = Object.hasOwn(guide, key) ? key : 'research';
+    // A saved review or JSON file can be opened even if a registration
+    // route is absent or its public catalogue cannot be loaded.
+    byId('research-access').textContent = returning ? 'Browser or agent' : 'Agent without email';
+    byId('resume-choices').hidden = !returning || key !== 'research';
+    byId('resume-web').hidden = true;
     byId('guide-title').textContent = tools ? 'Connect' : returning ? 'Resume with an assistant' : 'Connect an assistant';
     document.title = byId('guide-title').textContent + ' · Augnes';
     byId('guide-lead').textContent = tools
@@ -463,7 +468,11 @@
         const catalogue = await read(entry.assistant_connections.url, signal);
         check(catalogue.schema === 'augnes.assistant-connections.v1' && Array.isArray(catalogue.profiles));
         if (key === 'projects') await project(catalogue.profiles, signal, returning);
-        if (key === 'research') await research(catalogue.profiles, agent, signal, returning);
+        if (key === 'research') {
+          if (returning) byId('resume-web').hidden =
+            !profile(catalogue.profiles, 'signed_in_account', 'account', 'https', ['account_overview']);
+          await research(catalogue.profiles, agent, signal, returning);
+        }
         if (key === 'files') {
           files(catalogue.profiles, returning);
           if (fileHost && !setup.hidden) {

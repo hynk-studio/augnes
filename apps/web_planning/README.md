@@ -45,7 +45,10 @@ Follow `assistant_connections.url` for the machine-readable connection catalogue
 
 The signed-out home offers **Review a study** for a two-claim comparison and
 **Start your own question** for a News Watch draft. **Resume** separates a
-browser review from a private workspace. Read the full study from the
+browser review from a private workspace. In **Resume with an assistant**,
+the Research tab also opens a saved Palmer review, a review JSON file or
+model settings when independent agent access is unavailable. Use **Account
+overview** for signed-in work when offered. Read the full study from the
 featured result. Each case keeps its own address when another example is
 featured. Open a study from Explore in the same tab to return with **Back to
 results**. The query and position travel through tab and history state when
@@ -84,7 +87,9 @@ the file's wording and the reviewer's identity unverified.
 On a deployment with a [public project directory](#public-project-directory)
 the same home also offers **Browse public projects** before sign-in. From an
 open request, choose **Apply or check my application**. When the deployment
-offers email applications, sign in with your own email to submit an offer.
+offers email applications, the sign-in page can show the current public
+project and question. **Back to request** returns to the terms. Sign in
+with your own email to submit an offer.
 You can check the decision later with the same email under **Account overview**
 → **My applications**, even after the owner stops accepting new offers.
 

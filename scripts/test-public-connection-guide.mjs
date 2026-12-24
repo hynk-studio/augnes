@@ -148,6 +148,7 @@ async function browser(root) {
       }
     };
     await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge');
+    assert.match(await readText(page,'#tools-help'), /brief.*copy or download.*No account is linked/i);
     await click(page, '.entry-tools a[href="/connect#tools/codex"]');
     await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'Codex first');
     await click(page, '#tool-private a[href="#files/codex"]');
@@ -343,6 +344,16 @@ async function browser(root) {
     await click(page, 'a[href="' + publication + '"]');
     await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
     assert.match(await readText(page,'.request-access'), /verified email or an eligible agent registration/);
+    await click(page,'a[href="' + origin + '/apply/' + palmer.id + '"]');
+    await ready(page,'document.querySelector(".application-context")?.checkVisibility()','application context before sign-in');
+    const applying = await readText(page,'.application-context');
+    assert.match(applying,/Palmer penguins/);
+    assert.match(applying,/Do the pooled and within-group slopes agree/);
+    assert(!applying.includes('PRIVATE_') && !applying.includes('News Watch'));
+    assert.equal(await page.eval('new URL(document.querySelector("main form").action).searchParams.get("next")'),'/apply/'+palmer.id);
+    await grid('.application-context a, main form button');
+    await click(page,'.application-context a');
+    await ready(page,'location.pathname === '+JSON.stringify(publication)+' && document.querySelector("#request-terms")','same public question');
     await click(page,'.request-access a[href="#request-apply"]');
     await ready(page,'document.activeElement.id === "request-apply"', 'jump from the summary to application options');
     assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);
@@ -536,6 +547,20 @@ async function browser(root) {
     });
     await checkRoute('#resume/research', 'No matching research profile');
     assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions button")'));
+    await themedGrid('#resume-choices a');
+    await click(page,'#resume-web a');
+    await ready(page,'location.pathname === "/account/overview" && document.querySelector("main form button")','account sign-in');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#resume-review"]');
+    await ready(page,'location.hash === "#resume-review" && document.querySelector("#resume-review")','browser review');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#review-file"]');
+    await ready(page,'document.querySelector("#review-file-input")?.checkVisibility()','review file picker');
+    change = pathname => pathname === catalog ? new Response(null,{status:503}) : undefined;
+    await go('/connect#resume');
+    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#resume-web").hidden','unknown account capabilities');
+    await click(page,'#resume-choices a[href="/settings/models"]');
+    await ready(page,'document.querySelector(".model-settings-page")?.checkVisibility()','model settings despite unavailable catalogue');
     change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
     await checkRoute('#files','private task setup');
     await go('/connect#projects');
