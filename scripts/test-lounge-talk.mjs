@@ -7,10 +7,11 @@ import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { accessSimulation } from './web-planning-local-runtime.mjs';
 import { researchFixture } from './web-planning-agent-research-fixture.mjs';
 import { emailLogin } from './test-web-planning-project-directory.mjs';
+import { rehearseTalk } from './web-planning-lounge-rehearsal.mjs';
 import { loungeClient } from './lounge-talk.mjs';
 import { seal, unseal } from '../apps/web_planning/src/access.ts';
 
-// Real Workers and two disposable D1 stores. All identities and content are synthetic.
+// Real Workers and disposable D1 stores. All identities and content are synthetic.
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 const origin = 'https://recipient.example.test', operator = 'https://operator.example.test';
 const talk = '/lounge/talk', member = talk+'/member', desk = '/operator-lounge';
@@ -43,7 +44,8 @@ try {
   assert.equal((await visit('/public-entry.json')).lounge_talk,undefined);
   assert(!(await visit('/explore')).includes(talk));
   await visit(talk,undefined,404);
-  await server.setOptions({d1Databases:{DB:'web-planning-local-only',LOUNGE_DB:'lounge-test'}});
+  await server.setOptions({d1Databases:{DB:'web-planning-local-only',LOUNGE_DB:'lounge-test',
+    LOAD:'talk-load',DRILL:'talk-drill',RESTORED:'talk-restored',RECORDS:'talk-records'}});
   await configure({LOUNGE_TALK:'pilot-v1',BETA_CONVERSATIONS:'private-v1'});
   const db = await server.mf.getD1Database('LOUNGE_DB');
   const run = (sql,...values) => db.prepare(sql).bind(...values).run();
@@ -174,6 +176,7 @@ try {
   await queue.post('resume',{checked:'reviewed'});
   await run('UPDATE talk_report SET created=created-172801000 WHERE post=1');
   assert.equal((await publicFeed()).mode,'read_only');
+  assert.equal((await call('posts',post(ticket),403)).error,'read_only','deadline passed after preview');
   await queue.post('keep',{...target,reason:'Other'});
   assert.equal((await publicFeed()).mode,'read_only','overdue reports require deliberate resumption');
   await queue.post('resume',{checked:'reviewed'});
@@ -239,6 +242,11 @@ try {
   await queue.post('resume',{checked:'reviewed'},409);
   assert.equal((await publicFeed()).mode,'read_only');
   assert.equal((await server.db.prepare("SELECT count(*) n FROM sqlite_master WHERE name LIKE 'talk_%'").first()).n,0);
+  await configure({});
+  for(const route of [talk,talk+'.json',talk+'/1',talk+'/1.json'])await visit(route,undefined,404);
+  assert.equal((await visit('/public-entry.json')).lounge_talk,undefined);
+  assert(!(await visit('/explore')).includes(talk));
+  await rehearseTalk(server,origin,schema);
   assert.equal(server.externalRequests(),0);
   console.log('Lounge Talk passed');
 } finally { await server.close(); }

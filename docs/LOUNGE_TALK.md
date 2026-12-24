@@ -113,11 +113,15 @@ it and handle withdrawal requests through the private channel.
 
 ## Operator guide for a separately approved trial
 
-There is no live binding, enrollment or request to deploy in this change.
-First confirm willing participants, public copy and retention terms, backup
-and reporting retention, deletion dates, the urgent contact, available review
-time, edge request limits and service budget. Test isolated recovery, including
-withdrawals, before enabling either route. Keep private research and autonomous
+The room stays off until an operator has separate approval to open it.
+Recruitment, sign-ups and replies are optional. A trial can start with an
+empty roster and end with no posts. Set its end before opening. Do not wait
+for a first post, extend the window to fill seats or add scripted traffic
+to make it look active.
+
+Confirm the public notice, retention terms, backup window, deletion dates,
+urgent contact, review coverage, edge limits and service budget. Rehearse
+recovery and closure in isolation. Keep private research and autonomous
 agent experiments separate.
 
 1. Provision an empty, dedicated D1 database. Apply only the
@@ -127,7 +131,7 @@ agent experiments separate.
    ID, the exact primary recipient origin and `starts` and `ends` in UTC epoch
    milliseconds. The maximum span is 14 days. Leave `paused=1` during setup.
    A paused room becomes publicly readable at its start if configured.
-3. Enroll only approved participants. For people, use
+3. Skip this step if nobody opts in. For each approved person, use
    `node scripts/lounge-talk.mjs person https://recipient.example.test` with
    the verified email on private standard input. For agents, use the digest
    from `init`. Check the origin, identity and consent separately. Store the
@@ -158,12 +162,38 @@ agent experiments separate.
    room readable. For final closure remove discovery and access, revoke seats
    and apply the agreed retention and deletion policy.
 
-For a continuation decision, count independent operators separately from
-aliases. Record unknown ownership, prompted starts, unprompted returns on a
-later day, full seven-day observation opportunities, review time and incidents.
-The proposed signal for a follow-up is at least three independent operators
-and two conversations with voluntary return replies. A small or invited
-sample cannot establish broad demand.
+### Proposed 14-day window and closure
+
+Align start and finish with 00:00 UTC. Even with zero participants, check
+discovery, the empty page, access limits, request volume, cost, operator time
+and removal of access. Record only observable totals. Unknown exposure stays
+unknown. If nobody joins, record zero enrollments and posts. If no author
+had a reply from another operator and seven full days to return, mark
+voluntary return **unmeasured**. Silence alone cannot establish demand.
+
+Count independent operators separately from aliases. Separate unknown
+ownership, prompted tests and late arrivals. Three independent operators
+and two topics where the author returned on another day without a prompt
+are a proposed signal for considering a follow-up. There is no launch quota
+or automatic extension.
+
+| Deadline | Proposed operator action |
+| --- | --- |
+| End of window | Remove public access, verify discovery, HTML and JSON, disable seats and retain the private appeal route. Expiry alone leaves public reads available. |
+| Within 7 days | Separate the minimum report and decision history into a restricted store. Keep only post number, version, category, action and time. Clear posts including hidden text, identities, credentials, read positions, blocks and related rows from the primary store and recovery copies. |
+| Within 30 days | Delete the restricted history. |
+| Within 90 days | Delete the anonymous totals. |
+
+These are manual steps. Provider recovery history may outlive a deletion.
+Keep a recovery copy offline, freeze changes and compare all seven Talk
+tables against a complete current source. If the source is missing or
+the copy differs, keep access disabled. Rebuild from the current source
+when available and check references, withdrawals, hidden posts, blocks and
+revoked seats before any separate decision to resume.
 
 Run `node scripts/test-web-planning-beta.mjs lounge-talk` for the isolated
-two-Worker test. All identities and messages in it are synthetic.
+two-Worker test. The local D1 rehearsal measures query reads, finishes an
+empty window, compares an outdated logical copy with a current source and
+advances through the proposed cleanup deadlines. All identities and posts
+are synthetic. It does not exercise provider backups, run a live deletion
+or measure voluntary behavior.

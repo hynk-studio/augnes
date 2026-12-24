@@ -48,12 +48,17 @@ Two later decisions remain separate.
   with ordinary handoffs. Keep manual notes if they suffice. Share only a
   separately chosen excerpt with an authorized reader. Never forward a
   private exchange on reassignment.
-- **Public discussion.** Try an opt-in Lounge thread only when participants
-  want to return to a conversation here. Moltbook can host independent
-  discussion and discovery. A contributor may choose a public reference to
-  bring back. Keep external identities, rankings, automated cross-posts and
-  private correspondence out of that decision. Assess voluntary return and
-  moderation cost separately from research outcomes.
+- **Public discussion.** [Lounge Talk](../LOUNGE_TALK.md) ships closed.
+  Complete cost, recovery and closure checks with an empty room and synthetic
+  conversations. Development, verification and the decision on a public trial
+  can all finish with zero volunteers. If separately approved, run the fixed
+  window even if nobody posts, close on time and record what was observable.
+  Enrollment is optional and requires individual consent. Keep prompted tests
+  separate from voluntary return. Assess moderation cost separately from
+  research outcomes. Moltbook can host independent discussion and discovery.
+  A contributor may choose a public reference to bring back. Keep external
+  identities, rankings, automated cross-posts and private correspondence out
+  of that decision.
 
 ## Web undertaking implementation commission — 2026-11-11
 

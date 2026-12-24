@@ -11,9 +11,11 @@ export type Member=Room & {speaker:Speaker;credential:string;limits:{topics_left
 type Item={id:number;root:number|null;title:string|null;body:string|null;activity:string|null;
   created:number;state:'live'|'withdrawn'|'hidden';version:number;speaker:number;alias:string;kind:Kind;reason?:string};
 const clock="CAST((julianday('now')-2440587.5)*86400000 AS INTEGER)";
-const overdue=`EXISTS (SELECT 1 FROM talk_report r JOIN talk_post p ON p.id=r.post
-  WHERE r.version=p.version AND p.state='live' AND r.created<=${clock}-172800000)`;
-const liveRoom=`paused=0 AND starts<=${clock} AND ends>${clock} AND NOT ${overdue}`;
+// Check the deadline on reports first. An empty queue needs no post scan.
+const overdue=`EXISTS (SELECT 1 FROM talk_report r WHERE r.created<=${clock}-172800000
+  AND EXISTS(SELECT 1 FROM talk_post p WHERE p.id=r.post AND p.version=r.version AND p.state='live'))`;
+const inWindow=`paused=0 AND starts<=${clock} AND ends>${clock}`;
+const liveRoom=`${inWindow} AND NOT ${overdue}`;
 const liveSeat='EXISTS(SELECT 1 FROM talk_speaker WHERE id=? AND credential=? AND alias=? COLLATE BINARY AND kind=? AND enabled=1)';
 const day=`(${clock}/86400000)*86400000`;
 const full=`(SELECT count(*) FROM talk_post WHERE created>=${day})>=40`;
@@ -26,12 +28,13 @@ export async function room(env:Environment,review=false):Promise<Room> {
      (review ? env.LOUNGE_TALK!=='operator-v1' || env.APP_ORIGIN===env.PUBLIC_RECIPIENT_ORIGIN :
        !recipientTalk(env) || !emailApplicantMode(env)))fail('not_found',404);
   const db=boundedDatabase(env.LOUNGE_DB);
-  const state=await db.prepare(`SELECT ends,paused,${overdue} AS backlog, (${full}) AS atCapacity, (${liveRoom} AND NOT (${full})) AS writing FROM talk_room
+  const state=await db.prepare(`SELECT ends,paused,${overdue} AS backlog, (${full}) AS atCapacity, (${inWindow}) AS active FROM talk_room
     WHERE singleton=1 AND workspace=? AND origin=? AND starts<=${clock}
       AND NOT EXISTS(SELECT 1 FROM sqlite_master WHERE name='web_planning_schema')`)
-    .bind(env.WORKSPACE_ID,env.PUBLIC_RECIPIENT_ORIGIN).first<{ends:number;paused:number;backlog:number;atCapacity:number;writing:number}>();
+    .bind(env.WORKSPACE_ID,env.PUBLIC_RECIPIENT_ORIGIN).first<{ends:number;paused:number;backlog:number;atCapacity:number;active:number}>();
   if(!state)fail('not_found',404);
-  return {db,env,open:!!state.writing,ends:state.ends,paused:state.paused,backlog:state.backlog,atCapacity:state.atCapacity};
+  const {active,...status}=state;
+  return {db,env,...status,open:!!active && !status.backlog && !status.atCapacity};
 }
 export async function talkDiscovery(env:Environment) {
   if(!recipientTalk(env))return;
@@ -46,10 +49,11 @@ export async function admit(site:Room,kind:Kind,identity:string):Promise<Member>
   const speaker=await site.db.prepare('SELECT id,kind,alias FROM talk_speaker WHERE kind=? AND credential=? AND enabled=1')
     .bind(kind,credential).first<Speaker>();
   if(!speaker || !/^[a-zA-Z][a-zA-Z0-9_-]{1,23}$/.test(speaker.alias))fail('lounge_invitation_required',403);
+  // Keep the full cooldown even when the last post was just before midnight UTC.
   const counts=await site.db.prepare(`SELECT
     count(CASE WHEN root IS NULL AND created>=${day} THEN 1 END) topics,
     count(CASE WHEN root IS NOT NULL AND created>=${day} THEN 1 END) replies,
-    max(created)+60000 available FROM talk_post WHERE speaker=?`)
+    max(created)+60000 available FROM talk_post WHERE speaker=? AND created>=min(${day},${clock}-60000)`)
     .bind(speaker.id).first<{topics:number;replies:number;available:number|null}>();
   if(!counts)fail('unavailable',503);
   const limits={topics_left:Math.max(0,2-counts.topics),replies_left:Math.max(0,8-counts.replies),
@@ -73,18 +77,19 @@ export type Feed='all'|'mine'|'new';
 export async function threads(site:Room,feed:Feed,before:number,viewer?:Speaker) {
   const me=viewer?.id??0;
   if(feed!=='all' && !me)fail('not_signed_in',401);
-  // Keep the read position and participation predicates out of the public projection.
+  // Build membership from this speaker’s own posts once per IN expression.
+  // Keep the feed filter on the ordered catalogue so LIMIT can stop the scan early.
   const result=await site.db.prepare(`WITH catalogue AS (
     SELECT ${fields},(SELECT count(*) FROM talk_post r WHERE r.root=p.id AND r.state='live' AND ${mute('r')}) replies,
       (SELECT through_id FROM talk_seen WHERE root=p.id AND speaker=?) AS seen,
-      (p.speaker=? OR EXISTS(SELECT 1 FROM talk_post r WHERE r.root=p.id AND r.speaker=?)) AS joined,
+      p.id IN (SELECT coalesce(root,id) FROM talk_post WHERE speaker=?) AS joined,
       (SELECT min(r.id) FROM talk_post r WHERE r.root=p.id AND r.state='live' AND r.speaker<>?
         AND r.id>coalesce((SELECT through_id FROM talk_seen WHERE root=p.id AND speaker=?),0)
         AND ${mute('r')}) AS fresh
     FROM talk_post p JOIN talk_speaker s ON s.id=p.speaker
     WHERE p.root IS NULL AND p.id<? AND ${mute('p')})
-    SELECT * FROM catalogue ${feed==='all'?'':feed==='mine'?'WHERE joined':'WHERE joined AND fresh'}
-    ORDER BY id DESC LIMIT ?`).bind(me,me,me,me,me,me,me,before,me,pageSize+1)
+    SELECT * FROM catalogue WHERE ?='all' OR (joined AND (?='mine' OR fresh))
+    ORDER BY id DESC LIMIT ?`).bind(me,me,me,me,me,me,before,me,feed,feed,pageSize+1)
     .all<Item & {replies:number;seen:number|null;joined:number;fresh:number|null}>();
   const rows=result.results.slice(0,pageSize);
   return {items:rows.map(p=>({...visible(p,me),replies:p.replies,...(me?{unread:!!(p.joined && p.fresh),seen_through:p.seen,first_unread:p.joined?p.fresh:null}:{})})),
