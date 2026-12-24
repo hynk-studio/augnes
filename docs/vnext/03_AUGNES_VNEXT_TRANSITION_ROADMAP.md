@@ -790,6 +790,9 @@ changes and cost of reopening evidence before choosing what to retain.
    Include a temporary loss of access. Once the successor can verify the
    correction, does the earlier deferral still block the work? Compare with
    uninterrupted access and with evidence that stays unavailable.
+   Then keep the handoff fixed and change the question. Can the worker
+   name the reports that lost support even when the decision stands?
+   Check what each permitted read reveals before enlarging the handoff.
 2. Once the distinctions are explicit, test **change impact analysis**.
    Starting from a corrected source, locate the judgments and saved uses
    that need work. Check against a full recomputation, including alternatives
@@ -812,6 +815,12 @@ it suffices. The [evaluation design](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.m
 separates bounded calculations from successor performance. This leaves
 Current and Next work, source retention, existing budgets and approval
 boundaries unchanged.
+
+Once workers can set a method aside and resume it when its prerequisites
+return, ask [which new problems become solvable](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#growth-in-the-range-of-solvable-problems)
+as experience accumulates. Hold the model and work budget fixed. Check
+what the worker loses as well as what it gains before carrying more
+history into the next task.
 
 ### Selective model application across local and web work
 
