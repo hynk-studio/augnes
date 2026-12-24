@@ -10,6 +10,7 @@ const checks = new Map([
   ['browser', {script:'web-planning-beta-browser.mjs', timeoutMs:180_000}],
   ['news-watch', {script:'web-planning-news-watch-browser.mjs', timeoutMs:120_000}],
   ['recovery', {script:'test-web-planning-beta-recovery.mjs', timeoutMs:120_000}],
+  ['lounge-talk', {script:'test-lounge-talk.mjs', timeoutMs:120_000}],
   ['conversations', {script:'test-web-planning-conversations.mjs', timeoutMs:120_000}],
   ['participant-tools', {script:'web-planning-beta-browser.mjs', args:['--participant-tools'], timeoutMs:180_000}],
   ['agent-research', {script:'web-planning-agent-research-browser.mjs', timeoutMs:120_000}],

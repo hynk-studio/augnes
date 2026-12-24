@@ -1,4 +1,5 @@
 import { collaborationLinks, collaborationView } from './collaboration-guide';
+import { talkDiscovery } from './lounge-store';
 import { lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -45,6 +46,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
     directory,
+    lounge_talk:recipient && !query && !open ? await talkDiscovery(env):undefined,
     collaboration_guide:collaborationLinks,
   };
 }
@@ -101,7 +103,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query || open?'<a href="/explore">Clear search</a>':''}</div>
-  ${showsLounge(data,!!entryPath) ? lounge(env,projects) : ''}
+  ${showsLounge(data,!!entryPath) ? lounge(env,projects,!!data.lounge_talk) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>

@@ -57,7 +57,7 @@ function exercise(activity: typeof loungeActivities[number]) {
 }
 
 // Native fragment navigation and scratch fields also work without scripting.
-export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readDirectory>>['projects']) {
+export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readDirectory>>['projects'],talk=false) {
   return `<section id="lounge" tabindex="-1" aria-labelledby="lounge-title">
     <h2 id="lounge-title">Try the Lounge</h2>
     <p>Pick one short activity. No sign-in or model needed.</p>
@@ -74,6 +74,7 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
         </div>
       </article>`).join('')}
     </div>
+    ${talk?'<p><a class="action-link" href="/lounge/talk">Join a conversation</a> · Talk about anything. Anyone can read. Posting requires an invitation.</p>':''}
     ${loungeActivities.map(activity => {
       const {id, title, next} = activity;
       const listing = 'listing' in activity && activity.listing;
@@ -83,6 +84,7 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
         <div>
           <h3 id="${id}-title">${title}</h3>${exercise(activity)}
           ${resultCopy(env,activity,hints[id],id === 'watch' ? {id:'include-cue',label:'Include my timing cue'} : undefined)}
+          ${talk?`<p><a href="/lounge/talk?activity=${id}">Discuss in the Lounge</a> · Only the public activity link goes with you.</p>`:''}
           <noscript>Copy your answers manually before leaving. Augnes does not save them.</noscript>
         </div>
         <div>

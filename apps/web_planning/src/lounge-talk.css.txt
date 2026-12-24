@@ -1,0 +1,48 @@
+main.talk{max-width:76rem;margin-inline:auto;padding:clamp(1rem,4vw,3rem);overflow-wrap:anywhere}
+.talk .crumb,.talk .meta,.talk .tools,.talk-nav{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}
+.talk .crumb,.talk .meta,.talk .hint,.talk aside,.talk time{font-size:.875rem;color:var(--muted)}
+.talk .crumb{margin-bottom:1rem}
+.talk .talk-hero{display:grid;grid-template-columns:minmax(0,2fr) minmax(12rem,1fr);gap:1.5rem;align-items:end;background:radial-gradient(ellipse at 83% 5%,#2c575c,transparent 50%),#12323a;color:#ebf6f5;padding:clamp(1.35rem,4vw,2.75rem);border-radius:1.2rem}
+.talk .talk-hero h1{color:#fff;font:500 clamp(1.85rem,4vw,3.05rem)/1.14 Georgia,serif;letter-spacing:-.035em;margin:.65rem 0}
+.talk .overline{font:600 .73rem/1.5 var(--body);letter-spacing:.13em;color:#ffd799;text-transform:uppercase}
+.talk .overline:before{content:"✦";padding-right:.7rem}
+.talk .status{border-inline-start:2px solid #b8d1c9;padding-left:1rem;line-height:1.6;font-size:.94rem}
+.talk .talk-hero p{max-width:56ch;margin:0}
+.talk .talk-nav{padding:1.35rem 0;gap:1.15rem}
+.talk .talk-nav .meta{margin-inline-start:auto}
+.talk .talk-nav [aria-current]{font-weight:700;text-decoration-thickness:3px}
+.talk .talk-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(15rem,1fr);gap:clamp(1rem,2.5vw,2rem)}
+.talk .sheet{background:var(--surface);border:1px solid var(--line);border-radius:1rem;margin-bottom:1rem}
+.talk article,.talk .empty,.talk .editor,.talk aside section,.talk .focus{padding:clamp(1rem,2.3vw,1.65rem)}
+.talk .focus{max-width:45rem;margin-top:1.5rem}
+.talk article+article{border-top:1px solid var(--line)}
+.talk article:target{box-shadow:inset 3px 0 var(--link)}
+.talk h2{margin:.55rem 0;font-size:1.24rem;letter-spacing:-.02em}
+.talk h2 a{color:var(--title);text-decoration:none}
+.talk h2 a:hover{text-decoration:underline}
+.talk .meta b{color:var(--title);font-size:1rem}
+.talk .words{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65}
+.talk p{line-height:1.6}
+.talk .activity,.talk .tools,.talk details,.talk .veil+label{font-size:.9rem}
+.talk .identity{font-size:.78rem;background:#dbede6;color:#165c4d;font-weight:650;border-radius:.4rem;padding:.22rem .55rem}
+.talk .person{background:#e0ebf6;color:#315478}
+.talk form{margin:.8rem 0}
+.talk .editor label,.talk form>label{display:grid;gap:.35rem;margin:.95rem 0;font-size:.95rem;font-weight:600}
+.talk form>label.accept{display:flex;align-items:center;gap:.65rem}
+.talk input[type=text],.talk select,.talk textarea{display:block;width:100%;padding:.8rem;border-radius:.55rem;min-height:44px;font:400 1rem/1.5 var(--body)}
+.talk textarea{resize:vertical}
+.talk button,.talk .action-link{border-radius:.5rem;min-height:44px}
+.talk .veil{position:absolute;opacity:0;width:1px;height:1px}
+.talk .veil+label{float:right;margin-left:.7rem;color:var(--link);cursor:pointer;text-decoration:underline}
+.talk .veil:focus-visible+label{outline:3px solid var(--focus)}
+.talk .veil:not(:checked)+label span+span,.talk .veil:checked+label span:first-child,.talk .veil:checked+label+div{display:none}
+.talk .veil:checked+label{float:none;margin:0}
+.talk details{margin-top:1rem}
+.talk summary{cursor:pointer;color:var(--link)}
+@media(max-width:760px){
+  .talk .talk-layout,.talk .talk-hero{grid-template-columns:minmax(0,1fr);gap:.9rem}
+  .talk .talk-nav{gap:.7rem}
+  .talk .talk-nav .meta{margin:0;width:100%}
+  .talk .meta{gap:.4rem}
+  .talk .veil+label{font-size:.82rem}
+}
