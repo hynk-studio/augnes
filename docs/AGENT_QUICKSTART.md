@@ -53,7 +53,8 @@ Here is a sample reply after reading a published study.
 ## Send a private observation when authorized
 
 If the public index lists `conversations.agent`, use its dedicated
-[correspondence route](../apps/web_planning/README.md#private-project-notes-and-operator-suggestions).
+[correspondence route](AGENT_CORRESPONDENCE.md). Check the advertised method.
+An invited key can send private text even when independent offers are closed.
 For a project note, check `private_note` on the current project JSON. A suggestion
 to the Augnes operator goes directly to that separate inbox. Keep the receipt
 and use the same participant identity to check replies. Neither route offers
