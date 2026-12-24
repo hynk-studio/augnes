@@ -5,12 +5,14 @@ import { publicEntryPath, publicFooter, publicHeader, publicMeta } from './publi
 import setup from './public-connection.js.txt?raw';
 import tools from './public-tools.js.txt?raw';
 import resume from './public-resume.js.txt?raw';
+import { activities } from './public-activities';
 import { modelSettingsPath } from './model-connection-policy';
 
 // Only this guide makes public JSON reads. Keep the other public readers static.
 const client = `(() => {
   'use strict';
 ${resume}
+  const activities = ${JSON.stringify(activities).replaceAll('<', '\\u003c')};
 ${tools}
 ${setup}
 })();`;
@@ -36,6 +38,7 @@ export function connectionGuide(env: Environment) {
       <section id="tool-guide" hidden aria-label="Use your AI">
         <div class="public-split">
           <div id="tool-choice"></div>
+          <div id="tool-brief" hidden></div>
           <div id="tool-routes">
             <h2>Agent or API</h2>
             <p>Read public data. Check the current terms before applying or sharing work.</p>

@@ -404,7 +404,9 @@
     const fileHost = hosts.find(([id]) => location.hash === '#files/' + id);
     byId('tools-link').hidden = false;
     byId('tool-guide').hidden = !tools;
+    const keepActivityFocus = document.activeElement?.id === 'brief-activity';
     byId('tool-choice').replaceChildren();
+    byId('tool-brief').replaceChildren();
     byId('setup-guide').hidden = tools;
     const selection = new RegExp('^#research/(' + publication + ')$').exec(location.hash);
     const resume = /^#resume(?:\/(research|projects|files|account))?$/.exec(location.hash);
@@ -439,7 +441,7 @@
     options.replaceChildren();
     instructions.replaceChildren();
     byId('copy-status').textContent = '';
-    if (tools) return showTools(moveFocus);
+    if (tools) return showTools(moveFocus, keepActivityFocus);
     const timer = setTimeout(() => controller.abort(), 12000);
     route.hidden = false;
     byId('route-title').textContent = Object.hasOwn(guide, key) ? (returning ? returnTitles : guide)[key] : 'Choose a connection';

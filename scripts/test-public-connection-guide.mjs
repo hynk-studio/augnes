@@ -1,7 +1,7 @@
 // Chrome, a real loopback HTTPS recipient and its disposable D1. The browser
 // has no sign-in or bearer. Only the fixture sets up the two publications.
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot } from './canonical-test-environment.mjs';
@@ -29,7 +29,8 @@ async function browser(root) {
   assert(root, 'owned_browser_root_required');
   const { fixtureTLS, listenTLS } = await import('./web-planning-participant-oauth-fixture.mjs');
   const { researchFixture } = await import('./web-planning-agent-research-fixture.mjs');
-  const { startBetaBrowser, click, fill, ready, readText } = await import('./web-planning-beta-browser-fixture.mjs');
+  const { downloadBrowserFiles } = await import('./web-planning-cdp.mjs');
+  const { startBetaBrowser, click, fill, ready, readText, wait } = await import('./web-planning-beta-browser-fixture.mjs');
   let fixture, chrome, change;
   const requests = [];
   const listener = await listenTLS(await fixtureTLS(root), async request => {
@@ -149,6 +150,39 @@ async function browser(root) {
     await ready(page, 'document.querySelector("#tool-choice")?.innerText.includes("Only file tool discovery")', 'discovery limits');
     await go('/connect');
     assert(await page.eval('document.querySelector("#tools-link").getAttribute("aria-current") === "location"'));
+    await go('/');
+    await click(page, '.entry-tools a[href="/connect#tools/chatgpt"]');
+    await ready(page, 'document.querySelector("#tool-brief textarea")?.readOnly', 'manual public brief');
+    const preview = () => page.eval('document.querySelector("#tool-brief textarea").value');
+    assert.match(await preview(), /10010010/);
+    assert.equal(await page.eval('copies.length'), 0);
+    assert(await page.eval(`[...document.querySelectorAll('#tool-brief a')].some(a =>
+      a.href === 'https://chatgpt.com/' && a.target === '_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer'))`));
+    const publicReads = requests.length;
+    await page.eval('document.querySelector("#brief-activity").focus()');
+    await fill(page, {'#brief-activity':'palmer'});
+    await ready(page, 'document.querySelector("#tool-brief textarea")?.value.includes("333")', 'change activity');
+    assert.equal(await page.eval('document.activeElement.id'), 'brief-activity');
+    const palmerText = await preview();
+    assert.match(palmerText, /https:\/\/augnes.com\/research\/palmer-penguins#review-study/);
+    await click(page, '#tool-brief button');
+    assert.equal(await page.eval('copies.at(-1)'), palmerText);
+    const file = 'augnes-palmer.txt';
+    await downloadBrowserFiles(page, root, [file], wait, () => click(page, '#tool-brief [download]'), 'public text file');
+    assert.equal(readFileSync(path.join(root, file), 'utf8'), palmerText);
+    await click(page, '#tool-choice a[href="#tools/choose/palmer"]');
+    await click(page, '#tool-choice a[href="#tools/codex/palmer"]');
+    await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'switch client');
+    assert.equal(await preview(), palmerText);
+    assert(!await page.eval('document.querySelector("#tool-brief a[target]") !== null'));
+    await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
+    await click(page, '#tool-brief button');
+    assert.equal(await page.eval('window.getSelection().toString()'), palmerText);
+    await grid('#tool-choice select, #tool-choice a, #tool-brief button, #tool-brief a');
+    await go('/connect#tools/other/unlisted');
+    await ready(page, 'document.querySelector("#tool-brief").hidden', 'reject unknown activity');
+    assert(!await page.eval('!!document.querySelector("#tool-brief textarea")'));
+    assert.equal(requests.length, publicReads);
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');

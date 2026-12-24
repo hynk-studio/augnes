@@ -191,8 +191,12 @@ export const publicStyle = sharedStyle + projectStyle + `
 #guide-lead { color: var(--muted); margin-block: 1rem 1.5rem; }
 .connection-guide [hidden] { display: none; }
 #tool-guide { margin-top: 1.6rem; }
-#tool-routes { padding: var(--inset); background: var(--soft); }
-#tool-routes .public-actions { margin-top: .3rem; }
+#tool-brief, #tool-routes { padding: var(--inset); background: var(--soft); }
+#tool-choice label { display: block; font-weight: 600; margin-bottom: .35rem; }
+#brief-activity { width: 100%; max-width: 25rem; min-height: 44px; }
+#tool-brief textarea { width: 100%; min-height: 16rem; resize: vertical; font: 1rem/1.5 var(--body); }
+#tool-brief [role=status] { margin-block: .5rem; color: var(--selected); }
+#tool-brief .public-actions, #tool-routes .public-actions { margin-top: .3rem; }
 #tool-routes p { margin-block: .5rem; }
 @container guide (width < 47rem) {
   #tool-guide .public-split { grid-template-columns: minmax(0,1fr); }

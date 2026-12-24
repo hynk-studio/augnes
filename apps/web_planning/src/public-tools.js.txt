@@ -1,29 +1,48 @@
   // A public activity never starts an authenticated connection. Reuse the
   // setup catalogue for client names without assuming the client has access.
-  function showTools(moveFocus) {
+  function showTools(moveFocus, keepActivityFocus) {
     const choice = byId('tool-choice');
     const chats = [['chatgpt', 'ChatGPT'], ['other', 'Other chat']];
-    const id = location.hash.split('/')[1];
-    const selected = [...chats, ...hosts].find(([key]) => key === id);
+    const [, id, activityId, ...extra] = location.hash.split('/');
+    const activity = activities.find(item => item.id === activityId);
+    const invalid = extra.length || (activityId !== undefined && !activity);
+    const selected = !invalid && [...chats, ...hosts].find(([key]) => key === id);
+    const suffix = activity && !invalid ? '/' + activity.id : '';
+    byId('tool-routes').hidden = !!selected;
+    byId('tool-brief').hidden = !selected;
     const chat = chats.some(([key]) => key === id);
     const limited = key => ['cursor', 'antigravity'].includes(key);
     const agent = key => ['pi', 'openclaw', 'hermes'].includes(key);
     const title = add(choice, 'h2', selected ? selected[1] : 'Choose a tool');
     title.tabIndex = -1;
     if (selected) {
-      add(choice, 'p', chat ? 'Paste a public question into your chat. Check the reply against the source.' :
-        'Paste a public question into your agent session. Local tools need separate setup.');
+      const current = activity ?? activities[0];
+      const label = add(choice, 'label', 'Activity');
+      label.htmlFor = 'brief-activity';
+      const select = add(choice, 'select');
+      select.id = label.htmlFor;
+      for (const item of activities) select.add(new Option(item.project + ' · ' + item.title, item.id));
+      select.value = current.id;
+      select.onchange = () => { location.hash = '#tools/' + id + '/' + select.value; };
+      add(choice, 'p', chat ? 'Paste the text into a chat or attach the file if supported. Review it before sending.' :
+        'Paste the text into your agent session or ask it to read the downloaded file. No terminal command is needed.');
       if (limited(id)) note(choice, 'Only file tool discovery has been tested for this client.');
       const links = add(choice, 'div', null, 'public-actions');
-      link(links, '/explore', 'Choose public work');
-      link(links, '#tools', 'Change tool');
-      link(links, chat ? '#files' : '#files/' + id, 'Set up a file request');
+      link(links, '#tools/choose/' + current.id, 'Change tool');
+      link(links, chat ? '#files' : '#files/' + id, 'File invitation or MCP setup');
+      const saved = add(choice, 'details');
+      add(saved, 'summary', 'Review a saved Palmer work');
+      add(saved, 'p', 'In the original editable work, choose “Attach a research review” → “Review Palmer with your own agent”. Download a fresh request and give only that file to your tool.');
+      add(saved, 'p', 'Check palmer-review-result.json in the same work before saving. A public text brief or a saved browser review cannot replace the request.');
+      link(saved, '/#private-work', 'Open your private workspace');
+      renderBrief(current, id);
     } else {
+      if (invalid || (id && id !== 'choose')) note(choice, 'Unknown tool or activity. Choose again.');
+      if (suffix) add(choice, 'p', activity.project + ' · ' + activity.title, 'notice');
       function group(parent, clients) {
         const links = add(parent, 'div', null, 'tool-links');
-        for (const [key, label] of clients) link(links, '#tools/' + key, label);
+        for (const [key, label] of clients) link(links, '#tools/' + key + suffix, label);
       }
-      if (id) note(choice, 'Unknown tool. Select a listed client.');
       add(choice, 'h3', 'Chat and agents');
       group(choice, [...chats, ...hosts.filter(([key]) => agent(key))]);
       add(choice, 'h3', 'Coding tools');
@@ -32,5 +51,53 @@
       add(more, 'summary', 'File tool discovery only');
       group(more, hosts.filter(([key]) => limited(key)));
     }
-    if (moveFocus) title.focus();
+    if (moveFocus) (keepActivityFocus && selected ? byId('brief-activity') : title).focus();
+  }
+
+  function renderBrief(activity, id) {
+    const panel = byId('tool-brief');
+    const source = new URL(activity.source, 'https://augnes.com').href;
+    const text = [
+      activity.project + ' · ' + activity.title, activity.prompt,
+      'Public source: ' + source, 'Next check: ' + activity.next,
+      'Keep the reply here. Do not sign in, post, submit or make paid calls.',
+    ].join('\n\n');
+    const title = add(panel, 'h2', 'Public brief');
+    title.id = 'brief-title';
+    const preview = add(panel, 'textarea');
+    preview.setAttribute('aria-labelledby', title.id);
+    preview.readOnly = true;
+    preview.spellcheck = false;
+    preview.value = text;
+    const actions = add(panel, 'div', null, 'public-actions');
+    const copy = add(actions, 'button', 'Copy brief', 'primary');
+    copy.type = 'button';
+    const file = link(actions, 'data:text/plain;charset=utf-8,' + encodeURIComponent(text), 'Download .txt');
+    file.download = 'augnes-' + activity.id + '.txt';
+    const feedback = add(panel, 'p', '', 'hint');
+    feedback.setAttribute('role', 'status');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        feedback.textContent = 'Copied. Paste it into your tool when ready.';
+      } catch {
+        if (!preview.isConnected) return;
+        preview.focus();
+        preview.select();
+        feedback.textContent = 'Text selected. Copy it manually.';
+      }
+    });
+    const next = add(panel, 'div', null, 'public-actions');
+    if (id === 'chatgpt') {
+      const open = link(next, 'https://chatgpt.com/', 'Open ChatGPT ↗');
+      open.target = '_blank';
+      open.rel = 'noopener noreferrer';
+    }
+    const original = link(next, activity.source, 'View original');
+    if (activity.source.startsWith('https://')) {
+      original.target = '_blank';
+      original.rel = 'noopener noreferrer';
+      original.textContent += ' ↗';
+    }
+    add(panel, 'p', 'Return to the original to check the reply. This text file is for reading only.', 'hint');
   }
