@@ -26,12 +26,28 @@ changing sessions? Can the reviewer distinguish a new correction from repeated
 reports, and how much review time did it cost? A newer edition alone says
 nothing about whether the suggestion led to that change.
 
+**Current practice in Augnes development and research.** Leave a short
+note in the work record the next reader already uses. In ordinary language,
+say when to look, what to reconsider and why. Link the relevant edition
+or evidence. No special form, reminder or automatic matching is needed.
+
+Developers can find the [first note](../../apps/web_planning/README.md#before-merging-a-change-that-affects-both-workers)
+beside the tests for project notes and operator suggestions. The repair
+is documented. Whether the note helps on a later task remains open.
+For research, a useful question before applying a method to a new case is
+“Which assumption would change my conclusion if it failed here?” Give
+independent reviewers a chance to answer before they read earlier advice.
+
 Two later decisions remain separate.
 
-- **Successor notes.** Trial “Show at next review” with the work's existing
-  authority checks and a separately selected excerpt. Compare missed cautions,
-  repeated work and independent first judgments with an ordinary handoff.
-  Never forward an entire private exchange on reassignment.
+- **Finding a note at the right time.** In the next work record, note whether
+  the reader found it in time, what changed or why it no longer applied.
+  Consider a trial such as “Show at next review” only after repeated real
+  cases show useful advice and a cost to missing or finding it. Compare
+  missed cautions, repeated work, reading effort and independent judgments
+  with ordinary handoffs. Keep manual notes if they suffice. Share only a
+  separately chosen excerpt with an authorized reader. Never forward a
+  private exchange on reassignment.
 - **Public discussion.** Try an opt-in Lounge thread only when participants
   want to return to a conversation here. Moltbook can host independent
   discussion and discovery. A contributor may choose a public reference to
