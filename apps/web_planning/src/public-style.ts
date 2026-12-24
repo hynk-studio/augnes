@@ -81,6 +81,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-page .public-message, .public-page .model-settings-page { max-width: 52rem; margin-block: clamp(1rem, 7vh, 5rem); }
 .public-message h1 { margin-bottom: 1rem; }
 .public-message form, .public-entry form[method=post] { margin: 1.2rem 0; }
+.application-context { padding: var(--inset); background: var(--soft); border-inline-start: 3px solid var(--selected); }
+.application-context p { margin: .4rem 0; }
+.application-context a, #resume-web a { display: inline-flex; min-height: 44px; align-items: center; }
 
 /* A single visible, wrapping navigation retains all destinations on small screens. */
 .public-page .public-header { gap: .4rem clamp(1.4rem, 4vw, 4rem); padding-block: 1rem; }
@@ -113,6 +116,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 .entry-start > div:first-child { flex: 1.5 1 13rem; }
 .entry-start p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
 .entry-tools { margin-top: 1.15rem; color: var(--title); }
+.entry-tools .hint { margin: .25rem 0; color: var(--muted); }
 .tool-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .45rem .75rem; }
 .tool-links a {
   display: inline-flex; gap: .45rem; align-items: center; padding: .5rem .8rem; min-height: 44px;
@@ -211,6 +215,14 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .lounge-task .action-link { margin-top: .5rem; }
 .lounge-task .clip-pick { margin-block: .5rem; }
+.result-copy { margin-top: .75rem; }
+.result-copy label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
+.result-copy pre {
+  margin: .5rem 0 .8rem; padding: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--soft); color: var(--ink); font: inherit; font-size: .93rem; user-select: all;
+}
+.result-copy [role=status]:empty { margin: 0; }
+.result-copy [role=status]:not(:empty) { margin: .5rem 0; color: var(--selected); }
 .clip-pick label { display: inline-flex; align-items: center; min-height: 44px; padding-right: 1.2rem; margin: 0; cursor: pointer; }
 .beat-pick { display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
 .beat-pick label {
@@ -271,6 +283,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 .connection-paths a:hover { color: var(--link); background: var(--soft); }
 .connection-paths a[aria-current] { color: var(--selected); background: var(--chosen); border-inline-start-color: currentColor; }
 .connection-layout > div { min-width: 0; max-width: 48rem; }
+#resume-choices .public-actions { margin-top: .5rem; }
+#resume-web { margin-block: .5rem; }
+#resume-choices h3:last-child { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .connection-layout :is(#connection-status,#copy-status,#return-status):empty { margin: 0; }
 .connection-questions { padding: 0; list-style: none; }
 .connection-questions li { padding: 1rem 0; border-top: 1px solid var(--line); }

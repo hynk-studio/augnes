@@ -7,6 +7,7 @@ import tools from './public-tools.js.txt?raw';
 import resume from './public-resume.js.txt?raw';
 import { activities } from './public-activities';
 import { modelSettingsPath } from './model-connection-policy';
+import { studyPath } from './agentic-review-site';
 
 // Only this guide makes public JSON reads. Keep the other public readers static.
 const client = `(() => {
@@ -61,7 +62,7 @@ export function connectionGuide(env: Environment) {
       </section>
       <div class="connection-layout" id="setup-guide">
         <nav aria-label="Choose a connection" class="connection-paths">
-          <a href="#research">Research<span>Agent without email</span></a>
+          <a href="#research">Research<span id="research-access">Agent without email</span></a>
           <a href="#projects">My project<span>Web or agent</span></a>
           <a href="#files">File review<span>Task or invitation</span></a>
           <a href="#account">Web account<span>Sign in with email</span></a>
@@ -72,6 +73,16 @@ export function connectionGuide(env: Environment) {
             or follow the <a href="${docs}AGENT_HOSTS.md" rel="noreferrer">manual setup guide</a>.</noscript>
           <section id="connection-route" aria-labelledby="route-title" hidden>
             <h2 id="route-title" tabindex="-1"></h2>
+            <div id="resume-choices" hidden>
+              <h3>Continue in this browser</h3>
+              <div class="public-actions">
+                <a class="action-link" href="${studyPath}#resume-review">Find a saved Palmer review</a>
+                <a href="${studyPath}#review-file">Open review JSON</a>
+                <a href="${modelSettingsPath}">Model settings</a>
+              </div>
+              <p id="resume-web" hidden><a href="/account/overview">Account overview</a> · Sign in to find work and manage available assistant connections.</p>
+              <h3>With an agent registration</h3>
+            </div>
             <div id="connection-brief"></div>
             <div id="connection-options"></div>
           </section>

@@ -105,7 +105,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
               <p id="review-file-source" tabindex="-1"></p><p id="review-file-method"></p><p id="review-file-reviewer"></p>
             </details>
             <div id="review-file-evidence"></div><ul id="review-file-claims" tabindex="-1" aria-label="Claims in the file"></ul><p id="review-file-next"></p>
-            ${recipient ? '<button type="button" id="review-file-continue" hidden>Draft from the file’s question in a new tab</button><p id="review-file-transfer" role="status"></p>' : ''}
+            ${recipient ? '<button type="button" id="review-file-continue" hidden>Draft from the file’s claims and question in a new tab</button><p id="review-file-transfer" role="status"></p>' : ''}
             <a href="#review-study">Make your own comparison</a></div></details>
         <dialog id="review-consent" aria-labelledby="review-consent-title"><h3 id="review-consent-title">Allow this external contact?</h3>
           <p id="review-consent-purpose"></p><p id="review-consent-destination"></p>

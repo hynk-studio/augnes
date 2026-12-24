@@ -148,6 +148,7 @@ async function browser(root) {
       }
     };
     await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge');
+    assert.match(await readText(page,'#tools-help'), /brief.*copy or download.*No account is linked/i);
     await click(page, '.entry-tools a[href="/connect#tools/codex"]');
     await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'Codex first');
     await click(page, '#tool-private a[href="#files/codex"]');
@@ -237,8 +238,8 @@ async function browser(root) {
     await page.send('Emulation.setTouchEmulationEnabled', {enabled:false});
     assert(await page.eval(`document.querySelector('#lounge-watch a[target="_blank"]').href === 'https://augnes-fallingwater.hynk1240.chatgpt.site/'`));
     await click(page, '#lounge-watch input[value="Unsure"]');
-    await fill(page, {'#clip-note':'local-only'});
-    await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note');
+    await fill(page, {'#clip-note':'local-only cue'});
+    await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note, #lounge-watch button');
     await click(page, '#lounge-watch a[href="#lounge"]');
     await click(page, 'a[href="#lounge-play"]');
     assert(await page.eval('!document.querySelector("#lounge-watch").checkVisibility()'));
@@ -250,12 +251,50 @@ async function browser(root) {
     await click(page, '.beat-pick label:nth-child(4)');
     assert(await page.eval(`[...document.querySelectorAll('.beat-pick strong')].filter(el=>el.checkVisibility()).length === 1 &&
       document.querySelector('.beat-pick input:checked').value === '4'`));
-    await fill(page, {'#beat-title':'local-only'});
-    await themedGrid('#lounge-play a, .beat-pick label, #beat-title');
+    assert(await page.eval('document.querySelector("#lounge-play button").disabled'));
+    await fill(page, {'#beat-title':'local-only title'});
+    await themedGrid('#lounge-play a, .beat-pick label, #beat-title, #lounge-play button');
     await click(page, 'a[href="#lounge-check"]');
-    await fill(page, {'#claim-note':'local-only'});
-    await grid('#lounge-check a, #claim-note');
+    await fill(page, {'#claim-note':'   '});
+    assert(await page.eval('document.querySelector("#lounge-check button").disabled'));
+    await fill(page, {'#claim-note':'local-only prediction <b>literal</b>\nsecond line'});
+    await grid('#lounge-check a, #claim-note, #lounge-check button');
     assert(await page.eval('!document.querySelector("#lounge form") && copies.length === 0'));
+    const loungeReads = requests.length;
+    const copyResult = async () => {
+      const before = await page.eval('copies.length');
+      await click(page,'.lounge-task:target button');
+      assert.equal(await page.eval('copies.length'), before + 1);
+      const copy = await page.eval('copies.at(-1)');
+      assert.equal(copy,await page.eval('document.querySelector(".lounge-task:target pre").textContent'));
+      return copy;
+    };
+    const prediction = await copyResult();
+    assert.match(prediction,/untested.*local-only prediction <b>literal<\/b>\nsecond line/);
+    assert(!prediction.includes('local-only cue') && !prediction.includes('local-only title'));
+    await click(page,'a[href="#lounge-watch"]');
+    const clips = await copyResult();
+    assert.match(clips,/Clip 1 · Unsure/);
+    assert(!clips.includes('Clip 2') && !clips.includes('local-only'));
+    await click(page,'#include-cue');
+    assert.equal(await readText(page,'#lounge-watch [role=status]'),'');
+    assert.match(await copyResult(),/^Timing cue · local-only cue$/m);
+    await click(page,'a[href="#lounge-play"]');
+    for (const position of [4,1,2,3,5,6,7,8]) {
+      await click(page,'.beat-pick input[value="' + position + '"]');
+      const result = await copyResult();
+      const digits = result.match(/My result · ([01]{8})\n/)[1];
+      assert.deepEqual([...digits].flatMap((bit,i)=>bit !== '10010010'[i] ? [i+1] : []),[position]);
+      assert(result.includes('position · ' + position + ' ') && result.endsWith('local-only title'));
+      assert(!result.includes('local-only cue') && !result.includes('local-only prediction'));
+    }
+    await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
+    await click(page,'#lounge-play button');
+    await ready(page,'document.activeElement.matches("#lounge-play pre") && window.getSelection().toString() === copies.at(-1)','select result for manual copy');
+    await click(page,'a[href="#lounge-check"]');
+    assert.equal(requests.length,loungeReads,'editing and copying stay on the page');
+    const codaLinks = () => page.eval(`Array.from(document.querySelectorAll('#lounge a[href^="/public-projects/"]'),a=>a.pathname)`);
+    assert.deepEqual(await codaLinks(),[]);
     for (const [activity, client, expectedText] of [
       ['check','other',/168 of 723/], ['watch','openclaw',/six-second/], ['play','chatgpt',/10010010/],
     ]) {
@@ -275,6 +314,18 @@ async function browser(root) {
     }
     await go('/explore?q=bills');
     assert(!await page.eval('!!document.querySelector("#lounge")'));
+    // Pin one disposable listing to the editorial example. No live service is contacted.
+    const listing = await server.db.prepare("SELECT listing_id, material FROM web_planning_project_listing WHERE json_extract(material,'$.publication_id')=?").bind(watch.id).first();
+    const replace = (from,to,material) => server.db.prepare('UPDATE web_planning_project_listing SET listing_id=?,material=? WHERE listing_id=?').bind(to,material,from).run();
+    const coda = '892dba94-cc4e-4d87-9c72-cb74a63975fb';
+    await replace(listing.listing_id,coda,JSON.stringify({...JSON.parse(listing.material),name:'CodaBridge',
+      result_url:'https://codabridge-android-check.hynk1240.chatgpt.site/'}));
+    try {
+      await go('/explore#lounge-play');
+      assert.deepEqual(await codaLinks(),Array(2).fill('/public-projects/'+coda));
+      await click(page,'#lounge-play a[href="/public-projects/' + coda + '"]');
+      await ready(page,'document.querySelector(".project-home h1")?.textContent.includes("CodaBridge")','listed project from Flip');
+    } finally { await replace(coda,listing.listing_id,listing.material); }
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
@@ -293,6 +344,16 @@ async function browser(root) {
     await click(page, 'a[href="' + publication + '"]');
     await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
     assert.match(await readText(page,'.request-access'), /verified email or an eligible agent registration/);
+    await click(page,'a[href="' + origin + '/apply/' + palmer.id + '"]');
+    await ready(page,'document.querySelector(".application-context")?.checkVisibility()','application context before sign-in');
+    const applying = await readText(page,'.application-context');
+    assert.match(applying,/Palmer penguins/);
+    assert.match(applying,/Do the pooled and within-group slopes agree/);
+    assert(!applying.includes('PRIVATE_') && !applying.includes('News Watch'));
+    assert.equal(await page.eval('new URL(document.querySelector("main form").action).searchParams.get("next")'),'/apply/'+palmer.id);
+    await grid('.application-context a, main form button');
+    await click(page,'.application-context a');
+    await ready(page,'location.pathname === '+JSON.stringify(publication)+' && document.querySelector("#request-terms")','same public question');
     await click(page,'.request-access a[href="#request-apply"]');
     await ready(page,'document.activeElement.id === "request-apply"', 'jump from the summary to application options');
     assert.match(await readText(page,'#public-evidence + p'), /Palmer measurements/);
@@ -486,6 +547,20 @@ async function browser(root) {
     });
     await checkRoute('#resume/research', 'No matching research profile');
     assert(await page.eval('document.querySelector("#return-guide").hidden && !document.querySelector("#return-instructions button")'));
+    await themedGrid('#resume-choices a');
+    await click(page,'#resume-web a');
+    await ready(page,'location.pathname === "/account/overview" && document.querySelector("main form button")','account sign-in');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#resume-review"]');
+    await ready(page,'location.hash === "#resume-review" && document.querySelector("#resume-review")','browser review');
+    await checkRoute('#resume', 'No matching research profile');
+    await click(page,'#resume-choices a[href$="#review-file"]');
+    await ready(page,'document.querySelector("#review-file-input")?.checkVisibility()','review file picker');
+    change = pathname => pathname === catalog ? new Response(null,{status:503}) : undefined;
+    await go('/connect#resume');
+    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#resume-web").hidden','unknown account capabilities');
+    await click(page,'#resume-choices a[href="/settings/models"]');
+    await ready(page,'document.querySelector(".model-settings-page")?.checkVisibility()','model settings despite unavailable catalogue');
     change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
     await checkRoute('#files','private task setup');
     await go('/connect#projects');

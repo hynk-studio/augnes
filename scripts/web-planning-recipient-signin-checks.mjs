@@ -99,21 +99,25 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const before=await countWorkspaces();
   const home=await get('/'),homeHtml=await home.text();
   assert.match(homeHtml,/Sign in with email/);
-  // Hash-only readers allow the appearance initializer and, only for Explore
-  // and studies, the fixed navigation script. Palmer serves identical bytes.
+  // Require exactly the scripts bound to each reader. Only unfiltered
+  // recipient Explore needs the separate local result preview and copy.
   const [initializer, source] = homeHtml.match(/<script data-appearance>([^]*?)<\/script>/);
   const digest = createHash('sha256').update(source).digest();
   const assetPath = '/assets/augnes/appearance-' + digest.toString('hex').slice(0,16) + '.js';
   const appearance = `<script src="${assetPath}"></script>`;
-  const onlyReaderScripts = (response, html, navigation) => {
+  const onlyReaderScripts = (response, html, ...scripts) => {
     const policy = response.headers.get('content-security-policy').split(';').map(d => d.trim());
     assert(policy.includes("default-src 'none'"));
-    const hashes = [digest, ...navigation ? [navigation.digest] : []];
+    const hashes = [digest, ...scripts.map(script => script.digest)];
     assert.deepEqual(policy.filter(d => d.startsWith('script-src')),
       ['script-src ' + hashes.map(hash => "'sha256-" + hash.toString('base64') + "'").join(' ')]);
     assert(html.includes(initializer));
-    if (navigation) assert(html.includes(navigation.inline));
-    assert.doesNotMatch(html.replace(initializer,'').replace(navigation?.inline ?? '',''), /<script\b/i);
+    let rest = html.replace(initializer,'');
+    for (const {inline} of scripts) {
+      assert(rest.includes(inline));
+      rest = rest.replace(inline,'');
+    }
+    assert.doesNotMatch(rest, /<script\b/i);
   };
   onlyReaderScripts(home, homeHtml);
   const icon = '/favicon.ico';
@@ -187,7 +191,19 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const explore=await get('/explore'),exploreHtml=await explore.text();
   const [inline, reading] = exploreHtml.match(/<script data-reading>([^]*?)<\/script>/);
   const navigation = {inline, digest:createHash('sha256').update(reading).digest()};
-  onlyReaderScripts(explore, exploreHtml, navigation);
+  const client = await readFile(new URL('../apps/web_planning/src/public-lounge.js.txt',import.meta.url),'utf8');
+  const lounge = {inline:`<script>${client}</script>`, digest:createHash('sha256').update(client).digest()};
+  onlyReaderScripts(explore, exploreHtml, navigation, lounge);
+  assert.doesNotMatch(explore.headers.get('content-security-policy'),/connect-src/);
+  const filtered = await get('/explore?q=neuron');
+  assert.equal(filtered.status,200);
+  onlyReaderScripts(filtered, await filtered.text(), navigation);
+  // This fixture has no directory. Its empty open-requests view uses
+  // the same filtered policy but renders no catalogue navigation.
+  const empty = await get('/explore?open=1');
+  assert.equal(empty.status,200);
+  assert.equal(empty.headers.get('content-security-policy'),filtered.headers.get('content-security-policy'));
+  assert.doesNotMatch((await empty.text()).replace(initializer,''), /<script\b/i);
   const readingPath = '/assets/augnes/reading-' + navigation.digest.toString('hex').slice(0,16) + '.js';
   const readingScript = `<script src="${readingPath}"></script>`;
   const readingAsset = await get(readingPath);
@@ -229,10 +245,24 @@ export async function checkRecipientSignIn({server,root,passed}) {
       assert(caseHtml.includes(reviewModule) && caseHtml.includes(appearance) && caseHtml.includes(readingScript));
       assert.match(publicCase.headers.get('content-security-policy'), /(?:^|;\s*)script-src 'self'(?:;|$)/);
     } else onlyReaderScripts(publicCase,caseHtml,navigation);
-    const rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '').replace(readingScript,'')
+    let rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '').replace(readingScript,'')
       : caseHtml.replace(initializer, '').replace(inline,'');
-    assert(!/<script\b|<form\b|csrf-token/i.test(rest));
+    if (interactive) {
+      // The native close control in Palmer's successor dialog has no
+      // destination or inputs. Keep rejecting every submitting form.
+      const close = rest.match(/<dialog id="successor"[^>]*>(?:(?!<\/dialog>)[\s\S])*?(<form method="dialog"><button type="submit">[^<]+<\/button><\/form>)/);
+      assert(close);
+      rest = rest.replace(close[1],'');
+    }
+    assert.doesNotMatch(rest, /<script\b|<form\b|csrf-token/i, path);
     assert.equal(await (await get(path,sessionName+'=invalid')).text(),caseHtml);
+    // Only the public agent manifest entry document supports discovery
+    // with a caller Origin. It still grants no browser CORS or session.
+    const discovery = await get(path,'',{headers:{origin:'https://elsewhere.example'}});
+    assert.equal(discovery.status,interactive ? 200 : 403,path);
+    assert.equal(discovery.headers.get('access-control-allow-origin'),null);
+    assert.equal(discovery.headers.get('set-cookie'),null);
+    if (interactive) assert.equal(await discovery.text(),caseHtml);
     const head=await get(path,'',{method:'HEAD'});
     assert.equal(head.status,200);assert.equal(await head.text(),'');
   }
@@ -241,7 +271,6 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const unsupported=await post(casePath);
   assert.equal(unsupported.status,405);assert.equal(unsupported.headers.get('allow'),'GET, HEAD');
   assert.equal((await get(casePath+'?project='+server.env.PROJECT_ID)).status,401);
-  assert.equal((await get(casePath,'',{headers:{origin:'https://elsewhere.example'}})).status,403);
   assert(!(await (await get('/continue/'+randomUUID())).text()).includes(casePath));
   assert.equal((await get('/continue/'+randomUUID())).headers.get('link'),null);
   assert(!(await (await get('/auth/callback?error=access_denied')).text()).includes(casePath));
