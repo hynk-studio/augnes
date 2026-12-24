@@ -1,10 +1,12 @@
 // Chrome, a real loopback HTTPS recipient and its disposable D1. The browser
 // has no sign-in or bearer. Only the fixture sets up the two publications.
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot } from './canonical-test-environment.mjs';
+import { digest, expectedFits, sourceRows } from './fixtures/agentic-review-model.mjs';
 
 async function managed() {
   const owner = createCanonicalTestResourceRoot('ag-suite-');
@@ -261,28 +263,45 @@ async function browser(root) {
     await grid('#lounge-check a, #claim-note, #lounge-check button');
     assert(await page.eval('!document.querySelector("#lounge form") && copies.length === 0'));
     const loungeReads = requests.length;
-    const copyResult = async () => {
+    const copyResult = async (selector = '.lounge-task:target') => {
       const before = await page.eval('copies.length');
-      await click(page,'.lounge-task:target button');
+      await click(page,selector + ' .result-copy button');
       assert.equal(await page.eval('copies.length'), before + 1);
       const copy = await page.eval('copies.at(-1)');
-      assert.equal(copy,await page.eval('document.querySelector(".lounge-task:target pre").textContent'));
+      assert.equal(copy,await page.eval('document.querySelector(' + JSON.stringify(selector + ' .result-copy pre') + ').textContent'));
       return copy;
     };
+    const activityURL = copy => copy.match(/^Activity · (https:\/\/\S+)$/m)?.[1];
+    await page.eval('history.replaceState(null, "", "/explore?q=private-context#lounge-check")');
     const prediction = await copyResult();
+    assert.equal(activityURL(prediction),origin + '/explore#lounge-check');
+    assert.equal(prediction.match(/https?:\/\//g).length,1);
     assert.match(prediction,/untested.*local-only prediction <b>literal<\/b>\nsecond line/);
     assert(!prediction.includes('local-only cue') && !prediction.includes('local-only title'));
     await click(page,'a[href="#lounge-watch"]');
     const clips = await copyResult();
+    assert.equal(activityURL(clips),origin + '/explore#lounge-watch');
+    assert.match(clips,/simulated design brief/);
+    assert.match(clips,/^Clips · https:\/\/augnes-fallingwater\.hynk1240\.chatgpt\.site\/$/m);
     assert.match(clips,/Clip 1 · Unsure/);
     assert(!clips.includes('Clip 2') && !clips.includes('local-only'));
     await click(page,'#include-cue');
     assert.equal(await readText(page,'#lounge-watch [role=status]'),'');
     assert.match(await copyResult(),/^Timing cue · local-only cue$/m);
+    await page.eval('document.querySelector("#lounge-watch a[target=_blank]").setAttribute("href","")');
+    await click(page,'#include-cue');
+    const withoutClips = await copyResult();
+    assert.equal(activityURL(withoutClips),activityURL(clips));
+    assert(!withoutClips.includes('Clips ·') && !withoutClips.includes('local-only') && !withoutClips.includes('private-context'));
     await click(page,'a[href="#lounge-play"]');
+    let flip;
     for (const position of [4,1,2,3,5,6,7,8]) {
       await click(page,'.beat-pick input[value="' + position + '"]');
       const result = await copyResult();
+      assert.match(result,/fictional exercise/);
+      assert.equal(activityURL(result),origin + '/explore#lounge-play');
+      assert.equal(result.match(/https?:\/\//g).length,1);
+      flip = result;
       const digits = result.match(/My result · ([01]{8})\n/)[1];
       assert.deepEqual([...digits].flatMap((bit,i)=>bit !== '10010010'[i] ? [i+1] : []),[position]);
       assert(result.includes('position · ' + position + ' ') && result.endsWith('local-only title'));
@@ -323,9 +342,101 @@ async function browser(root) {
     try {
       await go('/explore#lounge-play');
       assert.deepEqual(await codaLinks(),Array(2).fill('/public-projects/'+coda));
+      await click(page,'a[href="#lounge-check"]');
+      await fill(page,{'#claim-note':'An untested idea'});
+      const listed = await copyResult();
+      assert.equal(activityURL(listed),activityURL(prediction));
+      assert.equal(listed.match(/https?:\/\//g).length,1,'a live project is not evidence for a prediction');
+      await click(page,'a[href="#lounge-play"]');
       await click(page,'#lounge-play a[href="/public-projects/' + coda + '"]');
       await ready(page,'document.querySelector(".project-home h1")?.textContent.includes("CodaBridge")','listed project from Flip');
     } finally { await replace(coda,listing.listing_id,listing.material); }
+
+    // The free check supplies the actual research judgment. A clip choice,
+    // a fictional exercise and a prediction cannot acquire this evidence.
+    await go('/research/palmer-penguins#review-study');
+    await click(page,'#review-check');
+    await click(page,'#choose-pooled-trend');
+    await click(page,'#review-copy summary');
+    const simple = await copyResult('#review-copy');
+    assert.equal(activityURL(simple),origin+'/research/palmer-penguins#review-study');
+    assert.match(simple,/Revised · Within each/);
+    assert(!simple.includes('Retained') && !simple.includes(digest) && !simple.includes('CSV'));
+    await click(page,'#include-evidence');
+    const measured = await copyResult('#review-copy');
+    assert.equal(activityURL(measured),activityURL(simple));
+    assert(measured.includes(digest));
+    assert.deepEqual(sourceRows.filter(id=>measured.includes('- '+id+' · n=')),sourceRows.slice(2));
+    await grid('#review-copy summary, #review-copy label, #review-copy button, #review-copy pre');
+    await click(page,'#choose-within-group-trend');
+    assert(await page.eval('document.querySelector("#review-copy button").disabled && !document.querySelector("#review-copy pre").textContent'));
+    await click(page,'#choose-pooled-trend');
+    const pooled = await copyResult('#review-copy');
+    assert.deepEqual(sourceRows.filter(id=>pooled.includes('- '+id+' · n=')),sourceRows.slice(0,2));
+    // Losing the original between preview and click must not copy a stale link.
+    const writes = await page.eval('copies.length');
+    await page.eval(`{
+      const source = document.querySelector('[data-study-csv]');
+      source.href = source.href.replace('/penguins.csv','/other.csv');
+    }`);
+    await click(page,'#review-copy button');
+    assert.equal(await page.eval('copies.length'),writes);
+    assert(await page.eval('document.querySelector("#include-evidence").disabled && !document.querySelector("#review-copy pre").textContent.includes("CSV")'));
+    await page.eval('document.querySelector("[data-study-csv]").href = document.querySelector("#review-study").dataset.csv');
+    await click(page,'#review-copy summary');
+    await click(page,'#review-copy summary');
+    await ready(page,'!document.querySelector("#include-evidence").disabled','original available again');
+    await click(page,'#include-evidence');
+    await page.eval('document.querySelector("[data-study-csv]").remove()');
+    await click(page,'#review-copy button');
+    assert.equal(await page.eval('copies.length'),writes);
+    const noSource = await copyResult('#review-copy');
+    assert.equal(activityURL(noSource),activityURL(simple));
+    assert(!noSource.includes(digest) && !noSource.includes('CSV') && !noSource.includes(' · n='));
+
+    // A second browser profile gets the clipboard text only. Use exactly
+    // the links in it after the temporary project has left the directory.
+    const readerRoot = path.join(root,'reader');
+    mkdirSync(readerRoot);
+    const independent = await startBetaBrowser(readerRoot,origin);
+    try {
+      for (const copy of [flip,prediction,clips,measured]) {
+        const url = activityURL(copy);
+        const reader = await independent.publicPage();
+        assert.equal(new URL(url).origin,origin);
+        const nav = await reader.send('Page.navigate',{url});
+        assert(!nav.errorText);
+        await ready(reader,'location.href === '+JSON.stringify(url)+' && document.readyState === "complete" && document.querySelector(":target")?.checkVisibility()',url);
+        assert(await reader.eval('window.opener === null'));
+        if (copy !== measured) {
+          assert(await reader.eval(`document.querySelector('.lounge-task:target .result-copy button')?.disabled &&
+            !document.querySelector('.lounge-task:target pre').textContent && !document.querySelector('#lounge a[href^="/public-projects/"]')`));
+          if (copy === clips) assert.equal(await reader.eval('document.querySelector(":target a[target=_blank]").href'),
+            copy.match(/^Clips · (\S+)$/m)[1]);
+          continue;
+        }
+        const [,revision,csv] = copy.match(/^CSV revision · (\w+) · (\S+)$/m);
+        assert(csv.includes('/'+revision+'/'));
+        assert.equal(await reader.eval('document.querySelector("[data-study-csv]").href'),csv);
+        assert.equal(await reader.eval('document.querySelector(":target").dataset.revision'),revision);
+        const bytes = await reader.eval(`fetch(document.querySelector('a[download="penguins.csv"]').href).then(r=>r.text())`);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'),copy.match(/^CSV SHA-256 · (\w+)$/m)[1]);
+        await click(reader,'#review-check');
+        await ready(reader,'document.querySelector("#review-status")?.dataset.state === "verified"','recipient recalculated the CSV');
+        assert(await reader.eval('document.querySelectorAll("#review-proposals input:checked").length === 2'),
+          'the reader has not inherited the sender’s selection');
+        const citations = [...copy.matchAll(/^- ([a-z-]+) · n=(\d+) · (-?[\d.]+) g\/mm$/gm)];
+        assert.deepEqual(citations.map(match => match[1]),sourceRows.slice(2));
+        for (const [,id,n,slope] of citations) {
+          const row = await reader.eval(`Array.from(document.getElementById(${JSON.stringify('fit-'+id)}).cells,
+            cell=>cell.textContent).slice(1)`);
+          const received = [Number(n),Number(slope)];
+          assert.deepEqual(received,expectedFits[sourceRows.indexOf(id)]);
+          assert.deepEqual([Number(row[0]),Number(row[1].replace('−','-'))],received);
+        }
+      }
+    } finally { await independent.close(); }
+    console.log('Fresh profile reopened four activities, matched the pinned CSV and rechecked the selected references.');
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');

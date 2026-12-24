@@ -191,7 +191,9 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const explore=await get('/explore'),exploreHtml=await explore.text();
   const [inline, reading] = exploreHtml.match(/<script data-reading>([^]*?)<\/script>/);
   const navigation = {inline, digest:createHash('sha256').update(reading).digest()};
-  const client = await readFile(new URL('../apps/web_planning/src/public-lounge.js.txt',import.meta.url),'utf8');
+  const copy = await readFile(new URL('../apps/web_planning/src/public-result.js.txt',import.meta.url),'utf8');
+  const exercises = await readFile(new URL('../apps/web_planning/src/public-lounge.js.txt',import.meta.url),'utf8');
+  const client = `(() => {\n  'use strict';\n${copy}\n${exercises}\n})();`;
   const lounge = {inline:`<script>${client}</script>`, digest:createHash('sha256').update(client).digest()};
   onlyReaderScripts(explore, exploreHtml, navigation, lounge);
   assert.doesNotMatch(explore.headers.get('content-security-policy'),/connect-src/);
