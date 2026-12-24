@@ -3797,6 +3797,52 @@ labels. Trace each candidate back to evidence and reproduce it on a separate
 case before proposing a regression test. Keep exploratory findings out of the
 frozen score and evaluator feedback out of the next handoff.
 
+### BackOfficeBench company completion
+
+Does Augnes help the same agent pass every workday at more companies?
+Use the [public tasks](https://huggingface.co/datasets/llamaindex/BackOfficeBench)
+for an exploratory comparison. Recompute company and day counts from the
+[published sessions](https://huggingface.co/datasets/llamaindex/BackOfficeBench-results)
+and replay locked submissions to check the grader. Measure the baseline
+again alongside the candidate. Keep prior scores and traces with evaluators.
+
+Freeze the task and grader revisions, model and effort, harness, access,
+instructions, resource limits and analysis before running. For each of
+the 20 companies, start three isolated sessions from identical records.
+Counterbalance route order across companies. Each session spans one
+assignment and retains its own changes, conversation and daily feedback.
+Keep future mail, answer keys and other sessions out of reach.
+
+| Route | What the agent can use from the first day |
+| --- | --- |
+| A | Standard agent and ordinary workspace tools, including files and code. |
+| B | A plus a prompt to maintain indexed notes and check outstanding work. The agent can use scripts within the same budget. |
+| C | The same work instructions and review opportunities as B, plus a fixed Augnes build for saving and reopening decisions with their evidence. |
+
+Before submission, B and C record the basis for a decision, its scope,
+pending obligations and what would reopen it. On new evidence, check the
+first action and saved changes against both affected and unaffected records.
+Verify an actual Augnes write and read on a separate fixture. Keep missed
+uses and tool failures in C. Charge setup, retrieval, verification and
+repair to each route. Only the agent changes the simulated business records.
+
+Compare C with A first, then C with B for value beyond ordinary notes.
+Count a company only when every locked day passes every official check.
+Report paired wins, losses, ties and percentage-point differences over all
+20 assignments with uncertainty resampled by company. A later correction
+cannot erase an earlier failure. Report verified days out of 71, split
+the first 20 from the 51 later days, and trace recovery separately.
+Count unsubmitted days as incomplete. Flag unknown grades and bound their
+effect on both comparisons. Keep the decision open if missing data could
+reverse it.
+
+Set the minimum gain and acceptable burden before allocation. Check for
+lost duties, unauthorized changes and unsupported commitments even when
+scores improve. Only advance to fresh work if gains over both alternatives
+meet those limits without critical harm. A gain confined to the first day
+cannot establish continuity. Investigate a particular mechanism only if
+that decision needs a matched comparison from the same prior state.
+
 ### Cross-model representation and continuity claims
 
 Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
