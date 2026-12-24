@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
@@ -14,7 +15,7 @@ const fileUrl=(r,i)=>`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint
 export async function checkFiles({start,client,newWork,save,passed,root,open}) {
  // Upgrade the last accepted hosted source through its real writer and the
  // direct host's pinned Wrangler migration ledger, not a fabricated v0.2 row.
- const deployed='7d4320a4c6ebd08f2f8b4e530f5150d972a58ec1';
+ const deployed=webD1Revisions.files;
  let old=await start('nonempty-v2-direct',{direct:true,code:await predecessorCode(deployed,'apps/web_planning/src/cloudflare-worker.ts'),migrationsFolder:path.join(root,'pre-files-migrations')});
  let oc=await client(old,{entryHeaders:{'sec-fetch-site':'none','sec-fetch-mode':'navigate','sec-fetch-dest':'document'}});
  const ow=await newWork(oc);const or1=(await save(oc,ow)).data.saved;

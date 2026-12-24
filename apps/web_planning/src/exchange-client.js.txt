@@ -550,6 +550,7 @@ function addReferenceRow(rows, item) {
   row.insertCell().append(detail);
 }
 function resetReturnPanel(){
+  removeReturnViews();
   returnView=returnPrepared=returnMarker=null;returnTargetCursor=null;returnEdited=false;if(!$('return-inspector'))return;
   $('return-retry').hidden=$('return-reenter-field').hidden=true;$('return-reenter').value='';
   $('return-inspector').hidden=$('return-recovery').hidden=$('return-commit').hidden=$('return-abandon').hidden=true;
@@ -619,6 +620,7 @@ function clearReturnPreview(){
   returnPrepared=null;$('return-commit').hidden=true;$('return-preview').textContent='';
 }
 function retireReturn(){
+  removeReturnViews();
   if(returnMarker){
     $('return-conditions').textContent='Conditions may have changed. Check the pending save.';
     return;
@@ -658,6 +660,7 @@ async function inspectReturned(ref,index,refresh=false){
   // let a late acknowledgement clear the other panel's new input.
   if(reassessmentView)resetReassessment();
   if(refresh){
+    removeReturnViews();
     $('return-basis').replaceChildren();$('return-decisions').replaceChildren();
     $('return-prepare').textContent='Preview saved effect';
     $('return-status').textContent='Review the updated conditions. Preview again before saving.';
@@ -665,13 +668,15 @@ async function inspectReturned(ref,index,refresh=false){
   returnView=view;
   $('return-feedback').hidden=!view.returned.contributor;
   const box=$('return-basis'),file=view.returned.files[index];
-  returnText(box,'Request: '+view.request.message+' · revision '+view.request.ref.revision);
+  const sources={};
+  sources.request=returnText(box,'Request: '+view.request.message+' · revision '+view.request.ref.revision);
   for(const file of view.request.files){returnText(box,'Requested file: '+file.name);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);}
-  returnText(box,'Request based on: '+view.request_basis.definition.goal+' · revision '+view.request_basis.ref.revision+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
-  returnText(box,'Return: '+view.returned.message+' · revision '+view.returned.ref.revision);
+  sources.basis=returnText(box,'Request based on: '+view.request_basis.definition.goal+' · revision '+view.request_basis.ref.revision+' · '+[...view.request_basis.definition.success_criteria,...view.request_basis.definition.non_goals,...view.request_basis.notes].join(' / '));
+  sources.returned=returnText(box,'Return: '+view.returned.message+' · revision '+view.returned.ref.revision);
   returnText(box,'Sender’s next action: '+view.returned.next_action);
   const currentLabel=document.querySelector('meta[name="beta-author"]')?'Current saved work, including earlier notes: ':'Current conditions: ';
-  returnText(box,currentLabel+view.current.definition.goal+' · revision '+view.current.ref.revision+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / ')).id='return-conditions';
+  sources.current=returnText(box,currentLabel+view.current.definition.goal+' · revision '+view.current.ref.revision+' · '+[...view.current.definition.success_criteria,...view.current.definition.non_goals,...view.current.notes].join(' / '));
+  sources.current.id='return-conditions';
   returnDetails(box,'Exact request, return and work references',[
     'Request: '+returnRef(view.request.ref),
     'Based on: '+returnRef(view.request_basis.ref),
@@ -694,7 +699,72 @@ async function inspectReturned(ref,index,refresh=false){
   dest.options[0].textContent='Original work: '+view.current.definition.goal;
   if(target)describeDestination(dest.selectedOptions[0],{...target,goal:target.definition.goal});
   $('return-inspector').hidden=false;returnOptions();showReturnDecisions(view);$('return-heading').focus();$('return-heading').scrollIntoView({block:'nearest'});
+  if(editorIdentity && work===ref.work_id && !view.needsReview)offerReturnViews(box,view,sources);
 }
+
+// Only the private owner editor supplies this exact, single-work inspection.
+// No optional code, file reads or additional round trips on the standard path.
+function offerReturnViews(box,view,sources){
+  const root=document.createElement('details'),summary=document.createElement('summary');
+  root.id='return-views';
+  summary.textContent='Compare changes and agent views · optional';
+  root.append(summary);box.append(root);
+  const head=view.current.ref;
+  const active=()=>root.isConnected && returnView===view && work===head.work_id &&
+    !accessLost && !view.needsReview && !superseded(head);
+  root.ontoggle=async()=>{
+    root.recheck=null;
+    $('return-view-back')?.remove();
+    root.replaceChildren(summary);
+    if(!root.open || !active())return;
+    const host=document.createElement('div');
+    host.textContent='Checking this saved version…';root.append(host);
+    const live=()=>active() && root.open && host.isConnected;
+    let activation=0;
+    async function current(){
+      if(!live())return false;
+      try{
+        const {saved:latest}=await api('/api/work/'+head.work_id);
+        if(live() && latest?.work_id===head.work_id && latest.revision===head.revision &&
+           latest.fingerprint===head.fingerprint)return true;
+      }catch{} // Denials clear the editor. A transport failure only clears these views.
+      if(live()){
+        $('return-view-back')?.remove();
+        root.replaceChildren(summary);
+        returnText(root,'Views cleared. Reopen to check this saved version.');
+        root.recheck=null;
+      }
+      return false;
+    }
+    root.recheck=async()=>{
+      const turn=++activation;
+      host.classList.add('checking-views');
+      if(!document.hidden && await current() && live() && turn===activation && !document.hidden)
+        host.classList.remove('checking-views');
+    };
+    try{
+      if(!await current() || !live())return;
+      const {mountReturnViews}=await import('/return-views.mjs');
+      if(!live())return;
+      await mountReturnViews(host,{view,scope,sources,decisions:$('return-decisions'),current,live,
+        close:()=>{root.open=false;summary.focus();}});
+    }catch{
+      if(live())host.textContent='Agent views unavailable. Continue with the original records above.';
+    }
+  };
+}
+function removeReturnViews(){
+  $('return-view-back')?.remove();
+  $('return-views')?.remove();
+}
+function recheckReturnViews(){
+  const root=$('return-views');
+  if(root?.open)root.recheck?.();
+}
+document.addEventListener('visibilitychange',recheckReturnViews);
+window.addEventListener('focus',recheckReturnViews);
+window.addEventListener('pagehide',removeReturnViews);
+
 function showReturnDecisions(view){
   const box=$('return-decisions');
   for(const d of view.decisions){
@@ -789,6 +859,10 @@ async function refreshAfterDecision(record,field,notice){
       if(!stale&&work===id&&!returnInputsChanged(edits)&&canReplace()){
         if(latest)await show(latest.saved,latest.exchanges,latest.release_wait_count,null,latest.resume);
         else if(saved.revision<record.revision)await show(record);
+        // Keep the quiet reopen announcement in sync without replacing an edit or error notice.
+        if(!accessLost&&work===id&&edits===inputEpoch&&saved?.work_id===id&&
+          saved.revision>=record.revision&&$('status').classList.contains('sr-only'))
+          status('Showing saved revision '+saved.revision+'.',true);
       }
     }else if(field==='return-status'){
       inspecting=true;

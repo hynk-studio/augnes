@@ -1,0 +1,118 @@
+// Standalone follow-ups and reviews share a question editor. The default
+// produces no action. Only touched question IDs travel to the next save.
+function chronicleQuestionEditor({form,formData,file,focus,review,proof,ui,measure,checking}){
+  const {el,button,hint,mono,field}=ui;
+  const all=file?[...file.questions.values()]:[];
+  const eligible=focus?[focus]:review?all.filter(q=>chronicleQuestionOpen(q)||chronicleQuestionNeedsCheck(q)):[];
+  const updates=formData.updates??=new Map();
+  const controls=[];
+  function select(box,label,first,options,owner,key){
+    const wrap=el('label','',label),list=el('select'),none=el('option','',first);
+    none.value='';list.append(none);
+    for(const option of options)list.append(el('option','',option));
+    list.value=owner[key]||'';
+    list.oninput=()=>{owner[key]=list.value;measure();};
+    wrap.append(list);box.append(wrap);
+    return list;
+  }
+  const shown=[];
+  if(eligible.length){
+    const box=el('section','ch-question-list');
+    box.append(el('h3','','Questions on this decision'),hint('Leave unchanged to carry a question forward. A review alone never closes it.'));
+    box.append(hint('In your reasons, name any missing evidence, who could supply it and what can proceed while you wait.'));
+    function append(q){
+      shown.push(q);
+      if(!updates.has(q.id))updates.set(q.id,{});
+      const draft=updates.get(q.id),line=el('div','ch-question-edit');
+      const first=q.history[0],last=q.history.at(-1);
+      line.append(mono([chronicleShortQuestion(q.id),'Rev '+first.ref.revision,chronicleQuestionLabels[q.state],
+        q.report?.evidence].filter(Boolean).join(' · ')),el('p','ch-value',q.text));
+      if(q.state==='conflict'){
+        for(const step of chronicleQuestionConflicts(q))field(line,'Check '+step.action+' · '+step.attribution,step.reason);
+      }else if(last!==first)field(line,'Last update · '+last.attribution,last.reason);
+      if(q.alerts)line.append(hint('The evidence has a related change. Check the answer before reuse.'));
+      const state=select(line,'Question action','Leave unchanged',chronicleQuestionActionsFor(q),draft,'action');
+      if(checking)state.required=true;
+      const details=el('div','ch-question-fields'),newText=el('label'),wording=el('input');
+      wording.maxLength=240;wording.value=draft.wording||'';
+      wording.oninput=()=>{draft.wording=wording.value;measure();};
+      newText.append(el('span'),wording);details.append(newText);
+      const evidence=select(details,'Evidence reported','No new report',chronicleEvidenceStages,draft,'evidence');
+      const cite=el('input'),label=el('label','ch-pin');
+      cite.type='checkbox';cite.checked=!!draft.cite;
+      cite.oninput=()=>{draft.cite=cite.checked;measure();};
+      if(proof){
+        label.append(cite,'Pin as answer evidence · '+(proof.source||'Whole revision')+' · Rev '+proof.ref.revision);
+        details.append(label,hint(proof.text));
+        field(details,'Reported trial',proof.trialCitation);
+      }else if(focus)details.append(hint('To pin evidence, choose one record in the timeline, then return here.'));
+      details.append(hint('Your account of the evidence is recorded separately from approval or independent verification.'));
+      line.append(details);box.append(line);
+      controls.push(()=>{
+        details.hidden=!state.value;
+        const replace=state.value==='Replace',edit=replace||state.value==='Reword';
+        newText.hidden=!edit;
+        newText.firstChild.textContent=replace?'Replacement question':'Revised wording';
+        wording.required=edit;
+        evidence.required=cite.checked&&!!state.value;
+      });
+    }
+    // One disposition can address at most five questions. Keep earlier
+    // unsent choices visible without mounting hundreds of unused fields.
+    const amount=5;
+    const more=button('','ch-more-prompts',()=>{
+      const first=shown.length;
+      extend(first+amount);
+      measure();
+      box.querySelectorAll('.ch-question-edit')[first]?.querySelector('select').focus();
+    });
+    function extend(end){
+      for(const q of eligible.slice(shown.length,end))append(q);
+      more.hidden=shown.length===eligible.length;
+      more.textContent='Show more questions · '+(eligible.length-shown.length)+' remaining';
+      box.append(more);
+    }
+    if(eligible.length>amount)box.append(hint('Up to five updates per note. All untouched questions carry forward.'));
+    extend(Math.max(amount,1+eligible.findLastIndex(q=>updates.get(q.id)?.action)));
+    form.append(box);
+  }
+  const extras=formData.additional??=[];
+  const extra=el('div','ch-question-extra');
+  const add=button('Add another question','ch-add-question',()=>{
+    extras.push('');appendExtra(extras.length-1);extra.lastChild.querySelector('input').focus();measure();
+  });
+  function appendExtra(i){
+    const group=el('label','','Additional question '+(i+2)),prompt=el('input');
+    prompt.maxLength=240;prompt.value=extras[i];
+    prompt.oninput=()=>{extras[i]=prompt.value;measure();};
+    group.append(prompt);extra.append(group);
+    add.hidden=extras.length===4;
+  }
+  for(let i=0;i<extras.length;i++)appendExtra(i);
+  const duplicate=el('label','ch-pin'),separate=el('input');
+  separate.type='checkbox';separate.checked=!!formData.distinct;
+  separate.oninput=()=>{formData.distinct=separate.checked;measure();};
+  duplicate.append(separate,'Already open for this change. Check to add a separate question.');
+  form.append(extra,duplicate,add);
+  return ()=>{
+    for(const sync of controls)sync();
+    const changes=[];
+    for(const q of shown){
+      const {action,wording,evidence,cite}=updates.get(q.id);
+      if(!action)continue;
+      changes.push({question:q.id,after:q.after,action,
+        wording:['Replace','Reword'].includes(action)?wording?.trim():undefined,
+        evidence:evidence||undefined,cite:proof&&cite||undefined});
+    }
+    const questions=[formData.open,...extras].map(s=>s?.trim()).filter(Boolean);
+    const key=review&&chronicleCaseKey(chronicleReviewPins(review));
+    const matches=text=>!!key&&all.some(q=>q.group===key&&chronicleQuestionOpen(q)&&q.text===text&&
+      !['Resolve','Withdraw','Replace','Reword'].includes(updates.get(q.id)?.action));
+    duplicate.hidden=!questions.some(matches);
+    // A redundant re-entry of an already listed question has no effect.
+    // An explicit duplicate always receives its own slot. Existing IDs
+    // are never merged, renamed or closed by a text comparison.
+    const next=separate.checked?questions:questions.filter(text=>!matches(text));
+    return {open:next[0],additional:next.length>1?next.slice(1):undefined,updates:changes.length?changes:undefined};
+  };
+}

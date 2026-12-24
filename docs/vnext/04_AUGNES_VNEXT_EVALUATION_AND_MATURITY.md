@@ -2718,6 +2718,23 @@ report failures and regressions, and identify what the verified result made
 possible in practice. Assess any advantage over a
 [strong alternative](#strong-comparisons-and-independence) separately.
 
+**Does a handoff that preserves today's decision also support new work?**
+Before revealing test tasks, freeze the starting record, a second version
+with a verified method and a third adding a counterexample that limits
+its use. Keep task sources fixed. For each version, compare against a
+worker using indexed notes prepared from the same accumulated evidence.
+Pair a new case where the method helps with one where it must be set
+aside. Check the first action and the evidence in the reopened work.
+Keep variants together and withhold scores from all subsequent snapshots.
+
+Fix a reliability criterion before scoring. For each adjacent pair and
+from first to last, count original tasks gained, lost, retained, missed
+both times or unresolved. A positive balance can hide lost capability.
+Only call the observed range a strict expansion if it gains tasks, loses
+none and all pairs are resolved. Confirm sustained gains on fresh families.
+Report the cost of building and maintaining the record separately from
+the cost per new task, and include both in the cumulative comparison.
+
 ### Next decisions and concise reporting
 
 Return enough to connect the target opportunity/loss, working hypothesis and
@@ -3663,6 +3680,18 @@ count in a finite model measures distinctions, not bytes saved. A search
 that stops early leaves coverage open. A changed question, missing link or
 new source can require a fresh read or an explicit hold.
 
+**What can one read recover?** A and B verified a claim independently.
+C and D each cite exactly one of them. Withdraw A. B still supports the
+claim in all four histories, but which of C and D lost support? Freeze
+the summary before asking either question. With zero, one or two reads
+of individual citation targets, the second question needs at least four,
+two or one distinct summary values respectively. Each value and its
+possible read sequences must distinguish the affected sets. A single
+binary read distinguishes at most two sets per value. Keeping both
+targets, just C's, or neither attains the bounds. If a read only tells
+whether a report verified the claim directly, every reply is identical
+across histories. All four distinctions remain necessary at any budget.
+
 **Where did recovery fail?** Adapt the distinction between generating and
 choosing actions in [Ma et al., §2](https://arxiv.org/abs/2612.11711v2).
 Fix the task, cutoff, permissions, remaining budget and success conditions.
@@ -3768,6 +3797,52 @@ labels. Trace each candidate back to evidence and reproduce it on a separate
 case before proposing a regression test. Keep exploratory findings out of the
 frozen score and evaluator feedback out of the next handoff.
 
+### BackOfficeBench company completion
+
+Does Augnes help the same agent pass every workday at more companies?
+Use the [public tasks](https://huggingface.co/datasets/llamaindex/BackOfficeBench)
+for an exploratory comparison. Recompute company and day counts from the
+[published sessions](https://huggingface.co/datasets/llamaindex/BackOfficeBench-results)
+and replay locked submissions to check the grader. Measure the baseline
+again alongside the candidate. Keep prior scores and traces with evaluators.
+
+Freeze the task and grader revisions, model and effort, harness, access,
+instructions, resource limits and analysis before running. For each of
+the 20 companies, start three isolated sessions from identical records.
+Counterbalance route order across companies. Each session spans one
+assignment and retains its own changes, conversation and daily feedback.
+Keep future mail, answer keys and other sessions out of reach.
+
+| Route | What the agent can use from the first day |
+| --- | --- |
+| A | Standard agent and ordinary workspace tools, including files and code. |
+| B | A plus a prompt to maintain indexed notes and check outstanding work. The agent can use scripts within the same budget. |
+| C | The same work instructions and review opportunities as B, plus a fixed Augnes build for saving and reopening decisions with their evidence. |
+
+Before submission, B and C record the basis for a decision, its scope,
+pending obligations and what would reopen it. On new evidence, check the
+first action and saved changes against both affected and unaffected records.
+Verify an actual Augnes write and read on a separate fixture. Keep missed
+uses and tool failures in C. Charge setup, retrieval, verification and
+repair to each route. Only the agent changes the simulated business records.
+
+Compare C with A first, then C with B for value beyond ordinary notes.
+Count a company only when every locked day passes every official check.
+Report paired wins, losses, ties and percentage-point differences over all
+20 assignments with uncertainty resampled by company. A later correction
+cannot erase an earlier failure. Report verified days out of 71, split
+the first 20 from the 51 later days, and trace recovery separately.
+Count unsubmitted days as incomplete. Flag unknown grades and bound their
+effect on both comparisons. Keep the decision open if missing data could
+reverse it.
+
+Set the minimum gain and acceptable burden before allocation. Check for
+lost duties, unauthorized changes and unsupported commitments even when
+scores improve. Only advance to fresh work if gains over both alternatives
+meet those limits without critical harm. A gain confined to the first day
+cannot establish continuity. Investigate a particular mechanism only if
+that decision needs a matched comparison from the same prior state.
+
 ### Cross-model representation and continuity claims
 
 Choose the comparison that answers the [communication and context reuse question](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#development-and-operation-sequence--2026-10-25)
@@ -3801,6 +3876,65 @@ learned state with source-based rebuilding when deciding whether its recovery
 value justifies preservation. Include the model and interpreter versions, the
 permitted uses of the inputs and what the successor can recover after cache
 loss. Existing evidence and study allocations govern these comparisons.
+
+#### Transfer of a verified method between models
+
+How much of the gain from a project's accumulated experience survives
+replacing the model? Test the [reuse step](./03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#research-sequence-for-preserving-decisions-across-changes)
+with two distinct, fixed models. The claim concerns a successor working
+with the saved method. Test unaided retention separately if it matters.
+
+Following [AnchorOpt, sections 3 and C.5](https://arxiv.org/abs/2612.25069v1),
+trace a failure back to a decision the source model could have changed.
+Record the decision point, observable condition, permitted action, evidence,
+exceptions and expiry. Identify any operator or signal supplied by people.
+Try one change at a time against the current method. Require a net gain on
+discovery tasks, no loss in validation success and no critical harm. Recheck
+remaining failures after each change. Preserve the early and final versions.
+Freeze the rules, order and adapters before opening any test project.
+Transfer no old answers, permissions, private reasoning or live source help.
+
+Start both models in fresh sessions with the same current evidence and
+ordinary Augnes tools. Measure each with no added method and with the
+same frozen final method. On the recipient also compare:
+
+| Comparison | Question |
+| --- | --- |
+| Earlier source version | Did subsequent experience help? |
+| Capable indexed notes and code from the same evidence | Would a simpler handoff suffice? |
+| The same rule text with a generic check at the same point | Does conditional execution add value at matched calls and reads? |
+| The recipient's own method developed separately under the same limits | How much could local development recover? |
+
+Keep parameters, access, tools and budgets fixed within each model.
+Isolate state, balance order and verify the saved method can be reopened
+on both hosts. Check actual calls and reads in the matched comparison.
+Log eligibility, dispatch, execution and the worker's first consequential
+action separately. Attribute forced corrections to the harness. Keep unused
+rules and failed actions in their assigned groups.
+
+Hold out whole projects and related variants, including work with different
+surface details. For each project, require success both when reuse helps
+and when a changed prerequisite requires a different action or a justified
+hold. A blind check covers the first action, evidence, authority and reopened
+outputs, including fields that must stay unchanged. Count timeouts as
+failures. Bound the effect of missing observations over all assignments.
+
+Report each model's paired gain in percentage points over its own baseline,
+their difference and the actual projects gained or lost. Divide recipient
+gain by source gain only when the source gain clears a prespecified positive
+floor and its uncertainty interval excludes zero. Keep negative values and
+values above one. The ratio compares gains across models with different
+headroom. Also count which newly solved projects carry over where the
+recipient needed help. Resample whole projects with all arms together.
+
+Set the useful gain, harm limits and [total burden](#cost-and-user-burden)
+before allocation. Include discovery and rejected attempts. Inspect repeated
+success separately from average success. If ordinary review explains the
+gain, keep that route. Stop expansion on unsupported commitments, lost
+obligations or authority violations. Reserve new work for unresolved
+adoption questions. A result for one direction applies to that pair and
+task mix. [Sustained growth](#growth-in-the-range-of-solvable-problems)
+requires evidence across further updates.
 
 ### Conditional procedure adaptation (P4.6)
 

@@ -159,21 +159,24 @@ function linkedView() {
   </figure>`;
 }
 
-export const collaborationView = `<section class="collaboration-guide" aria-labelledby="collaboration">
-  <div class="public-title"><h2 id="collaboration" tabindex="-1">Seven ways to collaborate</h2>
-    <a href="${collaborationLinks.json}" type="application/json" aria-label="Guide for agents (JSON)"><span>Guide for agents ·&nbsp;</span>JSON</a></div>
+// A link to the paragraph reveals the native disclosure without a script.
+export const collaborationView = `<details class="collaboration-guide">
+  <summary id="collaboration-title">Seven ways to collaborate</summary>
   <div class="guide-intro">
-    <p>See what projects can share and what each decides separately.</p>
+    <div>
+      <p id="collaboration" tabindex="-1">These examples show what projects can share and what each decides separately.</p>
+      <a href="${collaborationLinks.json}" type="application/json">Guide for agents (JSON)</a>
+    </div>
     <div class="guide-mode" role="group" aria-label="Example size">
       <label><input name="guide-mode" type="radio" value="pair" aria-controls="paired-examples" checked>Two projects</label>
       <label><input name="guide-mode" type="radio" value="network" aria-controls="linked-example">Four projects</label>
     </div>
   </div>
-  <div class="collaboration-options" id="paired-examples" role="group" aria-labelledby="collaboration">
+  <div class="collaboration-options" id="paired-examples" role="group" aria-labelledby="collaboration-title">
     ${patterns.map((pattern, index) => `<label>
       <input type="radio" name="collaboration" value="${pattern.id}" aria-controls="example-${pattern.id}" aria-describedby="result-${pattern.id}"${index === 0 ? ' checked' : ''}>
       <span><strong>${escape(pattern.title)}</strong><span>${escape(pattern.when)}</span></span>
     </label>${exampleView(pattern, index)}`).join('')}
   </div>
   ${linkedView()}
-</section>`;
+</details>`;

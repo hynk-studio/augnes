@@ -79,6 +79,18 @@ export function followUpView(chain: Revision[]) {
   return selected.length ? { follow_up_questions: selected } : {};
 }
 
+// Two ordinals into this exact, already authorized history. Do not repeat
+// excerpts or re-implement the follow-up contract in the browser.
+export function followUpOccurrences(chain:Revision[]) {
+  const occurrences:[number,number][]=[];
+  for(const [i,r] of chain.entries())for(const [index,note] of r.sources.entries()){
+    if(note.compatibility_source_ref?.external_id!==profile||
+       chain[i-1]?.sources.some(n=>n.source_ref===note.source_ref))continue;
+    if(readQuestion(chain,r,note))occurrences.push([r.revision,index]);
+  }
+  return {follow_up_occurrences:occurrences};
+}
+
 export function prepareFollowUp(chain: Revision[], input: unknown) {
   const head = chain.at(-1)!;
   const data = questionData(input);

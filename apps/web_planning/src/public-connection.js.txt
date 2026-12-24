@@ -5,9 +5,10 @@
   const docs = 'https://github.com/hynk-studio/augnes/blob/main/docs/';
   const publication = '[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}';
   const requestPath = new RegExp('^/public-requests/(' + publication + ')\\.json$');
+  const projectPath = new RegExp('^/public-projects/' + publication + '$');
   const resource = '/.well-known/oauth-protected-resource';
   const applications = '/api/agent-applications', projects = '/api/agent-projects';
-  const guide = { research:'Review public evidence', projects:'Your independent project',
+  const guide = { research:'Review public evidence', projects:'Your project',
     files:'One file request', account:'Your Web account' };
   let active;
 
@@ -122,8 +123,9 @@
           const match = requestPath.exec(item.request_json_url);
           check(match && item.open_question);
           const row = add(list, 'li');
-          add(row, 'span', item.name, 'record-context');
-          link(row, '/public-requests/' + match[1], item.open_question);
+          if (projectPath.test(item.project_url)) link(add(row, 'span'), item.project_url, item.name);
+          else add(row, 'span', item.name, 'record-context');
+          link(row, '/public-requests/' + match[1], item.request_title && item.request_title !== item.name ? item.request_title : item.open_question);
         }
         link(brief, '/explore?open=1', 'Search all open questions');
       }
@@ -154,6 +156,8 @@
     add(terms, 'p', 'Public request ID · ' + id, 'hint');
     const links = add(panel, 'div', null, 'public-actions');
     link(links, path.slice(0, -5), 'Check request revision ' + record.source.request.revision);
+    if (projectPath.test(record.project?.project_url))
+      link(links, record.project.project_url, 'Project history and evidence');
     if (item?.result_url && /^\/research\/[a-z0-9-]+$/.test(item.result_url))
       link(links, item.result_url, 'Open the listed study');
     const agent = record.intake.agent;
@@ -198,10 +202,30 @@
     if (writable) add(options, 'p', 'An offer shares your registration ID and message. Wait for an assignment before submitting a review. Private files stay private.');
     showIndependent(p, info, 'research');
   }
+  // Web enrollment and the independent agent profile have separate limits.
+  // A missing agent route must not hide the public options already confirmed.
+  function projectChoices(entry, returning) {
+    const enrollment = entry.requester_enrollment;
+    const start = !returning && enrollment?.availability === 'available' && enrollment.start_url === '/projects';
+    const workspace = entry.private_work?.url === '/#private-work';
+    if (start || workspace) {
+      add(brief, 'h3', 'Web account');
+      if (!returning && enrollment?.message) add(brief, 'p', enrollment.message);
+      else add(brief, 'p', 'Use your verified email to open your existing work.');
+      link(brief, start ? '/projects' : '/#private-work', start ? 'Start a project' : 'Open workspace').className = 'action-link';
+    }
+    if (!returning && entry.news_watch?.html === '/news-watch/first-edition') {
+      add(brief, 'h3', 'Without an account');
+      const draft = add(brief, 'p');
+      link(draft, '/news-watch/first-edition', 'Draft a question in News Watch');
+      draft.append(' and download it as Markdown. Drafts are not saved online.');
+    }
+    add(brief, 'h3', 'Independent agent without email');
+  }
   async function project(profiles, signal, returning) {
     const p = profile(profiles, 'independent_project_owner', 'project', 'https',
       ['list_projects','resume_work','read_evidence']);
-    if (!p) return unavailable('This site has no matching independent project route. You can still draft a question in News Watch.');
+    if (!p) return unavailable('We couldn’t confirm an independent agent connection for project ownership on this site.');
     const info = await metadata(p, projects, ['augnes:projects'], signal);
     check(info.mode === p.intake_mode && ['open','paused','read_only'].includes(info.mode) &&
       ['limited','selected'].includes(info.eligibility));
@@ -376,21 +400,40 @@
     const controller = new AbortController();
     active = controller;
     const {signal} = controller;
-    const timer = setTimeout(() => controller.abort(), 12000);
+    const tools = !location.hash || /^#tools(?:\/|$)/.test(location.hash);
+    const fileHost = hosts.find(([id]) => location.hash === '#files/' + id);
+    byId('tools-link').hidden = false;
+    byId('tools-link').href = '#tools';
+    byId('tool-guide').hidden = !tools;
+    const keepActivityFocus = document.activeElement?.id === 'brief-activity';
+    byId('tool-choice').replaceChildren();
+    byId('tool-brief').replaceChildren();
+    byId('tool-private').replaceChildren();
+    byId('setup-guide').hidden = tools;
     const selection = new RegExp('^#research/(' + publication + ')$').exec(location.hash);
     const resume = /^#resume(?:\/(research|projects|files|account))?$/.exec(location.hash);
     const returning = !!resume;
-    const key = selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
+    const key = fileHost ? 'files' : selection ? 'research' : resume ? (resume[1] || 'research') : location.hash.slice(1) || 'research';
     const task = Object.hasOwn(guide, key) ? key : 'research';
-    byId('guide-title').textContent = returning ? 'Resume with an assistant' : 'Connect an assistant';
+    // A saved review or JSON file can be opened even if a registration
+    // route is absent or its public catalogue cannot be loaded.
+    byId('research-access').textContent = returning ? 'Browser or agent' : 'Agent without email';
+    byId('resume-choices').hidden = !returning || key !== 'research';
+    byId('resume-web').hidden = true;
+    byId('guide-title').textContent = tools ? 'Connect' : returning ? 'Resume with an assistant' : 'Connect an assistant';
     document.title = byId('guide-title').textContent + ' · Augnes';
-    byId('guide-lead').textContent = returning
+    byId('guide-lead').textContent = tools
+      ? 'Prepare a public brief. Nothing is sent and no account is linked.'
+      : returning
       ? 'Private work stays in your signed-in account or trusted client. This page only checks public routes.'
       : 'Preview setup without signing in, reserving a place or installing anything.';
     byId('setup-link').href = selection?.[0] ?? '#' + task;
     byId('resume-link').href = '#resume/' + task;
-    byId(returning ? 'resume-link' : 'setup-link').setAttribute('aria-current','location');
-    byId(returning ? 'setup-link' : 'resume-link').removeAttribute('aria-current');
+    const mode = tools ? 'tools-link' : returning ? 'resume-link' : 'setup-link';
+    for (const item of document.querySelectorAll('.connection-mode a')) {
+      if (item.id === mode) item.setAttribute('aria-current', 'location');
+      else item.removeAttribute('aria-current');
+    }
     for (const item of document.querySelectorAll('.connection-paths a')) {
       const path = item.hash.split('/').pop().replace(/^#/,'');
       item.href = (returning ? '#resume/' : '#') + path;
@@ -405,6 +448,8 @@
     options.replaceChildren();
     instructions.replaceChildren();
     byId('copy-status').textContent = '';
+    if (tools) return showTools(moveFocus, keepActivityFocus);
+    const timer = setTimeout(() => controller.abort(), 12000);
     route.hidden = false;
     byId('route-title').textContent = Object.hasOwn(guide, key) ? (returning ? returnTitles : guide)[key] : 'Choose a connection';
     if (moveFocus) byId('route-title').focus();
@@ -417,13 +462,24 @@
       const entry = await read('/public-entry.json', signal);
       check(entry.schema === 'augnes.public-entry.v1' && entry.access === 'public_read' &&
         entry.assistant_connections?.url === '/assistant-connections.json');
+      if (key === 'projects') projectChoices(entry, returning);
       const agent = !returning && key === 'research' ? await questions(signal, selection?.[1]) : null;
       if (returning || key !== 'research' || agent) {
         const catalogue = await read(entry.assistant_connections.url, signal);
         check(catalogue.schema === 'augnes.assistant-connections.v1' && Array.isArray(catalogue.profiles));
         if (key === 'projects') await project(catalogue.profiles, signal, returning);
-        if (key === 'research') await research(catalogue.profiles, agent, signal, returning);
-        if (key === 'files') files(catalogue.profiles, returning);
+        if (key === 'research') {
+          if (returning) byId('resume-web').hidden =
+            !profile(catalogue.profiles, 'signed_in_account', 'account', 'https', ['account_overview']);
+          await research(catalogue.profiles, agent, signal, returning);
+        }
+        if (key === 'files') {
+          files(catalogue.profiles, returning);
+          if (fileHost && !setup.hidden) {
+            host.value = fileHost[0];
+            host.dispatchEvent(new Event('change'));
+          }
+        }
         if (key === 'account') account(catalogue.profiles, returning);
       }
       if (signal === active.signal) status.textContent = '';

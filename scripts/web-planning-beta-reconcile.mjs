@@ -5,7 +5,8 @@ import { readWork, readFileBodies } from '../apps/web_planning/src/store.ts';
 import { participationDisclosure } from '../apps/web_planning/src/participation.ts';
 import { ownerPrincipal } from '../apps/web_planning/src/agent-project-policy.ts';
 import { transferReceipt } from '../apps/web_planning/src/agent-succession.ts';
-import { currentCredential } from '../apps/web_planning/src/agent-control.ts';
+import { inspectAgentCustody } from './web-planning-agent-custody.mjs';
+import { currentCredential, keyNamespace } from '../apps/web_planning/src/agent-control.ts';
 import { researchHistory } from '../apps/web_planning/src/agent-research.ts';
 import { researchAvailability, storedAgentRegistration } from '../apps/web_planning/src/agent-offer-policy.ts';
 import { hash } from '../apps/web_planning/src/contract.ts';
@@ -125,7 +126,7 @@ async function verifyResearch(db) {
 // Replaying known history validators distinguishes damaged evidence from a
 // stale cache. Do this offline, one bounded work at a time. Partial responses
 // or missing bytes must never become permission to lower the meter.
-async function verifySources(db) {
+async function verifySources(db,unallocatedKeyCheckpoint) {
   assert.deepEqual((await db.prepare('PRAGMA quick_check').all()).results,[{quick_check:'ok'}]);
   assert.deepEqual((await db.prepare('PRAGMA foreign_key_check').all()).results,[]);
   const inventory=await db.prepare(`SELECT
@@ -162,12 +163,26 @@ async function verifySources(db) {
   assert.deepEqual({works,shares},inventory);
   await verifyResearch(db);
   const released=await verifyTransfers(db);
+  let matchedPreallocation=0;
   if(await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='web_planning_agent_owner'").first()) {
-    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,o.principal_hash,
+    const {results}=await db.prepare(`SELECT c.workspace_id,c.participant_id,c.connection_key,o.principal_hash,
         EXISTS(SELECT 1 FROM web_planning_beta_projects b WHERE b.workspace_id=c.workspace_id
           AND b.principal_hash=o.principal_hash) AS bound
       FROM web_planning_agent_connection c LEFT JOIN web_planning_agent_owner o USING(workspace_id,participant_id)`).all();
     for(const row of results) {
+      if (row.connection_key.startsWith('augnes-key/')) {
+        assert(keyNamespace(row.connection_key),'Invalid designated key binding.');
+        const {workspace_id,participant_id}=row;
+        const expected_version=await db.prepare(`SELECT control_version FROM web_planning_agent_connection
+          WHERE workspace_id=? AND participant_id=?`).bind(workspace_id,participant_id).first('control_version');
+        // Reconcile source records only. This does not check a live hold.
+        const {checkpoint}=await inspectAgentCustody(db,{workspace_id,participant_id,expected_version},[]);
+        if (checkpoint.allocation==='unallocated') {
+          assert.deepEqual(checkpoint,unallocatedKeyCheckpoint,
+            'Require the protected pre-allocation checkpoint before restoring an unassigned connection.');
+          matchedPreallocation++;
+        }
+      }
       const principal=ownerPrincipal(row.workspace_id,row.participant_id);
       const seat=await db.prepare('SELECT project_id FROM web_planning_beta_author WHERE workspace_id=? AND principal_hash=?')
         .bind(row.workspace_id,principal).first();
@@ -177,16 +192,20 @@ async function verifySources(db) {
     assert.equal(results.filter(row=>row.principal_hash).length,
       await db.prepare('SELECT count(*) AS n FROM web_planning_agent_owner').first('n'),'Missing agent registration');
   }
+  // A missing connection never enters the loop. A supplied checkpoint
+  // must be accounted for exactly once before any repair is permitted.
+  assert.equal(matchedPreallocation,unallocatedKeyCheckpoint===undefined?0:1,
+    'Missing or changed pre-allocation connection.');
 }
 
 // Rebuild derived values only. Never fabricate authority, archival decisions,
 // original-work identity, historical timestamps or lost bodies from counters.
-export async function rebuildBetaUsage(db) {
+export async function rebuildBetaUsage(db,{unallocatedKeyCheckpoint}={}) {
   const before=await auditBetaUsage(db);
   const {ready,owners,measured,work_totals,disclosures,project_totals,...lineage}=before;
   assert.equal(ready,1,'Restore the complete schema first.');
   assert(Object.values(lineage).every(n=>n===0),'Restore the missing source records or lifecycle history first.');
-  await verifySources(db);
+  await verifySources(db,unallocatedKeyCheckpoint);
   if(work_totals||disclosures||project_totals) {
     await db.batch([
       db.prepare(`UPDATE web_planning_beta_work AS w SET head_revision=h.head_revision,recorded_at=h.recorded_at,

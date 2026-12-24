@@ -1,8 +1,109 @@
+import { checkWorkChronicle } from './browser-web-planning-chronicle.mjs';
 import assert from 'node:assert/strict';
 import { mkdir,writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { runCanonicalChild,canonicalChildAcceptanceFailure } from './canonical-child-runner.mjs';
+
+// Real inspector and private reads. The two short JSON plans are scripted
+// fixtures, including a plausible but incorrect claim about the old capacity.
+export async function checkReturnViews(c,wait,requests) {
+  const start=requests.length;
+  const unchanged=()=>c.eval("JSON.stringify([inputEpoch,returnEdited,returnPrepared,returnMarker,$('return-reason').value,$('return-text').value,saved.fingerprint])");
+  const before=await unchanged();
+  assert.ok(await c.eval("$('return-basis').innerText.includes('Room limit 24') && !$('return-views').open"));
+  await c.eval("$('return-views').open=true");
+  await wait(()=>c.eval("!!$('return-views').querySelector('input[type=file]')"),'optional view controls');
+  const raw=await c.eval("$('return-views').querySelector('pre').textContent");
+  const {scope,events}=JSON.parse(raw);
+  assert.equal(scope.file_digest,events.returned.file.digest);
+  assert.equal(events.returned.file.name,'seat-plan.md');
+  // An ordinary work save can follow the return before inspection. Check each
+  // event against its saved revision, even when two share a snapshot.
+  const history=await c.eval(`(async()=>{
+    const {revisions}=await api('/api/work/'+work+'/history');
+    return revisions.map(({revision,fingerprint,recorded_at})=>({revision,fingerprint,recorded_at}));
+  })()`);
+  assert.equal(events.returned.revision,await c.eval('returnView.returned.ref.revision'));
+  assert.equal(events.current.revision,history.at(-1).revision);
+  for(const id of ['basis','request','returned','current']){
+    const {revision,fingerprint,recorded_at}=events[id];
+    assert.deepEqual({revision,fingerprint,recorded_at},history.find(r=>r.revision===revision),id);
+  }
+  assert.doesNotMatch(raw,/Keep the loading door clear|pack one kit|request_key|download|contributor/);
+  // This comparison uses the saved records before either agent supplies a
+  // view. Each side stays bound to the same inspection across later imports.
+  const compare=`[...$('return-views').querySelectorAll('[data-condition]')].map(row=>
+    [row.dataset.condition,...[...row.children].map(side=>[...side.querySelectorAll('li')].map(item=>item.textContent))])`;
+  const expected=[
+    ['success_criteria',['Set 32 guest places'],['Room limit 24, including 2 staff; mezzanine closed']],
+    ['notes',[],['Keep the loading door clear.']]
+  ];
+  assert.deepEqual(await c.eval(compare),expected);
+  assert.ok(await c.eval(`(()=>{
+    const panel=$('return-views').querySelector('.saved-comparison');
+    panel.open=true;
+    const link=panel.querySelectorAll('button')[1];
+    link.click();
+    const reached=document.activeElement===$('return-conditions');
+    $('return-view-back').click();
+    return reached && document.activeElement===link;
+  })()`));
+  assert.ok(await c.eval(`(()=>{
+    const link=Array.from($('return-views').querySelectorAll('button')).find(b=>b.textContent.includes('1 note outside packet'));
+    link?.click();
+    const visible=document.activeElement===$('return-conditions') && document.activeElement.innerText.includes('Keep the loading door clear');
+    $('return-view-back')?.click();
+    return visible;
+  })()`));
+  const row={label:'Check seating',text:'Compare with the latest conditions',refs:['returned']};
+  const screen={title:'Original count',lead:'There is room for all 32 guests',refs:['basis'],blocks:[
+    {kind:'notes',title:'Original plan',items:[row,row]},
+    {kind:'checklist',title:'Follow up',items:[row,row]}
+  ]};
+  const plan={v:2,packet:createHash('sha256').update(raw).digest('hex'),scope,workspace:screen,
+    chronicle:{...screen,title:'Reported events'}};
+  const load=(index,value)=>c.eval(`(async()=>{
+    const input=$('return-views').querySelectorAll('input[type=file]')[${index}];
+    const files=new DataTransfer();
+    files.items.add(new File([${JSON.stringify(JSON.stringify(value))}],'opinion.json'));
+    input.files=files.files;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    await input.onchange();
+  })()`);
+  const contains=text=>c.eval(`$('return-views').textContent.includes(${JSON.stringify(text)})`);
+  await load(0,plan);
+  assert.ok(await contains(screen.lead));
+  assert.ok(await contains('Uncited'));
+  await c.eval(`(()=>{
+    const root=$('return-views');
+    root.querySelector('input[type=checkbox]').click();
+    const event=Array.from(root.querySelectorAll('details')).find(d=>d.firstElementChild.textContent.startsWith('Work at inspection'));
+    event.open=true;
+    event.querySelector('button').focus();
+  })()`);
+  const review={...plan,workspace:{...screen,lead:'Count staff in the new limit',refs:['current']}};
+  await load(1,review);
+  assert.deepEqual(await c.eval(compare),expected);
+  assert.ok(await c.eval("$('return-views').querySelector('.saved-comparison').open"));
+  assert.ok(await contains(review.workspace.lead));
+  assert.ok(await contains('Both cite'));
+  assert.ok(await contains('Review cites · 1 note outside packet'));
+  assert.ok(await c.eval("document.activeElement.closest('#return-views details')?.open"));
+  await c.eval("document.activeElement.click()");
+  assert.ok(await c.eval("document.activeElement===$('return-conditions')"));
+  await c.eval("$('return-view-back').click()");
+  assert.ok(await c.eval("document.activeElement.closest('#return-views details')?.open"));
+  await load(1,{...review,scope:{...scope,revision:scope.revision-1}});
+  assert.equal(await contains(review.workspace.lead),false);
+  assert.ok(await contains(screen.lead));
+  await load(0,{...plan,workspace:{...screen,refs:['outside']}});
+  assert.equal(await contains(screen.lead),false);
+  await c.eval("$('return-views').open=false");
+  await wait(()=>c.eval("!$('return-views').querySelector('input')"),'preview discarded');
+  assert.equal(await unchanged(),before);
+  assert.deepEqual(requests.slice(start).filter(r=>r.method!=='GET' && !r.path.endsWith('/capacity')).map(r=>r.path),[]);
+}
 
 // The producer is a scripted fixture. The consumers use visible Chrome controls
 // and independent owner CLI processes against the very same private local D1.
@@ -35,6 +136,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     await page.eval(`(()=>{const link=[...document.querySelectorAll('#exchange-list a')].find(e=>e.download===${JSON.stringify(name)});[...link.closest('li').querySelectorAll('button')].find(b=>b.textContent==='Inspect return and decide').click()})()`);await settled(page);
     assert.equal(await page.eval("$('return-heading').checkVisibility() && document.activeElement===$('return-heading')"),opened);}
   await navigate(c,origin+'/');await byTitle(c,goal);
+  await checkWorkChronicle(c,wait,requests);
   // Establish the ordinary no-op on a saved planning revision. An unrelated
   // form submission must never turn the return decision into an implicit save.
   await click(c,'save');await settled(c);const baseline=await c.eval('binding(saved)');
@@ -60,6 +162,7 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
     assert.equal(writes.length,0,stage+' must refuse before sending another form');
     assert.match(await c.eval("$('status').innerText"),/return decision|return save/i);
   }
+  await checkReturnViews(c,wait,requests);
   await ordinaryWhileEditing('no-op work Save',()=>click(c,'save'));
   await set(c,'goal','Local edit to check the loading door');
   await ordinaryWhileEditing('dirty work form submit',()=>c.eval("$('work-form').requestSubmit()"));
@@ -125,6 +228,19 @@ export async function browserReturnedFiles({c,fresh,origin,env,root,click,set,se
   await set(c,'return-reason','The 1.2 m aisle still applies to the smaller room.');await set(c,'return-limits','Ground floor only');
   await set(c,'return-checks','Compared the venue update with the marked aisle.');await set(c,'return-next','Mark aisle C with blue tape before seating.');
   await click(c,'return-prepare');await settled(c);assert.match(await c.eval("$('return-preview').innerText"),/Prepared, not saved.*Cedar Hall seating/);
+  // A current-work preview and an ordinary edit would block each other.
+  // Allow inspection without offering a second edit, including to Agent view.
+  const beforeChronicle=await draftState();
+  await click(c,'open-chronicle');
+  await wait(()=>c.eval("!!document.querySelector('#work-chronicle .ch-selected')"),'read during return preview');
+  assert.equal(await c.eval("!!document.querySelector('.ch-pick')||$('work-chronicle').innerText.includes('Add to draft')"),false);
+  await c.eval("document.querySelector('#chronicle-actions button:last-child').click()");
+  await wait(()=>c.eval("!!document.querySelector('.ch-agent pre')"),'read-only actions');
+  const allowed=await c.eval("JSON.parse(document.querySelector('.ch-agent pre').textContent).allowed_actions");
+  assert(allowed.includes('inspect')&&!allowed.includes('stage_note_in_workspace')&&!allowed.includes('choose_evidence_for_decision'));
+  await click(c,'chronicle-close');
+  assert.deepEqual(await draftState(),beforeChronicle);
+  assert.equal(await c.eval('dirty'),false);
   const before=await c.eval("({work,base:binding(saved),notes:saved.sources,files:saved.files})");
   c.beforeRequest={path:'/api/work/'+before.work+'/save',method:'POST',unavailable:true};
   await click(c,'return-commit');await settled(c);

@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import { migrationPrefix } from "./web-planning-local-runtime.mjs";
 import { predecessorCode } from "./web-planning-branch-checks.mjs";
 import { checkRetainedRevisions } from './web-planning-retained-revision-checks.mjs';
@@ -93,8 +94,8 @@ export async function checkDirections({start,client,newWork,save,passed}){
  assert.deepEqual((await ok(dc.request(route(primary,'direction-export'),{expected:headBinding(primary),source:reference(alternate)}))).recovery,bundle.recovery);
  assert.deepEqual(bundle.recovery.works[0].revisions.slice(0,4),originalExport.revisions);
  await checkRetainedRevisions({start,client,bundle:bundle.recovery,passed});
- const oldCode=await predecessorCode('5c5c2cc89e2871b7cd2379927610275cae9cc1c0');
- const legacy=await start('directions-legacy-reader',{code:await predecessorCode('a986e236d19871937f98e3153ea4aa29fbe07623'),migrationsFolder:await migrationPrefix(process.env.AUGNES_CANONICAL_TEMP_ROOT,3)}),lc=await client(legacy);
+ const oldCode=await predecessorCode(webD1Revisions.directions);
+ const legacy=await start('directions-legacy-reader',{code:await predecessorCode(webD1Revisions.directionReader),migrationsFolder:await migrationPrefix(process.env.AUGNES_CANONICAL_TEMP_ROOT,3)}),lc=await client(legacy);
  await ok(lc.request('/api/reconstruct-files',{export:bundle.recovery,confirm:'reconstruct-empty-store'}));
  await legacy.setOptions({script:oldCode});
  for(const r of [primary,alternate]){const oldRead=await lc.request('/api/work/'+r.work_id);assert.equal(oldRead.status,422);assert.equal(oldRead.data.error,'invalid_fields');}

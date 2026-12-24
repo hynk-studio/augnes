@@ -57,8 +57,10 @@ export function transferEnabled(env:Environment, policy:ProjectPolicy) {
     policy.eligible!=='limited' && policy.eligible.length>=2 && policy.max_projects>=2;
 }
 
-export async function projectAvailability(db: Database, policy: ProjectPolicy, workspace: string) {
-  if (!await agentOfferSchemaReady(db, {...policy.verification, intake:policy.intake})) return null;
+export type OwnerPolicy = Pick<ProjectPolicy, 'mode'|'max_owners'|'max_projects'|'seats'|'intake'>;
+
+export async function projectAvailability(db: Database, policy: OwnerPolicy, workspace: string) {
+  if (!await agentOfferSchemaReady(db, policy)) return null;
   const row = await db.prepare(`SELECT
       (SELECT count(*) FROM web_planning_beta_author WHERE workspace_id=?)<? AND
       (SELECT count(*) FROM web_planning_agent_owner WHERE workspace_id=?)<? AS vacancy,
@@ -79,7 +81,7 @@ export async function projectAvailability(db: Database, policy: ProjectPolicy, w
   return {vacancy:!!row.vacancy, metered, transfers:!!row.transfers, transferReady:!!row.transfers && metered};
 }
 
-export type OwnerAdmission = AgentAuthority & {policy:ProjectPolicy; releasedSeat?:boolean};
+export type OwnerAdmission = AgentAuthority & {policy:OwnerPolicy; releasedSeat?:boolean};
 
 // First select one workspace mapping, then allocate its seat, portfolio and
 // revision in the same D1 transaction. Losing a race creates no empty seat.

@@ -391,8 +391,20 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       requireValue(typeof model === 'string' && model.length > 0 && model.length <= 128, 'The caller network has no default model.');
     }
     const agents = new Map();
+    const siteTools = new Map();
     for (const agent of graph.tools) {
-      requireValue(object(agent) && typeof agent.name === 'string' && namePattern.test(agent.name) && !agents.has(agent.name) &&
+      // A toolbox entry names an existing host registration. It grants no
+      // extra actions to a caller, and a peer cannot supply the binding.
+      if (object(agent) && Object.hasOwn(agent,'toolbox')) {
+        const name = typeof agent.name === 'string' && agent.name.startsWith('website_') && agent.name.slice(8);
+        requireValue(isTop && name && namePattern.test(name) && agent.name === agent.toolbox &&
+          Object.keys(agent).length === 2 && !agents.has(agent.name) && !siteTools.has(agent.name) &&
+          Array.isArray(manifest.actions?.agentTools) && manifest.actions.agentTools.includes(name) &&
+          Object.hasOwn(actions,name) && typeof actions[name]?.run === 'function', 'Unsupported site toolbox entry.');
+        siteTools.set(agent.name,name);
+        continue;
+      }
+      requireValue(object(agent) && typeof agent.name === 'string' && namePattern.test(agent.name) && !agents.has(agent.name) && !siteTools.has(agent.name) &&
         typeof agent.function?.description === 'string' && typeof agent.instructions === 'string' &&
         Array.isArray(agent.tools) && agent.tools.length <= 32 &&
         !['class','module','coded_tool','command','code'].some(key => Object.hasOwn(agent,key)),
@@ -420,8 +432,15 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       const peer = logicalUrl(peerUrl, target.base);
       return {kind:'peer',name:peer.name,peer};
     }
-    for (const agent of agents.values()) agent.references = agent.tools.map(reference);
-    return {target,manifest,agents,front,isTop,sha256};
+    for (const agent of agents.values()) {
+      agent.references = agent.tools.filter(ref => {
+        if (!siteTools.has(ref)) return true;
+        const action = actions[siteTools.get(ref)];
+        requireValue(!action.agents || action.agents.includes(agent.name), 'This agent cannot use the named action.');
+        return false; // Offered once through the manifest, with the host's read-only handler.
+      }).map(reference);
+    }
+    return {target,manifest,agents,front,isTop,sha256,siteTools};
   }
 
   // Anonymous, allow-listed, read-only MCP tools over Streamable HTTP. A
@@ -508,6 +527,7 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
       requireValue(namePattern.test(name) && typeof action?.run === 'function' &&
         (action.effect === undefined || action.effect === 'read'), 'This host lacks the declared read-only site action.');
       if (action.agents && !action.agents.includes(agent.name)) continue;
+      if (network.siteTools.has('website_' + name) && !agent.tools.includes('website_' + name)) continue;
       const parameters = action.parameters ?? emptyInput;
       schemaSupported(parameters);
       offer(toolDefinition('website_' + name,action.description ?? name,parameters),async args => {
@@ -550,10 +570,12 @@ export async function runReviewNetwork({networkUrl, input, actions = {}, approve
         const entry = offered.get(call.function.name);
         requireValue(entry, 'The model requested an undeclared tool.');
         const parameters = entry.definition.function.parameters;
-        // Some completed tool calls carry no argument bytes. Only a closed,
-        // parameterless tool has an unambiguous value to replay in the next turn.
+        // A local child can take an optional public request. An empty wire
+        // call to a site action or peer still requires a parameterless schema.
         if (call.function.arguments === '' && parameters.type === 'object' &&
-            parameters.additionalProperties === false && !Object.keys(parameters.properties ?? {}).length) {
+            parameters.additionalProperties === false && matchesSchema({},parameters) &&
+            (!Object.keys(parameters.properties ?? {}).length || (network.isTop &&
+              agent.references.some(ref => ref.kind === 'agent' && ref.name === call.function.name)))) {
           call.function.arguments = '{}';
         }
         let decodedArgs;

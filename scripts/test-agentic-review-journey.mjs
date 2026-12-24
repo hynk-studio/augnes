@@ -37,6 +37,38 @@ async function publicTab(owner) {
   return page;
 }
 
+async function checkStudyDiscovery(server, origin, caller) {
+  // Follow the entry document's declaration through the built recipient Worker.
+  const read = (path,method='GET',headers={}) => server.mf.dispatchFetch(origin+path,
+    {method,headers:{Origin:caller,...headers},redirect:'manual'});
+  const page = await read(study);
+  assert.equal(page.status,200);
+  assert.equal(page.headers.get('Access-Control-Allow-Origin'),null);
+  assert.equal(page.headers.get('Set-Cookie'),null);
+  const html = await page.text();
+  assert.equal(html,await (await server.mf.dispatchFetch(origin+study)).text());
+  const manifest = html.match(/<link rel="agent-manifest" href="([^"]+)"/)?.[1];
+  assert.equal(manifest,'/agentic/agent-manifest.json');
+  const response = await read(manifest);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('Access-Control-Allow-Origin'),'*');
+  assert.ok((await response.json()).networks.length);
+  const head = await read(study,'HEAD');
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  for (const args of [
+    [study,'POST'],[study,'OPTIONS'],[study+'?utm_source=example'],[study+'/agent-manifest.json'],
+    ['/research/openrefine-recipes'],['/account/overview'],['/agentic/penguins.csv'],
+    [study,'GET',{Cookie:'example=1'}],[study,'GET',{Authorization:'Bearer example'}],
+    [study,'GET',{'x-web-planning-project':'example'}],
+  ]) {
+    const denied = await read(...args);
+    assert.equal(denied.status,403,args[0]);
+    assert.equal(denied.headers.get('Access-Control-Allow-Origin'),null);
+    await denied.text();
+  }
+}
+
 async function checkReadingNavigation(page, origin) {
   const selected = (id, target) => ready(page, `
     location.hash === '#${target}-${id}' &&
@@ -52,6 +84,8 @@ async function checkReadingNavigation(page, origin) {
     for (const id of ids) {
       await page.send('Page.navigate',{url:origin+path+'#observation-'+id});
       await selected(id,'observation');
+      assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'),
+        'a direct citation has no search to restore on ' + path);
       await page.eval('window.beforeReload = true');
       await page.send('Page.reload',{ignoreCache:true});
       await ready(page,'!window.beforeReload && document.readyState === "complete"','reloaded citation');
@@ -111,6 +145,12 @@ async function checkReadingNavigation(page, origin) {
   await click(page,'[data-back-to-results]');
   await ready(page,'document.querySelector("#explore-query")?.value === "OpenRefine" && location.search === "?q=OpenRefine"',
     'search restored after multiple citations');
+  await page.send('Page.navigate',{url:origin+'/explore?q=Stories260K'});
+  await click(page,'.study-list a[href="/research/stories260k"]');
+  await ready(page,'document.querySelector("[data-back-to-results]")?.checkVisibility()', 'Stories260K search arrival');
+  await click(page,'nav [data-back-to-results]');
+  await ready(page,'document.querySelector("#explore-query")?.value === "Stories260K" && location.search === "?q=Stories260K"',
+    'the end of the study restores the same results as the top link');
   // Follow an ordinary citation while the optional reading script is
   // still in flight. A new hash is still the same search result.
   await page.send('Page.navigate',{url:origin+'/explore?q=Palmer'});
@@ -146,13 +186,24 @@ async function checkReadingNavigation(page, origin) {
       return box.top >= inset - 1 && box.bottom <= innerHeight;
     });
   })()`),'direct review leaves the heading and file action visible after fonts load');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:false});
+  try {
+    assert(await page.eval(`(() => {
+      document.querySelector('#review-study').scrollIntoView({block:'start'});
+      const bar = document.querySelector('.study-nav').getBoundingClientRect();
+      const previous = document.querySelector('.published-fits summary').getBoundingClientRect();
+      const check = document.querySelector('#review-check').getBoundingClientRect();
+      return previous.bottom <= 1 && check.top >= bar.bottom && check.bottom <= innerHeight &&
+        document.elementFromPoint(check.x + check.width/2, check.y + check.height/2)?.id === 'review-check';
+    })()`),'the narrow review entry shows the full check button without a sliver of the preceding disclosure');
+  } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   await page.send('Page.navigate',{url:'about:blank'});
   await ready(page,'location.href === "about:blank"', 'fresh chart test');
 }
 
 // Exercise the actual newly opened tab. A different review file can carry a
 // different question even when all of its measurements match the saved review.
-async function checkDraftTransfer(page, button, review) {
+async function checkDraftTransfer(page, button, review, dir) {
   const endpoint='http://'+new URL(page.ws.url).host+'/json/list';
   const url=await page.eval('document.getElementById("review-blank").href');
   await page.send('Page.bringToFront');
@@ -173,7 +224,27 @@ async function checkDraftTransfer(page, button, review) {
     assert(await draft.eval('window.opener===null'));
     assert.equal(await draft.eval('document.getElementById("question").value'),review.next_question);
     assert.equal(await draft.eval('document.getElementById("trigger").value'),review.recheck_when);
-    assert((await draft.eval('document.getElementById("source").value')).includes(review.source.revision));
+    const name = await draft.eval('document.getElementById("edition").dataset.filename');
+    await mkdir(dir);
+    await downloadBrowserFiles(draft,dir,[name],waitFor,()=>click(draft,'#edition button[type=submit]'),'News Watch Markdown');
+    const markdown = await readFile(path.join(dir,name),'utf8');
+    assert.equal(markdown,await draft.eval('document.getElementById("edition-preview").textContent'));
+    await draft.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:true});
+    assert(await draft.eval('document.documentElement.scrollWidth <= innerWidth'),'long digests fit a narrow page');
+    for (const term of [review.next_question, review.recheck_when, review.source.revision, review.source.sha256,
+      review.method_revision, study, 'OLS', 'body mass (g)', 'bill depth (mm)', '342', '333', 'species × sex']) {
+      assert(markdown.includes(term),term);
+    }
+    assert(!markdown.includes(review.reviewer.network) && !markdown.includes(canary));
+    for (const claim of review.claims) {
+      for (const term of [claim.before,claim.after,claim.id,claim.disposition === 'retain' ? 'Retained' : 'Revised'])
+        assert(markdown.includes(term),term);
+    }
+    for (const {id,n,slope} of review.evidence) {
+      assert.equal(markdown.includes(id + ' · n=' + n + ' · ' + slope.toFixed(2) + ' g/mm'),
+        review.claims.some(claim=>claim.evidence_ids.includes(id)),id);
+    }
+    return markdown;
   } finally {
     await page.send('Target.closeTarget',{targetId:target.id});
     await draft.close();
@@ -278,7 +349,7 @@ async function checkEvidenceLinks(page) {
   assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
 }
 
-async function checkSavedSelection(page, other, root, filename) {
+async function checkSavedSelection(page, other, root, filename, originalReview) {
   const checked=tab=>tab.eval('Array.from(document.querySelectorAll("#review-proposals input:checked"),i=>i.value)');
   const run=async (tab,action)=>{
     await click(tab,action);
@@ -304,6 +375,10 @@ async function checkSavedSelection(page, other, root, filename) {
   await click(page,'#review-proposals input[value="pooled-trend"]');
   assert.match(await readText(page,'#review-counts'),/1 of 2 claims selected/);
   assert.match(await readText(page,'#change-pooled-trend'),/Omitted/);
+  const currentDraft = await checkDraftTransfer(page,'#review-continue',
+    {...originalReview,method_revision:'palmer-ols.v1', claims:[originalReview.claims[1]]},path.join(root,'current-draft'));
+  assert(currentDraft.includes('not saved') && !currentDraft.includes(originalReview.method_revision));
+  assert(!currentDraft.includes('Saved in this browser') && !currentDraft.includes(originalReview.claims[0].after));
   // Native section links change the reading position, never the draft or receipt.
   const receipt=await readText(page,'#review-receipt');
   assert.equal(await suggestion(page),'#review-save');
@@ -472,6 +547,7 @@ test('public evidence and peer review travel into an authorized project revision
     peer=await startLocal({root:path.join(root,'peer'),port:portB,code,initialize:false,
       bindings:{...bindings,APP_ORIGIN:b,PUBLIC_RECIPIENT_ORIGIN:b}});
     await peer.setOptions({https:true});
+    await checkStudyDiscovery(peer,b,a);
 
     browser=await startBetaBrowser(root,a,provider);
     const owner=await browser.signIn(email,a+'/');
@@ -531,6 +607,9 @@ test('public evidence and peer review travel into an authorized project revision
     assert(!await page.eval('document.querySelector("#review-file").open'));
     await click(page,'#review-file > summary');
     assert(await page.eval('document.querySelector("#review-file").open'));
+    assert.equal(await page.eval(`document.querySelector('link[rel="agent-manifest"]')?.href`),a+'/agentic/agent-manifest.json');
+    assert.equal(await page.eval(`document.querySelector('[data-agent-check="start"]')?.id`),'review-ask');
+    assert.equal(model.calls.length,0);
     await click(page,'#review-check');
     await ready(page,'document.querySelectorAll("#review-fits tbody tr").length===8','eight measurements');
     const fits=await page.eval('Array.from(document.querySelectorAll("#review-fits tbody tr"),r=>Array.from(r.cells).slice(-2).map(c=>Number(c.textContent.trim().replace("−","-"))))');
@@ -539,10 +618,18 @@ test('public evidence and peer review travel into an authorized project revision
     assert.equal(model.calls.length,0);
     assert.equal(peerRequests.length,0);
 
+    // Start on a fresh document, without first pressing the local check.
+    const priorDocument=await page.eval('performance.timeOrigin');
+    await page.send('Page.reload',{ignoreCache:true});
+    await ready(page,`performance.timeOrigin!==${priorDocument} && document.querySelector('#review-ask')?.checkVisibility()
+      && !document.querySelector('#review-ask').disabled`, 'agent can start on first visit');
+    assert.equal(await page.eval('document.querySelectorAll("#review-fits tbody tr").length'),0);
+    assert.equal(model.calls.length,0);
     model.failOnce();
     await click(page,'#review-ask');
     await ready(page,'document.querySelector("#review-local").checkVisibility()','visible model failure with local comparison available');
     assert.equal(await reviewState(page),'incomplete');
+    assert.equal(await page.eval('document.querySelectorAll("#review-fits tbody tr").length'),8);
     assert.deepEqual(model.failures,[]);
     const reservations=await budget.prepare('SELECT count(*) AS n FROM agentic_review_reservations').first('n');
     assert.equal(model.calls.length,1,(await readText(page,'#review-status'))+' / '+reservations+' reserved');
@@ -650,7 +737,10 @@ test('public evidence and peer review travel into an authorized project revision
       tr => ({outcome:tr.dataset.comparison, cells:Array.from(tr.cells,c=>c.innerText)}))`);
     const matches = review.evidence.map(()=>'match');
     assert.deepEqual((await fileRows()).map(row=>row.outcome), matches);
-    await checkDraftTransfer(page,'#review-continue',review);
+    const savedDraft = await checkDraftTransfer(page,'#review-continue',review,path.join(root,'saved-draft'));
+    assert.match(savedDraft,/Saved in this browser · version 1/);
+    assert(savedDraft.includes(sha256(JSON.stringify(review))));
+    assert(savedDraft.length < 2000,'standard selection still fits a project note');
     // Hold the first tab's reply through file replacement. The next file
     // still takes the real browser route. Only its own result can label it.
     await page.eval(`(() => {
@@ -665,13 +755,15 @@ test('public evidence and peer review travel into an authorized project revision
         document.getElementById('review-file-continue').click();
       } finally { Object.assign(window,{open,BroadcastChannel}); }
     })()`);
-    const otherQuestion = {...review, next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
+    const otherQuestion = {...review, claims:[review.claims[1]], next_question:'What if the survey dates change?', recheck_when:'Inspect the next CSV.'};
     const legacyFile = path.join(root,'augnes-palmer-penguins-review.json');
     await writeFile(legacyFile,JSON.stringify(otherQuestion));
     await pick(page,'#review-file-input',legacyFile);
     await ready(page,'document.querySelector("#review-file-next").textContent.includes("survey dates")','legacy file question');
     assert.equal(await readText(page,'#review-file-transfer'), '');
-    await checkDraftTransfer(page,'#review-file-continue',otherQuestion);
+    const fileDraft = await checkDraftTransfer(page,'#review-file-continue',otherQuestion,path.join(root,'file-draft'));
+    assert(fileDraft.includes(sha256(await readFile(legacyFile))) && fileDraft.includes('unverified'));
+    assert(!fileDraft.includes('Saved in this browser') && !fileDraft.includes(review.claims[0].after));
     await ready(page,'document.getElementById("review-file-transfer").textContent.includes("Draft opened")', 'new file acknowledged');
     const confirmed = await readText(page, '#review-file-transfer');
     assert.deepEqual(await page.eval(`(() => {
@@ -683,6 +775,7 @@ test('public evidence and peer review travel into an authorized project revision
     })()`),[review.next_question,true]);
     assert.equal(await readText(page,'#review-file-transfer'),confirmed,'an earlier tab cannot overwrite the new file result');
     assert.equal(await readText(page,'#review-next'), review.next_question, 'opening a file leaves the saved review intact');
+    assert.equal(await readText(page,'#review-receipt'),receipt,'neither draft changed the saved review');
     const descriptions = review.evidence.map(({id}) => ({id, result:'Reported only as text.'}));
     const unverified = descriptions.map(()=>'unverified');
     const different = [{...review.evidence[0], n:1}, ...review.evidence.slice(1)];
@@ -737,7 +830,7 @@ test('public evidence and peer review travel into an authorized project revision
       assert.equal(await readText(page,'#review-receipt'), receipt);
     }
     assert.equal(model.calls.length, callsAtSave, 'reading the file needs no inference');
-    await checkSavedSelection(page,stale,root,'palmer-review-v2.json');
+    await checkSavedSelection(page,stale,root,'palmer-review-v2.json',review);
     assert.equal(model.calls.length,callsAtSave,'resuming and starting a new review require no model');
 
     await click(owner,'#research-review-import summary');

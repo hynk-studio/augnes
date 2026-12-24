@@ -75,10 +75,12 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
     assert.equal(html.response.status, 200, html.raw);
     assert.equal(html.response.headers.get('link'),`</public-requests/${id}.json>; rel="alternate"; type="application/json"`);
     assert(!html.raw.includes('Community workshop'), 'ended public projections must not repeat selected material');
+    assert(!html.raw.includes('request-preview') && !html.raw.includes('href="#request-apply"'));
     return r.data;
   }
 
   const s = await seed('public-selected');
+  s.input.summary.checking_use += ' ' + 'Check <details> & evidence. '.repeat(8).trim() + ' Keep the original decision.';
   const resolveBody = { publication_id: s.input.publication_id };
   assert.deepEqual(await req(publications(s.base, 'resolve'), resolveBody), { outcome: 'unknown', publication: null });
   const created = await req(publications(s.base, 'create'), s.input);
@@ -97,10 +99,19 @@ export async function checkPublicRequests({ start, client, newWork, save, passed
   const publicHtml = await readPublic(created.id, '');
   assert.equal(publicHtml.response.status, 200, publicHtml.raw);
   assert(publicHtml.raw.includes(`rel="alternate" type="application/json" href="/public-requests/${created.id}.json"`));
-  assert(publicHtml.raw.includes(`href="#request-source">Inspect source revision ${publicRead.data.source.request.revision}</a>`));
+  assert(publicHtml.raw.includes('href="#request-source"'));
+  const preview = publicHtml.raw.match(/<dl class="request-preview"[^>]*>([^]*?)<\/dl>/)[1];
+  assert(preview.includes('Check &lt;details&gt; &amp; evidence.') && preview.includes('…'));
+  assert(!preview.includes('Keep the original decision.') && !publicHtml.raw.includes('href="#request-apply"'));
+  const terms = publicHtml.raw.split('id="request-terms"')[1];
+  assert(terms.includes(encode(s.input.summary.checking_use)), 'full terms keep the complete owner text');
+  for (const iso of [new Date(publicRead.data.expires).toISOString(), publicRead.data.source.published_at]) {
+    assert(terms.includes('<time datetime="' + iso + '">') && terms.includes(' UTC</time> <span class="hint">(' + iso + ')'));
+  }
+  assert.match(terms, /Status observed <time datetime="([^"]+)">[^<]+ UTC<\/time> <span class="hint">\(\1\)/);
   const citation=publicHtml.raw.slice(publicHtml.raw.indexOf('id="request-source"')).split('</p>',1)[0];
   assert(citation.includes(publicRead.data.source.request.work_id) && citation.includes(publicRead.data.source.request.fingerprint));
-  assert(publicHtml.raw.indexOf(encode(publicRead.data.reply.url)) < publicHtml.raw.indexOf('<summary>Attribution and exact source</summary>'));
+  assert(publicHtml.raw.indexOf(encode(publicRead.data.reply.url)) < publicHtml.raw.indexOf('id="request-source"'));
   for (const value of Object.values(s.input.summary)) assert(publicHtml.raw.includes(encode(value)), value);
   assert(!publicHtml.raw.includes('<script>globalThis.publicRequestInjected'));
   for (const secret of ['PRIVATE_', participantEmail, server.env.OWNER_EMAIL, server.env.REQUEST_SECRET, 'budget-private.txt']) {

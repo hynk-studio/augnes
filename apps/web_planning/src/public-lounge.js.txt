@@ -1,0 +1,35 @@
+for (const task of document.querySelectorAll('#lounge .lounge-task')) {
+  const find = selector => task.querySelector(selector);
+  const pick = name => find('input[name="' + name + '"]:checked')?.value;
+  const note = selector => find(selector).value.trim();
+
+  const refresh = bindResultCopy(find('.result-copy'), includeCue => {
+    if (!task.matches(':target')) return {lines:[]};
+    if (task.id === 'lounge-watch') {
+      const lines = [];
+      for (const n of [1,2]) {
+        const choice = pick('clip-' + n);
+        if (choice) lines.push('Clip ' + n + ' · ' + choice);
+      }
+      if (includeCue && note('#clip-note')) lines.push('Timing cue · ' + note('#clip-note'));
+      const clips = find('a[data-clips][href]');
+      return {lines, references:clips && clips.href === clips.dataset.clips ? ['Clips · ' + clips.href] : []};
+    }
+    if (task.id === 'lounge-play') {
+      const position = Number(pick('beat'));
+      if (!position) return {lines:[]};
+      const original = find('code').textContent;
+      const digits = [...original];
+      digits[position - 1] = digits[position - 1] === '1' ? '0' : '1';
+      const title = note('#beat-title');
+      return {incomplete:!title, lines:['Original · ' + original, 'My result · ' + digits.join(''),
+        'Changed position · ' + position + ' (counting from 1)', 'Title · ' + title]};
+    }
+    if (task.id !== 'lounge-check') return {lines:[]};
+    const prediction = note('#claim-note');
+    return {lines:prediction ? ['Leaving out the group with 168 of 723 codas',
+      'My prediction (untested) · ' + prediction] : []};
+  });
+  task.addEventListener('input', refresh);
+  window.addEventListener('hashchange', refresh);
+}

@@ -49,9 +49,11 @@ import { checkBranching } from './web-planning-branch-checks.mjs';
 import { checkCloudflarePlanning } from './web-planning-cloudflare-checks.mjs';
 import { runFoundationLanes, runWebPlanningCheckGroup, selectWebPlanningD1Segments } from './web-planning-check-group.mjs';
 import { checkWebPlanningGroupLifecycle } from './test-web-planning-check-group.mjs';
+import { checkWebD1History } from './web-planning-d1-inputs.mjs';
 const selectedSegments=selectWebPlanningD1Segments(process.argv.slice(2));
 const root=process.env.AUGNES_CANONICAL_TEMP_ROOT;if(!root)throw new Error('owned_test_root_required');
-if(selectedSegments.includes('foundation')){
+checkWebD1History(process.cwd(),selectedSegments);
+if(selectedSegments.includes('foundation-core')){
 console.log(JSON.stringify({web_planning_group_lifecycle:await checkWebPlanningGroupLifecycle()}));
 console.log(JSON.stringify({web_planning_browser_observation_contract:await checkWebPlanningBrowserObservation()}));
 console.log(JSON.stringify({web_planning_interception_diagnostics_contract:await checkWebPlanningInterceptionDiagnostics()}));
@@ -91,7 +93,7 @@ async function segment(name,run){if(selectedSegments.includes(name)){await run()
 process.env.OWNER_EMAIL='web-planning-artifact-secret-sentinel';
 process.env.REQUEST_SECRET='web-planning-artifact-secret-sentinel';
 try {
- await segment('foundation',async()=>{
+ await segment('foundation-core',async()=>{
  await group('core',async()=>{
  await checkPublicationClient();
  await checkProjectEntryClient();
@@ -230,6 +232,8 @@ try {
  await checkCapacity({c,scope:fixtureScope,passed});
  await checkRetainedNotes({c,passed});
  });
+ });
+ await segment('foundation-directory',async()=>{
  // Finish core before overlapping the independent directory fixture with
  // the ordered shared-root checks. Keep per-group counter deltas disjoint.
  let directoryChecks=0;
@@ -251,7 +255,7 @@ try {
  );
  checks+=directoryChecks;
  });
- await segment('returns',async()=>{
+ await segment('returns-delivery',async()=>{
  await group('file-exchanges',()=>checkFileExchanges({start,client,newWork,save,root,passed}));
  await group('return-continuation',()=>checkReturnContinuation({start,client,newWork,save,passed}));
  await group('return-publication',()=>checkReturnPublication({start,passed}));
@@ -260,6 +264,8 @@ try {
  await group('release-waits',()=>checkReleaseWaits({start,client,newWork,save,passed}));
  await group('release-wait-agent',()=>checkReleaseWaitAgent({start,root,passed}));
  await group('participation',()=>checkParticipation({start,client,newWork,save,passed}));
+ });
+ await segment('returns-projects',async()=>{
  await group('public-requests',()=>checkPublicRequests({start,client,newWork,save,passed}));
  await group('contributions',()=>checkCrossProjectContributions({start,root,passed}));
  await group('method-derivation',()=>checkSelectedMethodDerivation({start,root,passed}));
@@ -268,12 +274,14 @@ try {
  await group('independent-projects',()=>checkIndependentProjects({start,root,passed}));
  await group('continuation',()=>checkWorkContinuation({start,root,passed}));
  });
- await segment('recovery',async()=>{
+ await segment('recovery-content',async()=>{
  await group('large-exchanges',()=>checkLargeExchanges({start,client,newWork,save,passed}));
  await group('ordinary-files',()=>checkOrdinaryFiles({start,client,newWork,save,passed,open}));
  await group('story',()=>checkStoryWriting({start,client,newWork,save,passed}));
  await group('scene-continuity',()=>checkSceneContinuity({start,client,newWork,save,passed}));
  await group('directions',()=>checkDirections({start,client,newWork,save,passed}));
+ });
+ await segment('recovery-storage',async()=>{
  await group('cloudflare',()=>checkCloudflarePlanning({root,start,client,newWork,save,edit,passed,open}));
  await group('cumulative-history',()=>checkCumulativeHistory({root,start,client,newWork,save,edit,passed,open}));
  });

@@ -79,13 +79,38 @@ export async function browserBranchJourney({a,debug,origin,page,click,set,settle
  const warning=()=>a.eval("(()=>{const e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented;})()");
  const draftState=()=>a.eval("({units:choices(),targets:targetChoices(),rationale:$('comparison-rationale').value,question:$('comparison-next').value,target:binding(saved),source:comparison&&{work_id:comparison.branch.work_id,...binding(comparison.branch)},comparedTarget:comparison&&binding(comparison.target),summary:$('comparison-summary').innerText,directionDirty,dirty,visible:!$('comparison').hidden})");
  const writes=()=>requests.filter(r=>/\/(save|relation-save)$/.test(r.path)).length;
+ // Network and Fetch notifications can be delivered out of order.
+ // Pause the comparison until both real GETs have been observed. Check
+ // their completion *timestamps* against that exact POST, so waiting for
+ // protocol delivery cannot mask a premature comparison.
+ function guardRefresh(responseStart,inject){
+   const paths=['/api/work/'+w,'/api/work/'+b],reads=new Map(),starts=new Map();
+   const monitor=({method,params:p})=>{
+     if(method==='Network.requestWillBeSent'){
+       const path=new URL(p.request.url).pathname;
+       if(p.request.method==='GET'&&paths.includes(path))reads.set(p.requestId,{path});
+       if(p.request.method==='POST'&&path===paths[0]+'/compare')starts.set(p.requestId,p.timestamp);
+     }
+     if(method==='Network.loadingFinished'&&reads.has(p.requestId))reads.get(p.requestId).end=p.timestamp;
+   };
+   a.handlers.push(monitor);
+   a.beforeCompare=async requestId=>{
+     try{
+       await wait(()=>starts.has(requestId)&&[...reads.values()].filter(r=>r.end).length>=2,'refresh reads and comparison request');
+       assert.deepEqual([...reads.values()].map(r=>r.path),paths);
+       for(const read of reads.values())assert(read.end<=starts.get(requestId),'refresh GET completes before compare');
+       assert.deepEqual(responses.slice(responseStart).filter(r=>paths.includes(r.path)),
+         paths.map(path=>({path,status:200})),'both refresh GETs finish before the comparison fault');
+     }finally{a.handlers.splice(a.handlers.indexOf(monitor),1);}
+     await inject?.();
+   };
+ }
  for(const failure of [503,'transport','source-drift','target-drift']){
    await click(a,'incorporation-preview');await settled(a);assert(await a.eval('!!relationPending'),'prepare a ticket before refresh');
    const oldTicket=await a.eval('relationPending.ticket'),before=await draftState(),start=requests.length,responseStart=responses.length,stored=await revisionCount(),writeCount=writes();
    assert.equal(before.directionDirty,true);assert.equal(await warning(),true);assert.equal(await a.eval('comparisonCurrent'),true);
    a.compareFailure=typeof failure==='number'||failure==='transport'?failure:null;
-   a.beforeCompare=async()=>{
-     assert.deepEqual(responses.slice(responseStart).filter(r=>r.path==='/api/work/'+w||r.path==='/api/work/'+b),[{path:'/api/work/'+w,status:200},{path:'/api/work/'+b,status:200}],'both refresh GETs finish before the comparison fault');
+   guardRefresh(responseStart,async()=>{
      if(failure==='source-drift'){
        await driftTab.eval(`(()=>{const row=[...$('notes').children].find(r=>r.querySelector('[data-field=text]').value===${JSON.stringify(recommendation)});const e=row.querySelector('[data-field=text]');e.value='Changed recommendation: gather weekend evidence first.';e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
        await click(driftTab,'save');await settled(driftTab);assert.equal(await driftTab.eval('saved.revision'),4);
@@ -94,7 +119,7 @@ export async function browserBranchJourney({a,debug,origin,page,click,set,settle
        await selectWork(driftTab,'Later correct continuation keeps the conditions');
        await set(driftTab,'goal','Target drift during comparison read');await add(driftTab,{text:'New target context added during comparison refresh.',source:'Synthetic target owner',label:'Open question'});await click(driftTab,'save');await settled(driftTab);assert.equal(await driftTab.eval('saved.revision'),5);
      }
-   };
+   });
    await click(a,'recompare');await settled(a);
    assert.equal(a.beforeCompare,null,'fault reached the final compare request');
    assert.deepEqual(await draftState(),before,'comparison draft survives '+failure);
@@ -136,7 +161,7 @@ export async function browserBranchJourney({a,debug,origin,page,click,set,settle
    await click(a,'choose-branch');await settled(a);await a.eval("document.querySelector('#branch-choices button').click()");await settled(a);
    await set(a,'comparison-rationale','Private denied comparison');await set(a,'comparison-next','Private denied question');await click(a,'incorporation-preview');await settled(a);
    if(code===403)await settleBeforeIngressDenial?.(a);
-   const responseStart=responses.length,writeCount=writes();a.beforeCompare=async()=>{assert.deepEqual(responses.slice(responseStart).filter(r=>r.path==='/api/work/'+w||r.path==='/api/work/'+b).map(r=>r.status),[200,200]);};a.compareFailure=code;
+   const responseStart=responses.length,writeCount=writes();guardRefresh(responseStart);a.compareFailure=code;
    await click(a,'recompare');await settled(a);assert.equal(responses.filter(r=>r.path.endsWith('/compare')).at(-1).status,code);
    assert.equal(await a.eval("work===null&&saved===null&&pending===null&&saveTicket===null&&comparison===null&&relationPending===null&&!comparisonCurrent&&!dirty&&!directionDirty&&!document.getElementById('material-choices')&&!document.getElementById('target-choices')&&!document.body.innerText.includes('Private denied')"),true);
    assert.equal(await warning(),false);assert.equal(writes(),writeCount);assert.match(await a.eval("$('status').textContent"),/Access denied/);

@@ -2,7 +2,7 @@ import { agentWriteGate } from './agent-connection';
 import type { Environment } from './access';
 import { recoveryReadiness } from './agent-control';
 import { admitsRegistration, agentApplicantKey, storedAgentRegistration } from './agent-offer-policy';
-import { ownerPrincipal, transferEnabled, type OwnerAdmission } from './agent-project-policy';
+import { ownerPrincipal, transferEnabled, type OwnerAdmission as Admission, type ProjectPolicy } from './agent-project-policy';
 import { boundedText, canonical, exact, fail, FINGERPRINT, hash, UUID, workRef } from './contract';
 import type { Database } from './store';
 
@@ -63,6 +63,7 @@ export async function receivedProject(db:Database,workspace:string,id:string,par
   return row ? transferReceipt(row) : integrity();
 }
 
+type OwnerAdmission = Admission & {policy:ProjectPolicy};
 async function generations(env:Environment,g:OwnerAdmission,from:string,to:string) {
   const {policy}=g;
   if(!transferEnabled(env,policy) || from===to || policy.eligible==='limited') return unavailable();

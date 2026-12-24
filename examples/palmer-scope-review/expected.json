@@ -1,0 +1,18 @@
+{
+  "claims": [
+    {
+      "id": "pooled-trend",
+      "assessment": "retain",
+      "evidence": ["all-birds", "recorded-sex"]
+    },
+    {
+      "id": "within-group-trend",
+      "assessment": "revise",
+      "evidence": [
+        "adelie-female", "adelie-male",
+        "chinstrap-female", "chinstrap-male",
+        "gentoo-female", "gentoo-male"
+      ]
+    }
+  ]
+}

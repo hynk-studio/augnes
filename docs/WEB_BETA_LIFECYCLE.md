@@ -477,6 +477,11 @@ GROUP BY utc_day,kind;
 
 ## Backup and recovery
 
+In the [local key exercise](AGENT_KEYS.md#change-a-key-or-restore-a-checkpoint),
+retain the protected designation and role checkpoint separately. Restore the
+application records below with key access disabled. Drain outstanding proofs
+before provisioning an empty exchange store. Never replay a token backup.
+
 Preserve the provider checkpoint and protected original independently of
 portable exports. Exports carry evidence and history without live membership
 or grants. Keep target traffic off until full readback and reconciliation.

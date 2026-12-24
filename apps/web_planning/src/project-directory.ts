@@ -3,22 +3,15 @@ import { applicationMode, directoryEnabled, emailApplicantMode, openRequestEnabl
 import { collaborationMode } from './agent-round-policy';
 import { agentOfferPolicy, agentOfferSchemaReady, researchAvailability } from './agent-offer-policy';
 import { betaProjectBindings, betaPublicationOwner, betaSchemaReady } from './beta-enrollment';
-import { boundedText, canonical, exact, fail, hash, UUID } from './contract';
-import { publicResearchPages } from './public-research';
-import { isProjectSiteOrigin } from './recipient-origins';
-import { publicQuestion, requirePublishableText, type Publication } from './public-requests';
+import { canonical, exact, fail, hash, UUID } from './contract';
+import { listingMaterial, storedListing, type ListingMaterial } from './project-overview';
+import { publicQuestion, type Publication } from './public-requests';
 import { publicationHasCapacity, publications, publicationScope, publicationScopeValues } from './request-applications';
 import { boundedDatabase, type Database } from './store';
 
-export interface ListingMaterial {
-  name:string;
-  purpose:string;
-  keywords:string;
-  result_url:string|null;
-  publication_id:string|null;
-}
+export type { ListingMaterial } from './project-overview';
 interface ListingState { revision:number; listing:ListingMaterial|null }
-interface StoredListing { revision:number; material:string|null }
+interface StoredListing { revision:number; material:string|null; id:string|null }
 interface Cursor { rank:number; listed_at:string; id:string }
 
 const pageSize=20;
@@ -46,82 +39,71 @@ function searchable(text:string) {
   return text.normalize('NFKC').toLowerCase().trim().replace(/\s+/gu,' ');
 }
 
-function directoryText(field:'name'|'purpose'|'keywords',value:unknown,limit:number,required:boolean) {
-  const text=boundedText(value,required);
-  if([...text].length>limit)fail('invalid_listing_text');
-  if(text)requirePublishableText(text,'listing.'+field);
-  return text;
-}
-
-// A URL accepted by the writer may later become a private route on a paired
-// ingress. Preserve the owner's saved value and omit only that link for readers.
-type LinkPolicy={env:Environment; unavailable:'refuse'|'omit'};
-function publicResult(value:unknown,policy?:LinkPolicy):string|null {
-  if(value===null)return null;
-  if(typeof value!=='string' || !value || value.length>1000 || /[\s\\\u0000-\u001f\u007f]/u.test(value))fail('invalid_public_result');
-  if(publicResearchPages.has(value))return value;
-  let url:URL;
-  try {url=new URL(value);} catch {fail('invalid_public_result');}
-  if(url.username || url.password)fail('invalid_public_result');
-  url.hostname=url.hostname.replace(/\.$/,'');
-  if(policy && isProjectSiteOrigin(policy.env,url.origin)){
-    if(!url.search && !url.hash && publicResearchPages.has(url.pathname))return url.pathname;
-    if(policy.unavailable==='omit')return null;
-    fail('invalid_public_result');
-  }
-  // A directory link is navigated by its reader. The Worker never retrieves the URL.
-  const host=url.hostname.toLowerCase().replace(/\.$/,'');
-  if(url.protocol!=='https:' || !host.includes('.') || /\.(?:local|localhost|internal|lan|home\.arpa)$/.test(host) ||
-    /^(?:0|10|127|169\.254|172\.(?:1[6-9]|2\d|3[01])|192\.168)\./.test(host))fail('invalid_public_result');
-  let decoded:string;
-  try {decoded=decodeURIComponent(url.href);} catch {fail('invalid_public_result');}
-  if(/(?:^|[?&#])(?:[^=&]*[_-])?(?:token|signature|credential|secret|password|api[_-]?key|session|sig)(?:[_-][^=&]+)?=/iu.test(decoded))
-    fail('invalid_public_result');
-  requirePublishableText(decoded,'listing.result_url');
-  if(url.href.length>1000)fail('invalid_public_result');
-  return url.href;
-}
-
-function listingMaterial(value:unknown,policy?:LinkPolicy):ListingMaterial {
-  exact(value,'name,purpose,keywords,result_url,publication_id');
-  if(value.publication_id!==null && (typeof value.publication_id!=='string' || !UUID.test(value.publication_id)))
-    fail('invalid_listing_publication');
-  return {name:directoryText('name',value.name,120,true),purpose:directoryText('purpose',value.purpose,500,true),
-    keywords:directoryText('keywords',value.keywords,240,false),result_url:publicResult(value.result_url,policy),publication_id:value.publication_id};
-}
-
 const ownerWhere='w.workspace_id=? AND w.project_id=? AND w.owner_login_hash=? AND w.author_ref=?';
 function ownerValues(s:Access) {return [s.workspace_id,s.project_id,s.principalHash,s.author_ref];}
 
 async function currentListing(s:Access):Promise<StoredListing> {
-  const row=await s.DB.prepare(`SELECT d.revision,d.material,d.issuer_hash,d.issuer_ref FROM web_planning_workspace w
+  const row=await s.DB.prepare(`SELECT d.revision,d.material,d.issuer_hash,d.issuer_ref,d.listing_id AS id FROM web_planning_workspace w
     LEFT JOIN web_planning_project_listing d USING (workspace_id,project_id) WHERE ${ownerWhere}`)
-    .bind(...ownerValues(s)).first<{revision:number|null;material:string|null;issuer_hash:string|null;issuer_ref:string|null}>();
+    .bind(...ownerValues(s)).first<StoredListing & {issuer_hash:string|null;issuer_ref:string|null}>();
   if(!row || row.revision!==null && (row.issuer_hash!==s.principalHash || row.issuer_ref!==s.author_ref))fail('scope_denied',403);
-  return {revision:row.revision??0,material:row.material};
+  return {revision:row.revision??0,material:row.material,id:row.id};
 }
 
 function ownerState(row:StoredListing):ListingState {
-  return {revision:row.revision,listing:row.material===null?null:listingMaterial(JSON.parse(row.material))};
+  return {revision:row.revision,listing:row.material===null?null:storedListing(row.material).listing};
+}
+
+export async function ownerListingDetails(s:Access) {
+  requireOwner(s);
+  await requireSchema(s.DB);
+  const row=await currentListing(s);
+  return {state:ownerState(row),id:row.material ? row.id : null};
 }
 
 export async function ownerListing(s:Access):Promise<ListingState> {
-  requireOwner(s);
-  await requireSchema(s.DB);
-  return ownerState(await currentListing(s));
+  return (await ownerListingDetails(s)).state;
 }
 
-export async function saveListing(s:Access,input:unknown):Promise<ListingState> {
+async function prepareListing(s:Access,input:unknown) {
   requireOwner(s);
   exact(input,'revision,listing');
   const expected=input.revision;
   if(!Number.isSafeInteger(expected) || expected<0 || expected>=Number.MAX_SAFE_INTEGER)fail('invalid_listing_revision');
-  const listing=input.listing===null?null:listingMaterial(input.listing,{env:s.env,unavailable:'refuse'});
-  const material=listing===null?null:canonical(listing);
+  let listing=input.listing===null?null:listingMaterial(input.listing,{env:s.env,unavailable:'refuse'});
   await requireSchema(s.DB);
   const prior=await currentListing(s);
-  if(prior.material===material && (prior.revision===expected || prior.revision===expected+1))return ownerState(prior);
+  // A legacy client editing the five original fields cannot accidentally
+  // delete an owner's history. Clearing it requires explicit overview: null.
+  if(listing && !Object.hasOwn(input.listing,'overview') && prior.material) {
+    const {overview,publication_id}=storedListing(prior.material).listing;
+    // A five-field edit cannot select a step for a different request.
+    if(overview && publication_id!==listing.publication_id)
+      for(const entry of overview.history)delete entry.request_focus;
+    if(overview)listing=listingMaterial({...listing,overview},{env:s.env,unavailable:'refuse'});
+  }
+  return {expected,listing,prior};
+}
+
+export async function previewListing(s:Access,input:unknown) {
+  const {expected,listing,prior}=await prepareListing(s,input);
+  if(!listing)fail('invalid_form');
   if(prior.revision!==expected)fail('listing_changed',409);
+  if(listing.publication_id && !await s.DB.prepare(`SELECT 1 FROM web_planning_public_request
+    WHERE workspace_id=? AND project_id=? AND issuer_hash=? AND json_extract(material,'$.issuer_ref')=? AND publication_id=?`)
+    .bind(...ownerValues(s),listing.publication_id).first())fail('invalid_listing_publication');
+  return {listing,state:ownerState(prior)};
+}
+
+export async function saveListing(s:Access,input:unknown):Promise<ListingState> {
+  const {expected,listing,prior}=await prepareListing(s,input);
+  // Compare the selected fields, never a fresh timestamp, on a lost response.
+  if((prior.revision===expected || prior.revision===expected+1) &&
+    (listing===null ? prior.material===null : canonical(ownerState(prior).listing)===canonical(listing)))
+    return ownerState(prior);
+  if(prior.revision!==expected)fail('listing_changed',409);
+  const now=new Date().toISOString();
+  const material=listing===null?null:canonical({...listing,updated_at:now});
   const publication=listing?.publication_id;
   // Keep public-request ownership, project mapping, and the expected revision
   // in the same write. A lost response can be reconciled without republishing.
@@ -137,11 +119,11 @@ export async function saveListing(s:Access,input:unknown):Promise<ListingState> 
     ON CONFLICT(workspace_id,project_id) DO UPDATE SET revision=revision+1,material=excluded.material,
       search_name=excluded.search_name,search_text=excluded.search_text
     WHERE revision=? AND issuer_hash=excluded.issuer_hash AND issuer_ref=excluded.issuer_ref`)
-    .bind(crypto.randomUUID(),new Date().toISOString(),material,listing?searchable(listing.name):null,
+    .bind(crypto.randomUUID(),now,material,listing?searchable(listing.name):null,
       listing?searchable([listing.name,listing.purpose,listing.keywords].join(' ')):null,...ownerValues(s),
       ...(publication?[publication]:[]),expected,expected,...actor.args,expected).run();
   const result=await currentListing(s);
-  if(result.revision===expected+1 && result.material===material)return ownerState(result);
+  if(result.revision===expected+1 && canonical(ownerState(result).listing)===canonical(listing))return ownerState(result);
   if(!write.meta.changes && publication && result.revision===expected)fail('invalid_listing_publication');
   fail('listing_changed',409);
 }
@@ -153,6 +135,17 @@ const listedFrom=`FROM web_planning_project_listing d JOIN config c ON c.workspa
     AND w.owner_login_hash=d.issuer_hash AND w.author_ref=d.issuer_ref
   WHERE d.material IS NOT NULL AND (c.multi=1 OR w.project_id=c.project)
     AND (w.singleton<>1 OR (w.project_id=c.project AND w.author_ref=c.author AND w.owner_login_hash=c.owner))`;
+// Keep approved listings plus one counterexample, even if none of the
+// grants are on the first directory page. Do not load any project text.
+export async function listedSearchRevisions(env:Environment,ids:string[]) {
+  const db=publicDatabase(env);
+  await requireSchema(db);
+  const rows=await db.prepare(`${publicationScope} SELECT d.listing_id AS id,d.revision
+    ${listedFrom} ORDER BY d.listing_id IN (SELECT value FROM json_each(?)) DESC,d.listing_id LIMIT ?`)
+    .bind(...publicationScopeValues(env),JSON.stringify(ids),ids.length+1).all<{id:string;revision:number}>();
+  return rows.results;
+}
+
 const selectedRequest="json_extract(d.material,'$.publication_id')";
 async function openIntake(env:Environment,db:Database) {
   const owner=emailApplicantMode(env) ? `AND ${betaPublicationOwner(await betaProjectBindings(db))}` : '';
@@ -164,20 +157,68 @@ async function openIntake(env:Environment,db:Database) {
     AND p.workspace_id=d.workspace_id AND p.project_id=d.project_id ${owner} AND ${publicationHasCapacity})`;
 }
 
-async function findListedRequest(env:Environment,id?:string):Promise<boolean|null> {
+const listingColumns='d.listing_id AS id,d.listed_at,d.revision AS listing_revision,d.material AS listing';
+interface ListedRow {id:string;listed_at:string;listing_revision:number;listing:string}
+
+export function projectLinks(id:string) {
+  if(!UUID.test(id))fail('listing_integrity',503);
+  const project_url='/public-projects/'+id;
+  return {project_url,project_json_url:project_url+'.json'};
+}
+
+function publicListing(row:ListedRow,env:Environment) {
+  const {listing,updated_at}=storedListing(row.listing,env);
+  // publication_id is a private selection until the intake query admits it.
+  const {name,purpose,keywords,result_url,overview}=listing;
+  return {id:row.id,...projectLinks(row.id),name,purpose,keywords,result_url,
+    listed_at:row.listed_at,updated_at,revision:row.listing_revision,overview};
+}
+
+async function directoryScope(env:Environment,db:Database) {
+  await requireSchema(db);
+  const configured=applicationMode(env);
+  const apps=configured && (!emailApplicantMode(env) || await betaSchemaReady(db));
+  const scoped=apps?publications:publicationScope;
+  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${await openIntake(env,db)} THEN ${selectedRequest} END`:'NULL';
+  return {scoped,request,apps,configured};
+}
+
+// The direct URL uses the same scope and intake predicate as search, without
+// paging through other projects. Reuse this statement after reading a brief.
+export async function projectLookup(env:Environment,id:string) {
+  if(!UUID.test(id))fail('not_found',404);
+  const db=publicDatabase(env);
+  const {scoped,request,apps,configured}=await directoryScope(env,db);
+  const statement=db.prepare(`${scoped} SELECT ${listingColumns},${request} AS request_id
+    ${listedFrom} AND d.listing_id=?`).bind(...publicationScopeValues(env),id);
+  return async () => {
+    const row=await statement.first<ListedRow & {request_id:string|null}>();
+    if(!row)fail('not_found',404);
+    return {project:publicListing(row,env),requestId:row.request_id,unavailable:configured && !apps};
+  };
+}
+
+async function findListedRequest(env:Environment,id?:string) {
   const db=publicDatabase(env);
   await requireSchema(db);
   if(emailApplicantMode(env) && !await betaSchemaReady(db))return null;
   const selected=id===undefined ? '' : `AND ${selectedRequest}=?`;
   const values=publicationScopeValues(env);
   if(id!==undefined)values.push(id);
-  return !!await db.prepare(`${publications} SELECT 1 ${listedFrom} ${selected} AND ${await openIntake(env,db)} LIMIT 1`)
-    .bind(...values).first();
+  const match=await db.prepare(`${publications} SELECT ${listingColumns} ${listedFrom} ${selected} AND ${await openIntake(env,db)} LIMIT 1`)
+    .bind(...values).first<ListedRow>();
+  return match??false;
 }
 
 export async function directoryHasRequest(env:Environment,id:string) {
   if(!directoryEnabled(env) || !applicationMode(env) || !UUID.test(id))return false;
-  return (await findListedRequest(env,id))===true;
+  return !!await findListedRequest(env,id);
+}
+
+export async function listingForRequest(env:Environment,id:string) {
+  if(!directoryEnabled(env) || !applicationMode(env) || !UUID.test(id))return null;
+  const row=await findListedRequest(env,id);
+  return row ? publicListing(row,env) : null;
 }
 
 export async function listedRequestStatus(env:Environment) {
@@ -211,36 +252,58 @@ function readCursor(env:Environment,token:string,filter:string):Cursor {
   return fail('invalid_directory_cursor',400);
 }
 
-export async function readDirectory(env:Environment,params:URLSearchParams) {
+// SQLite lower() only folds ASCII. Normalize the question displayed on the
+// card in the same way as listing text. Never persist it in the listing.
+async function questionMatches(db:Database,env:Environment,request:string,terms:string[]) {
+  const {results}=await db.prepare(`${publications}, cards AS (
+    SELECT d.revision,d.search_text,json_extract(d.material,'$.name') AS name,${request} AS request_id
+    ${listedFrom})
+    SELECT c.request_id,c.revision,c.search_text,
+      CASE WHEN json_extract(p.material,'$.summary.title')=c.name
+        THEN json_extract(p.material,'$.summary.need') ELSE json_extract(p.material,'$.summary.title') END AS question
+    FROM cards c JOIN web_planning_public_request p ON p.publication_id=c.request_id`)
+    .bind(...publicationScopeValues(env)).all<{request_id:string;revision:number;search_text:string;question:string}>();
+  return results.flatMap(row=>{
+    const question=searchable(row.question);
+    return terms.every(term=>row.search_text.includes(term) || question.includes(term)) ? [[row.request_id,row.revision]] : [];
+  });
+}
+
+export async function readDirectory(env:Environment,params:URLSearchParams,showApps=false) {
   const db=publicDatabase(env),{query,open}=directoryQuery(params);
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
-  await requireSchema(db);
-  const configured=applicationMode(env);
-  const apps=configured && (!emailApplicantMode(env) || await betaSchemaReady(db));
+  const {scoped,request,apps,configured}=await directoryScope(env,db);
   if(open && configured && !apps)fail('beta_migration_required',503);
-  const scoped=apps?publications:publicationScope;
-  const request=apps?`CASE WHEN ${selectedRequest} IS NOT NULL AND ${await openIntake(env,db)} THEN ${selectedRequest} END`:'NULL';
-  // Search terms only visit the normalized copy of the operator's disclosed
-  // fields. Keyset pagination stays usable if the preceding row is withdrawn.
+  // Recheck the accepting publication and the listing revision in the page
+  // query so a concurrent closure or edit cannot preserve an old match.
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';
-  const match=query?`AND NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(d.search_text,term.value)=0)`:'';
+  const terms=query.split(' ');
+  const questions=query && apps?await questionMatches(db,env,request,terms):[];
+  const match=query?`AND (NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(ranked.search_text,term.value)=0)
+    OR (request_id,listing_revision) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)))`:'';
   const next=after?(query?'AND (rank>? OR (rank=? AND (listed_at,id)<(?,?)))':'AND (listed_at,id)<(?,?)'):'';
   const order=`ORDER BY ${query?'rank,':''}listed_at DESC,id DESC`;
   const rows=await db.prepare(`${scoped}, ranked AS (
-    SELECT d.listing_id AS id,d.listed_at,d.material AS listing,${rank} AS rank,${request} AS request_id
-    ${listedFrom} ${match}), page AS (
-    SELECT * FROM ranked WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${next} ${order} LIMIT ?)
+    SELECT ${listingColumns},d.search_text,${rank} AS rank,${request} AS request_id
+    ${listedFrom}), page AS (
+    SELECT ranked.* FROM ranked
+    WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${match} ${next} ${order} LIMIT ?)
     SELECT page.*${apps?',p.*':''} FROM page
       ${apps?'LEFT JOIN web_planning_public_request p ON p.publication_id=page.request_id':''} ${order}`)
-    .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(query.split(' '))]:[]),
+    .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(terms),JSON.stringify(questions)]:[]),
       ...(after?[...(query?[after.rank,after.rank]:[]),after.listed_at,after.id]:[]),pageSize+1)
-    .all<Cursor & Publication & {listing:string;request_id:string|null}>();
+    .all<Cursor & Publication & ListedRow & {request_id:string|null}>();
   const page=rows.results.slice(0,pageSize);
   const projects=page.map(row=>{
-    const {name,purpose,keywords,result_url}=listingMaterial(JSON.parse(row.listing),{env,unavailable:'omit'});
-    return {id:row.id,name,purpose,keywords,result_url,listed_at:row.listed_at,
-      ...(row.request_id ? {open_question:publicQuestion(row),request_json_url:'/public-requests/'+row.request_id+'.json'} : {}),
+    const {overview,...entry}=publicListing(row,env);
+    // Only the public app published as this card's result can be its primary action.
+    const app=showApps && overview?.resources.find(r=>r.kind==='app' && r.url===entry.result_url);
+    return {...entry,
+      ...(app ? {appAction:{label:app.label,history:Boolean(overview?.history.length)}} : {}),
+      ...(overview?.status ? {status:overview.status} : {}),
+      ...(overview?.highlight ? {highlight:overview.highlight} : {}),
+      ...(row.request_id ? {...publicQuestion(row),request_json_url:'/public-requests/'+row.request_id+'.json'} : {}),
       request_url:row.request_id?'/public-requests/'+row.request_id:null};
   });
   const last=page.at(-1);

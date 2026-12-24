@@ -1,0 +1,8 @@
+import {checkScopeAction} from '../review-data.js';
+
+export function registerActions(registry) {
+  registry.register({
+    name:'check_scope', description:checkScopeAction.description, inputSchema:checkScopeAction.parameters,
+    effect:'read', availability:'local-only', execute:(input,context) => checkScopeAction.run(input,context),
+  });
+}

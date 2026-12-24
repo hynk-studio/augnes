@@ -73,7 +73,7 @@ export class CDP {
     const protocol = response?.error;
     const error = new Error(protocol && command.method !== touchMethod
       ? protocol.message : `cdp_${terminal?.event ?? stage}:${command.method}`);
-    error.commandStack = command.commandStack;
+    error.commandStack = command.caller.stack;
     if (protocol && command.method !== touchMethod)
       error.cdp = { method: command.method, code: protocol.code, message: protocol.message,
         data: protocol.data ?? null, request_id: command.requestId ?? null };
@@ -93,19 +93,24 @@ export class CDP {
   }
 
   send(method, params = {}, sessionId) {
-    const commandStack = new Error('CDP command ' + method).stack;
+    // Chrome's Browser-domain download settings default to the shared
+    // profile even for an isolated target. Keep each journey's own folder.
+    if(method==='Browser.setDownloadBehavior' && this.browserContextId)
+      params={browserContextId:this.browserContextId,...params};
+    // Capture the sending site now. Format the stack only for failures or touch evidence.
+    const caller = new Error('CDP command ' + method);
     if (this.#terminal || this.ws.readyState !== WebSocket.OPEN)
       return Promise.reject(Object.assign(new Error(`cdp_${this.#terminal?.event ?? 'not_open'}:${method}`),
-        { commandStack, cdpTerminal: this.#terminal }));
+        { commandStack: caller.stack, cdpTerminal: this.#terminal }));
     const id = this.next++;
     return new Promise((resolve, reject) => {
-      const command = { id, method, requestId: params.requestId, commandStack, resolve, reject,
+      const command = { id, method, requestId: params.requestId, caller, resolve, reject,
         subtype: method === touchMethod ? (touchTypes.has(params.type) ? params.type : 'unknown') : null,
         started: performance.now(), timer: setTimeout(() => this.#settle(id, 'timeout'), commandTimeoutMs) };
       this.pending.set(id, command);
       try { this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? {sessionId} : {}) })); }
       catch { this.#settle(id, 'send_failed'); return; }
-      this.#reportTouch(command, 'sent', { caller: commandStack?.split('\n').slice(1, 7).map(line => line.trim()) ?? [] });
+      if(command.subtype)this.#reportTouch(command, 'sent', { caller: caller.stack?.split('\n').slice(1, 7).map(line => line.trim()) ?? [] });
     });
   }
 
@@ -131,7 +136,7 @@ export async function downloadBrowserFiles(client,directory,names,wait,trigger,l
   const expected=new Set(names),ids=new Map(),completed=new Set();let failure;
   const observe=message=>{
     const p=message.params;
-    if(message.method==='Browser.downloadWillBegin'&&expected.has(p.suggestedFilename))ids.set(p.guid,p.suggestedFilename);
+    if(message.method==='Browser.downloadWillBegin'&&(!client.mainDocument||p.frameId===client.mainDocument.frame_id)&&expected.has(p.suggestedFilename))ids.set(p.guid,p.suggestedFilename);
     if(message.method==='Browser.downloadProgress'&&ids.has(p.guid)){
       if(p.state==='completed')completed.add(ids.get(p.guid));
       if(p.state==='canceled')failure=new Error('browser_download_canceled:'+ids.get(p.guid));

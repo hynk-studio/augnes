@@ -33,6 +33,8 @@ function deny(){
   document.title='Workspace · Augnes';
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  closeChronicle();
+  $('work-chronicle')?.remove();
   openedResume=null;
   newsSentenceReview.reset();
   clearNewsWatchAccess();
@@ -52,11 +54,13 @@ async function recheckEditor(){
   }
   csrfField.content=replacement;
 }
-async function request(path,body){
+async function request(path,body,historyView){
   if(accessLost)throw new Error('access_denied');
   const csrf=csrfField.content;
   const response=await fetch(path,{method:body===undefined?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'manual',
-    headers:{'X-Requested-With':'XMLHttpRequest','X-Web-Planning-Project':scope.project_id,...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},body:body===undefined?undefined:JSON.stringify({...scope,...body}),signal:AbortSignal.timeout(15000)});
+    headers:{'X-Requested-With':'XMLHttpRequest','X-Web-Planning-Project':scope.project_id,
+      ...(historyView==='chronicle'?{'X-Chronicle-History':'1'}:{}),
+      ...(body===undefined?{}:{'Content-Type':'application/json','X-CSRF-Token':csrf})},body:body===undefined?undefined:JSON.stringify({...scope,...body}),signal:AbortSignal.timeout(15000)});
   if(!accessLost && body!==undefined && response.status===403 &&
     response.headers.get('X-Web-Planning-Response')==='1' &&
     (await response.json().catch(()=>null))?.error==='csrf_required' && !accessLost){
@@ -81,6 +85,7 @@ async function request(path,body){
     if(saved && ['work_erased','work_not_found'].includes(code)){
       const own='/api/work/'+saved.work_id;
       if([own,own+'/history',own+'/history?view=notes',own+'/context',own+'/save'].includes(path)){
+        closeChronicle();
         openedResume=null;const panel=$('work-record');panel.dataset.unavailable=saved.work_id;
         panel.replaceChildren(recordElement('p','This work is no longer available.'));
       }
@@ -90,8 +95,8 @@ async function request(path,body){
   return response;
 }
 async function readPrivate(response,format){const data=await response[format]();if(accessLost)throw new Error('access_denied');return data;}
-async function api(path,body){
-  const data=await readPrivate(await request(path,body),'json');
+async function api(path,body,historyView){
+  const data=await readPrivate(await request(path,body,historyView),'json');
   // A read may establish a newer version even if the editor must keep
   // its old base. List and search results carry a head for each work.
   if(work&&body===undefined){
@@ -127,9 +132,24 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     if(options)for(const opt of options){const o=document.createElement('option');o.value=opt;o.textContent=noteTypeLabel(opt).replaceAll('_',' ');e.append(o);}
     if(key==='text'){e.rows=4;e.required=true;}if(key==='source')e.required=true;if(key==='observed_at')e.placeholder='Unknown, or ISO time with timezone';
     fillEditorField(e,value);wrap.append(l,e);return wrap;}
+  const decision=chronicleDecision({bounded_summary:note.text,trust_class:note.provenance,external_ref:{observed_at:note.observed_at},
+    compatibility_source_ref:{external_id:note.source}});
+  if(decision)row._decision=decision;
   row.append(field('text','Note',note.text));
   const source=field('source','Source / attribution',note.source);
-  if(original && note.source===saved?.author_ref){
+  if(note.source?.startsWith(chroniclePrefix)){
+    const details=document.createElement('details'),caption=document.createElement('summary');
+    details.append(caption,source);row.append(details);
+    function describe(){
+      const value=source.querySelector('[data-field=source]').value;
+      const statement=chronicleDeclaration({trust_class:row.querySelector('[data-field=provenance]')?.value||note.provenance,
+        compatibility_source_ref:{external_id:value}});
+      caption.textContent=statement?[statement.kind,statement.source,statement.occurred_on,'Source details'].filter(Boolean).join(' · '):
+        'Source details · no Chronicle declaration';
+    }
+    describe();
+    row.addEventListener('input',describe);
+  }else if(original && note.source===saved?.author_ref){
     const identity=document.createElement('details'),caption=document.createElement('summary');
     caption.textContent='Project author · source ID';
     identity.append(caption,source);row.append(identity);
@@ -138,6 +158,26 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
     };
   }else row.append(source);
   const meta=document.createElement('div');meta.className='note-metadata';meta.append(field('label','Note type',note.label,labels),field('provenance','Provenance',note.provenance,['user_declaration','derived_interpretation','imported_unverified']),field('observed_at','Observation time (optional)',note.observed_at));row.append(meta);const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Required context';const label=document.createElement('label');label.textContent='Required whole notes (select all that apply)';const deps=document.createElement('select');deps.id=n+'dependencies';label.htmlFor=deps.id;deps.multiple=true;deps.className='dependencies';deps.setAttribute('aria-label','Required whole notes');deps.onchange=()=>{row._depIds=[...deps.selectedOptions].map(o=>o.value);changed();};label.append(deps);details.append(summary,label);row.append(details);const usage=document.createElement('p');usage.className='hint note-capacity';usage.id=n+'capacity';row.querySelector('[data-field=text]').setAttribute('aria-describedby',usage.id);row.append(usage);$('notes').append(row);
+  if(decision){
+    // Keep the exact note in the normal serializer. Editing the prose in
+    // isolation would silently assign the old evidence to a new claim.
+    const raw=document.createElement('details'),caption=document.createElement('summary');
+    caption.textContent='Stored text and pins';raw.append(caption);
+    for(const field of row.querySelectorAll('[data-field]')){
+      if(field.tagName==='SELECT')field.disabled=true;else field.readOnly=true;
+      raw.append(field.parentElement);
+    }
+    const copy=document.createElement('div');copy.className='record-note';
+    const title=document.createElement('strong');title.textContent=[decision.kind,chronicleReportedOutcome(decision),decision.source].filter(Boolean).join(' · ');
+    title.tabIndex=-1;copy.append(title);
+    for(const text of [decision.text,...decision.basis.map(b=>[b.role,b.scope].filter(Boolean).join(' · ')),
+        ...chronicleDescriptions(decision)]){
+      if(!text)continue;
+      const line=document.createElement('p');line.textContent=text;copy.append(line);
+    }
+    row.querySelector('.note-metadata').remove();
+    h.after(copy,raw);
+  }
   return row;
 }
 function syncDependencies(){
@@ -148,10 +188,10 @@ function syncDependencies(){
     if(!row._historyEdit)row.querySelector('h4').textContent='Note '+number+' · '+row.querySelector('[data-field=label]').selectedOptions[0].textContent;
     row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');
     const select=row.querySelector('.dependencies');
-    select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${other.querySelector('[data-field=text]').value.slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
+    select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${(other._decision?.text??other.querySelector('[data-field=text]').value).slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
   }
 }
-function draft(includeFiles=true){const rows=[...$('notes').children];const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
+function draft(includeFiles=true,omit){const rows=[...$('notes').children].filter(row=>!omit?.has(row.id));const notes=rows.map(row=>Object.fromEntries([...row.querySelectorAll('[data-field]')].map(e=>[e.dataset.field,editorValue(e)])));
  const material_edits=rows.map((row,i)=>{
    const changedOriginal=row._original&&Object.keys(notes[i]).some(key=>notes[i][key]!==row._note[key]);
    let edit=row._historyEdit??{adapts:changedOriginal?row._original:null};
@@ -261,7 +301,7 @@ function showWorkingSource(editor,note){
   if(!note)return;
   const row=[...$('notes').children].find(item=>item._original===note.source_ref);
   const field=row?.querySelector('[data-field=text]');
-  if(field && !field.disabled){
+  if(field && !field.disabled&&!field.readOnly){
     const edit=recordElement('button','Edit this note');
     edit.type='button';
     edit.onclick=()=>{
@@ -306,6 +346,7 @@ async function showOwnerRecord(head,citation=null){
   // An unavailable citation can open the editor record later. Look up its
   // Resume data then, since a decision may have retired the old selection.
   const options={workingSource:showWorkingSource,openFile:openResumeFile,
+    findSource:note=>{if(head===saved)openWorkChronicle(note.source_ref);},
     get resume(){
       return head && openedResume?.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
     }
@@ -358,6 +399,7 @@ async function showOwnerRecord(head,citation=null){
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,options));
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+  closeChronicle();
   newsSentenceReview.reset();
   stagedResearchReviews.clear();clearResearchReview(r);
   editingNewsArticle=false;
@@ -371,7 +413,7 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
   markOpenWork();
   $('editor-title').textContent=r?r.definition.goal:'New work';
-  for(const id of ['saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
+  for(const id of ['open-chronicle','saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
   showSaveState();
   for(const id of ['context-view','conflict-latest','history-view','search-view'])$(id).replaceChildren();
@@ -504,7 +546,10 @@ async function checkCapacity(epoch){
   finally{capacityInFlight=false;if(capacityQueued&&!accessLost)queueCapacity(0);}
 }
 let listEpoch=0, openEpoch=0, inputEpoch=0;
-for(const event of ['input','change']) $('private-view').addEventListener(event,()=>inputEpoch++,true);
+for(const event of ['input','change']) $('private-view').addEventListener(event,e=>{
+  // Local reading controls must not invalidate a pending editor operation.
+  if(!e.target.closest('#return-views'))inputEpoch++;
+},true);
 const compactWorkspace=window.matchMedia('(max-width: 52em)');
 function fitWorkNavigation(){
   const menu=$('work-navigation');
@@ -845,6 +890,8 @@ async function acknowledged(r,fromEditor=false){
 const expiredSaveNotice='The save ticket has expired. The outcome remains unknown. Keep your draft and check the original save again.';
 async function dispatch(retrying=false){
   if(!pending)return;
+  // A pending retry can only reconcile the identical, already submitted
+  // ticket. A later source change must not strand an unknown save.
   const criteria=pending.definition.success_criteria.join('\n'),edits=inputEpoch;
   queueCapacity();
   $('edit-fields').disabled=true;$('save').disabled=true;
@@ -916,6 +963,14 @@ $('work-form').onsubmit=e=>{e.preventDefault();
       }
       if(!base)work=prepared.work_id;
       saveTicket=prepared.ticket;
+    }
+    // Only a newly composed choice carries this in-memory read guard.
+    // Retaining an existing readable citation never depends on a fresh grant.
+    const guards=[...$('notes').children].flatMap(row=>row._chronicleHeads||[]);
+    if(guards.length&&!await checkChronicleDraft(guards)){
+      saveTicket=null;
+      if(!accessLost)reportError('A selected source or this draft changed, or access could not be checked. Nothing was saved. Review the draft and reselect the evidence in Chronicle.');
+      return;
     }
     pending={ticket:saveTicket,...material};await dispatch();
   }catch(e){criteriaRefused(e,criteria);throw e;}});};
@@ -1106,7 +1161,7 @@ function resetDirections(){directionRequest=null;relationPending=null;relationUn
 function freezeDirection(unknown){for(const e of $('directions').querySelectorAll('textarea,select,input'))e.disabled=unknown;
   for(const id of ['branch-open','branch-preview','choose-branch','more-branches','incorporation-preview','recompare','relation-cancel'])$(id).disabled=unknown;
   $('incorporation-preview').disabled=unknown||!comparisonCurrent;
-  $('edit-fields').disabled=!!relationPending;$('save').disabled=!!relationPending;for(const e of $('scene-review').querySelectorAll('button,select,textarea'))e.disabled=!!relationPending||!!activeScene?.review||sceneInherited;}
+  $('edit-fields').disabled=$('save').disabled=!!(relationPending||pending);for(const e of $('scene-review').querySelectorAll('button,select,textarea'))e.disabled=!!relationPending||!!activeScene?.review||sceneInherited;}
 function requireSavedDirection(){if(!saved||dirty||pending||relationUnknown||sceneReviewPending){status('Save or resolve the current draft before comparing saved work. Your edits are retained.');return false;}return true;}
 function invalidateDirectionRequest(){if(!relationUnknown){directionRequest=null;if(relationPending)invalidatePreview();}}
 function directionSnapshot(){return JSON.stringify([work,binding(saved),dirty,fileSelectionVersion,comparison?.branch?.fingerprint,comparisonCurrent,$('branch-reason').value,choices(),targetChoices(),comparisonFileChoices(),$('comparison-rationale').value,$('comparison-next').value]);}
@@ -1142,13 +1197,13 @@ async function readComparison(source,retained=[]){if(!requireSavedDirection())re
 function showComparison(data,retained=[],retainedTarget=[],retainedFiles=[]){comparison=data;comparisonCurrent=true;invalidatePreview();$('comparison').hidden=false;$('comparison-summary').innerHTML=data.html;$('material-choices').replaceChildren();$('target-choices').replaceChildren();$('file-choices').replaceChildren();$('file-review').hidden=!!data.direction||!(data.target.files?.length||data.branch.files?.length||data.target.relations?.file_materials||data.branch.relations?.file_materials);$('target-review').hidden=!!data.direction;
  if(data.direction){showDirectionComparison(data,retained);return;}
  showComparisonFiles(data,retainedFiles);
- for(const [i,n] of data.target.sources.entries()){const row=document.createElement('section');row.className='context-note';const text=document.createElement('p');text.className='note-text';text.textContent=n.bounded_summary;
+ for(const [i,n] of data.target.sources.entries()){const row=document.createElement('section');row.className='context-note';const text=document.createElement('p');text.className='note-text';text.textContent=chronicleComparison(n);
    const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.id='retain-target-'+i;input.dataset.ref=n.source_ref;input.checked=retainedTarget.find(c=>c.source_ref===n.source_ref)?.retained??true;label.htmlFor=input.id;label.append(input,document.createTextNode(' Keep this note in the proposed current selection'));
    const attribution=document.createElement('p');attribution.textContent=n.compatibility_source_ref.external_id+' · '+n.trust_class+' · Observed: '+(n.external_ref.observed_at??'Unknown')+'. Currentness unknown.';
    row.append(text,attribution,label);$('target-choices').append(row);}
  const removedTarget=retainedTarget.filter(c=>!data.target.sources.some(s=>s.source_ref===c.source_ref));if(removedTarget.length){const p=document.createElement('p');p.textContent='Earlier target choices no longer present in this version (retained for review): '+JSON.stringify(removedTarget);$('comparison-summary').append(p);}
  for(const [i,n] of data.branch.sources.entries()){const row=document.createElement('section');row.className='context-note';row.dataset.ref=n.source_ref;const title=document.createElement('h4');title.textContent=`${i+1}. ${noteTypeLabel(n.why_included)}`;
-   const text=document.createElement('p');text.className='note-text';text.textContent=n.bounded_summary;const attribution=document.createElement('p');const m=data.branch.relations.materials.find(m=>m.source_ref===n.source_ref);attribution.textContent=`${n.compatibility_source_ref.external_id} · ${n.trust_class} · Observed: ${n.external_ref.observed_at??'Unknown'} · currentness unknown · ${m.kind}. Requires notes ${m.dependencies.map(d=>data.branch.sources.findIndex(s=>s.source_ref===d)+1).join(', ')||'none explicitly linked'}.`;
+   const text=document.createElement('p');text.className='note-text';text.textContent=chronicleComparison(n);const attribution=document.createElement('p');const m=data.branch.relations.materials.find(m=>m.source_ref===n.source_ref);attribution.textContent=`${n.compatibility_source_ref.external_id} · ${n.trust_class} · Observed: ${n.external_ref.observed_at??'Unknown'} · currentness unknown · ${m.kind}. Requires notes ${m.dependencies.map(d=>data.branch.sources.findIndex(s=>s.source_ref===d)+1).join(', ')||'none explicitly linked'}.`;
    const label=document.createElement('label');label.textContent='Disposition';const select=document.createElement('select');select.id='disposition-'+i;label.htmlFor=select.id;for(const value of ['not_selected','incorporated','deferred','declined']){const option=document.createElement('option');option.value=value;option.textContent=value.replaceAll('_',' ');select.append(option);}label.append(select);
    const why=document.createElement('label');why.textContent='Rationale (required for deferred or declined)';const rationale=document.createElement('textarea');rationale.id='disposition-rationale-'+i;why.htmlFor=rationale.id;rationale.rows=2;rationale.maxLength=500;why.append(rationale);const old=retained.find(d=>d.source_ref===n.source_ref);if(old){select.value=old.disposition;rationale.value=old.rationale;}
    if(data.target.sources.some(s=>s.source_ref===n.source_ref)){const shared=document.createElement('p');shared.textContent='This same note is currently selected in the target. To deselect it, uncheck it above and leave this branch item unincorporated. Conflicting choices refuse the preview.';row.append(shared);}

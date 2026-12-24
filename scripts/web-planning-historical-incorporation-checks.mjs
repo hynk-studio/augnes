@@ -1,3 +1,4 @@
+import { webD1Revisions } from './web-planning-d1-inputs.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { migrationPrefix } from './web-planning-local-runtime.mjs';
@@ -6,7 +7,7 @@ import { planningDraft, selectHistoricalNote } from '../apps/augnes_apps/scripts
 import { bundleWebPlanning } from './build-web-planning.mjs';
 import { predecessorCode } from './web-planning-branch-checks.mjs';
 
-const predecessor='19301f0bc31df7444252f264303ece47438a0848';
+const predecessor=webD1Revisions.incorporation;
 const entry='scripts/web-planning-local-ingress.ts';
 const ok=async response=>{const r=await response;assert.equal(r.status,200,JSON.stringify(r.data));return r.data;};
 const rejected=async (response,code,status)=>{const r=await response;assert.equal(r.data.error,code);assert.equal(r.status,status);};

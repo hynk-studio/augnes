@@ -15,8 +15,10 @@ export interface Environment extends AgenticInferenceEnvironment {
   PROJECT_ENTRY_MODE?: string; PROJECT_ADMITTED_EMAILS?: string; PUBLIC_REQUEST_MODE?: string; REQUEST_APPLICATION_MODE?: string;
   PUBLIC_SUCCESSION_MODE?: string; PUBLIC_RECIPIENT_ORIGIN?: string; PUBLIC_RECIPIENT_LEGACY_ORIGIN?: string;
   PUBLIC_BETA_MODE?: string; BETA_ENROLLMENT?: string; BETA_AUTHOR_LIMIT?: string;
+  PUBLIC_SEARCH_ORIGIN?: string; PUBLIC_SEARCH_PROJECTS?: string;
   PUBLIC_PROJECT_DIRECTORY_MODE?: string; PUBLIC_PROJECT_REQUEST_ORIGIN?: string;
   WORKOS_AGENT_ISSUER?: string; BETA_AGENT_REGISTRATION?: string; BETA_AGENT_INTAKE?: string;
+  BETA_AGENT_KEY_POLICY?: string; BETA_AGENT_KEY_TRIAL?: string; BETA_AGENT_KEY_CONTROL?: string; AGENT_KEY_EXCHANGES?: Database;
   BETA_AGENT_COLLABORATION?: string;
   BETA_AGENT_CONTROL?: string; WORKOS_AGENT_TARGET_ISSUER?: string;
   BETA_AGENT_RESEARCH?: string; BETA_AGENT_PROJECTS?: string; BETA_AGENT_SUCCESSION?: string;
@@ -182,7 +184,7 @@ export function authorizeSharedHome(request:Request,env:Environment,principal:Pr
     && (!url.search || url.searchParams.size===1 && UUID.test(url.searchParams.get('cursor')??''));
   const entry=request.method==='GET' && ((!url.search && ['/', '/projects', '/shared-work'].includes(url.pathname)) || fileRequests ||
     (principal.ingress==='public-recipient' && recipientListEntry(url.pathname+url.search,env)) ||
-    isAccountOverviewEntry(url.pathname+url.search));
+    isAccountOverviewEntry(url.pathname+url.search,principal.ingress==='public-recipient' && emailApplicantMode(env)));
   const refuse=authenticateRequest(request,env,principal,entry);
   const email=login(principal.login);
   if(!email || email.length>254 || (!principal.localFixture&&!principal.ingress) || request.headers.has('x-web-planning-project'))fail('access_denied',403);
@@ -198,7 +200,9 @@ export async function authorize(request: Request, env: Environment, principal: P
   const projectNavigation=url.searchParams.getAll('project').length===1 && [...url.searchParams.keys()].every(k=>k==='project') &&
     UUID.test(url.searchParams.get('project')??'') && (!request.headers.has('x-web-planning-project') || request.headers.get('x-web-planning-project')===url.searchParams.get('project'));
   const listingEntry=multi && !url.search && listingProjectId(url.pathname)!==null;
-  const entry=request.method==='GET' && (listingEntry || (projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search)) || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
+  const overviewEntry=projectEntry && multi && isAccountOverviewEntry(url.pathname+url.search,
+    principal.ingress==='public-recipient' && emailApplicantMode(env));
+  const entry=request.method==='GET' && (listingEntry || overviewEntry || (url.pathname==='/' && (!url.search || projectNavigation)) || (multi&&url.pathname==='/projects'&&!url.search) || (multi&&/^\/delegations\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (env.PUBLIC_REQUEST_MODE==='selected-public-request-v1'&&/^\/publications\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search) || (multi&&successor&&url.pathname==='/continue/'+successor&&!url.search) || (participant && /^\/participate\/[a-f0-9-]{36}$/.test(url.pathname)&&!url.search));
   const refuse:(reason:string,code:string,status:number)=>never=authenticateRequest(request,env,principal,Boolean(entry));
   const selection=selectedProject(request);
   let publicAuthor = false;

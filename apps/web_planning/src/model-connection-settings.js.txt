@@ -27,6 +27,7 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
     field('origins').append(item);
   }
   let pending = false;
+  let displayedKind;
   let editing = false;
   let unapplied = false;
   let attempt = 0;
@@ -118,6 +119,7 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
 
   function loadFields(saved) {
     kind.value = saved?.kind ?? 'site';
+    displayedKind = kind.value;
     region.value = saved?.region ?? 'us';
     url.value = saved?.baseURL ?? '';
     model.value = saved?.model ?? '';
@@ -147,6 +149,9 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
   }
 
   kind.addEventListener('change', () => {
+    // Re-selecting the current option is a no-op. A real destination change
+    // still clears the key and cancels the previous authorization.
+    if (kind.value === displayedKind) return;
     stopPending();
     clearFeedback();
     const saved = profile();
@@ -235,6 +240,10 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
   doc.defaultView?.addEventListener('pagehide', () => { clearKey(); stopPending(); });
   openFragment();
   subscribe(showCurrent);
+  // Prepare the form without opening it. A direct settings link still opens it above.
+  if (!preferences && !siteModel && !profile()) {
+    loadFields({kind:'otari', model:OTARI_MODEL});
+  }
   field('fields').hidden = false;
   field('fields').disabled = false;
   if (study) study.hidden = false;

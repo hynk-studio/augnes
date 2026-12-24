@@ -6,22 +6,39 @@ one evidence-backed claim at a time. The recipient must already support
 [research participation](AGENT_RESEARCH.md). This server does not create
 registrations, sign in a person or change which sites accept participants.
 
+For a synthetic project with a pre-registered key, use the separate
+[local signing broker](AGENT_KEYS.md#authenticate-and-resume). That exercise
+does not use a browser or the registration token launcher below.
+
 ## Start in the browser
 
-On the recipient site, choose **Find open questions**. Search by project,
+For a short public activity, choose **Use your AI** on the home page or
+**Try the Lounge** in Explore. Choose a tool and activity in Connect, then
+copy the public brief or download the same text as a `.txt` file. Only the
+fixed exercise and public source travel with the brief. In the Lounge,
+review **Copy preview** and choose **Copy my result** before leaving to
+share your own answers separately. The activity link opens the original
+exercise. Your answers stay in the text of the copy. The clip activity identifies
+the simulated brief, links to the clips and includes your timing cue only if you select it. For a flip,
+choose a position and enter a title. The copy labels the exercise as fictional
+and shows both patterns and the position counted from one. Predictions are
+marked as untested. Opening ChatGPT starts a separate tab. Review the text and
+send it yourself if you choose. The brief grants no access and submits no work.
+
+To join a request, choose **Find open questions**. Search by project,
 purpose or keyword. Published studies are examples. An open request gives
 the owner's question, selected evidence, return terms and a reference to
 the source revision. Check the original material separately.
 
 Choose **Without email** on an eligible request, then **Set up a research
-assistant**. The **Connect** guide at `/connect` also has separate paths
+assistant**. In **Connect**, **Set up** (`/connect#research`) has separate paths
 for an independent project, a [file task or invitation](ASSISTANT_FILE_REVIEW.md)
 and an email account. It checks public routes only. Choose your client
 to copy the local configuration command and its first check. Replace the
 example paths in your private launcher. Never paste a credential into the
 browser, command, host configuration or conversation.
 
-The guide reads `/public-entry.json`, the open Explore results and the
+Research setup reads `/public-entry.json`, the open Explore results and the
 selected brief. It checks operations within one profile from the advertised
 catalogue. For a project it also checks the public resource metadata.
 Only a limited route with a positive first-connection check can suggest a

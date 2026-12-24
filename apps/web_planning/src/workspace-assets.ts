@@ -1,3 +1,4 @@
+import { listingEditorFile, listingEditorScript } from './project-listing-assets';
 import { navigation, navigationFile } from './public-navigation';
 import { appearance, appearanceFile } from './web-appearance';
 import icon from '../../../app/favicon.ico?inline' with { type: 'bytes' };
@@ -28,7 +29,7 @@ export function faviconResponse(request: Request, url: URL, origin: string) {
 function serveAsset(request: Request, url: URL, origin: string, name: string) {
   const data = name === '/favicon.ico' ? icon : assets.get(name);
   const stylesheet = name === 'workspace.css' || name === 'workspace-v2.css';
-  const script = name === appearanceFile ? appearance : name === navigationFile ? navigation : null;
+  const script = name === appearanceFile ? appearance : name === navigationFile ? navigation : name === listingEditorFile ? listingEditorScript : null;
   const headers = {
     'Cache-Control': 'no-store', 'Vary': 'Origin', 'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Web-Planning-Response': '1',

@@ -6,7 +6,7 @@ import { startLocal } from './web-planning-local-runtime.mjs';
 
 // Real file selection, keyboard input, Chrome unload dialogs and server replies.
 // The ordinary browser owner supplies bounded lifetime/cleanup; no mock writer.
-export async function browserReassessmentSafety({c,seed,root,newPage,login,click,set,settled,wait,navigate,barrier,checks,requests,observe=async(name,run)=>run(),failure=()=>{}}) {
+export async function browserReassessmentSafety({startEmpty=startLocal,c,seed,root,newPage,login,click,set,settled,wait,navigate,barrier,checks,requests,observe=async(name,run)=>run(),failure=()=>{}}) {
   const failures=[], observations=[];
   async function check(name,fn) {
     try { const evidence=await observe('reassessment.case.'+name,fn); observations.push({name,result:'PASS',...evidence}); }
@@ -261,7 +261,7 @@ export async function browserReassessmentSafety({c,seed,root,newPage,login,click
     ['v09-directions-budget',direction,3000001,'/api/reconstruct-directions'],
     ['legacy',legacy,0,'/api/reconstruct-files'],
   ]) await check('file picker import '+name,async()=>{
-    const local=await observe('import.'+name+'.runtime_setup',()=>startLocal({root:path.join(root,'import-'+name)}));let dest,primary;
+    const local=await observe('import.'+name+'.runtime_setup',()=>startEmpty({root:path.join(root,'import-'+name)}));let dest,primary;
     try {
       dest=await observe('import.'+name+'.page',()=>newPage(local.origin));await observe('import.'+name+'.login',()=>login(dest,local.origin));
       const file=path.join(root,name+'.json');await writeFile(file,JSON.stringify(value)+' '.repeat(padding),{mode:0o600});

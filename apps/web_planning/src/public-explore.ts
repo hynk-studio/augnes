@@ -1,25 +1,28 @@
 import { collaborationLinks, collaborationView } from './collaboration-guide';
+import { lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
 import { escape } from './page';
+import { projectDiscovery } from './public-project';
+import { sharedPageMeta } from './public-project-page';
 import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems, publicSearch } from './project-directory-page';
+import { directoryItems, directorySearchLabel, publicSearch } from './project-directory-page';
 import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
 
 function querySuffix(params:URLSearchParams):string {
   return params.size?'?'+params.toString():'';
 }
 
-async function exploreDirectory(env:Environment,params:URLSearchParams,recipient:boolean) {
+async function exploreDirectory(env:Environment,params:URLSearchParams,recipient:boolean,showApps:boolean) {
   if(!directoryEnabled(env))return null;
   const suffix=querySuffix(params);
   const links={html:'/public-projects'+suffix,json:'/public-projects.json'+suffix};
   const settings=recipient && !requestOrigin(env)?{...env,REQUEST_APPLICATION_MODE:undefined}:env;
   try {
-    const {projects,next}=await readDirectory(settings,params);
+    const {projects,next}=await readDirectory(settings,params,showApps);
     const after=new URLSearchParams(params);
     if(next)after.set('cursor',next);
     return {...links,status:'available' as const,projects,
@@ -30,27 +33,38 @@ async function exploreDirectory(env:Environment,params:URLSearchParams,recipient
   }
 }
 
-export async function publicExplore(env:Environment,params:URLSearchParams,recipient:boolean) {
+export async function publicExplore(env:Environment,params:URLSearchParams,recipient:boolean,html=false) {
   if(params.has('cursor'))fail('invalid_directory_query',400);
   const {query,open}=directoryQuery(params);
   const studies=open?[]:findPublicStudies(query);
   const reading=open?null:query?studies[0]?.url:featuredResearchExample.url;
-  const directory=await exploreDirectory(env,params,recipient);
+  const directory=await exploreDirectory(env,params,recipient,html && !open);
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
-    directory, collaboration_guide:collaborationLinks,
+    directory,
+    collaboration_guide:collaborationLinks,
   };
 }
 type Catalogue=Awaited<ReturnType<typeof publicExplore>>;
 
+function unfiltered(data:Catalogue) {
+  return !data.query && !data.open_requests_only;
+}
+
+export function showsLounge(data:Catalogue, recipient:boolean) {
+  return recipient && unfiltered(data);
+}
+
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
-  const label=open && hasDirectory?'Project name, purpose or keywords':hasDirectory?'Search published studies or listed projects':'Search published studies';
+  const label=open && hasDirectory?directorySearchLabel:hasDirectory?'Search studies, projects or open questions':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
-export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string):string {
+export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,
+  enrollment?:{ start_url:string|null; message:string }|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
@@ -68,32 +82,31 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     projects.length?directoryItems(projects,'h3'):'<p>'+emptyProjects+'</p>';
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
-    : 'No results for this search';
+    : directory ? 'No matching studies or projects' : 'No matching studies';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>Explore · Augnes</title><link rel="stylesheet" href="/auth/style.css">
+  ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
+    open?'Find public questions accepting contributions.':'Explore published studies and public projects on Augnes.')}
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     <a href="${machine}" type="application/json">Read these results as JSON</a></div>
-  <nav class="explore-views" aria-label="Explore views">
-    ${directory?`
+  ${enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a project</a>
+    ${escape(enrollment.message)}</p>`:''}
+  ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>
-    `:''}
-    <a href="#collaboration">Ways to collaborate</a>
-  </nav>
+    </nav>`:''}
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
-    ${query || (open && !directory)?'<a href="/explore">Clear search</a>':''}</div>
+    ${query || open?'<a href="/explore">Clear search</a>':''}</div>
+  ${showsLounge(data,!!entryPath) ? lounge(env,projects) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
-    ${open ? '' : studyList}${projectResults}
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
     <div class="public-actions">${open && query?'<a href="/explore?open=1">See all open questions</a>':''}
-      <a href="/explore?q=bills">Try the penguin study example</a>
-      ${entryPath?'<a href="/connect#projects">Check independent project access</a>':''}
-      ${entryPath?`<a href="${newsWatchPath}">Start your own question in News Watch</a>`:''}</div></section>` : `
+      <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
   <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>
@@ -107,11 +120,15 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       ${directory?'<p><a href="'+escape(directory.html)+'">Browse the project directory</a></p>':''}
     </section>
     ${data.specimen?renderSpecimen(data.specimen):''}
-  </div>`}
-  ${collaborationView}
+  </div>`}${unfiltered(data) ? collaborationView : ''}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
+    ${empty ? `<div class="public-actions">
+      <a href="${newsWatchPath}">Draft in News Watch without signing in</a>
+      <a href="/connect#projects">Web and agent project options</a>
+      ${localSetup}</div>` : `
     <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
-      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>
+      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>`}
+    ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   </main>${publicFooter()}</body></html>`;
 }

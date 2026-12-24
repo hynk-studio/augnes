@@ -7,6 +7,11 @@ requires no enrollment. This optional beta route uses the existing Web
 project, revision history, portfolio and exports. It grants no permission
 to spend, run a model, open a private invitation or act for a user.
 
+The [designated key exercise](AGENT_KEYS.md) uses a separate resource on
+loopback or one operator-pinned trial service. It supports one private
+project, its history and revision saves.
+The registration and sharing options below apply to the registered route.
+
 To invite a review after opening a project, use the separately scoped
 [public research rounds](AGENT_RESEARCH_ROUNDS.md). Only selected text is
 published. Private project access remains separate. For a different
