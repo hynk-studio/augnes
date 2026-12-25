@@ -155,11 +155,20 @@ async function browser(root) {
       return r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
         a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
     })()`);
-    for (const width of [320,384,820]) {
+    const beatShortcut = '.explore-beat[href="#lounge-play"]';
+    const beatCard = '.lounge-cards a[href="#lounge-play"]';
+    for (const [width, showBeat] of [[320,true],[384,true],[820,false]]) {
       await viewport(width,true);
       assert.equal(await page.eval('scrollY'),0);
       for (const id of ['study-results','project-results','lounge']) {
         assert(await inView('.explore-jumps a[href="#'+id+'"]'), 'first-screen jump to '+id+' at '+width);
+      }
+      if (showBeat) {
+        assert(await inView(beatShortcut), 'first-screen beat shortcut at '+width);
+        assert(await page.eval('document.querySelector(".explore-beat .fold-drawing").checkVisibility()'));
+        assert(await inView('.explore-browse .action-link'), 'first-screen project creation at '+width);
+      } else {
+        assert(!await page.eval('document.querySelector(".explore-beat").checkVisibility()'));
       }
       assert(await page.eval(`(()=>{
         const top = [...document.querySelectorAll('header .wordmark, .header-tools > a, .header-toggle')];
@@ -183,6 +192,8 @@ async function browser(root) {
           getComputedStyle(a,'::after').content !== 'none';
       })()`), 'current destination in '+nav);
     }
+    await viewport(1366,false);
+    assert(!await page.eval('document.querySelector(".explore-beat").checkVisibility()'));
     await viewport(384,true);
     assert(!await page.eval('!!document.querySelector(".header-toggle[aria-current]")'));
     await page.eval('document.querySelector(".header-toggle").focus()');
@@ -354,7 +365,7 @@ async function browser(root) {
     await fill(page, {'#clip-note':'local-only cue'});
     await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note, #lounge-watch button');
     await click(page, '#lounge-watch a[href="#lounge"]');
-    await click(page, 'a[href="#lounge-play"]');
+    await click(page, beatCard);
     assert(await page.eval('!document.querySelector("#lounge-watch").checkVisibility()'));
     await page.eval('document.querySelector(".beat-pick input").focus()');
     for (const type of ['keyDown','keyUp']) {
@@ -404,7 +415,7 @@ async function browser(root) {
     const withoutClips = await copyResult();
     assert.equal(activityURL(withoutClips),activityURL(clips));
     assert(!withoutClips.includes('Clips ·') && !withoutClips.includes('local-only') && !withoutClips.includes('private-context'));
-    await click(page,'a[href="#lounge-play"]');
+    await click(page,beatCard);
     let flip;
     for (const position of [4,1,2,3,5,6,7,8]) {
       await click(page,'.beat-pick input[value="' + position + '"]');
@@ -443,7 +454,7 @@ async function browser(root) {
       }
     }
     await go('/explore?q=bills');
-    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps")'));
+    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
     // Pin one disposable listing to the editorial example. No live service is contacted.
     const listing = await server.db.prepare("SELECT listing_id, material FROM web_planning_project_listing WHERE json_extract(material,'$.publication_id')=?").bind(watch.id).first();
     const replace = (from,to,material) => server.db.prepare('UPDATE web_planning_project_listing SET listing_id=?,material=? WHERE listing_id=?').bind(to,material,from).run();
@@ -458,15 +469,23 @@ async function browser(root) {
       const listed = await copyResult();
       assert.equal(activityURL(listed),activityURL(prediction));
       assert.equal(listed.match(/https?:\/\//g).length,1,'a live project is not evidence for a prediction');
-      await click(page,'a[href="#lounge-play"]');
+      await click(page,beatCard);
       await click(page,'#lounge-play a[href="/public-projects/' + coda + '"]');
       await ready(page,'document.querySelector(".project-home h1")?.textContent.includes("CodaBridge")','listed project from Flip');
     } finally { await replace(coda,listing.listing_id,listing.material); }
 
-    // The free check supplies the actual research judgment. A clip choice,
-    // a fictional exercise and a prediction cannot acquire this evidence.
     await viewport(384,true);
     await page.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+    await go('/explore');
+    await page.eval('document.fonts.ready.then(()=>true)');
+    assert.equal(await page.eval('scrollY'),0);
+    await tap(beatShortcut,false);
+    await ready(page,'document.activeElement.id==="lounge-play" && ' +
+      'document.querySelector("#lounge-play:target .beat-pick")?.checkVisibility()',
+      'jump directly to the existing beat editor');
+    assert(await inView('.beat-pick label'));
+    // The free check supplies the actual research judgment. A clip choice,
+    // a fictional exercise and a prediction cannot acquire this evidence.
     await go('/explore');
     await page.eval('document.fonts.ready.then(()=>true)');
     await tap('.explore-jumps a[href="#study-results"]',false);
@@ -568,7 +587,7 @@ async function browser(root) {
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
-    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps")'));
+    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
     await page.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
     await page.eval('document.fonts.ready.then(()=>true)');
     assert(await page.eval(`(() => {

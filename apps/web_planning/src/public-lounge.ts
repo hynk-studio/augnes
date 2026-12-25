@@ -28,6 +28,12 @@ const icons = {
   check: 'M4 4v16h17M8 16v-5m5 5V7m5 9v-3',
 };
 
+const beat = loungeActivities.find(activity => activity.id === 'play');
+export const beatShortcut = beat ? `<a class="explore-beat" href="#lounge-${beat.id}">
+  <span>${beat.title}<small>${beat.format} · No sign-in</small></span>
+  <span class="fold-plate">${activityDrawing(beat.id)}</span>
+</a>` : '';
+
 function exercise(activity: typeof loungeActivities[number]) {
   switch (activity.id) {
     case 'watch':
