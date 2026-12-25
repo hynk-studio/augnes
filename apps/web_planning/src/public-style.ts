@@ -179,6 +179,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 .explore-jumps a { font-size: .94rem; font-weight: 600; }
 .explore-jumps a::after, #review-current strong a::after { content: '↓' / ''; margin-inline-start: .35em; color: var(--selected); }
 .explore-jumps a:hover, #review-current strong a:hover { text-decoration: underline; }
+.explore-jumps .explore-beat { display: none; }
 .explore-catalog h2[tabindex] { scroll-margin-top: 1rem; }
 @container entry (min-width: 55rem) {
   .explore-browse:has(.explore-jumps + .public-actions) {
@@ -211,6 +212,16 @@ export const publicStyle = sharedStyle + projectStyle + `
 .explore-views { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-block: 1rem; border-bottom: 1px solid var(--line); }
 .explore-views a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; }
 @container entry (width < 34rem) {
+  .explore-jumps .explore-beat {
+    display: grid; flex-basis: 100%; grid-template-columns: minmax(0,1fr) clamp(5.125rem,25vw,6.5625rem) auto;
+    gap: .7rem; min-height: 4.25rem; padding-block: .6rem; border-top: 1px solid var(--line);
+    font-size: 1.025rem; line-height: 1.35; letter-spacing: -.01em;
+  }
+  .explore-beat small {
+    display: block; margin-top: .125rem; font-size: .875rem; font-weight: 400; letter-spacing: normal; color: var(--muted);
+  }
+  .explore-beat .fold-plate { padding-block: .125rem; }
+  .explore-jumps .explore-beat::after { margin-inline-start: 0; font-size: 1.25rem; }
   .explore-views { gap: .1rem .85rem; font-size: .9rem; }
   .questions-view .explore-views { margin-block: .5rem; }
   .questions-view .search-tools {

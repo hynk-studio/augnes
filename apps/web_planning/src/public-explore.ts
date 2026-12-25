@@ -1,7 +1,7 @@
 import { foldMark } from './fold-graphics';
 import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
-import { lounge } from './public-lounge';
+import { beatShortcut, lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
@@ -110,6 +110,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       ${studies.length?'<a href="#study-results">Studies</a>':''}
       ${projects.length?'<a href="#project-results">Projects</a>':''}
       <a href="#lounge">Lounge</a>
+      ${beatShortcut}
     </nav>` : ''}
     ${open?'':startProject}
   </div>
