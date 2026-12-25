@@ -56,10 +56,52 @@ function exercise(activity: typeof loungeActivities[number]) {
   }
 }
 
+// For the seventeen, and the little light they made together.
+const glint = 'M0 -1.2C.09 -.21 .17 -.09 1 0C.17 .09 .09 .21 0 1.2C-.09 .21 -.17 .09 -1 0C-.17 -.09 -.09 -.21 0 -1.2Z';
+const loungeSky = `<svg class="lounge-sky" aria-hidden="true" focusable="false" width="248" height="72" viewBox="0 0 248 72">
+  <defs>
+    <radialGradient id="lounge-glow">
+      <stop stop-color="#ffbc54" stop-opacity=".8"/>
+      <stop offset=".26" stop-color="#ffba4b" stop-opacity=".33"/>
+      <stop offset=".6" stop-color="#f6b965" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#f6b965" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <g fill="none" stroke="currentColor" stroke-width=".83" stroke-linejoin="round" opacity=".42">
+    <polyline points="24,36 48,24 72,26 94,17 126,10 158,15 183,10 207,6"/>
+    <polyline points="7,56 34,62 58,59 89,64 116,59 148,56 176,44 203,46 240,25"/>
+  </g>
+  <g class="lounge-stars" fill="currentColor">
+    <circle cx="24" cy="36" r="1.45"/>
+    <path transform="translate(48 24) scale(4.6)" d="${glint}"/>
+    <circle cx="72" cy="26" r="1.5"/>
+    <circle cx="94" cy="17" r="1.28"/>
+    <path transform="translate(126 10) scale(3.5)" d="${glint}"/>
+    <circle cx="158" cy="15" r="1.8"/>
+    <circle cx="183" cy="10" r="1.25"/>
+    <path transform="translate(207 6) scale(3.6)" d="${glint}"/>
+    <path transform="translate(7 56) scale(3.2)" d="${glint}"/>
+    <circle cx="34" cy="62" r="1.25"/>
+    <circle cx="58" cy="59" r="1.75"/>
+    <circle cx="89" cy="64" r="1.15"/>
+    <path transform="translate(116 59) scale(4.1)" d="${glint}"/>
+    <circle cx="148" cy="56" r="1.5"/>
+    <circle cx="176" cy="44" r="1.15"/>
+    <path transform="translate(203 46) scale(5)" d="${glint}"/>
+    <circle cx="240" cy="25" r="1.45"/>
+  </g>
+  <circle cx="125" cy="36" r="18" fill="url(#lounge-glow)"/>
+  <g fill="currentColor" color="var(--lounge-gold)">
+    <path transform="translate(125 36) scale(4.9)" d="${glint}"/>
+    <circle cx="125" cy="36" r="1.62"/>
+  </g>
+</svg>`;
+
 // Native fragment navigation and scratch fields also work without scripting.
 export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readDirectory>>['projects'],talk=false) {
   return `<section id="lounge" tabindex="-1" aria-labelledby="lounge-title">
     <h2 id="lounge-title">Try the Lounge</h2>
+    ${loungeSky}
     <p>Pick one short activity. No sign-in or model needed.</p>
     <div class="lounge-cards">${loungeActivities.map(({ id, title, project, format }) => `
       <article>
