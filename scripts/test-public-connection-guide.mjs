@@ -149,8 +149,18 @@ async function browser(root) {
       await page.send('Emulation.setDeviceMetricsOverride', {width,height:635,deviceScaleFactor:1,mobile});
       await page.eval('document.fonts.ready.then(()=>true)');
     };
+    const inView = selector => page.eval(`(() => {
+      const a = document.querySelector(${JSON.stringify(selector)});
+      const r = a.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 && r.left >= 0 && r.right <= innerWidth &&
+        a.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+    })()`);
     for (const width of [320,384,820]) {
       await viewport(width,true);
+      assert.equal(await page.eval('scrollY'),0);
+      for (const id of ['study-results','project-results','lounge']) {
+        assert(await inView('.explore-jumps a[href="#'+id+'"]'), 'first-screen jump to '+id+' at '+width);
+      }
       assert(await page.eval(`(()=>{
         const top = [...document.querySelectorAll('header .wordmark, .header-tools > a, .header-toggle')];
         const main = [...document.querySelectorAll('.header-main a')];
@@ -212,13 +222,8 @@ async function browser(root) {
     assert(await page.eval('!!document.querySelector(".entry-start #project-help")'));
     for (const width of [320,352,384]) {
       await viewport(width,true);
-      assert(await page.eval(`(() => {
-        const review = document.querySelector('.entry-routes a[href$="#review-study"]');
-        const r = review.getBoundingClientRect();
-        return scrollY === 0 && r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 &&
-          r.left >= 0 && r.right <= innerWidth &&
-          review.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
-      })()`), 'first-screen review target at '+width);
+      assert.equal(await page.eval('scrollY'),0);
+      assert(await inView('.entry-routes a[href$="#review-study"]'), 'first-screen review target at '+width);
     }
     await configure('open');
     const themedGrid = async selector => {
@@ -314,10 +319,10 @@ async function browser(root) {
     await go('/');
     await page.send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
     await page.send('Emulation.setTouchEmulationEnabled', {enabled:true});
-    const tap = async selector => {
+    const tap = async (selector, align = true) => {
       const point = await page.eval(`(() => {
         const element = document.querySelector(${JSON.stringify(selector)});
-        element.scrollIntoView({block:'center'});
+        if (${align}) element.scrollIntoView({block:'center'});
         const rect = element.getBoundingClientRect();
         return {x:rect.x+rect.width/2, y:rect.y+rect.height/2};
       })()`);
@@ -438,7 +443,7 @@ async function browser(root) {
       }
     }
     await go('/explore?q=bills');
-    assert(!await page.eval('!!document.querySelector("#lounge")'));
+    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps")'));
     // Pin one disposable listing to the editorial example. No live service is contacted.
     const listing = await server.db.prepare("SELECT listing_id, material FROM web_planning_project_listing WHERE json_extract(material,'$.publication_id')=?").bind(watch.id).first();
     const replace = (from,to,material) => server.db.prepare('UPDATE web_planning_project_listing SET listing_id=?,material=? WHERE listing_id=?').bind(to,material,from).run();
@@ -460,9 +465,25 @@ async function browser(root) {
 
     // The free check supplies the actual research judgment. A clip choice,
     // a fictional exercise and a prediction cannot acquire this evidence.
-    await go('/research/palmer-penguins#review-study');
+    await viewport(384,true);
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:true});
+    await go('/explore');
+    await page.eval('document.fonts.ready.then(()=>true)');
+    await tap('.explore-jumps a[href="#study-results"]',false);
+    await ready(page,'document.activeElement.id==="study-results"','jump over the Lounge to published studies');
+    assert(await inView('.study-list li > a'));
+    await tap('.study-list a[href="/research/palmer-penguins#review-study"]');
+    await ready(page,'document.querySelector("#review-check")?.checkVisibility() && document.readyState==="complete"','Palmer review');
+    await page.eval('document.fonts.ready.then(()=>true)');
     assert(await page.eval('!!document.querySelector("#editorial-review + p .fold-recorded")'));
-    await click(page,'#review-check');
+    await tap('#review-check');
+    await ready(page,'document.querySelector("#study-links [aria-current=location]")?.hash==="#review-current"','check reveals the selection');
+    assert(await inView('#review-guidance a') && await inView('#review-current a[href="#review-selection"]'));
+    await tap('#review-current a[href="#review-selection"]',false);
+    await ready(page,'document.activeElement.id==="review-selection"','focus on the claims');
+    assert(await inView('#claim-pooled-trend') && await inView('#claim-within-group-trend'));
+    assert.equal(await page.eval('document.querySelectorAll("#review-proposals input:checked").length'),2);
+    await page.send('Emulation.setTouchEmulationEnabled', {enabled:false});
     await click(page,'#choose-pooled-trend');
     await click(page,'#review-copy summary');
     const simple = await copyResult('#review-copy');
@@ -547,7 +568,7 @@ async function browser(root) {
     await go('/');
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
-    assert(!await page.eval('!!document.querySelector("#lounge")'));
+    assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps")'));
     await page.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
     await page.eval('document.fonts.ready.then(()=>true)');
     assert(await page.eval(`(() => {

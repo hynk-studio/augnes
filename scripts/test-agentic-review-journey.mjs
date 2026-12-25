@@ -480,7 +480,13 @@ async function checkSavedSelection(page, other, root, filename, originalReview) 
   assert(await page.eval('document.querySelector("#review-followup").checkVisibility()'),
     'closing the saved review restores the study follow-up');
   await activate('review-resume');
-  await ready(page,'document.activeElement.matches("#review-results summary")','keyboard focus on recalculated measurements');
+  await ready(page,`document.activeElement.id==="review-current" &&
+    document.querySelector('#study-links a[aria-current="location"]')?.hash==='#review-current'`,
+    'keyboard focus and the study index agree on the restored review summary');
+  for (const type of ['keyDown','keyUp']) {
+    await page.send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+  }
+  assert.equal(await page.eval('document.activeElement.hash'),'#review-selection','one Tab reaches the choices shortcut');
   assert.deepEqual(await checked(page),['within-group-trend']);
   assert.equal(await reviewState(page),'unchanged');
   assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#review-proposals [data-restored]"),c=>c.dataset.claimId)'),['within-group-trend']);

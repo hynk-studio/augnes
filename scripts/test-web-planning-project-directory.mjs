@@ -503,6 +503,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.match(firstHome,/<form action="\/explore" method="get" role="search"/);
     assert(firstHome.includes('class="public-specimen"'));
     const exploreHtml = await exploreResponse.text();
+    assert(exploreHtml.includes('href="#study-results"') && !exploreHtml.includes('href="#project-results"'),
+      'an empty directory still offers studies without a shortcut to nonexistent listings');
     for (const html of [firstHome, exploreHtml]) assert(html.includes(`href="${review.study}#review-study"`));
     const emptySearch = await (await visit('/explore?q=no-matching-research')).text();
     assert(emptySearch.includes(`href="${news.html}"`));
@@ -760,7 +762,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert(partialPage.includes('href="' + partial.studies[0].url + '"'));
     assert(partialPage.includes('href="/explore?q=bills"'), 'retry keeps the current query');
     assert(!partialPage.includes('id="empty-heading"'));
-    assert(!partialPage.match(/<h2 id="project-results">[^<]*<span class="result-count">/));
+    assert(!partialPage.match(/<h2 id="project-results"[^>]*>[^<]*<span class="result-count">/));
+    const unavailableExplore = await (await visit('/explore')).text();
+    assert(unavailableExplore.includes('href="#study-results"') && !unavailableExplore.includes('href="#project-results"'));
 
     await enterOwnerHost(configured);
     const betaIndex = await server.db.prepare("SELECT sql FROM sqlite_master WHERE name='web_planning_beta_project'").first();

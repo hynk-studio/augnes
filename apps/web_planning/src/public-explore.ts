@@ -81,6 +81,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <a href="${study.url}#resume-review">Saved review and files</a></p>`:''}</li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
+  const showLounge=showsLounge(data,!!entryPath);
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
@@ -96,17 +97,23 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry${open?' questions-view':''}" id="main" tabindex="-1">
-  <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
-    ${open?'':resultsLink}</div>
-  ${open?'':startProject}
+  <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1></div>
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>${foldMark('question')}Open questions</a>
     </nav>`:''}
   ${open?'<p>Read without signing in. Each request lists who can apply.</p>':''}
-  <div class="search-tools">${exploreSearch(!!directory,query,open)}
-    ${query || open?'<a href="/explore">Clear search</a>':''}</div>
-  ${showsLounge(data,!!entryPath) ? lounge(env,projects,!!data.lounge_talk) : ''}
+  <div class="explore-browse">
+    <div class="search-tools">${exploreSearch(!!directory,query,open)}
+      ${query || open?'<a href="/explore">Clear search</a>':''}</div>
+    ${showLounge && (studies.length || projects.length) ? `<nav class="explore-jumps" aria-label="Jump to results">
+      ${studies.length?'<a href="#study-results">Studies</a>':''}
+      ${projects.length?'<a href="#project-results">Projects</a>':''}
+      <a href="#lounge">Lounge</a>
+    </nav>` : ''}
+    ${open?'':startProject}
+  </div>
+  ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
@@ -114,11 +121,11 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
   <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
-      <h2 id="study-results">Published studies <span class="result-count">${studies.length}</span></h2>
+      <h2 id="study-results" tabindex="-1">Published studies <span class="result-count">${studies.length}</span></h2>
       <p class="hint">Examples to explore at your own pace. Look for an open request to contribute.</p>${studyList}
     </section>`}
     <section aria-labelledby="project-results">
-      <h2 id="project-results">${open?'Open requests':'Listed projects'}${directory?.status === 'available'
+      <h2 id="project-results" tabindex="-1">${open?'Open requests':'Listed projects'}${directory?.status === 'available'
         ? ` <span class="result-count">${projects.length}${directory.next ? ' on this page' : ''}</span>` : ''}</h2>
       ${projectResults}
       ${directory?.next?'<p><a rel="next" href="'+escape(directory.next.html)+'">Next projects</a></p>':''}
@@ -136,6 +143,6 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>`}
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
-  ${open?`<p>${resultsLink}</p>`:''}
+  <p>${resultsLink}</p>
   </main>${publicFooter()}</body></html>`;
 }
