@@ -1,3 +1,5 @@
+import { activityDrawing } from './fold-activities';
+import { foldMark } from './fold-graphics';
 import type { Environment } from './access';
 import type { readDirectory } from './project-directory';
 import { loungeActivities, seed } from './public-activities';
@@ -105,6 +107,7 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
     <p>Pick one short activity. No sign-in or model needed.</p>
     <div class="lounge-cards">${loungeActivities.map(({ id, title, project, format }) => `
       <article>
+        <div class="fold-plate fold-activity">${activityDrawing(id)}</div>
         <div class="lounge-kind">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="${icons[id]}"/></svg>${project} · ${format}
         </div>
@@ -130,7 +133,7 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
           <noscript>Copy your answers manually before leaving. Augnes does not save them.</noscript>
         </div>
         <div>
-          <h3>Next check</h3><p>${next}</p>
+          <h3>${foldMark('question')}Next check</h3><p>${next}</p>
           ${project ? `<a class="action-link" href="${escape(project.project_url)}">Open ${escape(activity.project)} project</a>` : ''}
           <p class="hint">Copy your result before leaving. The AI brief includes only the public prompt.</p>
           <div class="public-actions">

@@ -78,6 +78,9 @@ export function bindModelConnectionSettings(root = document, onEdit = () => {}) 
       authorize.disabled = !ready || pending;
       cancel.hidden = !pending;
     }
+    const selection = doc.getElementById('model-choice');
+    if (selection) selection.textContent = kind.value === 'site' ? (siteModel ? 'Site default available' : 'No site default')
+      : kind.value === 'otari' ? 'Otari · preference only' : 'Personal API · preference only';
     const choice = current();
     const connected = choice && choice.kind !== 'unavailable';
     const clear = connected ? 'Disconnect' : 'Clear preference';

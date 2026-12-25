@@ -1,3 +1,5 @@
+import { foldMark } from './fold-graphics';
+import { palmerGroups, predictionScores, recipeRuns, storyScore } from './fold-research';
 import { sharedPageMeta } from './public-project-page';
 import { interactiveNavigation, staticNavigation } from './public-navigation';
 import { appearanceHead } from './web-appearance';
@@ -93,14 +95,14 @@ const cases:ResearchCase[] = [
     path: '/research/stories260k',
     label: 'Stories260K neuron predictions', tab: 'Stories260K predictions',
     title: 'Can a neuron description beat a last-word rule?',
-    finding: 'Both predictors got 58 of 72 predictions right on the held-out prompts. The project kept the simpler last-word rule as its reference.',
+    finding: `Both predictors got ${storyScore} predictions right on the held-out prompts. The project kept the simpler last-word rule as its reference.`,
     evidenceLabel: 'See the Stories260K scores and replay instructions',
     introduction:'Both predictors estimated whether each of three units would activate above its median on 24 held-out prompts.',
     caption:'Predictions on the held-out prompts', columns:['Predictor','Correct predictions'],
     observations:[
-      {id:'designated',label:'Designated text-based predictor',result:'58 of 72',
+      {id:'designated',label:'Designated text-based predictor',result:storyScore,
         note:'The text-based predictor tied the last-word rule on total correct predictions. Their errors differed across units.'},
-      {id:'last-word',label:'Last-word rule',result:'58 of 72',
+      {id:'last-word',label:'Last-word rule',result:storyScore,
         note:'Using only the final word matched the total score. The project kept this simpler rule as its reference.'},
     ],
     initialObservation:'last-word', source:'<a href="https://github.com/hynk-studio/augnes/issues/1634#issuecomment-7006509035">Compare the scores and decision</a>',
@@ -128,7 +130,7 @@ function researchSection(heading: string, otherExamples: typeof publicResearchEx
   return `<section aria-labelledby="${anchor}">
     <h2 id="${anchor}" tabindex="-1">${heading}</h2>
     <ul class="study-list" aria-label="Other public research questions">${otherExamples.map(item =>
-      `<li><span class="record-context">${item.subject}</span><a href="${item.url}">${item.question}</a></li>`).join('')}</ul>
+      `<li><span class="record-context">${foldMark('source')}${item.subject}</span><a href="${item.url}">${item.question}</a></li>`).join('')}</ul>
     <p><a href="https://github.com/hynk-studio/augnes/issues/1632">Browse the research portfolio</a></p>
   </section>`;
 }
@@ -163,10 +165,11 @@ export function renderPublicResearch(featuredPath: string) {
   const sample = studySpecimen(featuredPath);
   const specimen = renderSpecimen(sample);
   const featured = `<div class="feature-copy">
-    <p class="record-context">${selected.label}</p>
+    <p class="record-context">${foldMark('source')}${selected.label}</p>
     <h2 id="feature-question">${featuredResearchExample.question}</h2>
     <p>${featuredResearchExample.finding}</p>
     <p class="feature-action">${featuredEvidenceLink}</p>
+    ${selected.path === penguinPath ? `<a class="fold-recheck" href="${penguinPath}#review-study">${foldMark('question')}Would both claims survive a recheck?</a>` : ''}
   </div>`;
   const morePublicResearch = researchSection('More public research examples', otherExamples);
   const otherStudies = researchSection('More research', otherExamples, 'more-research');
@@ -214,6 +217,7 @@ function comparisonBench(plot: string) {
     </fieldset>
     ${plot}
     <div class="plot-reading">
+      ${palmerGroups}
       <div class="group-reading"><span class="measure">${groups.filter(row=>row.slope>0).length} / ${groups.length}</span>
         <strong> groups slope up</strong>
         <p id="group-trends">Within each group, birds with deeper bills tended to weigh more. Pooling the same birds reverses the trend.</p></div>
@@ -268,17 +272,19 @@ ${palmer ? studyNavigation(Boolean(plot)) : ''}
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
 ${palmer?'<a href="#review-study" class="action-link">Review the two claims ↓</a>':''}</div>
 <p class="public-lead">${study.introduction}</p>
-${palmer ? `<p class="study-source">${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
-${palmer ? comparisonBench(plot) : `<p class="study-finding">${study.finding}</p>`}
+${palmer ? `<p class="study-source">${foldMark('prior')}${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
+${palmer ? comparisonBench(plot) : `${study.path === '/research/openrefine-recipes' ? recipeRuns :
+  study.path === '/research/stories260k' ? predictionScores : ''}
+  <p class="study-finding">${study.finding}</p>`}
 <div class="record-spread" data-initial="${study.initialObservation}">
   <section class="record-evidence" aria-label="Published evidence"${palmer ? ' id="evidence" tabindex="-1"' : ''}><table${palmer ? ' class="measurements"' : ''}><caption>${study.caption}</caption>
     <thead><tr><th scope="col">${study.columns[0]}</th><th scope="col">${study.columns[1]}</th></tr></thead><tbody>${rows}</tbody></table>
     ${palmer ? '' : `<p class="record-binding">${study.source}</p>`}</section>
-  <aside class="record-annotation" aria-label="Interpretation"><h2>Interpretation</h2>${notes}</aside>
+  <aside class="record-annotation" aria-label="Interpretation"><h2>${foldMark('source')}Interpretation</h2>${notes}</aside>
 </div>
-${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition,recipient) : ''}
+${palmer ? publishedFits() + penguinReviewSection(env,penguinEdition,recipient,Boolean(plot)) : ''}
 <div class="study-method">
-  <section class="record-handoff" id="repeat" tabindex="-1"><h2>${study.nextTitle}</h2>${study.next}</section>
+  <section class="record-handoff" id="repeat" tabindex="-1"><h2>${foldMark('source')}${study.nextTitle}</h2>${study.next}</section>
   ${study.decision?'<section>'+study.decision+'</section>':''}
 </div>
 <nav class="public-actions" aria-label="Explore studies"><a data-back-to-results hidden>← Back to results</a>

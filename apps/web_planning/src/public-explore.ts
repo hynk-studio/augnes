@@ -1,3 +1,4 @@
+import { foldMark } from './fold-graphics';
 import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
 import { lounge } from './public-lounge';
@@ -70,7 +71,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
-    <span class="record-context">${study.subject}</span>
+    <span class="record-context">${foldMark('source')}${study.subject}</span>
     <a href="${study.url}">${study.question}</a>
     <p>${study.finding}</p>
     ${study.url===studyPath?`<p class="study-options"><a href="${study.url}#review-study">Review the claims</a>
@@ -81,7 +82,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
-    projects.length?directoryItems(projects,'h3'):'<p>'+emptyProjects+'</p>';
+    projects.length?directoryItems(projects,'h3',!!entryPath):'<p>'+emptyProjects+'</p>';
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
@@ -98,7 +99,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${escape(enrollment.message)}</p>`:''}
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
-    <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>Open questions</a>
+    <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>${foldMark('question')}Open questions</a>
     </nav>`:''}
   ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}

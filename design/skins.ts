@@ -7,7 +7,7 @@ export const skinStyle = `
   color-scheme: light;
   --paper: #f1f1f4; --surface: #fcfcfe; --ink: #313249; --muted: #595c72;
   --title: #464760; --link: #535ba6; --focus: #5455b0; --soft: #e7e9f6;
-  --action: #464760; --action-ink: #fcfcfe; --action-hover: #393d6a; --fold: #9299d4;
+  --action: #464760; --action-ink: #fcfcfe; --action-hover: #393d6a;
   --control-line: #73778e; --line: #c9cbd9;
   --desk: #282938; --desk-ink: #f1f1f4; --desk-muted: #c5c8db;
   --desk-line: #535568; --desk-link: #b4bef4;
@@ -28,13 +28,13 @@ export const skinStyle = `
   --link: var(--desk-link); --focus: #c4c2ff; --soft: #373b58;
   --selected: var(--rose); --chosen: #412f44; --trace: var(--observation);
   --success: var(--confirmed); --warning: #403629; --warning-line: #efca8d; --error: #ffadba;
-  --action: #c2c7fa; --action-ink: #202238; --action-hover: #dadcff; --fold: #787fab;
+  --action: #c2c7fa; --action-ink: #202238; --action-hover: #dadcff;
 }
 :root[data-skin="blue"], [data-sample="blue"] .appearance-swatch {
   --paper: #273239; --surface: #303d45; --ink: #eef4f7; --muted: #c1d1da;
   --link: #a7dbf8; --focus: #c6c7ff; --soft: #344d5e;
   --line: #526875; --control-line: #8ca9b9;
-  --action: #a0d4ee; --action-ink: #07131b; --action-hover: #c3e8fa; --fold: #5487a6;
+  --action: #a0d4ee; --action-ink: #07131b; --action-hover: #c3e8fa;
   --chosen: #483643; --selected: #ffc6dd; --trace: #8de6ea;
   --desk: #14242c; --desk-line: #435c69; --desk-link: var(--link);
   --desk-ink: #eef4f7; --desk-muted: var(--muted); --inspected: #23424e;
@@ -46,6 +46,17 @@ export const skinStyle = `
   --press: linear-gradient(#acdcf4, #77b6db);
   --rise: inset 0 1px #e1f0f829, 0 8px 18px #00060b33, inset 0 -1px #00050a66;
   --recess: inset 0 2px 5px #00050a4d, inset 0 -1px #e1f0f80e;
+}
+
+/* Fold marks accompany words, never replace a label or imply authorization. */
+.fold-mark {
+  display: inline-block; width: 1.4em; height: 1.4em; margin-inline-end: .38em;
+  vertical-align: -.36em; flex: none; color: var(--link); pointer-events: none;
+}
+.fold-mark.fold-source { color: var(--trace); }
+.fold-mark:is(.fold-open,.fold-question,.fold-recorded) { color: var(--selected); }
+:is(.action-link,button.primary,.blank-state-primary-action,[data-augnes-primary-action]) .fold-mark {
+  color: inherit;
 }
 
 /* The browser default gray can disappear inside a dark field. */

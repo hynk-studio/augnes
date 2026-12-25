@@ -1,3 +1,4 @@
+import { foldMark } from './fold-graphics';
 import type { Environment } from './access';
 import { escape } from './page';
 import { findingKinds, resourceKinds, type ProjectMilestone, type ProjectResource } from './project-overview';
@@ -99,7 +100,7 @@ export function questionEvidencePage(value:QuestionEvidence,env:Environment,reci
       ${reviewReading(project,value,resources,true)}
       ${resources.length?`<section class="project-section"><div><h2>Entry sources</h2>
         <p class="hint">Check each source for its version and reuse terms.</p></div>${projectResources(resources,null)}</section>`:''}
-      <section class="record-handoff"><h2>Evidence in the published request</h2>
+      <section class="record-handoff"><h2>${foldMark('source')}Evidence in the published request</h2>
         <p class="note-text">${escape(request.evidence)}</p>
         <h3>What to return</h3><p class="note-text">${escape(request.expected_return)}</p>
         <h3>Who decides</h3><p class="note-text">${escape(request.checking_use)}</p>

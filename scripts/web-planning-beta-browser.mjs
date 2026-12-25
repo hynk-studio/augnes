@@ -338,6 +338,7 @@ async function decide(page, projectURL) {
   await click(page, '#exchange-list button', 'Inspect return and decide');
   await ready(page, 'document.querySelector("#return-inspector")?.checkVisibility() && !busy', 'returned file inspection');
   assert((await readText(page, '#return-basis')).includes(digest(corrected)));
+  assert.equal(await page.eval('document.querySelector("#return-basis .fold-flow")?.dataset.step'), 'gap');
   await fill(page, {'#return-name':'verified-notice.txt', '#return-reason':privateReason, '#return-next':'Schedule the notice.'});
   await click(page, '#return-share');
   await fill(page, {'#return-public-reason':publicFeedback, '#return-public-next':publicNext});

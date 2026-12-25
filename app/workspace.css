@@ -249,7 +249,7 @@ body:has(.product-shell) > .utility-appearance { display: none; }
 :root:not([data-skin="blue"]) .product-shell .continuities-current-situation { border-inline-start-color: var(--action); }
 @media (min-width: 1121px) {
   :root:not([data-skin="blue"]) .product-shell[data-primary-product-zone] .continuities-temporal-context {
-    background: transparent; border: 0; border-inline-start: 1px solid var(--line); clip-path: none;
+    background: transparent; border: 0; border-inline-start: 1px solid var(--line);
   }
 }
 :root:not([data-skin="blue"]) .product-shell .continuities-temporal-track::before { background: var(--line); }
@@ -322,19 +322,13 @@ body:has(.product-shell) > .utility-appearance { display: none; }
   box-shadow: none; font-weight: 650;
 }
 .product-shell[data-primary-product-zone] :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):not(:disabled) {
-  position: relative;
   color: var(--action-ink); background: var(--press);
-  border: 1px solid var(--action); border-radius: var(--radius-small);
+  border: 1px solid var(--action); border-radius: 0;
   box-shadow: var(--rise); min-height: 44px; padding: .6rem 1rem;
   font-weight: 600; text-decoration: none;
 }
 .product-shell[data-primary-product-zone] :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):hover:not(:disabled) {
   color: var(--action-ink); background: var(--action-hover);
-}
-.product-shell :is(.blank-state-primary-action, [data-augnes-primary-action]:is(button,a)):not(:disabled)::after {
-  content: ""; position: absolute; top: -1px; right: -1px;
-  border: 3px solid; border-color: var(--surface) var(--surface) var(--fold) var(--fold);
-  pointer-events: none;
 }
 :root[data-skin="blue"] .product-shell:not([data-primary-product-zone="blank-state"]) {
   --panel: var(--surface);
@@ -349,7 +343,6 @@ body:has(.product-shell) > .utility-appearance { display: none; }
   .product-brand > span { width: auto; height: auto; clip-path: none; position: static; }
   .product-shell[data-primary-product-zone] .product-navigation a[aria-current="page"] { text-decoration: underline; }
   .product-shell [aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -4px; }
-  .product-shell :is(.blank-state-primary-action, [data-augnes-primary-action])::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

@@ -1,3 +1,4 @@
+import { FoldMark } from "@/components/fold-mark";
 import { BlankStateClient } from "@/components/blank-state/blank-state-client";
 import { ProductShell } from "@/components/product-shell";
 import { ProjectClientScopeProvider } from "@/components/workbench/semantic-review/project-client-scope";
@@ -59,7 +60,7 @@ export function BlankStateSurface({
                   data-project-bound-work-link
                   href={`/workbench/semantic-review?project_id=${encodeURIComponent(source.projection.project_summary.project.project_id)}`}
                 >
-                  Open protected work for this project
+                  <FoldMark kind="prior" />Open protected work for this project
                 </a>
               ) : null}
             </>

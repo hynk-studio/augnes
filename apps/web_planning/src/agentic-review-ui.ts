@@ -1,3 +1,5 @@
+import { foldMark } from './fold-graphics';
+import { palmerReview } from './fold-research';
 import {projectEntryEnabled, type Environment} from './access';
 import { reviewConfiguration, studyPath } from './agentic-review-site';
 import { modelConnectionSettings } from './model-connection-settings';
@@ -8,11 +10,11 @@ import { palmerActivity } from './public-activities';
 import { resultCopy } from './public-result';
 import { localTransfer, newsWatchPath } from './public-shell';
 
-export function penguinReviewSection(env:Environment, sourceRevision:string, recipient:boolean) {
+export function penguinReviewSection(env:Environment, sourceRevision:string, recipient:boolean, hasPlot:boolean) {
   const {model,peerUrl}=reviewConfiguration(env);
   return `<section id="review-study" tabindex="-1" aria-labelledby="review-heading" data-revision="${escape(sourceRevision)}"
     data-csv="${escape(penguinData)}" data-model="${escape(model??'')}" data-peer="${escape(peerUrl??'')}">
-    <div class="public-title"><h2 id="review-heading">Review the claims against the measurements</h2>
+    <div class="public-title"><h2 id="review-heading">${foldMark('source')}Review the claims against the measurements</h2>
       <a href="#review-file-input" id="resume-link" hidden>Open review JSON ↓</a></div>
     <div class="review-scope">
       <p><strong>In this browser</strong> Check two draft claims against the original CSV. Compare two pooled slopes and six group slopes.</p>
@@ -38,7 +40,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       </div>
       <p id="review-fallback">If the review controls don’t load, <a href="#repeat">repeat the comparison from the CSV</a>.</p>
       <div id="review-agent" hidden>
-        <h3>Optional agent review</h3>
+        <h3>${foldMark('open')}Optional agent review</h3>
         ${modelConnectionSettings(model)}
         <p id="review-route" role="status">Loading model options. Browser checks need no model.</p>
         <div id="review-model-option">
@@ -48,6 +50,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <button type="button" id="review-local" hidden>Continue with the local comparison</button>
       </div>
     </div>
+    ${hasPlot ? palmerReview : ''}
     <div id="review-results" hidden>
       <details open class="review-table"><summary>Recalculated measurements</summary>
         <a class="skip" href="#review-selection">Skip to claim selection</a>
@@ -72,7 +75,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
     </div>
     <div class="review-handoff">
       <div id="review-interactive" hidden>
-        <h3 id="resume-review" tabindex="-1">Saved review and files</h3>
+        <h3 id="resume-review" tabindex="-1">${foldMark('prior')}Saved review and files</h3>
         <p id="review-receipt" role="status" tabindex="-1"></p>
         <button id="resume-here" class="primary" type="button" aria-describedby="review-receipt" hidden>Resume saved selection</button>
         <a id="start-review" href="#review-study">Check the two claims</a>
@@ -124,7 +127,7 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       <div class="review-continue">
         <h3>Follow the next question</h3>
         ${recipient ? '<p id="review-origin" class="record-context">Published study</p>' : ''}
-        <dl id="review-followup"><dt>Next question</dt><dd id="review-next">${escape(nextQuestion)}</dd>
+        <dl id="review-followup"><dt>${foldMark('question')}Next question</dt><dd id="review-next">${escape(nextQuestion)}</dd>
           <dt>Recheck when</dt><dd id="review-recheck">${escape(recheckWhen)}</dd></dl>
         ${recipient?`<p id="review-draft-info">Check the claims and select one to carry this question into News Watch, or start a blank Markdown draft in a new tab.</p>
         <div class="public-actions">

@@ -1,5 +1,6 @@
 "use client";
 
+import { FoldMark } from "@/components/fold-mark";
 import type { DelegatedWorkProjectionV01 } from "@/types/vnext/delegated-work";
 import { projectClientHref } from "@/lib/vnext/project-client-href";
 import type { DelegatedWorkActionV01 } from "./use-delegated-codex-work-v0-1";
@@ -324,7 +325,7 @@ function PrimaryDelegatedAction({
           })
         }
       >
-        {busy ? "Resuming Codex work…" : "Resume Codex work"}
+        <FoldMark kind="prior" />{busy ? "Resuming Codex work…" : "Resume Codex work"}
       </button>
     );
   }
@@ -340,7 +341,7 @@ function PrimaryDelegatedAction({
         data-ai-workplane-primary-action="resume-managed-run"
         data-augnes-primary-action="resume-managed-run"
       >
-        Resume managed run
+        <FoldMark kind="prior" />Resume managed run
       </a>
     ) : null;
   }
@@ -353,7 +354,7 @@ function PrimaryDelegatedAction({
         data-augnes-primary-action="review-result"
         data-augnes-visual-priority={SEMANTIC_VISUAL_PRIORITY.primaryAction}
       >
-        Review result
+        <FoldMark kind="source" />Review result
       </a>
     );
   }

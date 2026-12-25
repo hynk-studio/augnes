@@ -623,6 +623,7 @@ function clearReturnPreview(){
   returnPrepared=null;$('return-commit').hidden=true;$('return-preview').textContent='';
 }
 function retireReturn(){
+  $('return-basis').querySelector('.fold-flow')?.remove();
   removeReturnViews();
   if(returnMarker){
     $('return-conditions').textContent='Conditions may have changed. Check the pending save.';
@@ -671,6 +672,13 @@ async function inspectReturned(ref,index,refresh=false){
   returnView=view;
   $('return-feedback').hidden=!view.returned.contributor;
   const box=$('return-basis'),file=view.returned.files[index];
+  // A use in a later request says nothing about the owner's choice.
+  // A decision can be a rejection, or can belong to a different destination.
+  if(view.decisions.length || !view.next) {
+    const recorded=view.decisions.length>0;
+    foldFlow(box,recorded?'link':'gap','R'+view.returned.ref.revision,'returned file',
+      recorded?'Recorded':'Open','file decision');
+  }
   const sources={};
   sources.request=returnText(box,'Request: '+view.request.message+' · revision '+view.request.ref.revision);
   for(const file of view.request.files){returnText(box,'Requested file: '+file.name);box.append(returnButton('Download requested '+file.name,()=>downloadExchangeFile(file)));addOriginalFileReader(box,file);}
