@@ -40,8 +40,11 @@ function afterAction(button, activation) {
   const position = scrollY;
   return (target, reveal = false) => {
     if (document.activeElement !== button && document.activeElement !== document.body) return;
-    if (active) target.focus();
-    else if (reveal && activation.detail && scrollY === position) {
+    if (active) {
+      // Centering the summary can leave the study index on the previous section.
+      if (target === el('review-current')) target.scrollIntoView({block:'start'});
+      target.focus();
+    } else if (reveal && activation.detail && scrollY === position) {
       // In short or stacked layouts the whole outcome can be below the
       // fold. Show it without taking pointer users' keyboard focus.
       const box = target.getBoundingClientRect();
@@ -661,8 +664,7 @@ async function read(event, resume, returning) {
   } finally {
     setBusy(button, false);
     rememberChoices();
-    const destination = button === el('resume-here') ? el('review-current') : el('review-results').querySelector('summary');
-    focus(packet ? destination : button, Boolean(packet));
+    focus(packet ? el('review-current') : button, Boolean(packet));
   }
 }
 

@@ -173,6 +173,20 @@ export const publicStyle = sharedStyle + projectStyle + `
 .study-options a { padding-block: .65rem; }
 .search-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1.4rem; margin: 1.5rem 0; }
 .search-tools .explore-search { flex: 1 1 32rem; max-width: 50rem; }
+.search-tools:has(+ .explore-jumps) { margin-block: .85rem .5rem; }
+.explore-jumps { display: flex; flex-wrap: wrap; column-gap: clamp(1rem, 5vw, 2rem); border-block: 1px solid var(--line); }
+.explore-jumps a, #review-current strong a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.explore-jumps a { font-size: .94rem; font-weight: 600; }
+.explore-jumps a::after, #review-current strong a::after { content: '↓' / ''; margin-inline-start: .35em; color: var(--selected); }
+.explore-jumps a:hover, #review-current strong a:hover { text-decoration: underline; }
+.explore-catalog h2[tabindex] { scroll-margin-top: 1rem; }
+@container entry (min-width: 55rem) {
+  .explore-browse:has(.explore-jumps + .public-actions) {
+    display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); column-gap: var(--gap);
+  }
+  .explore-browse:has(.explore-jumps) .public-actions { grid-area: 1 / 2 / 3 / 3; align-self: start; }
+  .explore-browse:has(.explore-jumps) .search-tools { margin-top: 0; }
+}
 .explore-search { min-width: 0; }
 .explore-search label { margin: .3rem 0; }
 .search-line { display: flex; gap: .55rem; align-items: stretch; }
@@ -725,16 +739,19 @@ export const publicStyle = sharedStyle + projectStyle + `
 #review-receipt[data-state=warning] {
   padding: .7rem 1rem; color: var(--ink); background: var(--warning); border-inline-start: 3px solid var(--warning-line);
 }
-#review-results { align-items: start; margin-block: 1.4rem; }
-#review-results .review-table { position: relative; padding: .5rem var(--inset); margin: 0; border: none; }
+#review-results { align-items: start; margin-block: 1.4rem; row-gap: .75rem; }
+@container page (width > 50rem) {
+  #review-results { grid-template-rows: auto 1fr; row-gap: 0; }
+  #review-current { grid-column: 2; }
+  #review-results .review-table { grid-area: 1 / 1 / 3 / 2; }
+}
+#review-results .review-table { padding: .5rem var(--inset); margin: 0; border: none; }
 #review-results .review-table[open] { padding-bottom: var(--inset); }
 .review-table summary { font-size: 1.05rem; margin-bottom: .5rem; }
-.review-table .skip:not(:focus) { clip-path: inset(50%); top: auto; }
-.review-table .skip:focus { inset: .8rem var(--inset) auto auto; color: var(--link); background: var(--desk); }
 #review-current, #review-proposals > div > div:first-child {
   display: flex; flex-wrap: wrap; gap: .15rem .75rem; align-items: baseline; justify-content: space-between;
 }
-#review-current { padding-block: .5rem .35rem; }
+#review-current { row-gap: 0; }
 #review-current strong { font: 600 1.05rem/1.4 var(--heading); color: var(--title); }
 #review-counts { margin: 0; width: 100%; font-size: .92rem; font-variant-numeric: tabular-nums; }
 #review-counts span { display: inline-block; }
@@ -742,6 +759,8 @@ export const publicStyle = sharedStyle + projectStyle + `
   width: 100%; margin: .25rem 0 0; color: var(--muted); font-size: .94rem;
 }
 #review-guidance a, #review-file-guidance a { font-weight: 600; display: inline-block; padding-block: .25rem; }
+#review-guidance { margin-top: 0; }
+#review-guidance a { display: inline-flex; align-items: center; min-height: 44px; }
 #review-guidance[inert] { visibility: hidden; }
 #review-return { border-inline-start: 3px solid var(--selected); padding-left: .8rem; }
 #review-state { font-weight: 500; font-size: .9rem; color: var(--muted); }
@@ -962,6 +981,8 @@ export const publicStyle = sharedStyle + projectStyle + `
 @container page (max-width: 50rem) {
   .public-split, .agent-entry, .edition-layout, .explore-catalog, .review-intro,
   #review-results, .review-scope, .public-page .record-spread { grid-template-columns: minmax(0,1fr); }
+  /* Leave the last sticky table heading above the viewport when skipping the fits. */
+  #review-selection { scroll-margin-block-start: var(--study-inset, 0px); }
   .review-scope { gap: 0; }
 }
 @container entry (max-width: 47rem) {
@@ -1045,7 +1066,6 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 @media (max-width: 23rem) {
   .claim-evidence { grid-template-columns: 1fr; }
-  #review-state { width: 100%; }
 }
 /* Text-only zoom can leave less than one column even on a phone. */
 @container study (max-width: 18rem) {

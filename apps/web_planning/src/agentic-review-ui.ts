@@ -52,17 +52,16 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
     </div>
     ${hasPlot ? palmerReview : ''}
     <div id="review-results" hidden>
+      <div id="review-current" role="group" aria-label="Current review" aria-describedby="review-counts review-guidance" tabindex="-1">
+        <strong><a href="#review-selection">Choose claims</a></strong><span id="review-state"></span>
+        <p id="review-counts" role="status" aria-atomic="true"></p>
+        <p id="review-guidance"></p>
+      </div>
       <details open class="review-table"><summary>Recalculated measurements</summary>
-        <a class="skip" href="#review-selection">Skip to claim selection</a>
         <table id="review-fits" class="measurements"><caption>Body mass change per additional millimetre of bill depth</caption>
           <thead><tr><th scope="col">Birds compared</th><th scope="col">Birds</th><th scope="col">Slope (g/mm)</th></tr></thead><tbody></tbody></table>
       </details>
       <div>
-        <div id="review-current" role="group" aria-label="Current review" aria-describedby="review-counts review-guidance" tabindex="-1">
-          <strong>Current review</strong><span id="review-state"></span>
-          <p id="review-counts" role="status" aria-atomic="true"></p>
-          <p id="review-guidance"></p>
-        </div>
         <fieldset id="review-selection" tabindex="-1" aria-label="Claims to save"><div id="review-proposals"></div></fieldset>
         <p id="review-save-help" class="hint"></p>
         <button id="review-save" type="button" class="primary" aria-describedby="review-save-help">Save review</button>
