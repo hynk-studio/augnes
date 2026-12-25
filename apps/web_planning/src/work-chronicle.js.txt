@@ -140,6 +140,16 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   }
   function progress(box,e,view){
     const {r}=e;
+    // Only draw an edge already present in this projection, at this cutoff.
+    // Never read a later head or imply that a request settled a decision.
+    const role=r.return_reassessment?'Prior review':r.return_use?'Returned work':
+      r.exchange?.kind==='return'?'Original request':r.exchange?.kind==='request'?'Request basis':
+      e.comparison?'Compared source':e.origin?'Branch origin':null;
+    const edge=role && view.sources.find(link=>link.role===role);
+    if(edge && typeof foldFlow==='function'){
+      const split=!!r.exchange&&!e.judgment;
+      foldFlow(box,split?'gap':'link','R'+edge.from.n,role,'R'+e.n,e.label);
+    }
     decision(box,e);
     field(box,'Obligation',r.continuation?.obligation);
     if(!state.calendar)field(box,'Next action',e.next);
@@ -1560,7 +1570,13 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const {r}=e;
       const source=statementLabel(e);
       const caption=[state.calendar?name:'',source,code(e.n),e.label,date(r)].filter(Boolean).join(' · ');
-      heading.append(mono(caption),el('span','ch-headline',e.title));
+      const headline=el('span','ch-headline',e.title);
+      if(typeof foldStamp==='function'){
+        const mark=e.judgment||e.label==='Decision'?'recorded':
+          e.label==='Follow-up question'?'question':e.r.exchange||e.origin?'prior':'source';
+        foldStamp(headline,mark);
+      }
+      heading.append(mono(caption),headline);
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);
       const impact=chronicleImpact(view,finder.lookup,host.canDraft(),false,reviewPage);

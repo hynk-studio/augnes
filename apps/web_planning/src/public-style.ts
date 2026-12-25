@@ -1,3 +1,4 @@
+import { publicFoldStyle } from './fold-style';
 import { projectStyle } from './public-project-style';
 import { sharedStyle } from './workspace-style';
 
@@ -93,7 +94,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-header nav a { padding-block: .45rem; text-decoration: none; color: var(--title); }
 .public-header nav:last-child a:last-child { background: var(--sheet); padding-inline: 1rem; }
 .public-header nav a:not([aria-current]):hover, .public-header nav:last-child a:last-child:hover { color: var(--link); background: var(--soft); }
-.public-header nav a[aria-current] { color: var(--selected); background: var(--chosen); font-weight: 650; }
+.public-header nav a[aria-current] {
+  color: var(--selected); background: transparent; font-weight: 650; box-shadow: inset 0 -2px;
+}
 .public-page .public-footer { font-size: .9rem; padding-block: 1.2rem; }
 .public-footer nav { gap: .25rem 1.75rem; }
 .public-footer a { color: var(--muted); text-decoration: none; font-weight: 500; }
@@ -109,11 +112,12 @@ export const publicStyle = sharedStyle + projectStyle + `
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.18fr);
   align-items: center; margin-block: .5rem clamp(2rem, 3.5vw, 3.4rem);
 }
-.entry-intro h1 { font-size: clamp(2.15rem, 3.5vw, 3.1rem); line-height: 1.1; max-width: 20ch; }
+.entry-intro h1 { font-size: clamp(2.15rem, 3.75vw, 3.38rem); line-height: 1.12; font-weight: 580; letter-spacing: -.057em; max-width: 16ch; }
 .entry-intro > div:first-child > p { font-size: clamp(1rem, 1.3vw, 1.15rem); max-width: 48ch; margin-block: 1rem 0; }
 .entry-start { align-items: flex-start; gap: .65rem 1.5rem; }
 .entry-start > div { flex: 1 1 10rem; }
-.entry-start > div:first-child { flex: 1.5 1 13rem; }
+.entry-start > div:first-child { flex: 1.5 1 14.65rem; }
+:root:not([data-skin=ink],[data-skin=blue]) .entry-start .action-link .fold-mark { color: #ffc0dc; }
 .entry-start p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
 .entry-tools { margin-top: 1.15rem; color: var(--title); }
 .entry-tools .hint { margin: .25rem 0; color: var(--muted); }
@@ -129,29 +133,31 @@ export const publicStyle = sharedStyle + projectStyle + `
   .entry-tools a { flex-direction: column; justify-content: center; text-align: center; gap: .28rem; padding: .45rem .1rem; font-size: .875rem; }
 }
 .entry-choice { padding-top: var(--inset); border-top: 1px solid var(--line); }
-.entry-intro .entry-prompt { color: var(--title); font-weight: 600; margin: 0 0 1rem; }
-.entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1.1fr; gap: 1.5rem; }
-.entry-routes li { min-width: 0; }
+.entry-intro .entry-prompt { display: flex; gap: 1rem; align-items: center; color: var(--title); font-weight: 600; margin: 0 0 .68rem; }
+.entry-prompt::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); background: var(--sheet); }
+.entry-routes li { min-width: 0; padding: .35rem clamp(.85rem,1.45vw,1.2rem) 1rem; }
+.entry-routes li + li { border-inline-start: 1px solid var(--line); }
 .entry-routes a, .study-list li > a, .feature-action a {
   display: inline-block; max-width: 100%; min-height: 44px; text-decoration: none;
 }
 /* Keep the arrow on the last line with the words that name its action. */
 .entry-routes a::after, .study-list li > a::after, .feature-action a::after { content: ' →' / ''; }
 .entry-routes a:not(.action-link) {
-  padding: .68rem 0; line-height: 1.35; font-size: .975rem; font-weight: 650;
+  padding: .4rem 0; line-height: 1.35; font-size: 1rem; font-weight: 650;
 }
-.entry-routes p { margin: .6rem 0 0; max-width: 31ch; font-size: .96rem; color: var(--muted); }
+.entry-routes p { margin: .15rem 0 0; font-size: .89rem; line-height: 1.5; color: var(--muted); }
 .entry-lounge {
-  display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: 1.15rem; padding: .8rem 1rem;
+  display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: .65rem; padding: .65rem 1rem;
   background: var(--soft); align-items: center; text-decoration: none; min-height: 44px;
 }
 .entry-lounge:hover strong { text-decoration: underline; }
 .entry-lounge > span { color: var(--muted); font-size: .93rem; }
 .entry-return {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.25rem; margin-top: 1.1rem; padding-top: .4rem;
+  display: flex; align-items: center; flex-wrap: wrap; gap: 0 1rem; margin-top: .65rem; padding-top: .25rem;
   border-top: 1px solid var(--line); font-size: .93rem;
 }
-.entry-return span { color: var(--muted); }
+.entry-return span { color: var(--title); font-weight: 600; }
 .entry-return a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 550; }
 .entry-return a:hover, .entry-routes a:not(.action-link):hover, .study-list li > a:hover { color: var(--selected); background: var(--soft); }
 .feature-action a:hover { color: var(--observation); }
@@ -201,9 +207,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 #lounge h2 { margin-bottom: .35rem; }
 #lounge > p { margin-block: 0 1rem; color: var(--muted); }
 .lounge-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 1rem; }
-.lounge-cards article { display: flex; flex-direction: column; padding: 1.2rem; background: var(--soft); }
+.lounge-cards article { display: flex; flex-direction: column; min-width: 0; padding: 0 1.35rem 1.28rem; background: var(--sheet); }
 .lounge-kind { display: flex; align-items: center; gap: .6rem; font-size: .9rem; color: var(--muted); }
-.lounge-kind svg { width: 1.65rem; height: 1.65rem; flex-shrink: 0; fill: none; stroke: var(--selected); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lounge-kind svg { width: 1.2rem; height: 1.2rem; flex-shrink: 0; fill: none; stroke: var(--selected); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #lounge h3 { margin: .65rem 0 .35rem; font-size: 1.15rem; }
 .lounge-cards p { margin: 0 0 .85rem; }
 .lounge-cards .public-actions { margin-top: auto; }
@@ -236,7 +242,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 .beat-pick :checked + span, .beat-pick input:not(:checked) ~ strong { display: none; }
 @container entry (width < 53rem) {
   .lounge-cards, .lounge-task { grid-template-columns: minmax(0,1fr); }
-  .lounge-cards article { padding: 1rem; }
+  .lounge-cards article { padding: 0 1rem 1rem; }
 }
 @container entry (width < 28rem) {
   .beat-pick { grid-template-columns: repeat(4,minmax(0,1fr)); }
@@ -461,10 +467,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 #study-links a:first-child::before { content: '↑' / ''; }
 #study-links a:focus-visible { outline-offset: -3px; }
 #study-links a:hover { background: var(--soft); color: var(--link); }
-#study-links a[aria-current] { color: var(--selected); background: var(--chosen); font-weight: 650; }
-#study-links a[aria-current]::after {
-  content: ''; position: absolute; top: .35rem; right: .3rem; width: .35rem; height: .35rem;
-  background: currentColor; clip-path: polygon(0 0,100% 0,100% 100%);
+#study-links a[aria-current] {
+  color: var(--selected); background: var(--chosen); font-weight: 650;
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .35em;
 }
 @media (min-height: 25rem) {
   /* Reserve space before the deferred review controls reveal the sticky bar. */
@@ -490,9 +495,6 @@ export const publicStyle = sharedStyle + projectStyle + `
     .study-nav > span { display: block; padding: 0 0 .65rem 1rem; }
     #study-links { display: grid; }
     #study-links a { min-height: 2.75rem; padding-inline: 1rem .25rem; }
-    #study-links a[aria-current]::after {
-      inset: 0 auto 0 0; width: 5px; height: auto; clip-path: polygon(0 0,100% 0,100% 80%,0 100%);
-    }
     .study-nav + .record-context { padding-block-start: 3rem; }
   }
 }
@@ -522,25 +524,12 @@ export const publicStyle = sharedStyle + projectStyle + `
 /* Published evidence. The two readings use the same observations and axes. */
 .feature-bench, .comparison-bench, .public-specimen, .review-table, .public-page .record-evidence {
   --title: var(--desk-ink); --ink: var(--desk-ink); --muted: var(--desk-muted); --line: var(--desk-line);
-  --link: var(--desk-link); --focus: var(--desk-link); --selected: var(--accent);
+  --link: var(--desk-link); --focus: var(--desk-link); --selected: var(--accent); --trace: var(--observation);
   background: var(--well); color: var(--ink); box-shadow: var(--rise); border-radius: 0;
 }
 .feature-bench, .comparison-bench {
   display: grid; position: relative; grid-template-columns: minmax(0,1.65fr) minmax(18rem,1fr);
 }
-/* Only the decoration is cut. Keep the rectangular target and focus outline. */
-.public-page :is(.feature-bench,.comparison-bench) { --corner: 16px; }
-.public-page :is(.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen) {
-  position: relative; --corner: 10px;
-}
-.review-intro { --fold-face: var(--line); }
-.review-intro .primary { --back: var(--surface); }
-.public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after {
-  content: ''; position: absolute; top: 0; right: 0; pointer-events: none;
-  border: solid calc(var(--corner) / 2);
-  border-color: var(--back, var(--paper)) var(--back, var(--paper)) var(--fold-face) var(--fold-face);
-}
-
 .feature-copy { grid-area: 1 / 2; align-self: center; padding: var(--inset); }
 .feature-copy h2 { font-size: clamp(1.5rem, 2.25vw, 2.15rem); line-height: 1.25; }
 .feature-copy .record-context, .public-page main > .record-context { margin: 0 0 .85rem; }
@@ -594,8 +583,8 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-page .plot-mode input:checked { background: var(--selected); border-color: var(--selected); box-shadow: inset 0 0 0 3px var(--desk); }
 .plot-mode label:has(:checked) { color: var(--selected); }
 .plot-mode label:hover { background: var(--inspected); }
-.plot-reading { grid-area: reading; padding: var(--inset); }
-.plot-reading .measure { display: block; font: 400 clamp(2rem, 3.2vw, 3rem)/1.3 var(--mono); color: var(--selected); }
+.plot-reading { grid-area: reading; align-self: center; padding: .88rem var(--inset) var(--inset); }
+.plot-reading .measure { margin-right: .4rem; font: 400 clamp(1.65rem,2.6vw,2.3rem)/1.3 var(--mono); color: var(--selected); }
 .plot-reading p { margin-block: .7rem 1rem; }
 .comparison-bench:has([value=groups]:checked) .pooled-reading,
 .comparison-bench:has([value=pooled]:checked) :is(.group-reading,.group-fits,.plot-group-label,.group-key) { display: none; }
@@ -664,10 +653,6 @@ export const publicStyle = sharedStyle + projectStyle + `
 .published-fits tbody:target { background: var(--soft); }
 .published-fits[open] { padding-bottom: 1rem; }
 .public-page .record-handoff { margin-top: 1.5rem; padding-top: 1.5rem; }
-.public-page .record-handoff h2:first-child::before {
-  content: ''; display: inline-block; width: .9rem; height: .8rem; margin-inline-end: .55rem;
-  background: var(--selected); clip-path: polygon(0 0,100% 50%,0 100%,24% 50%);
-}
 .study-method { display: grid; gap: 1rem var(--gap); grid-template-columns: repeat(auto-fit,minmax(min(100%,26rem),1fr)); padding-block: var(--inset); }
 .study-method .record-handoff { padding: 0; margin: 0; border-top: 0; }
 .study-finding { font-size: 1.125rem; padding-left: 1rem; border-inline-start: 3px solid var(--selected); }
@@ -803,7 +788,6 @@ export const publicStyle = sharedStyle + projectStyle + `
 .review-handoff > * { min-width: 0; }
 .review-handoff h3 { margin: 0; font-size: 1.2rem; }
 .review-continue { background: var(--sheet); box-shadow: var(--rise); padding: var(--inset); }
-.review-continue .primary { --back: var(--surface); }
 #review-interactive { padding-block: .4rem; }
 #review-draft-info, #review-origin, #review-transfer, #review-file-transfer { color: var(--muted); font-size: .93rem; }
 #review-transfer:empty, #review-file-transfer:empty { display: none; }
@@ -900,7 +884,6 @@ export const publicStyle = sharedStyle + projectStyle + `
   background: var(--sheet); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1rem 4rem #08111e38;
 }
 #draft-leave::backdrop { background: #10142693; }
-#draft-leave .primary { --back: var(--surface); }
 #draft-leave h2 { margin: 0 0 .7rem; }
 #draft-name { font-size: .85rem; color: var(--muted); }
 .edition-layout .record-handoff { border: 0; }
@@ -943,12 +926,23 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 @container entry (max-width: 47rem) {
   .entry-intro { grid-template-columns: minmax(0, 1fr); margin: 0 0 1.4rem; gap: .85rem; }
-  .entry-routes { gap: 1rem; }
+  .entry-intro h1 { max-width: 19ch; }
 }
 @container entry (max-width: 34rem) {
-  .entry-routes { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
+  .entry-intro > div { display: contents; }
+  .entry-intro h1 + p { margin-block: 0; }
+  .entry-start { margin-top: 0; display: grid; grid-template-columns: 1.36fr 1fr; gap: .8rem; }
+  .entry-start .action-link { font-size: .86rem; padding-inline: .5rem; }
+  .entry-start p { font-size: .83rem; }
+  .entry-tools { order: 1; margin: 0; }
+  .entry-intro .entry-prompt, .entry-routes, .entry-lounge, .entry-return { order: 2; margin: 0; }
+  .entry-routes { grid-template-columns: minmax(0,1fr); }
+  .entry-routes li + li { border-inline-start: none; border-top: 1px solid var(--line); }
   .entry-routes p { margin-top: .2rem; max-width: none; }
   .entry-return { gap: 0 .85rem; }
+}
+@container entry (width < 21rem) {
+  .entry-start { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 50rem) {
   .public-page .public-header { display: grid; grid-template-columns: auto minmax(0, 1fr); padding-block: .65rem .4rem; gap: 0 .7rem; }
@@ -1038,8 +1032,6 @@ export const publicStyle = sharedStyle + projectStyle + `
   #review-fits a::after { content: none; }
 }
 @media (forced-colors: active) {
-  .public-page :is(.feature-bench,.comparison-bench,.review-intro,.edition-layout .record-evidence,.explore-catalog .public-specimen)::after,
-  .public-page :is(.primary,.action-link)::before { display: none; }
   .public-page :is(a,button,summary,input,textarea,select,[tabindex]):focus-visible { outline-color: Highlight; }
   .public-page :is(.action-link,button:enabled) { border-color: ButtonText; }
   .public-page :is(.feature-bench,.comparison-bench,.review-table,.record-evidence,.review-intro) {
@@ -1058,4 +1050,4 @@ export const publicStyle = sharedStyle + projectStyle + `
   #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }
   .public-header nav a[aria-current], .plot-mode label:has(:checked), #study-links a[aria-current] { text-decoration: underline; }
 }
-`;
+` + publicFoldStyle;

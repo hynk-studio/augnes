@@ -1,3 +1,4 @@
+import { foldMark } from './fold-graphics';
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, emailApplicantMode, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
@@ -93,7 +94,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${project && resources?`<section id="request-materials" class="project-section" tabindex="-1">
     <div><h2>Evidence and results</h2><p class="hint">Current project links, selected by the owner. Check each source for reuse terms.</p>
     <a href="${project.project_url}">Explore ${escape(project.name)}</a></div>${resources}</section>`:''}
-  <section class="record-handoff" id="request-terms" tabindex="-1"><h2>${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
+  <section class="record-handoff" id="request-terms" tabindex="-1"><h2>${foldMark('prior')}${summaryLabels.expected_return}</h2><p class="note-text">${escape(details.summary.expected_return)}</p>
   <h3>${summaryLabels.checking_use}</h3><p class="note-text">${escape(details.summary.checking_use)}</p>
   <p>Publication ends ${requestTime(new Date(details.expires).toISOString())}.</p>
   ${details.reply ? `<h2>Where to return it</h2><p>${escape(details.reply.requirements)}</p>

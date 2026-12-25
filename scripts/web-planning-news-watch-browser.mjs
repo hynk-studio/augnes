@@ -43,9 +43,14 @@ async function checkPublicDraft(browser, server, origin) {
   const wouldLeave = () => page.eval('window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
   assert.equal(await draftState(),'blank');
   assert(await wouldLeave());
+  await click(page, '#draft-example');
+  assert.match(await page.eval('document.querySelector("#source").value'), /37\.83%.*34\.06%/);
+  assert.equal(await draftState(),'unsaved');
+  assert(await page.eval('document.querySelector("#draft-example").disabled'));
   await fill(page, {'#question': html.question, '#source': html.source, '#trigger': html.trigger});
   assert.equal(await draftState(),'unsaved');
   assert(!await wouldLeave());
+  assert(await page.eval('document.querySelector("#draft-example").disabled'));
   await click(page, '#continue-in-project');
   assert(await page.eval('document.getElementById("draft-leave").open'));
   await click(page, '#keep-draft');

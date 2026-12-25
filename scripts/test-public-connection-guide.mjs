@@ -149,7 +149,11 @@ async function browser(root) {
         await grid(selector);
       }
     };
-    await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge');
+    await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge, .fold-cover, .entry-routes a');
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.fold-cover [data-branch] text'),
+      item => Number(item.textContent))`), expectedFits.slice(2).map(([n]) => n));
+    assert(await page.eval(`getComputedStyle(document.querySelector('.entry-start .action-link'),'::before').content === 'none'`));
+    assert(await page.eval(`getComputedStyle(document.querySelector('.feature-bench'),'::after').content === 'none'`));
     assert.match(await readText(page,'#tools-help'), /brief.*copy or download.*No account is linked/i);
     await click(page, '.entry-tools a[href="/connect#tools/codex"]');
     await ready(page, 'document.querySelector("#tool-choice h2")?.textContent === "Codex CLI"', 'Codex first');
@@ -235,6 +239,8 @@ async function browser(root) {
     await tap('.entry-lounge');
     await ready(page, 'location.hash === "#lounge" && document.readyState === "complete" && document.querySelector("#lounge")', 'Lounge');
     await page.eval('document.fonts.ready.then(()=>true)');
+    assert.equal(await page.eval(`new Set(Array.from(document.querySelectorAll('.lounge-cards .fold-drawing'),
+      drawing => drawing.innerHTML)).size`), 3);
     await tap('a[href="#lounge-watch"]');
     await ready(page, 'document.querySelector("#lounge-watch").checkVisibility()', 'clip choices');
     await page.send('Emulation.setTouchEmulationEnabled', {enabled:false});

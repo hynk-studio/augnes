@@ -1,3 +1,4 @@
+import { foldMark } from './fold-graphics';
 import type { Environment } from './access';
 import { escape } from './page';
 import { publicOrigin } from './recipient-origins';
@@ -10,7 +11,7 @@ export function resultCopy(env:Environment, activity:{id:string; project:string;
   const url = new URL(path,publicOrigin(env)).href;
   return `<div class="result-copy" hidden data-activity="${escape(url)}" data-title="${escape(project + ' · ' + result)}">
     ${option ? `<label><input type="checkbox" id="${option.id}" autocomplete="off">${escape(option.label)}</label>` : ''}
-    <h3 id="${id}-preview">Copy preview</h3>
+    <h3 id="${id}-preview">${foldMark('prior')}Copy preview</h3>
     <p class="hint result-hint">${escape(hint)}</p>
     <pre tabindex="0" aria-labelledby="${id}-preview" hidden></pre>
     <button type="button" class="primary" disabled aria-describedby="${id}-privacy">Copy my result</button>

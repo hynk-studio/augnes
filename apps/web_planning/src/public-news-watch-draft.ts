@@ -1,3 +1,4 @@
+import { dot, foldMark, graphic, repeat, round } from './fold-graphics';
 import { appearanceHead } from './web-appearance';
 import { escape } from './page';
 import { newsWatchPath as path, publicFooter, publicHeader } from './public-shell';
@@ -28,6 +29,29 @@ export const newsWatchDraft = {
   continue_in_project: continuation,
 };
 
+const fieldMarks = {question:'question', source:'source', trigger:'prior'} as const;
+
+function archivedEditions() {
+  const result = publicDroughtExample();
+  const {comparison} = result;
+  if (!comparison) return '';
+  const {previous,current} = comparison;
+  const edition = (row: typeof previous) =>
+    `<span>${row.map_date}<b>${row.d1_plus_percent.toFixed(2)}%</b></span>`;
+  const lines = repeat(19, i => 'M2 10C55 10 77 '+round(36+(i/18-.5)*55)+' 139 36');
+  const drawing = graphic(142,46,`<path stroke="currentColor" opacity=".62" d="${lines}"/>`
+    + dot(2,10,'currentColor') + dot(139,36,'currentColor'));
+  const source = `${comparison.source} · ${comparison.geography} · ${comparison.measure}. `
+    + `${previous.map_date}: ${previous.d1_plus_percent.toFixed(2)}%. ${current.map_date}: ${current.d1_plus_percent.toFixed(2)}%.`;
+  return `<div class="fold-strip fold-archive">
+    <div>${foldMark('prior')}U.S. Drought Monitor<small>CONUS area · D1 or worse</small></div>
+    <div class="fold-dates">${edition(previous)}${drawing}${edition(current)}</div>
+    <button type="button" id="draft-example" hidden
+      data-question="${escape(result.question.label)}" data-source="${escape(source)}"
+      data-trigger="Check the next weekly area table for the same region and drought threshold.">Use archived example</button>
+  </div>`;
+}
+
 const scriptPath = path + '.js';
 const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>News Watch · Augnes</title>
@@ -40,11 +64,12 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.</p>
   <p>Try comparing the December 1 and 8, 2026 U.S. Drought Monitor editions.
     <a href="${newsWatchDraft.archived_comparison_url}">Read the archived area tables and source checks (JSON)</a></p>
+  ${archivedEditions()}
   <p id="draft-origin" role="status" hidden></p>
   <div class="edition-layout">
   <form id="edition" method="dialog">
     <fieldset disabled aria-label="Edition draft">
-    ${fields.map(({name, label, prompt}) => `<label for="${name}">${label}</label>
+    ${fields.map(({name, label, prompt}) => `<label for="${name}">${foldMark(fieldMarks[name])}${label}</label>
       <p class="hint" id="${name}-hint">${escape(prompt)}</p>
       <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
     <p id="draft-state" role="status">Fill in all three fields. This page does not autosave.</p>
@@ -56,11 +81,11 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   </form>
   <aside aria-label="Using your edition">
   <section class="record-evidence" aria-labelledby="preview-title">
-    <h2 id="preview-title">Markdown template</h2>
+    <span class="fold-progress" id="draft-progress"></span><h2 id="preview-title">Markdown template</h2>
     <pre id="edition-preview" translate="no">${article(field => `<span data-field="${field.name}">[${escape(field.prompt)}]</span>`)}</pre>
     <p>Keep the file on your device. When the source changes, open it in your editor to compare editions.</p>
   </section>
-  <section class="record-handoff"><h2>Use your file in a project</h2>
+  <section class="record-handoff"><h2>${foldMark('prior')}Use your file in a project</h2>
     <p id="project-instructions">Sign in, choose a project you can edit and select your downloaded file. Nothing here transfers automatically.</p>
     ${enrollment ? '<p class="hint">'+escape(enrollment)+'</p>' : ''}
     <p><a id="continue-in-project" href="${continuation.url}" aria-describedby="project-instructions">Open project sign-in</a></p>

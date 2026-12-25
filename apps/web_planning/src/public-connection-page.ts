@@ -1,3 +1,4 @@
+import { foldMark, separateStep } from './fold-graphics';
 import { sharedPageMeta } from './public-project-page';
 import { createHash } from 'node:crypto';
 import { conversationsEnabled, emailApplicantMode, type Environment } from './access';
@@ -33,15 +34,23 @@ export function connectionGuide(env: Environment) {
       <nav class="connection-mode" aria-label="Connection guide">
         <a id="tools-link" href="#tools" hidden>Use your AI</a>
         <a id="setup-link" href="#research">Set up</a>
-        <a id="resume-link" href="#resume">Resume work</a>
+        <a id="resume-link" href="#resume">${foldMark('prior')}Resume work</a>
       </nav>
       <p id="guide-lead">Preview setup without signing in, reserving a place or installing anything.</p>
       <section id="tool-guide" hidden aria-label="Use your AI">
         <div class="public-split">
           <div id="tool-choice"></div>
+          <template id="brief-context"><div class="fold-transfer">
+            <strong>${foldMark('source')}Public source</strong><p></p>
+            <strong>${foldMark('question')}Next check</strong><p></p>
+            <strong>${foldMark('open')}You choose when to send it</strong>
+          </div></template>
           <div id="tool-brief" hidden></div>
           <div id="tool-private" hidden></div>
           <div id="tool-routes">
+            <div class="fold-plate fold-relay"><div class="fold-line">
+              <div><b>Brief</b>public only</div>${separateStep}<div><b>Tool</b>you send</div>
+            </div></div>
             <h2>Agent or API</h2>
             <p>Read public data. Check the current terms before applying or sharing work.</p>
             <div class="public-actions">

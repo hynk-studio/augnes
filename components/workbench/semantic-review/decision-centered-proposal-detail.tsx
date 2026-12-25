@@ -1,5 +1,6 @@
 "use client";
 
+import { FoldMark } from "@/components/fold-mark";
 import { projectClientHref } from "@/lib/vnext/project-client-href";
 
 import { useProjectClientHref } from "./project-client-scope";
@@ -2007,7 +2008,7 @@ function DecisionHistory({ decisions, historyRead }: {
         <ol className={styles.plainList}>
           {decisions.map((entry) => (
             <li key={entry.decision.decision_id}>
-              <strong>{humanize(entry.decision.decision)}</strong>
+              <strong><FoldMark kind="recorded" />{humanize(entry.decision.decision)}</strong>
               <span>{entry.decision.rationale_summary}</span>
               <details className={styles.disclosure}>
                 <summary>Exact decision binding</summary>

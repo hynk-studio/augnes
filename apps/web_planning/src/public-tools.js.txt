@@ -32,6 +32,11 @@
       select.onchange = () => { location.hash = '#tools/' + id + '/' + select.value; };
       add(choice, 'p', chat ? 'Paste the text into a chat or attach the file if supported. Review it before sending.' :
         'Paste the text into your agent session or ask it to read the downloaded file. No terminal command is needed.');
+      const context = byId('brief-context').content.cloneNode(true);
+      const [source, next] = context.querySelectorAll('p');
+      source.textContent = current.project + ' · ' + current.title;
+      next.textContent = current.next;
+      choice.append(context);
       if (limited(id)) note(choice, 'Only file tool discovery has been tested for this client.');
       const links = add(privateWork, 'div', null, 'public-actions');
       link(links, chat ? '#files' : '#files/' + id, 'File invitation or MCP setup');

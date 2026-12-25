@@ -6,6 +6,31 @@ const navigation = `(() => {
   const primary = event => !event.defaultPrevented && event.button === 0 &&
     !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
+  // Group buttons refine the published plot only. The two trend modes,
+  // evidence anchors and review selection remain independent.
+  const groups = document.querySelector('#compare .fold-groups');
+  if (groups) {
+    const output = groups.querySelector('[role="status"]'), prompt = output.textContent;
+    const buttons = groups.querySelectorAll('button[data-group]');
+    const branches = groups.querySelectorAll('[data-branch]');
+    const lines = document.querySelectorAll('#compare [data-fit]');
+    function inspect(selected) {
+      const id = selected?.dataset.group;
+      for (const button of buttons) button.setAttribute('aria-pressed', String(button === selected));
+      for (const branch of branches) branch.classList.toggle('fold-dim', !!id && branch.dataset.branch !== id);
+      for (const line of lines) {
+        line.classList.toggle('fold-dim', !!id && line.dataset.fit !== id);
+        line.classList.toggle('fold-chosen', line.dataset.fit === id);
+      }
+      output.textContent = selected?.dataset.reading || prompt;
+    }
+    for (const button of buttons) button.addEventListener('click', () =>
+      inspect(button.getAttribute('aria-pressed') === 'true' ? null : button));
+    for (const radio of document.querySelectorAll('#compare [name="trend"]'))
+      radio.addEventListener('change', () => inspect(null));
+    groups.hidden = false;
+  }
+
   if (spread) {
     // Without this enhancement all the labelled notes are readable. Pair
     // them by their real fragment links, independently of the review module.
@@ -14,8 +39,10 @@ const navigation = `(() => {
       return {row, note, panel:note.closest('details')};
     });
     const find = hash => pairs.find(({row,note}) => hash === '#' + row.id || hash === '#' + note.id);
+    const runs = document.querySelectorAll('.fold-cases [data-run]');
     function show(selected) {
       if (!selected) return;
+      for (const run of runs) run.hidden = selected.row.id !== 'observation-' + run.dataset.run;
       for (const pair of pairs) {
         pair.panel.open = pair === selected;
         if (pair === selected) pair.row.setAttribute('aria-current','location');

@@ -24,6 +24,27 @@ function recordElement(tag,text,className) {
   if(className)node.className=className;
   return node;
 }
+// Decorative geometry lives in the document. An older tab or an embedded
+// reader without those templates still has the original readable labels.
+function foldStamp(node,kind) {
+  const template=document.getElementById('fold-'+kind);
+  if(template?.content)node.prepend(template.content.cloneNode(true));
+}
+function foldFlow(box,step,left,from,right,to) {
+  const drawing=document.getElementById('fold-'+step)?.content;
+  if(!drawing)return;
+  const panel=recordElement('div',null,'fold-plate fold-flow');
+  panel.dataset.step=step;
+  const line=recordElement('div',null,'fold-line');
+  function end(label,detail){
+    const part=recordElement('div');
+    part.append(recordElement('b',label),detail);
+    return part;
+  }
+  line.append(end(left,from),drawing.cloneNode(true),end(right,to));
+  panel.append(line);
+  box.append(panel);
+}
 function noteTypeLabel(value){
   return value==='New candidate'?'Working idea':value;
 }
@@ -55,6 +76,7 @@ function resumeSection(view,openFile) {
   const section=recordElement('section',null,'record-resume');
   section.setAttribute('aria-label','Resume this work');
   section.append(recordElement('h2','Resume this work · revision '+view.head.revision));
+  foldStamp(section.firstElementChild,'prior');
   const labels={owner_decision:'Owner’s recorded next action',recipient_proposal:'Recipient’s proposed next step',
     request:'Next action in the request',return:'Next action proposed in the return',next_check:'Next check',
     open_question:'Open question',follow_up:'Follow-up question',comparison_question:'Next question from comparison'};
@@ -62,6 +84,7 @@ function resumeSection(view,openFile) {
   for(const step of view.next_steps){
     const group=recordElement('div');
     group.append(recordElement('h3',labels[step.kind]+' · revision '+step.basis.revision),recordElement('p',step.text));
+    foldStamp(group.firstElementChild,step.kind==='owner_decision'?'recorded':'question');
     if(step.follow_up) {
       const q=step.follow_up,details=recordElement('dl');
       for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(recordQuestionLabels[key],value??'Unknown'));
@@ -126,6 +149,7 @@ function recordHandoff(revision,showFallback=true) {
   if(revision.predecessor)log.append(recordPair('Previous save','Revision '+(revision.revision-1)));
   log.append(recordPair('Saved revision',revision.revision+(revision.recorded_at?' · ':''),revision.recorded_at));
   const report=revision.continuation, use=revision.return_reassessment??revision.return_use;
+  foldStamp(section.firstElementChild,use?'recorded':'prior');
   if(report){
     log.append(recordPair('Recipient report',report.report),recordPair('Proposed next step',report.next_action));
     const handoff=report.handoff;
@@ -174,6 +198,17 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
   }
   const sources=revision.sources, materials=revision.relations?.materials??[], review=revision.relations?.review;
   if(sources.length){
+    const summary=recordElement('div',null,'fold-summary');
+    const tag=(kind,text)=>{
+      const span=recordElement('span',text);
+      foldStamp(span,kind);
+      summary.append(span);
+    };
+    tag('prior','Revision '+revision.revision);
+    tag('source',sources.length+(sources.length===1?' source':' sources'));
+    const questions=sources.filter(n=>n.why_included==='Open question').length;
+    if(questions)tag('question',questions+(questions===1?' open question':' open questions'));
+    box.append(summary);
     const spread=recordElement('div',null,'record-spread'), sheet=recordElement('figure',null,'record-source');
     const mast=recordElement('figcaption',null,'record-mast'), rows=recordElement('ol',null,'record-passages');
     const aside=recordElement('section',null,'record-note');
@@ -188,6 +223,10 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const statement=chronicleDeclaration(note);
       const label=statement?[statement.kind,chronicleReportedOutcome(statement),statement.source].filter(Boolean).join(' · '):noteTypeLabel(note.why_included);
       pick.append(recordElement('strong',(index+1)+'. '+label),recordElement('span',chronicleSummary(note),'note-text'));
+      const kind=statement?.kind==='Decision'?'recorded':
+        ['Open question','Next check'].includes(note.why_included)?'question':
+        materials.some(m=>m.source_ref===note.source_ref&&m.from)?'prior':'source';
+      foldStamp(pick.firstElementChild,kind);
       pick.onclick=()=>select(index);
       item.append(pick);rows.append(item);
       return pick;
@@ -200,6 +239,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const judgment=origin && review && origin.work_id===review.source.work_id && origin.revision===review.source.revision &&
         origin.fingerprint===review.source.fingerprint ? review.dispositions.find(d=>d.source_ref===origin.source_ref) : null;
       aside.replaceChildren(recordElement('h3','Source annotation · note '+(index+1)));
+      if(origin)foldFlow(aside,'link','R'+origin.revision,'source','R'+revision.revision,'selection');
       const details=recordElement('dl');
       const statement=chronicleDeclaration(note),attribution=chronicleProvenance(note);
       if(statement?.occurred_on)details.append(recordPair('Reported occurrence',statement.occurred_on));

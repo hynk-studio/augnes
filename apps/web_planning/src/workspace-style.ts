@@ -1,5 +1,6 @@
 import { listingEditorStyle } from './project-listing-style';
 import { chronicleStyle } from './chronicle-style';
+import { foldStyle } from './fold-style';
 import { skinStyle } from '../../../design/skins';
 import { workspaceAssetRoot } from './workspace-brand';
 
@@ -18,7 +19,8 @@ export const sharedStyle = `
   src: url("${workspaceAssetRoot}ibm-plex-mono.woff2") format("woff2");
 }
 ${skinStyle}
-:root { --accent: var(--rose); --fold-face: var(--fold); --green: var(--link); }
+${foldStyle}
+:root { --accent: var(--rose); --green: var(--link); }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; background: var(--canvas) fixed; color: var(--ink); font: 1rem/1.55 var(--body); }
 a { color: var(--link); text-underline-offset: .2em; }
@@ -53,19 +55,12 @@ button.primary, .action-link {
   font-weight: 600; text-decoration: none; min-width: 0;
 }
 :is(button.primary:enabled,.action-link):is(:hover,:focus-visible) {
-  background: var(--action-hover); --fold-face: var(--accent);
+  background: var(--action-hover);
 }
 button:disabled { opacity: 1; background: var(--soft); color: var(--muted); border-color: var(--line); cursor: not-allowed; }
 button[aria-busy=true] { cursor: progress; border-style: dashed; border-color: var(--control-line); }
 :is(button:enabled,.action-link):active { filter: brightness(.93); }
-:is(.primary,.action-link) { position: relative; --corner: 6px; --fold-face: var(--fold); }
-:is(button.primary:enabled,.action-link)::before {
-  content: ''; position: absolute; top: -1px; right: -1px; pointer-events: none;
-  border: solid calc(var(--corner) / 2);
-  border-color: var(--back,var(--paper)) var(--back,var(--paper)) var(--fold-face) var(--fold-face);
-}
 @media (prefers-reduced-motion: no-preference) {
-  :is(.primary,.action-link)::before { transition: border-color 140ms; }
   :is(header nav a,button:enabled,.action-link) { transition: background-color 130ms, color 130ms; }
   :is(button,a):active { transition: none; }
 }
@@ -80,7 +75,7 @@ textarea { resize: vertical; }
 :root[data-skin=blue] :is(input:not([type=checkbox],[type=radio]),select,textarea) {
   background: var(--desk); box-shadow: var(--recess);
 }
-:root[data-skin=blue] :is(button:not(.primary,.appearance-button):enabled, .record-source, .record-evidence) {
+:root[data-skin=blue] button:not(.primary,.appearance-button):enabled {
   border-radius: .32rem;
 }
 :where(:root[data-skin=blue]) button:enabled:where(:not(.primary,.appearance-button,:hover,[aria-current=true],[aria-pressed=true])) {
@@ -109,7 +104,7 @@ pre { white-space: pre-wrap; }
 body > footer { border-top: 1px solid var(--line); padding: 1.1rem 4vw; }
 .record-spread { display: grid; grid-template-columns: minmax(0,1.35fr) minmax(0,1fr); align-items: start; gap: clamp(.85rem,3vw,2rem); }
 .record-spread > * { min-width: 0; }
-.record-source, .record-evidence { margin: 0; padding: clamp(.8rem,2vw,1.25rem); background: var(--well); box-shadow: var(--rise); color: var(--desk-ink); border-radius: 4px; overflow-wrap: anywhere; }
+.record-source, .record-evidence { margin: 0; padding: clamp(.8rem,2vw,1.25rem); background: var(--well); box-shadow: var(--rise); color: var(--desk-ink); overflow-wrap: anywhere; }
 :is(.record-source,.record-evidence) :is(h2,h3,h4) { color: var(--desk-ink); margin-top: 0; }
 :is(.record-source,.record-evidence) :is(small,dt,caption) { color: var(--desk-muted); }
 :is(.record-source,.record-evidence) a { color: var(--desk-link); }
@@ -119,7 +114,6 @@ body > footer { border-top: 1px solid var(--line); padding: 1.1rem 4vw; }
 .record-binding { margin-block: .65rem; }
 .record-handoff { color: var(--ink); margin: 1rem 0 0; padding: .75rem 0 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .record-handoff :is(h2,h3,h4):first-child { margin-top: 0; }
-.record-handoff :is(h2,h3,h4):first-child::before { content: ''; display: inline-block; margin-inline-end: .4rem; width: .55rem; height: .55rem; background: var(--selected); clip-path: polygon(0 0,100% 0,0 100%); }
 @media (pointer: coarse) {
   button, summary, select, input:not([type=checkbox],[type=radio]), header a { min-height: 44px; }
   header a { display: inline-flex; align-items: center; }

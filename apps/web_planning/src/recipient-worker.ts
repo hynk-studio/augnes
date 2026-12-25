@@ -1,3 +1,5 @@
+import { foldMark } from './fold-graphics';
+import { palmerCover } from './fold-research';
 import { readerPolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
@@ -142,9 +144,9 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       <div><h1>${entry.title}</h1><p>${entry.description}</p>
         <div class="public-actions entry-start">
           <div>${entry.open_requests?.status === 'open' ? `
-            <a class="action-link" aria-describedby="browse-help" href="/explore?open=1">Find open questions</a>
+            <a class="action-link" aria-describedby="browse-help" href="/explore?open=1">${foldMark('question')}Find open questions</a>
             <p id="browse-help">Read without signing in. Each request lists the account or agent you can use to apply.</p>` : `
-            <a class="action-link" aria-describedby="browse-help" href="/explore">Explore published studies</a>
+            <a class="action-link" aria-describedby="browse-help" href="/explore">${foldMark('source')}Explore published studies</a>
             <p id="browse-help">Read and check the evidence without signing in.</p>`}
           </div>
           ${entry.requester_enrollment?.start_url ? `<div>
@@ -170,17 +172,18 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       </div>
       <div>
         <p class="entry-prompt">Start without an account or model</p>
+        ${palmerPlot ? palmerCover : ''}
         <ul class="entry-routes" aria-label="Public activities">
-          <li><a href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">Review a study</a>
+          <li><a href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">${foldMark('source')}Review a study</a>
             <p id="start-study">Try a published example with penguin measurements. Save your review in this browser.</p></li>
-          <li><a href="${entry.news_watch.html}" aria-describedby="start-question">Start your own question</a>
+          <li><a href="${entry.news_watch.html}" aria-describedby="start-question">${foldMark('question')}Start your own question</a>
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
         <a class="entry-lounge" href="/explore#lounge">
-          <strong>Try the Lounge <span aria-hidden="true">→</span></strong>
+          <strong><span class="fold-stars" aria-hidden="true">✧ · ✦</span>Try the Lounge <span aria-hidden="true">→</span></strong>
           <span>Watch two clips, flip a beat or test a claim.</span>
         </a>
-        <nav class="entry-return" aria-label="Resume work"><span>Resume</span>
+        <nav class="entry-return" aria-label="Resume work"><span>${foldMark('prior')}Resume</span>
           <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
           <a href="/connect#resume">Resume with an assistant</a>
           <a href="${entry.private_work.url}">Private workspace</a>

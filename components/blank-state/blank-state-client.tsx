@@ -1,5 +1,6 @@
 "use client";
 
+import { FoldMark } from "@/components/fold-mark";
 import { useProjectClientHref } from "@/components/workbench/semantic-review/project-client-scope";
 
 import { useActivityCheckpoint } from "./activity-checkpoint";
@@ -1080,7 +1081,7 @@ export function BlankStateClient({
                     <p className="blank-state-region-label">{pendingHumanStep ? view.heading : "Current situation"}</p>
                     <h2 data-project-human-attention={pendingHumanStep ? (userJudgment ? "judgment" : "action") : undefined}>
                       {pendingHumanStep
-                        ? <span>{view.project_name} · {userJudgment ? "Your decision" : "Your next step"} · {pendingHumanStep}</span>
+                        ? <span>{userJudgment && <FoldMark kind="open" />}{view.project_name} · {userJudgment ? "Your decision" : "Your next step"} · {pendingHumanStep}</span>
                         : view.heading}
                     </h2>
                     {view.situation !== pendingHumanStep && <p className="blank-state-situation">{view.situation}</p>}
@@ -1828,6 +1829,7 @@ function PrimaryAction({
         data-augnes-primary-action={action.kind}
         data-augnes-visual-priority={SEMANTIC_VISUAL_PRIORITY.primaryAction}
       >
+        {item.attention_category === "result_review" && <FoldMark kind="source" />}
         {action.label}
       </a>
     );

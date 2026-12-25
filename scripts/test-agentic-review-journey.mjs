@@ -73,6 +73,7 @@ async function checkReadingNavigation(page, origin) {
   const selected = (id, target) => ready(page, `
     location.hash === '#${target}-${id}' &&
     document.querySelector('.record-evidence a[aria-current="location"]')?.id === 'observation-${id}' &&
+    (!document.querySelector('.fold-cases') || document.querySelector('[data-run]:not([hidden])')?.dataset.run === '${id}') &&
     document.querySelectorAll('.record-annotation details[open]').length === 1 &&
     document.querySelector('.record-annotation details[open] p')?.id === 'note-${id}'`,
     target + ' restores ' + id);
@@ -585,9 +586,19 @@ test('public evidence and peer review travel into an authorized project revision
       return [link.hash, document.querySelector(link.hash).rows.length, ...Array.from(lines, line=>line.dataset.fit)];
     })`),['adelie','chinstrap','gentoo'].map(id=>['#published-'+id,2,id+'-female',id+'-male']));
     await checkPlotAccess(page,true);
+    const inspect = '.fold-groups button[data-group="chinstrap-male"]';
+    await click(page,inspect);
+    assert.match(await readText(page,'.fold-groups [role=status]'), /Chinstrap · male · 34 birds · \+164\.31 g\/mm/);
+    assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.group-fits path:not(.fold-dim)'),
+      line => line.dataset.fit)`), ['chinstrap-male']);
+    await click(page,inspect);
+    assert.equal(await page.eval("document.querySelectorAll('#compare .fold-dim').length"),0);
+    await click(page,inspect);
     await click(page,'input[name="trend"][value="pooled"]');
     assert(await page.eval('document.querySelector(".pooled-reading").checkVisibility()'));
     await checkPlotAccess(page,false);
+    assert(await page.eval(`!document.querySelector('.fold-groups').checkVisibility() &&
+      !document.querySelector('.fold-groups [aria-pressed=true]')`));
     await click(page,'input[name="trend"][value="groups"]');
     await checkPlotAccess(page,true);
     await click(page,'a[href="#published-fits"]');

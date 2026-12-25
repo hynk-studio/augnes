@@ -3,6 +3,16 @@ const preview = document.getElementById('edition-preview');
 const fields = Array.from(preview.querySelectorAll('[data-field]'), slot => ({
   slot, prompt: slot.textContent, field: form.elements.namedItem(slot.dataset.field),
 }));
+// Offer a local example only in a blank draft. Never replace restored,
+// transferred or manually edited fields, even when a click races an edit.
+const example = document.getElementById('draft-example');
+const emptyDraft = () => fields.every(({field}) => !field.value);
+if (example) example.onclick = () => {
+  if (!emptyDraft()) return;
+  for (const {field} of fields) field.value = example.dataset[field.name];
+  updatePreview();
+  fields[0].field.focus();
+};
 const downloadStatus = document.getElementById('draft-status');
 const state = document.getElementById('draft-state');
 const capacity = document.getElementById('draft-capacity');
@@ -24,6 +34,11 @@ function updatePreview() {
   // Compare the actual export, including internal line breaks. A request is
   // not proof of disk storage. Undoing later edits returns to that request.
   const empty = answers.every(answer => !answer);
+  if (example) {
+    example.hidden = false;
+    example.disabled = !emptyDraft();
+  }
+  document.getElementById('draft-progress').textContent = answers.filter(Boolean).length + ' / ' + fields.length + ' fields';
   const matches = requested !== null && requested === preview.textContent && answers.every(Boolean);
   dirty = !empty && !matches;
   if (dirty) window.addEventListener('beforeunload', beforeLeaving);

@@ -1,3 +1,4 @@
+import { foldMark } from './fold-graphics';
 import { appearanceHead } from './web-appearance';
 import type {Environment} from './access';
 import {reviewConfiguration, studyPath} from './agentic-review-site';
@@ -50,6 +51,9 @@ export function modelConnectionResponse(request: Request, url: URL, env: Environ
         + (hasStudy
           ? '<p class="public-lead">You can <a href="' + studyPath + '#review-study">check the Palmer claims</a> and save a review in your browser without a model.</p>'
           : '<p class="public-lead">This site does not offer the Palmer review. You can still set a preference for this tab.</p>')
+        + (hasStudy ? `<div class="fold-strip fold-model">
+          <strong>${foldMark('source')}Browser check</strong><span>Included CSV · No model required</span>
+          <strong>${foldMark('open')}Agent review</strong><span id="model-choice"></span></div>` : '')
         + '<div class="model-options"><section><h2>Agent review</h2>'
         + '<dl><dt>Site default</dt><dd id="model-connection-site">'
         + (model ? escape(model) + '. Augnes pays, subject to usage limits.' : 'Unavailable here.')
