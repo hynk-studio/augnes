@@ -159,15 +159,15 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
       <p id="successor-origin"></p>
       <div class="successor-columns">
         <div>
-          <h3>What you inherited</h3>
+          <h3>${foldMark('prior')}What you inherited</h3>
           <p id="successor-source"></p>
           <ol id="successor-claims"></ol>
-          <details id="successor-basis"><summary>All eight fits and the method</summary>
+          <details id="successor-basis"><summary>${foldMark('source')}All eight fits and the method</summary>
             <div id="successor-fits"></div><p id="successor-method"></p>
           </details>
         </div>
         <div>
-          <h3>Test a new claim</h3>
+          <h3>${foldMark('question')}Test a new claim</h3>
           <label for="successor-question">What changed?</label>
           <select id="successor-question"></select>
           <p id="successor-claim"></p>

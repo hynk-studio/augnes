@@ -112,6 +112,14 @@ export const publicStyle = sharedStyle + projectStyle + `
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.18fr);
   align-items: center; margin-block: .5rem clamp(2rem, 3.5vw, 3.4rem);
 }
+/* On one column keep the example, its actions and the tool links in DOM order. */
+@container entry (width > 47rem) {
+  .entry-intro { grid-template-areas: "lead sample" "tools sample" "tools more"; row-gap: 0; }
+  .entry-intro > div:first-child { grid-area: lead; align-self: end; }
+  .entry-sample { grid-area: sample; align-self: end; }
+  .entry-intro .entry-tools { grid-area: tools; align-self: start; }
+  .entry-more { grid-area: more; align-self: start; }
+}
 .entry-intro h1 { font-size: clamp(2.15rem, 3.75vw, 3.38rem); line-height: 1.12; font-weight: 580; letter-spacing: -.057em; max-width: 16ch; }
 .entry-intro > div:first-child > p { font-size: clamp(1rem, 1.3vw, 1.15rem); max-width: 48ch; margin-block: 1rem 0; }
 .entry-start { align-items: flex-start; gap: .65rem 1.5rem; }
@@ -200,6 +208,15 @@ export const publicStyle = sharedStyle + projectStyle + `
 .explore-views { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-block: 1rem; border-bottom: 1px solid var(--line); }
 .explore-views a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; }
 .explore-views a[aria-current] { color: var(--selected); box-shadow: inset 0 -3px; font-weight: 650; }
+@container entry (width < 34rem) {
+  .questions-view .explore-views { gap: .1rem .85rem; margin-block: .5rem; font-size: .9rem; }
+  .questions-view .search-tools {
+    display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .55rem; align-items: end; margin-block: .85rem 1rem;
+  }
+  .questions-view .search-tools > a { display: inline-flex; align-items: center; min-height: 44px; font-size: .9rem; }
+  .questions-view .search-line button { padding-inline: .5rem; }
+  .questions-view .explore-views + p { margin-block: .5rem; }
+}
 .open-question { color: var(--title); font-size: 1.05rem; }
 
 /* The Lounge shares Explore. Only the requested exercise opens. */
@@ -425,6 +442,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 #tool-choice label { display: block; font-weight: 600; margin-bottom: .35rem; }
 #brief-activity { width: 100%; max-width: 25rem; min-height: 44px; }
 #tool-brief textarea { width: 100%; min-height: 16rem; field-sizing: content; max-height: 28rem; resize: vertical; font: 1rem/1.5 var(--body); }
+#brief-scope { margin: .6rem 0 .85rem; color: var(--title); font-weight: 500; }
 #tool-brief [role=status] { margin-block: .65rem; color: var(--selected); }
 #tool-brief .public-actions, #tool-routes .public-actions { margin-top: .3rem; }
 #tool-routes p { margin-block: .5rem; }
@@ -628,6 +646,14 @@ export const publicStyle = sharedStyle + projectStyle + `
 /* Tables, source annotations and the local review */
 .public-page :is(.record-spread, .study-method) { margin-top: clamp(2rem, 3.3vw, 3.25rem); }
 .public-page .edition-layout { margin-top: 1.6rem; }
+.news-watch-draft .public-title { margin-bottom: .55rem; }
+.news-watch-draft .record-context { margin: 0; }
+@container page (width <= 28rem) {
+  .news-watch-draft .public-title { gap: 0 .5rem; }
+  .public-page .news-watch-draft .public-lead { margin-bottom: 1rem; }
+  .news-watch-draft .fold-archive { margin-block: 1rem; }
+  .news-watch-draft .edition-layout { margin-top: 1rem; }
+}
 .public-page .record-annotation { padding: 0; border: 0; }
 .public-page .record-annotation details { border: 0; }
 .public-page .record-annotation details:not([open]):hover { background: var(--surface); }
@@ -649,7 +675,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 .measurements td:not(:last-child), .measurements:has(th:nth-child(3)) td { white-space: nowrap; }
 .public-specimen table + a, .public-page .record-binding { display: inline-block; margin-block: 1rem 0; }
 .public-page .record-annotation details { margin: 0; padding-inline: .9rem; }
-.record-context [data-back-to-results] { margin-inline-end: 1.25rem; }
+.record-context [data-back-to-results]:not([hidden]) {
+  display: inline-flex; align-items: center; min-height: 44px; margin-inline-end: 1.25rem;
+}
 .record-spread .record-evidence a[id^="observation-"] { display: inline-block; min-height: 24px; }
 /* Keep the row's neighbours or the note heading above the fragment when possible. */
 .research-case .record-spread :is(a[id^="observation-"],p[id^="note-"]) {
@@ -958,19 +986,26 @@ export const publicStyle = sharedStyle + projectStyle + `
   .entry-intro h1 { max-width: 19ch; }
 }
 @container entry (max-width: 34rem) {
-  .entry-intro > div { display: contents; }
-  .entry-intro h1 + p { margin-block: 0; }
-  .entry-start { margin-top: 0; display: grid; grid-template-columns: 1.36fr 1fr; gap: .8rem; }
+  .entry-intro > div:first-child > p { margin-block: .65rem 0; }
+  .entry-start { margin-top: .7rem; display: grid; grid-template-columns: 1.36fr 1fr; gap: .8rem; }
+  .entry-start > div:only-child { grid-column: 1/-1; }
   .entry-start .action-link { font-size: .86rem; padding-inline: .5rem; }
   .entry-start p { font-size: .83rem; }
-  .entry-tools { order: 1; margin: 0; }
-  .entry-intro .entry-prompt, .entry-routes, .entry-lounge, .entry-return { order: 2; margin: 0; }
+  .entry-tools, .entry-lounge { margin-top: 0; }
   .entry-routes { grid-template-columns: minmax(0,1fr); }
   .entry-routes li + li { border-inline-start: none; border-top: 1px solid var(--line); }
   .entry-routes p { margin-top: .2rem; max-width: none; }
   .entry-return { gap: 0 .85rem; }
 }
-@container entry (width < 21rem) {
+@container entry (width < 20rem) {
+  .entry-intro > div:first-child > p { font-size: .95rem; line-height: 1.45; }
+  .entry-intro .entry-prompt { margin-bottom: .45rem; font-size: .9rem; }
+}
+@container entry (17.5rem <= width < 20rem) {
+  .entry-start { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); gap: .5rem; }
+  .entry-start .action-link { padding-inline: .3rem; }
+}
+@container entry (width < 17.5rem) {
   .entry-start { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 50rem) {

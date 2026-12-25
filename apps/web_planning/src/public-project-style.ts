@@ -25,7 +25,7 @@ export const projectStyle = `
   display: flex; align-items: center; flex-wrap: wrap; gap: 0 1.25rem;
   font-size: .92rem; margin-block: -.5rem 1.15rem;
 }
-.project-path a { display: inline-flex; align-items: center; min-height: 42px; }
+.project-path a { display: inline-flex; align-items: center; min-height: 44px; }
 .project-path a[type] { margin-inline-start: auto; font-weight: 500; }
 .project-path [data-back-to-results]:not([hidden]) + a { display: none; }
 .project-intro, .project-section {

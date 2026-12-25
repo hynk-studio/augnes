@@ -76,9 +76,12 @@ export const publicFoldStyle = `
 .lounge-cards:has(.fold-activity) { gap: 1px; background: var(--line); border-bottom: 1px solid var(--line); }
 .fold-activity { padding: .25rem 1.1rem; margin: 0 -1.35rem 1.18rem; }
 .fold-activity svg { max-height: 8.3rem; }
-.fold-related { display: block; float: inline-end; width: min(32%,10.5rem); padding: .25rem .6rem; }
-.public-page .project-card > .fold-related { margin: 0 0 .75rem 1.4rem; }
-.fold-related + :is(h2,h3) { margin-top: 0; }
+.project-heading {
+  display: grid; grid-template-columns: minmax(0,1fr) min(32%,10.5rem); align-items: start; gap: 1rem;
+}
+.public-page .project-heading :is(h2,h3) { margin: 0; }
+.fold-related { display: grid; align-items: center; min-height: 44px; padding: .25rem .6rem; }
+.public-page .project-card > .fold-related { width: min(100%, 14rem); margin-top: .85rem; }
 .project-card .open-question {
   color: var(--selected); background: var(--chosen); padding: .75rem .95rem;
   font-weight: 500; border-inline-start: 2px solid var(--selected);
@@ -98,7 +101,7 @@ export const publicFoldStyle = `
   .fold-cover .fold-line { gap: .3rem; margin: .65rem 0 .5rem; }
   .fold-cover > div:last-child { font-size: .75rem; border-top: 1px solid var(--line); padding-top: .45rem; }
   .fold-cover .fold-line > div { font-size: .78rem; }
-  .public-page .project-card > .fold-related { float: none; width: 100%; margin: 0 0 .75rem; }
+  .project-heading { grid-template-columns: minmax(0,1fr); gap: .5rem; }
   .fold-related svg { max-height: 5.5rem; }
 }
 
@@ -155,7 +158,7 @@ export const publicFoldStyle = `
   display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem;
   padding: 1rem 1.2rem; margin: 1.3rem 0; background: var(--sheet); border-block: 1px solid var(--line);
 }
-.fold-archive > div:first-child { flex: 1 1 13rem; font-weight: 550; }
+.fold-archive > a { flex: 1 1 13rem; min-height: 44px; font-weight: 550; }
 .fold-archive small { display: block; font-size: .86rem; color: var(--muted); font-weight: 400; }
 .fold-dates { color: var(--trace); display: flex; align-items: center; gap: .6rem; flex: 1.45 1 18rem; font: .76rem var(--mono); }
 .fold-dates svg { min-width: 0; max-width: 9rem; }
@@ -176,6 +179,11 @@ export const publicFoldStyle = `
   .fold-review > div:last-child { border: 0; border-top: 1px solid var(--line); padding: 1rem 0 0; }
   .fold-review svg { max-height: 6rem; }
   .fold-model { display: grid; gap: .25rem; }
+}
+@container page (width <= 28rem) {
+  :is(.fold-review,.fold-study) .fold-line { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  :is(.fold-review,.fold-study) .fold-drawing { grid-area: 2 / 1 / 3 / -1; }
+  .fold-review .fold-sum { grid-row: 3; }
 }
 @media (forced-colors: active) {
   #compare .fold-dim { opacity: 1; }

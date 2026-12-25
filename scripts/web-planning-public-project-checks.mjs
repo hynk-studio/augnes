@@ -42,6 +42,7 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert.equal(seen.status,200);
   const previewHtml=await seen.text();
   const visitor=previewHtml.split('id="listing-preview"')[1]?.split('<form')[0];
+  assert(!visitor.includes('fold-recorded'), 'a preview with no decision must not imply one');
   assert(visitor?.includes(overview.goal) && visitor.includes(selected.summary.title));
   assert(visitor.includes('href="#review-'+linked.id+'"') && visitor.includes('For this request'));
   assert(previewHtml.includes('<option value="1" selected>1 · '+entry.title));
@@ -95,6 +96,7 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   const id='review-'+linked.id, url=path+'#'+id;
   assert.deepEqual(now.related_history,{id,position:2,title:entry.title,url,resource_ids:['r1']});
   assert(now.next_actions.some(a=>a.action==='review_history_entry' && a.url===url));
+  for (const kind of ['source','question','prior']) assert(page.includes('fold-mark fold-'+kind), kind);
   assert(page.includes('href="'+url+'"') && page.includes('id="'+id+'"'));
   assert(page.includes('<details open id="step-2"') && page.includes('For this request'));
   assert.equal(now.open_request.checking_use,selected.summary.checking_use);
@@ -143,6 +145,8 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert(linkedHtml.includes(source.url) && linkedHtml.includes('href="'+url+'"'));
   assert(linkedHtml.includes('href="'+review+'"'));
   for(const html of [linkedHtml,reading]) {
+    const selectedEntry=html.split('id="selected-entry"')[1].split('</section>')[0];
+    for (const kind of ['prior','recorded','question']) assert(selectedEntry.includes('fold-mark fold-'+kind),kind);
     for(const text of [entry.question,entry.work,entry.observation,entry.decision,entry.limits,entry.next_question,
       'href="#resource-r1"','id="resource-r1"',source.terms,source.url])assert(html.includes(text),text);
   }

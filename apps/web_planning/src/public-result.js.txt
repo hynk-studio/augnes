@@ -20,7 +20,16 @@ function bindResultCopy(panel, read) {
     revision++;
     const {text,disabled} = result();
     if (preview.textContent !== text) {
-      preview.textContent = text;
+      // Prefer a break before the fragment. A break opportunity adds no
+      // characters to the selection, clipboard text or original link.
+      const activity = panel.dataset.activity;
+      const fragment = activity.indexOf('#');
+      if (text && fragment > 0) {
+        const split = text.indexOf(activity) + fragment;
+        preview.replaceChildren(text.slice(0, split), document.createElement('wbr'), text.slice(split));
+      } else {
+        preview.textContent = text;
+      }
       preview.scrollTop = 0;
     }
     preview.hidden = !text;

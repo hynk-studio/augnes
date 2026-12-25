@@ -34,7 +34,7 @@ const fieldMarks = {question:'question', source:'source', trigger:'prior'} as co
 function archivedEditions() {
   const result = publicDroughtExample();
   const {comparison} = result;
-  if (!comparison) return '';
+  if (!comparison) return `<p><a href="${newsWatchDraft.archived_comparison_url}">Read the archived area tables and source checks (JSON)</a></p>`;
   const {previous,current} = comparison;
   const edition = (row: typeof previous) =>
     `<span>${row.map_date}<b>${row.d1_plus_percent.toFixed(2)}%</b></span>`;
@@ -44,7 +44,8 @@ function archivedEditions() {
   const source = `${comparison.source} · ${comparison.geography} · ${comparison.measure}. `
     + `${previous.map_date}: ${previous.d1_plus_percent.toFixed(2)}%. ${current.map_date}: ${current.d1_plus_percent.toFixed(2)}%.`;
   return `<div class="fold-strip fold-archive">
-    <div>${foldMark('prior')}U.S. Drought Monitor<small>CONUS area · D1 or worse</small></div>
+    <a href="${newsWatchDraft.archived_comparison_url}" aria-label="U.S. Drought Monitor · CONUS area · D1 or worse · Archived tables and source checks (JSON)">
+      ${foldMark('prior')}U.S. Drought Monitor<small>CONUS area · D1 or worse · JSON</small></a>
     <div class="fold-dates">${edition(previous)}${drawing}${edition(current)}</div>
     <button type="button" id="draft-example" hidden
       data-question="${escape(result.question.label)}" data-source="${escape(source)}"
@@ -58,18 +59,16 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   ${appearanceHead}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
   <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news'})}
   <main id="main" tabindex="-1" class="news-watch-draft">
-  <p class="record-context">News Watch / Edition 1</p>
-  <div class="public-title"><h1>Draft a News Watch edition</h1>
+  <div class="public-title"><p class="record-context">Edition 1</p>
     <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download blank template</a></div>
+  <h1>Draft a News Watch edition</h1>
   <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.</p>
-  <p>Try comparing the December 1 and 8, 2026 U.S. Drought Monitor editions.
-    <a href="${newsWatchDraft.archived_comparison_url}">Read the archived area tables and source checks (JSON)</a></p>
   ${archivedEditions()}
   <p id="draft-origin" role="status" hidden></p>
   <div class="edition-layout">
   <form id="edition" method="dialog">
     <fieldset disabled aria-label="Edition draft">
-    ${fields.map(({name, label, prompt}) => `<label for="${name}">${foldMark(fieldMarks[name])}${label}</label>
+    ${fields.map(({name, label, prompt}) => `<label for="${name}">${foldMark(fieldMarks[name])}${name==='trigger'?'Recheck when':label}</label>
       <p class="hint" id="${name}-hint">${escape(prompt)}</p>
       <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
     <p id="draft-state" role="status">Fill in all three fields. This page does not autosave.</p>

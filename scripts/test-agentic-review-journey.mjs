@@ -70,6 +70,12 @@ async function checkStudyDiscovery(server, origin, caller) {
 }
 
 async function checkReadingNavigation(page, origin) {
+  const wideDrawing = selector => page.eval(`(() => {
+    const line = document.querySelector(${JSON.stringify(selector)});
+    const drawing = line.querySelector('svg').getBoundingClientRect();
+    return drawing.width >= line.clientWidth - 1 &&
+      [...line.querySelectorAll('div')].every(label => label.getBoundingClientRect().bottom <= drawing.top);
+  })()`);
   const selected = (id, target) => ready(page, `
     location.hash === '#${target}-${id}' &&
     document.querySelector('.record-evidence a[aria-current="location"]')?.id === 'observation-${id}' &&
@@ -134,6 +140,12 @@ async function checkReadingNavigation(page, origin) {
   } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   await click(page,'.study-list a[href="/research/openrefine-recipes"]');
   await ready(page,'document.querySelector("[data-back-to-results]")?.checkVisibility()', 'search arrival');
+  assert(await page.eval(`[...document.querySelectorAll('[data-back-to-results]')].every(link =>
+    link.getBoundingClientRect().height >= 44)`), 'both return links have a full touch target');
+  await page.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
+  try {
+    assert(await wideDrawing('.fold-study:not([hidden]) .fold-line'), 'leave room for the gap in the stopped recipe');
+  } finally { await page.send('Emulation.clearDeviceMetricsOverride'); }
   // A reload can begin after the browser commits a fragment but before
   // hashchange runs. Observe the entry at navigation time, without a sleep.
   await page.eval(`window.resultEntries = [];
@@ -194,6 +206,7 @@ async function checkReadingNavigation(page, origin) {
   })()`),'direct review leaves the heading and file action visible after fonts load');
   await page.send('Emulation.setDeviceMetricsOverride',{width:320,height:720,deviceScaleFactor:1,mobile:false});
   try {
+    assert(await wideDrawing('.fold-review .fold-line'), 'the six branches use a full row below the two counts');
     assert(await page.eval(`(() => {
       document.querySelector('#review-study').scrollIntoView({block:'start'});
       const bar = document.querySelector('.study-nav').getBoundingClientRect();

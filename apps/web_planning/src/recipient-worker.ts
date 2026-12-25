@@ -154,23 +154,8 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
             <p id="project-help">Verified email required. Places are limited.</p>
           </div>` : ''}
         </div>
-        <nav class="entry-tools" aria-label="Use your AI" aria-describedby="tools-help">
-          <strong>Use your AI</strong>
-          <p class="hint" id="tools-help">Prepare a brief to copy or download. No account is linked.</p>
-          <div class="tool-links">
-            <a href="/connect#tools/chatgpt">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
-              ChatGPT</a>
-            <a href="/connect#tools/codex">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
-              Codex CLI</a>
-            <a href="/connect#tools">
-              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
-              More tools</a>
-          </div>
-        </nav>
       </div>
-      <div>
+      <div class="entry-sample">
         <p class="entry-prompt">Start without an account or model</p>
         ${palmerPlot ? palmerCover : ''}
         <ul class="entry-routes" aria-label="Public activities">
@@ -179,6 +164,23 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
           <li><a href="${entry.news_watch.html}" aria-describedby="start-question">${foldMark('question')}Start your own question</a>
             <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
         </ul>
+      </div>
+      <nav class="entry-tools" aria-label="Use your AI" aria-describedby="tools-help">
+        <strong>Use your AI</strong>
+        <p class="hint" id="tools-help">Prepare a brief to copy or download. No account is linked.</p>
+        <div class="tool-links">
+          <a href="/connect#tools/chatgpt">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
+            ChatGPT</a>
+          <a href="/connect#tools/codex">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
+            Codex CLI</a>
+          <a href="/connect#tools">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
+            More tools</a>
+        </div>
+      </nav>
+      <div class="entry-more">
         <a class="entry-lounge" href="/explore#lounge">
           <strong><span class="fold-stars" aria-hidden="true">✧ · ✦</span>Try the Lounge <span aria-hidden="true">→</span></strong>
           <span>Watch two clips, flip a beat or test a claim.</span>

@@ -64,7 +64,7 @@ const cases:ResearchCase[] = [
     ],
     initialObservation:'six-groups', source:`<a data-study-csv href="${penguinData}">Original CSV</a> · revision <code>${penguinEdition.slice(0,8)}</code>`,
     decision:`<h2 id="editorial-review" tabindex="-1">What changed in the published result?</h2>
-  <p><strong>Editorial decision.</strong> The editors broadened the finding from three species
+  <p>${foldMark('recorded')}<strong>Editorial decision.</strong> The editors broadened the finding from three species
   to six groups by species and sex. Two internal agent contributors also asked a question
   outside the brief. Could the nine missing sex labels reverse any group trend?</p>
   <p>Birch, the editor chosen for publication, reran the contributed code and published the

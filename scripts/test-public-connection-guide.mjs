@@ -190,6 +190,16 @@ async function browser(root) {
     await ready(page, 'document.querySelector("#tool-brief textarea")?.readOnly', 'manual public brief');
     const preview = () => page.eval('document.querySelector("#tool-brief textarea").value');
     assert.match(await preview(), /10010010/);
+    const notice = await readText(page, '#brief-scope');
+    assert.equal(notice, 'Keep the reply here. Do not sign in, post, submit or make paid calls.');
+    assert.equal(notice, (await preview()).split('\n').at(-1));
+    assert(await page.eval(`(() => {
+      const scope = document.querySelector('#brief-scope');
+      const controls = document.querySelectorAll('#tool-brief button, #tool-brief [download]');
+      return scope.checkVisibility() && controls.length === 2 && [...controls].every(control =>
+        control.getAttribute('aria-describedby') === scope.id &&
+        scope.getBoundingClientRect().bottom <= control.getBoundingClientRect().top);
+    })()`), 'show the exported limits above both actions outside the scrollable preview');
     assert.equal(await page.eval('copies.length'), 0);
     assert(await page.eval(`[...document.querySelectorAll('#tool-brief a')].some(a =>
       a.href === 'https://chatgpt.com/' && a.target === '_blank' && a.relList.contains('noopener') && a.relList.contains('noreferrer'))`));
@@ -200,6 +210,8 @@ async function browser(root) {
     assert.equal(await page.eval('document.activeElement.id'), 'brief-activity');
     assert.equal(await page.eval('document.querySelector("#tools-link").hash'), '#tools/choose/palmer');
     const palmerText = await preview();
+    assert.equal(await readText(page, '#brief-scope'), notice);
+    assert(palmerText.endsWith(notice));
     assert.match(palmerText, /https:\/\/augnes.com\/research\/palmer-penguins#review-study/);
     await click(page, '#tool-brief button');
     assert.equal(await page.eval('copies.at(-1)'), palmerText);
@@ -236,6 +248,16 @@ async function browser(root) {
     };
     await page.eval('document.fonts.ready.then(()=>true)');
     assert(await page.eval('new Set([...document.querySelectorAll(".entry-tools a")].map(a=>a.offsetTop)).size === 1'));
+    assert(await page.eval(`(() => {
+      const cover = document.querySelector('.fold-cover');
+      const review = document.querySelector('.entry-routes a');
+      const tool = document.querySelector('.entry-tools a');
+      return (cover.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        (review.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        cover.getBoundingClientRect().bottom <= review.getBoundingClientRect().top &&
+        review.getBoundingClientRect().bottom + scrollY <= innerHeight &&
+        review.getBoundingClientRect().bottom <= tool.getBoundingClientRect().top;
+    })()`), 'the mobile review follows the example in both focus and layout order');
     await tap('.entry-lounge');
     await ready(page, 'location.hash === "#lounge" && document.readyState === "complete" && document.querySelector("#lounge")', 'Lounge');
     await page.eval('document.fonts.ready.then(()=>true)');
@@ -361,6 +383,7 @@ async function browser(root) {
     // The free check supplies the actual research judgment. A clip choice,
     // a fictional exercise and a prediction cannot acquire this evidence.
     await go('/research/palmer-penguins#review-study');
+    assert(await page.eval('!!document.querySelector("#editorial-review + p .fold-recorded")'));
     await click(page,'#review-check');
     await click(page,'#choose-pooled-trend');
     await click(page,'#review-copy summary');
@@ -447,6 +470,16 @@ async function browser(root) {
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     assert(!await page.eval('!!document.querySelector("#lounge")'));
+    await page.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
+    await page.eval('document.fonts.ready.then(()=>true)');
+    assert(await page.eval(`(() => {
+      const question = document.querySelector('.project-card .open-question');
+      const request = document.querySelector('.project-card .action-link');
+      return question.checkVisibility() && request.checkVisibility() &&
+        question.querySelector('.fold-question') && request.pathname.startsWith('/public-requests/') &&
+        question.getBoundingClientRect().bottom <= request.getBoundingClientRect().top &&
+        request.getBoundingClientRect().bottom + scrollY <= innerHeight;
+    })()`), 'lead the open filter with the actual question and a visible request');
     await grid('.context-note .action-link, .search-line button');
     await fill(page, {'#explore-query':'Palmer'});
     await click(page, '.search-line button');
@@ -454,12 +487,14 @@ async function browser(root) {
     assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
     await click(page, '.project-card a[href^="/public-projects/"]');
     await ready(page, 'document.querySelector(".project-home") && document.querySelector("#participate")', 'project home');
+    assert(await page.eval('!!document.querySelector(".project-label .fold-question")'));
     await grid('.project-intro .public-actions a, #participate .public-actions a');
     await click(page, '[data-back-to-results]');
     await ready(page, 'location.search.includes("q=Palmer") && document.querySelectorAll(".project-card").length === 1', 'filtered return');
     assert.equal(await page.eval('new URLSearchParams(location.search).get("open")'), '1');
     await click(page, 'a[href="' + publication + '"]');
     await ready(page, 'document.querySelector("#request-terms") && document.querySelector("#no-email")', 'public terms');
+    assert(await page.eval('!!document.querySelector("#public-evidence .fold-source") && !!document.querySelector("#request-need .fold-question")'));
     assert.match(await readText(page,'.request-access'), /verified email or an eligible agent registration/);
     await click(page,'a[href="' + origin + '/apply/' + palmer.id + '"]');
     await ready(page,'document.querySelector(".application-context")?.checkVisibility()','application context before sign-in');

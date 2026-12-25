@@ -18,6 +18,11 @@ export function sharedPageMeta(env:Environment,path:string,title:string,descript
     <meta property="og:url" content="${url}">`;
 }
 
+// Keep a separated middle dot with the preceding word in visible titles.
+export function projectTitle(name:string) {
+  return escape(name).replaceAll(' · ', '&nbsp;· ');
+}
+
 export function shortText(value:string,limit=160) {
   const words=value.replace(/\s+/gu,' ').trim();
   const chars=[...words];
@@ -62,14 +67,14 @@ export function reviewReading(project:Pick<QuestionEvidence['project'],'revision
   const note=(label:string,body:string)=>body?`<h3>${label}</h3><p class="note-text">${escape(body)}</p>`:'';
   return `<section id="selected-entry" class="question-reading" aria-labelledby="entry-title" tabindex="-1">
     <div class="reading-heading">
-      <p class="record-context">Selected by the project owner · Listing revision ${project.revision}${entry.date?' · '+dateLabel(entry.date):''}</p>
+      <p class="record-context">${foldMark('prior')}Selected by the project owner · Listing revision ${project.revision}${entry.date?' · '+dateLabel(entry.date):''}</p>
       <h2 id="entry-title">${escape(entry.title)}</h2>
     </div>
     <div class="reading-notes">
       <div>${note(finding,entry.observation || 'No observation supplied.')}
-        ${note('Decision',entry.decision)}</div>
+        ${note(foldMark('recorded')+'Decision',entry.decision)}</div>
       <div>${note('Limits',entry.limits || 'The owner did not specify limits.')}
-        ${note('Next question',entry.next_question)}</div>
+        ${note(foldMark('question')+'Next question',entry.next_question)}</div>
     </div>
     ${entry.question || entry.work?`<details><summary>Question and work</summary>
       ${note('Question',entry.question)}${note('Work',entry.work)}</details>`:''}
@@ -95,7 +100,7 @@ export function questionEvidencePage(value:QuestionEvidence,env:Environment,reci
         <a href="${escape(request.request_url)}">Current request</a>
         <a type="application/json" href="${escape(value.json_url)}">Evidence JSON</a>
       </nav>
-      <h1>${escape(request.title)}</h1>
+      <h1>${projectTitle(request.title)}</h1>
       <p class="note-text">${escape(request.need)}</p>
       ${reviewReading(project,value,resources,true)}
       ${resources.length?`<section class="project-section"><div><h2>Entry sources</h2>
@@ -147,8 +152,10 @@ function projectBody(p:PublicProject|ProjectPreview) {
   const goal=p.goal && p.goal!==p.purpose ? p.goal : '';
   const introduction=shortText(goal,160);
   const rest=introduction!==goal && [...goal].length>160;
-  const facts=[['Project goal',rest?goal:''],['Background',p.background],['What we found',p.highlight],['What remains uncertain',p.uncertainty],
-    ['Next question',p.next_question],
+  // Carry the directory's highlighted finding, or its status fallback, into the detail.
+  const facts=[['Project goal',rest?goal:''],['Background',p.background],
+    [foldMark('source')+'What we found',p.highlight],['What remains uncertain',p.uncertainty],
+    [foldMark('question')+'Next question',p.next_question],
     ['From the open request',!p.highlight && !p.uncertainty ? request?.evidence??'':'']].filter(([,value])=>value);
   const links=p.assistant_connections;
   const share='project_json_url' in p;
@@ -158,10 +165,10 @@ function projectBody(p:PublicProject|ProjectPreview) {
   return `<div class="project-home">
   <div class="project-intro">
     <div>
-      <${title}>${escape(p.name)}</${title}>
+      <${title}>${projectTitle(p.name)}</${title}>
       <p class="project-purpose note-text">${escape(p.purpose)}</p>
       ${goal?`<p class="project-status"><strong>Goal</strong> · ${escape(introduction)}${rest?' <a href="#project-overview">Full goal</a>':''}</p>`:''}
-      ${p.status?`<p class="project-status"><strong>Current status</strong> · ${escape(p.status)}</p>`:''}
+      ${p.status?`<p class="project-status">${p.highlight?'':foldMark('source')}<strong>Current status</strong> · ${escape(p.status)}</p>`:''}
       <div class="public-actions">
         ${result?`<a class="action-link" href="${escape(result)}" rel="noreferrer">${namedResult}</a>`:''}
         ${material && resources.length?'<a href="#evidence">Evidence</a>':''}
@@ -170,8 +177,8 @@ function projectBody(p:PublicProject|ProjectPreview) {
       </div>
     </div>
     ${request?`<section class="project-question" aria-labelledby="question-title">
-      <p class="project-label">Open for contributions</p>
-      <h2 id="question-title">${escape(request.title)}</h2>
+      <p class="project-label">${foldMark('question')}Open for contributions</p>
+      <h2 id="question-title">${projectTitle(request.title)}</h2>
       <p class="request-reason">${escape(shortText(request.reason,200))}</p>
       ${reviewLink(p.related_history)}
       ${review?`<p><a href="${escape(review.url)}">Read evidence for this revision</a></p>`:''}
@@ -189,10 +196,10 @@ function projectBody(p:PublicProject|ProjectPreview) {
     <dl class="project-facts">${facts.map(([label,value])=>`<dt>${label}</dt><dd class="note-text">${escape(value)}</dd>`).join('')}</dl>
     </section>`:''}
   ${material?`<section class="project-section" id="evidence" tabindex="-1">
-    <div><h2>${resources.length?'Evidence and results':'Public result'}</h2>
+    <div><h2>${foldMark('source')}${resources.length?'Evidence and results':'Public result'}</h2>
     <p class="hint">Selected by the owner. Check each source for reuse terms.</p></div>${material}</section>`:''}
   ${history.length?`<section class="project-section" id="history" tabindex="-1">
-    <div><h2>Work history</h2><p class="hint">${history.every(item=>item.date)?'Earliest first':'In the owner’s sequence'}</p>
+    <div><h2>${foldMark('prior')}Work history</h2><p class="hint">${history.every(item=>item.date)?'Earliest first':'In the owner’s sequence'}</p>
       ${history.length>2?`<a href="#step-${history.length}">Jump to the last entry</a>`:''}</div>
     <ol class="project-timeline">${history.map((step,index)=>historyItem(step,index,resources,
       !p.related_history && index===history.length-1,p.related_history?.position===index+1?p.related_history.id:undefined)).join('')}</ol></section>`:''}
