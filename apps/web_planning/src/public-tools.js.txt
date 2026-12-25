@@ -67,17 +67,22 @@
   function renderBrief(activity, id) {
     const panel = byId('tool-brief');
     const source = new URL(activity.source, 'https://augnes.com').href;
+    const scope = 'Keep the reply here. Do not sign in, post, submit or make paid calls.';
     const text = [
       activity.project + ' · ' + activity.title, activity.prompt,
       'Public source: ' + source, 'Next check: ' + activity.next,
-      'Keep the reply here. Do not sign in, post, submit or make paid calls.',
+      scope,
     ].join('\n\n');
     const title = add(panel, 'h2', 'Public brief');
     title.id = 'brief-title';
+    const notice = add(panel, 'p', scope);
+    notice.id = 'brief-scope';
     const actions = add(panel, 'div', null, 'public-actions');
     const copy = add(actions, 'button', 'Copy brief', 'primary');
     copy.type = 'button';
+    copy.setAttribute('aria-describedby', notice.id);
     const file = link(actions, 'data:text/plain;charset=utf-8,' + encodeURIComponent(text), 'Download .txt');
+    file.setAttribute('aria-describedby', notice.id);
     file.download = 'augnes-' + activity.id + '.txt';
     const feedback = add(panel, 'p', '', 'hint');
     feedback.setAttribute('role', 'status');

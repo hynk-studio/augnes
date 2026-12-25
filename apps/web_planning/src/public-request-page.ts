@@ -2,7 +2,7 @@ import { foldMark } from './fold-graphics';
 import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, emailApplicantMode, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
-import { projectResources, reviewReading, sharedPageMeta, shortText } from './public-project-page';
+import { projectResources, projectTitle, reviewReading, sharedPageMeta, shortText } from './public-project-page';
 import { navigationPolicy, staticNavigation } from './public-navigation';
 import { escape } from './page';
 import { publicHeader, publicFooter, publicMeta } from './public-shell';
@@ -74,7 +74,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     <a href="/explore?open=1">Open questions</a>
     ${project?`<a href="${project.project_url}">${escape(project.name)} · Project overview</a>`:''}</nav>` : ''}
   ${details && project?.name!==details.summary.project?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
-  <h1>${escape(details?details.summary.title:'This request is not currently available.')}</h1>
+  <h1>${projectTitle(details?details.summary.title:'This request is not currently available.')}</h1>
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
     ${project?.review ? '<a href="#selected-entry">Selected work</a>' : ''}
     ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
@@ -87,9 +87,9 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${project?.review && project.related_history ? reviewReading({revision:project.revision,related_history:project.related_history},project.review,project.resources) : ''}
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
-  <h2 id="public-evidence">${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
+  <h2 id="public-evidence">${foldMark('source')}${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
   <p class="record-context">The owner selected this summary.${resources?' See the linked materials below.':' Check the original evidence separately.'}</p></section>
-  <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${summaryLabels.need}</h2>
+  <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${details.intake?foldMark('question'):''}${summaryLabels.need}</h2>
   <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
   ${project && resources?`<section id="request-materials" class="project-section" tabindex="-1">
     <div><h2>Evidence and results</h2><p class="hint">Current project links, selected by the owner. Check each source for reuse terms.</p>

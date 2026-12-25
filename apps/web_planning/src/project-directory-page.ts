@@ -2,7 +2,7 @@ import { foldMark } from './fold-graphics';
 import { activityDrawing, relatedActivity } from './fold-activities';
 import type { Environment } from './access';
 import { escape } from './page';
-import { sharedPageMeta, shortText } from './public-project-page';
+import { projectTitle, sharedPageMeta, shortText } from './public-project-page';
 import { staticNavigation } from './public-navigation';
 import type { readDirectory } from './project-directory';
 import { publicFooter, publicHeader, publicMeta } from './public-shell';
@@ -43,27 +43,34 @@ export function directorySearch(query = '', open = false):string {
   return publicSearch('/public-projects', directorySearchLabel, query, open, true);
 }
 
-export function directoryItems(projects: Directory['projects'], heading:'h2'|'h3'='h2', withActivities=false): string {
+export function directoryItems(projects: Directory['projects'], {
+  heading='h2', withActivities=false, questionsFirst=false,
+}: {heading?:'h2'|'h3'; withActivities?:boolean; questionsFirst?:boolean} = {}): string {
   return projects.map(project => {
     const activity=withActivities && relatedActivity(project);
     const current=project.highlight || project.status;
     const question=project.request_title && project.request_title!==project.name ? project.request_title : project.open_question;
     const app=project.appAction;
     const context=`<span class="sr-only"> for ${escape(project.name)}</span>`;
-    return `<article class="context-note project-card">
-      ${activity ? `<a class="fold-plate fold-related" href="${activity.path}" aria-label="${activity.title} in the Lounge">${activityDrawing(activity.id)}</a>` : ''}
-      <${heading}><a href="${project.project_url}">${escape(project.name)}</a></${heading}>
-      <p>${escape(shortText(project.purpose,260))}</p>
-      ${current?`<p class="project-status">${foldMark('source')}<strong>${project.highlight?'Highlight':'Status'}</strong> · ${escape(shortText(current))}</p>`:''}
-      ${question?`<p class="open-question">${foldMark('question')}<strong>${question===project.purpose?'Open for contributions':'Open question'}</strong>${question===project.purpose?'':' · '+escape(shortText(question))}</p>`:
-        '<p class="hint">No open request listed.</p>'}
-      <div class="public-actions">
+    const title=`<${heading}><a href="${project.project_url}">${projectTitle(project.name)}</a></${heading}>`;
+    const drawing=activity ? `<a class="fold-plate fold-related" href="${activity.path}" aria-label="${activity.title} in the Lounge">${activityDrawing(activity.id)}</a>` : '';
+    const purpose=`<p>${escape(shortText(project.purpose,260))}</p>`;
+    const status=current?`<p class="project-status">${foldMark('source')}<strong>${project.highlight?'Highlight':'Status'}</strong> · ${escape(shortText(current))}</p>`:'';
+    const sharedQuestion=question===project.purpose;
+    const prompt=!question?'<p class="hint">No open request listed.</p>':
+      sharedQuestion && !questionsFirst?`<p class="open-question">${foldMark('question')}<strong>Open for contributions</strong></p>`:
+      `<p class="open-question">${foldMark('question')}<strong>Open question</strong> · ${escape(shortText(question,sharedQuestion?260:160))}</p>`;
+    const actions=`<div class="public-actions">
         ${app && project.result_url?`<a class="action-link" href="${escape(project.result_url)}" rel="noreferrer">${escape(app.label.length<=48?app.label:'Try the app')}${context}</a>`:''}
         ${app && app.history?`<a href="${project.project_url}#history">View project history${context}</a>`:''}
         ${project.request_url?`<a${app?'':' class="action-link"'} href="${escape(project.request_url)}">Read request and terms${context}</a>`:''}
         ${project.result_url && !app?`<a href="${escape(project.result_url)}" rel="noreferrer">Open public result${context}</a>`:''}
         <small class="hint">Listed <time datetime="${escape(project.listed_at)}">${escape(project.listed_at.slice(0,10))}</time></small>
-      </div>
+      </div>`;
+    const header=drawing && !questionsFirst?`<div class="project-heading">${title}${drawing}</div>`:title;
+    return `<article class="context-note project-card">
+      ${header}
+      ${questionsFirst ? prompt + actions + (sharedQuestion?'':purpose) + status + drawing : purpose + status + prompt + actions}
     </article>`;
   }).join('');
 }
@@ -84,7 +91,7 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   const jsonUrl = resultsUrl('/public-projects.json', params);
   const next = new URLSearchParams(params);
   if (data?.next) next.set('cursor', data.next);
-  const entries = directoryItems(data?.projects ?? []);
+  const entries = directoryItems(data?.projects ?? [], {questionsFirst:open});
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">

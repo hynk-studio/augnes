@@ -878,7 +878,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.deepEqual(names((await catalogue('?open=1&q=OPENREFINE+the+recipe')).directory),[publicA.name],
       'a name and live question can match different query terms');
     assert.deepEqual(names(await search(publicOrigin,'independent replay')),[],'a hidden brief detail is not the card question');
-    assert(openHtml.indexOf(publicA.purpose)>0 && openHtml.indexOf(publicA.purpose)<openHtml.indexOf(card.request_title));
+    const requestAt=openHtml.indexOf('href="'+card.request_url+'"');
+    assert(openHtml.indexOf(card.request_title)>0 && openHtml.indexOf(card.request_title)<requestAt &&
+      requestAt<openHtml.indexOf(publicA.purpose), 'the open filter puts the question and request before the project summary');
+    assert(combinedHtml.indexOf(publicA.purpose)>0 && combinedHtml.indexOf(publicA.purpose)<combinedHtml.indexOf(card.request_title),
+      'unfiltered projects still introduce the project before its request');
     assert(!openHtml.includes(card.open_question), 'detailed work instructions belong in the brief');
     assert(openHtml.includes(publicA.name) && openHtml.includes(requests.directory.projects[0].request_url));
     assert(!openHtml.includes('id="study-results"') && !openHtml.includes('class="public-specimen"'));
@@ -964,6 +968,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await usePrivate();
     await projectOk(a.session, linked.intake, { operation_id: randomUUID(), expected_version: 1, enabled: false });
     const closedBrief = await (await server.mf.dispatchFetch(server.origin + discovered.request_url)).text();
+    assert(!closedBrief.includes('fold-question'), 'closed intake must not signal an open question');
     assert(closedBrief.includes('Applications closed') && closedBrief.includes('The invited participant can reply'));
     assert(!closedBrief.includes('href="#request-apply"') && !closedBrief.includes('Apply or check my application'));
     assert(!closedBrief.includes('class="public-actions request-access"') && closedBrief.includes('Who decides'));

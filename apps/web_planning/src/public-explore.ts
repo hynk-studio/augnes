@@ -11,7 +11,7 @@ import { escape } from './page';
 import { projectDiscovery } from './public-project';
 import { sharedPageMeta } from './public-project-page';
 import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems, directorySearchLabel, publicSearch } from './project-directory-page';
+import { directoryItems, publicSearch } from './project-directory-page';
 import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
 
 function querySuffix(params:URLSearchParams):string {
@@ -62,7 +62,7 @@ export function showsLounge(data:Catalogue, recipient:boolean) {
 }
 
 export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
-  const label=open && hasDirectory?directorySearchLabel:hasDirectory?'Search studies, projects or open questions':'Search published studies';
+  const label=open && hasDirectory?'Search open questions':hasDirectory?'Search studies, projects or open questions':'Search published studies';
   return publicSearch('/explore', label, query, open, hasDirectory);
 }
 
@@ -70,6 +70,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   enrollment?:{ start_url:string|null; message:string }|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
   const machine=escape('/explore.json'+querySuffix(params));
+  const startProject=enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a project</a>
+    ${escape(enrollment.message)}</p>`:'';
+  const resultsLink=`<a href="${machine}" type="application/json">Read these results as JSON</a>`;
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
     <span class="record-context">${foldMark('source')}${study.subject}</span>
     <a href="${study.url}">${study.question}</a>
@@ -82,7 +85,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
-    projects.length?directoryItems(projects,'h3',!!entryPath):'<p>'+emptyProjects+'</p>';
+    projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open}):'<p>'+emptyProjects+'</p>';
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
@@ -92,16 +95,15 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     open?'Find public questions accepting contributions.':'Explore published studies and public projects on Augnes.')}
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
-  <main class="public-entry" id="main" tabindex="-1">
+  <main class="public-entry${open?' questions-view':''}" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
-    <a href="${machine}" type="application/json">Read these results as JSON</a></div>
-  ${enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a project</a>
-    ${escape(enrollment.message)}</p>`:''}
+    ${open?'':resultsLink}</div>
+  ${open?'':startProject}
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>${foldMark('question')}Open questions</a>
     </nav>`:''}
-  ${open?'<p>Read the evidence and terms without signing in. Each request lists who can apply.</p>':''}
+  ${open?'<p>Read without signing in. Each request lists who can apply.</p>':''}
   <div class="search-tools">${exploreSearch(!!directory,query,open)}
     ${query || open?'<a href="/explore">Clear search</a>':''}</div>
   ${showsLounge(data,!!entryPath) ? lounge(env,projects,!!data.lounge_talk) : ''}
@@ -116,7 +118,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <p class="hint">Examples to explore at your own pace. Look for an open request to contribute.</p>${studyList}
     </section>`}
     <section aria-labelledby="project-results">
-      <h2 id="project-results">${open?'Projects with open requests':'Listed projects'}${directory?.status === 'available'
+      <h2 id="project-results">${open?'Open requests':'Listed projects'}${directory?.status === 'available'
         ? ` <span class="result-count">${projects.length}${directory.next ? ' on this page' : ''}</span>` : ''}</h2>
       ${projectResults}
       ${directory?.next?'<p><a rel="next" href="'+escape(directory.next.html)+'">Next projects</a></p>':''}
@@ -125,6 +127,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${data.specimen?renderSpecimen(data.specimen):''}
   </div>`}${unfiltered(data) ? collaborationView : ''}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
+    ${open?startProject:''}
     ${empty ? `<div class="public-actions">
       <a href="${newsWatchPath}">Draft in News Watch without signing in</a>
       <a href="/connect#projects">Web and agent project options</a>
@@ -133,5 +136,6 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>`}
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
+  ${open?`<p>${resultsLink}</p>`:''}
   </main>${publicFooter()}</body></html>`;
 }

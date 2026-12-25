@@ -110,6 +110,12 @@ test('a successor checks a different claim and another browser reopens both reco
   await click(page,'#successor-saved');
   const unlocked = '!document.querySelector("#successor-local").disabled';
   await ready(page,unlocked,'eight original fits rechecked');
+  const checkHandoff = async view => {
+    assert.deepEqual(await view.eval(`Array.from(document.querySelectorAll('#successor .successor-columns :is(h3,summary) .fold-mark'),
+      icon => [icon.classList[1], icon.getAttribute('aria-hidden')])`),
+      [['fold-prior','true'],['fold-source','true'],['fold-question','true']]);
+  };
+  await checkHandoff(page);
   assert(await page.eval(`document.querySelector('#successor-local.primary')?.nextElementSibling?.id === 'successor-ask' &&
     document.querySelector('#successor-cost').checkVisibility() && !document.querySelector('#successor-ask').disabled`));
   assert.equal(await page.eval('document.querySelectorAll("#successor-fits tbody tr").length'),8);
@@ -165,6 +171,7 @@ test('a successor checks a different claim and another browser reopens both reco
     await ready(fresh,'document.querySelector("#successor-file").checkVisibility()','open '+name);
     await click(fresh,'#successor-file');
     await ready(fresh,unlocked,'successor sees original evidence');
+    await checkHandoff(fresh);
     assert(await fresh.eval('document.querySelector("#successor").scrollWidth <= document.querySelector("#successor").clientWidth'));
     if (name === legacy) {
       await click(fresh,'#successor-local');
