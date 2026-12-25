@@ -1030,6 +1030,19 @@ export const publicStyle = sharedStyle + projectStyle + `
   .public-footer nav { gap: .25rem 1rem; }
   .public-page dl { grid-template-columns: minmax(0,1fr); }
 }
+/* Keep the first review within reach on short phones. Preserve the example,
+   its counts, and the reading and focus order of all the entry links. */
+@media (max-width: 36rem) and (max-height: 45rem) {
+  .public-entry:has(> .entry-intro) { padding-top: .8rem; }
+  .entry-intro > div:first-child > p { margin-top: .45rem; line-height: 1.4; }
+  .entry-start { margin-top: .55rem; gap: .5rem; }
+  .entry-start p { margin-top: .25rem; line-height: 1.38; }
+  .entry-intro .entry-prompt { margin-bottom: .4rem; }
+  .entry-sample .fold-cover { padding-block: .65rem; }
+  .entry-sample .fold-cover .fold-line { margin-block: .4rem; }
+  .entry-sample .fold-cover .fold-drawing { max-height: 3.25rem; }
+  .entry-sample .fold-cover > div:last-child { padding-top: .3rem; }
+}
 @media (max-width: 23rem) {
   .claim-evidence { grid-template-columns: 1fr; }
   #review-state { width: 100%; }

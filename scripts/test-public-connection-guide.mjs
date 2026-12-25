@@ -51,13 +51,13 @@ async function browser(root) {
   try {
     fixture = await researchFixture({directory:path.join(root, 'worker'), origin});
     const {palmer, watch, server} = fixture;
-    const configure = mode => fixture.configure({
+    const configure = (mode, enrollment = 'paused') => fixture.configure({
       BETA_AGENT_INTAKE:JSON.stringify({mode, publications:[palmer.id,watch.id],
         max_participants:2, daily_calls:100, daily_calls_per_participant:90, suspended:[]}),
-      BETA_AUTHOR_LIMIT:'5',
+      BETA_AUTHOR_LIMIT:'5', BETA_ENROLLMENT:enrollment,
       BETA_AGENT_PROJECTS:JSON.stringify({mode, eligible:'limited', max_owners:2, max_projects:2}),
     });
-    await configure('open');
+    await configure('open','open');
     const accounting = () => server.db.prepare(`SELECT
       (SELECT count(*) FROM web_planning_agent_connection) AS participants,
       (SELECT coalesce(sum(calls),0) FROM web_planning_agent_connection) AS calls,
@@ -174,6 +174,7 @@ async function browser(root) {
       })()`), 'current destination in '+nav);
     }
     await viewport(384,true);
+    assert(!await page.eval('!!document.querySelector(".header-toggle[aria-current]")'));
     await page.eval('document.querySelector(".header-toggle").focus()');
     await click(page,'.header-toggle');
     await ready(page, 'document.querySelector("#header-options:popover-open")?.checkVisibility()', 'settings opened');
@@ -186,12 +187,40 @@ async function browser(root) {
     await click(page,'.header-toggle');
     await click(page,'#header-options a[href="/settings/models"]');
     await ready(page, 'document.querySelector("#header-options a[aria-current=page]")?.pathname === "/settings/models"', 'model settings');
+    assert(await page.eval(`(() => {
+      const gear = document.querySelector('.header-toggle[aria-current=true]');
+      return gear?.checkVisibility() && getComputedStyle(gear,'::after').content !== 'none';
+    })()`), 'the compact marker follows the current settings section');
+    const checkSettings = async expanded => {
+      const {nodes} = await page.send('Accessibility.getFullAXTree');
+      const gear = nodes.find(n => !n.ignored && n.role?.value === 'button' && n.name?.value === 'Settings');
+      assert.equal(gear?.description?.value, 'Model settings');
+      assert.equal(gear.properties.find(p => p.name === 'expanded')?.value.value, expanded);
+      assert.equal(nodes.some(n => !n.ignored && n.role?.value === 'link' && n.name?.value === 'Model settings'), expanded);
+    };
+    await checkSettings(false);
     await click(page,'.header-toggle');
+    await checkSettings(true);
     await viewport(1360,false);
     await ready(page, '!document.querySelector(":popover-open") && !document.querySelector(".header-toggle").checkVisibility()', 'inline tools');
+    assert(await page.eval('document.querySelector("#header-options a[aria-current=page]")?.checkVisibility()'));
     await grid('header nav a, header button');
     await appearance('light');
     await go('/');
+    // Both actions and their help are present. Measure before any helper
+    // scrolls a target into view, including at the narrow column breakpoint.
+    assert(await page.eval('!!document.querySelector(".entry-start #project-help")'));
+    for (const width of [320,352,384]) {
+      await viewport(width,true);
+      assert(await page.eval(`(() => {
+        const review = document.querySelector('.entry-routes a[href$="#review-study"]');
+        const r = review.getBoundingClientRect();
+        return scrollY === 0 && r.top >= 0 && r.bottom <= innerHeight && r.height >= 44 &&
+          r.left >= 0 && r.right <= innerWidth &&
+          review.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+      })()`), 'first-screen review target at '+width);
+    }
+    await configure('open');
     const themedGrid = async selector => {
       for (const skin of ['ink','blue','light']) {
         await appearance(skin);

@@ -1,7 +1,7 @@
 // Keep the current destination distinct from keyboard focus and hover. A mark
 // outside the text flow doesn't add a border or change a row's height.
 const selected = `:is(.site-header nav, .explore-views, .connection-mode, .study-nav, .connection-paths, .conversation-filter, .talk-nav) a[aria-current]`;
-const settings = '.header-tools:has(#header-options [aria-current]) .header-toggle';
+const settings = '.site-header .header-tools .header-toggle[aria-current=true]';
 
 export const headerStyle = `
 ${selected}, ${settings} {
