@@ -93,7 +93,7 @@ export function questionEvidencePage(value:QuestionEvidence,env:Environment,reci
     ${publicMeta}<title>${escape(request.title)} · Evidence · Augnes</title>
     <link rel="alternate" type="application/json" href="${escape(value.json_url)}">
     <link rel="stylesheet" href="/public-projects/style.css">
-    </head><body class="public-page">${publicHeader({env,recipient})}
+    </head><body class="public-page">${publicHeader({env, recipient, active:'explore-section'})}
     <main id="main" tabindex="-1" class="public-record public-request">
       <nav class="project-path" aria-label="Evidence navigation">
         <a href="${escape(project.project_url)}">${escape(project.name)}</a>
@@ -236,7 +236,7 @@ export function publicProjectPage(p:PublicProject,env:Environment,recipient:bool
     ${sharedPageMeta(env,p.project_url,p.name,p.purpose)}
     <link rel="alternate" type="application/json" href="${p.project_json_url}">
     <link rel="stylesheet" href="/public-projects/style.css">
-    </head><body class="public-page">${publicHeader({env,recipient})}
+    </head><body class="public-page">${publicHeader({env, recipient, active:'explore-section'})}
     <main id="main" tabindex="-1" class="public-project">
       <nav class="project-path" aria-label="Project navigation">
         <a data-back-to-results hidden href="/public-projects">Back to results</a>

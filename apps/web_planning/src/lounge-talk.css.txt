@@ -10,7 +10,7 @@ main.talk{max-width:76rem;margin-inline:auto;padding:clamp(1rem,4vw,3rem);overfl
 .talk .talk-hero p{max-width:56ch;margin:0}
 .talk .talk-nav{padding:1.35rem 0;gap:1.15rem}
 .talk .talk-nav .meta{margin-inline-start:auto}
-.talk .talk-nav [aria-current]{font-weight:700;text-decoration-thickness:3px}
+.talk .talk-nav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
 .talk .talk-layout{display:grid;grid-template-columns:minmax(0,2fr) minmax(15rem,1fr);gap:clamp(1rem,2.5vw,2rem)}
 .talk .sheet{background:var(--surface);border:1px solid var(--line);border-radius:1rem;margin-bottom:1rem}
 .talk article,.talk .empty,.talk .editor,.talk aside section,.talk .focus{padding:clamp(1rem,2.3vw,1.65rem)}

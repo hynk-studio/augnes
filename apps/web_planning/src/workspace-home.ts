@@ -1,16 +1,10 @@
-import { appearanceButton } from './web-appearance';
+import { workspaceMasthead, type WorkspaceLinks } from './web-header';
 import { createHmac } from 'node:crypto';
 import type { Environment } from './access';
 import { escape } from './page';
-import { brandLogo } from './workspace-brand';
-import { modelSettingsPath } from './model-connection-policy';
 
-export type WorkspaceEntry = {
-  explore: boolean;
+export type WorkspaceEntry = WorkspaceLinks & {
   directory: boolean;
-  accountOverview?: boolean;
-  conversations?: boolean;
-  operator?: boolean;
   welcome?: boolean;
 };
 
@@ -33,15 +27,9 @@ export function rememberWorkspaceVisit(response:Response,cookie?:string):Respons
 }
 
 export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=false,workspaceCurrent:boolean|'account-overview'=true):string {
-  return `<header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>
-    <nav class="workspace-nav" aria-label="Main navigation"><a href="/"${workspaceCurrent===true?' aria-current="page"':''}>Workspace</a>
-    ${entry.accountOverview?`<a href="/account/overview"${workspaceCurrent==='account-overview'?' aria-current="page"':''}>Account overview</a>`:''}
-    ${entry.conversations?'<a href="/conversations">My conversations</a>':''}
-    ${entry.operator?'<a href="/operator-inbox">Operator inbox</a>':''}
-    ${entry.explore?'<a href="/explore">Explore</a>':''}
-    ${signout==='/auth/logout'?'<a href="/connect#resume">Assistant guide</a>':''}
-    <a href="${modelSettingsPath}">Model settings</a></nav>
-    ${projects?'<a href="#workspace-projects">Your projects</a>':''}${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>`;
+  const extra = `${signout==='/auth/logout'?'<a href="/connect#resume">Assistant guide</a>':''}
+    ${projects?'<a href="#workspace-projects">Your projects</a>':''}`;
+  return workspaceMasthead(entry, `<a href="${escape(signout)}">Sign out</a>`, workspaceCurrent, extra);
 }
 
 export function workspaceHeading(entry:WorkspaceEntry):string {

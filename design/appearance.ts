@@ -18,6 +18,26 @@ const options = skins.map(([value, name, detail]) => `
     <input type="radio" name="augnes-skin" value="${value}" aria-label="${name}">
   </label>`).join('');
 
+// The web header has one set of options, inline or in a native popover.
+const webOptions = `
+    document.addEventListener('DOMContentLoaded', () => {
+      const options = document.getElementById('header-options');
+      const toggle = document.querySelector('.header-toggle');
+      if (!options?.hidePopover || !toggle) return;
+      const close = () => {
+        if (options.matches(':popover-open')) options.hidePopover();
+      };
+      new ResizeObserver(() => {
+        if (!toggle.getClientRects().length) close();
+      }).observe(toggle);
+      options.addEventListener('click', event => {
+        if (event.target.closest('a')) close();
+      });
+      document.addEventListener('focusin', event => {
+        if (event.target !== toggle && !options.contains(event.target)) close();
+      });
+    });`;
+
 // Run before paint. Event delegation survives local route transitions without
 // re-rendering an editor. The dialog belongs to the browser, outside work forms.
 export function appearanceScript(surface: 'web' | 'local') {
@@ -44,7 +64,7 @@ export function appearanceScript(surface: 'web' | 'local') {
       try { apply(localStorage.getItem(key)); }
       catch { temporary = true; apply('light'); }
     }
-    read();
+    read();${surface === 'web' ? webOptions : ''}
     window.addEventListener('pageshow', event => {
       if (event.persisted && !temporary) read();
     });
@@ -70,7 +90,7 @@ export function appearanceScript(surface: 'web' | 'local') {
         panel = null;
         // A pending read can replace the local shell while this dialog is open.
         const target = button.isConnected && button.getClientRects().length ? button
-          : Array.from(document.querySelectorAll('button.appearance-button')).find(el => el.getClientRects().length);
+          : Array.from(document.querySelectorAll('button.appearance-button${surface === 'web' ? ', .header-toggle' : ''}')).find(el => el.getClientRects().length);
         target?.focus({preventScroll:true});
       });
       document.body.append(panel);

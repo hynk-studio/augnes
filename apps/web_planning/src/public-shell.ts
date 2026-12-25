@@ -1,6 +1,6 @@
-import { appearanceButton, readerHead } from './web-appearance';
+import { readerHead } from './web-appearance';
 import { projectEntryEnabled, type Environment } from './access';
-import { modelSettingsPath } from './model-connection-policy';
+import { headerTools } from './web-header';
 import { brandLogo } from './workspace-brand';
 
 const repository = 'https://github.com/hynk-studio/augnes';
@@ -11,7 +11,7 @@ export const publicEntryPath = '/public-entry.json';
 export const newsWatchPath = '/news-watch/first-edition';
 export const publicMeta = readerHead;
 
-type Page = 'home' | 'explore' | 'connect' | 'news' | 'settings' | 'workspace';
+type Page = 'home' | 'explore' | 'explore-section' | 'connect' | 'news' | 'settings' | 'workspace';
 interface Navigation {
   env?: Environment;
   active?: Page;
@@ -22,20 +22,19 @@ interface Navigation {
 // The recipient Worker alone serves News Watch and the public discovery index.
 export function publicHeader({env, active, recipient, canExplore = true}: Navigation) {
   const workspace = env && !projectEntryEnabled(env) ? '/' : '/projects';
-  const current = (page: Page) => active === page ? ' aria-current="page"' : '';
+  const current = (page: Page) => {
+    if (page === 'explore' && active === 'explore-section') return ' aria-current="true"';
+    return active === page ? ' aria-current="page"' : '';
+  };
   return `<a class="skip" href="#main">Skip to content</a>
-    <header class="public-header" id="top">
+    <header class="public-header site-header" id="top">
       <a class="wordmark" href="/"${current('home')}>${brandLogo}</a>
-      ${canExplore || recipient ? `<nav aria-label="Public work">
+      ${canExplore || recipient ? `<nav class="header-main" aria-label="Public work">
         ${canExplore ? `<a href="/explore"${current('explore')}>Explore</a>` : ''}
         ${recipient ? `<a href="${newsWatchPath}"${current('news')}>News Watch</a>
           <a href="/connect"${current('connect')}>Connect</a>` : ''}
       </nav>` : ''}
-      <nav aria-label="Workspace">
-        ${appearanceButton}
-        <a href="${modelSettingsPath}"${current('settings')}>Model settings</a>
-        <a href="${workspace}"${current('workspace')}>Workspace</a>
-      </nav>
+      ${headerTools(`<a href="${workspace}"${current('workspace')}>Workspace</a>`, active === 'settings' ? 'current' : 'link')}
     </header>`;
 }
 

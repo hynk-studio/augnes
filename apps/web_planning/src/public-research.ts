@@ -264,7 +264,7 @@ ${palmer ? modelOriginsMeta(env) + `<link rel="agent-manifest" href="${reviewDis
 ${recipient ? sharedPageMeta(env,study.path,study.title,study.introduction) : ''}
 <link rel="stylesheet" href="/auth/style.css">
 </head><body class="public-page">
-${publicHeader({env,recipient})}
+${publicHeader({env, recipient, active:'explore-section'})}
 <main id="main" tabindex="-1" class="research-case public-record">
 ${palmer ? studyNavigation(Boolean(plot)) : ''}
 <p class="record-context"><a data-back-to-results hidden>← Back to results</a>
