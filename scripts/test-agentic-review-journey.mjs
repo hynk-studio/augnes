@@ -85,6 +85,11 @@ async function checkReadingNavigation(page, origin) {
     for (const id of ids) {
       await page.send('Page.navigate',{url:origin+path+'#observation-'+id});
       await selected(id,'observation');
+      if (path === '/research/openrefine-recipes') {
+        const expected = {complete:'2 operations run', 'missing-column':'0 operations run', 'material-only':'1 operation run'};
+        const label = await readText(page, '.fold-cases [data-run]:not([hidden]) .fold-line > div:last-child');
+        assert.equal(label.replace(/\s+/g, ' '), expected[id]);
+      }
       assert(!await page.eval('document.querySelector("[data-back-to-results]").checkVisibility()'),
         'a direct citation has no search to restore on ' + path);
       await page.eval('window.beforeReload = true');

@@ -83,7 +83,7 @@ export const recipeRuns = `<div class="fold-cases" aria-live="polite">${runs.map
   `<div class="fold-study" data-run="${run.id}" hidden>
     <div class="fold-plate"><div class="fold-line">
       <div><b>${run.inputs}</b>input column${run.inputs === 1 ? '' : 's'}</div>
-      ${recipeFlow(!run.outputs)}<div><b>${run.outputs}</b>operations run</div>
+      ${recipeFlow(!run.outputs)}<div><b>${run.outputs}</b>operation${run.outputs === 1 ? '' : 's'} run</div>
     </div></div>
     <div><strong>${run.title}</strong><p>${run.text}</p></div>
   </div>`).join('')}</div>`;
