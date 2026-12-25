@@ -1,14 +1,13 @@
 import { foldTemplates } from './fold-graphics';
-import { appearanceButton, appearanceHead } from './web-appearance';
+import { appearanceHead } from './web-appearance';
 import { canonical, type Payload, type Revision, type WorkRef } from "./contract";
 import { editorIdentity, sharedHomeEnabled, type Access } from "./access";
 import { LEGACY_HISTORY_FILES } from "./files";
 import { directoryEnabled } from "./project-directory";
 import { localSetup, localTransfer } from './public-shell';
-import { brandLogo } from './workspace-brand';
+import { workspaceMasthead } from './web-header';
 import { newsWatchDeskId } from './news-watch';
 import { newsWatchDialog, newsWatchSentenceReview } from './news-watch-view';
-import { modelSettingsPath } from './model-connection-policy';
 export const escape = (v:unknown) => String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]!));
 function list(items:string[]) {return items.length?`<ul>${items.map(i=>`<li>${escape(i)}</li>`).join("")}</ul>`:"<p>None recorded.</p>";}
 const refText=(ref:WorkRef)=>`Work ${ref.work_id} · revision ${ref.revision} · ${ref.fingerprint}`;
@@ -67,14 +66,10 @@ const listingLink=directoryEnabled(a.env) && a.principalHash===a.ownerHash && !a
   ? ` <a id="manage-listing" href="/project-listing/${escape(a.project_id)}">Manage public listing</a>` : '';
 return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="editor-identity" content="${editorIdentity(a)}"><meta name="csrf-token" content="${escape(csrf)}">${a.betaAuthor?'<meta name="beta-author" content="true">':''}<meta name="participation-enabled" content="${a.env.PARTICIPATION_MODE==='verified-recipient-v1'?'true':'false'}"><meta name="workspace" content="${a.workspace_id}"><meta name="project" content="${a.project_id}"><meta name="continuation-work" content="${a.continuationWork??''}"><title>Project · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><script src="/client.js" defer></script></head>
 <body>${foldTemplates}<a id="skip-work" class="skip" href="#main">Skip to work</a>
-<header><a href="/" class="wordmark" aria-label="Augnes workspace">${brandLogo}</a>
-  <nav class="workspace-nav" aria-label="Main navigation">
-    <a href="/">Workspace</a>
-    ${a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'||a.betaAuthor?'<a href="/account/overview">Account overview</a>':''}
-    ${directoryEnabled(a.env)||a.betaAuthor?'<a href="/explore">Explore</a>':''}
-    <a href="${modelSettingsPath}">Model settings</a>
-  </nav>
-  ${appearanceButton}<a id="signout" href="${escape(a.signout)}">Sign out</a></header>
+${workspaceMasthead({
+  accountOverview: a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'||!!a.betaAuthor,
+  explore: directoryEnabled(a.env)||!!a.betaAuthor,
+}, `<a id="signout" href="${escape(a.signout)}">Sign out</a>`, false)}
 ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner · Sites authentication is unverified</p>':""}
 <dialog id="work-chronicle" aria-labelledby="chronicle-title"${sharedHomeEnabled(a.env)?' data-shared':''}>
   <div class="ch-bar">

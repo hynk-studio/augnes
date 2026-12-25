@@ -133,6 +133,7 @@ async function browser(root) {
       }
     };
     const appearance = async skin => {
+      if (await page.eval('document.querySelector(".header-toggle")?.checkVisibility()')) await click(page,'.header-toggle');
       await click(page,'.appearance-button');
       await click(page,'.appearance-dialog input[value="' + skin + '"]');
       await click(page,'.appearance-dialog button');
@@ -142,6 +143,54 @@ async function browser(root) {
     const research = '#research/' + palmer.id;
     const catalog = '/assistant-connections.json';
     const meta = '/.well-known/oauth-protected-resource/api/agent-';
+    // A wrapping third row can still pass overflow and hit-target checks.
+    await go('/explore');
+    const viewport = async (width, mobile) => {
+      await page.send('Emulation.setDeviceMetricsOverride', {width,height:635,deviceScaleFactor:1,mobile});
+      await page.eval('document.fonts.ready.then(()=>true)');
+    };
+    for (const width of [320,384,820]) {
+      await viewport(width,true);
+      assert(await page.eval(`(()=>{
+        const top = [...document.querySelectorAll('header .wordmark, .header-tools > a, .header-toggle')];
+        const main = [...document.querySelectorAll('.header-main a')];
+        const first = top[0].getBoundingClientRect(), second = main[0].getBoundingClientRect();
+        const sameRow = (items,row) => items.length === 3 && items.every(a => {
+          const r = a.getBoundingClientRect();
+          return Math.abs(r.y-row.y)<1 && r.height>=44 && r.left>=0 && r.right<=innerWidth &&
+            a.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+        });
+        return first.bottom<=second.top && sameRow(top,first) && sameRow(main,second) &&
+          main.every(a=>Math.abs(a.getBoundingClientRect().width-second.width)<1) &&
+          !document.getElementById('header-options').checkVisibility();
+      })()`), 'two mobile navigation rows at '+width);
+    }
+    for (const nav of ['.header-main','.explore-views']) {
+      assert(await page.eval(`(()=>{
+        const a = document.querySelector('${nav} a[aria-current="page"]');
+        const css = getComputedStyle(a);
+        return css.textDecorationLine === 'none' && css.boxShadow === 'none' &&
+          getComputedStyle(a,'::after').content !== 'none';
+      })()`), 'current destination in '+nav);
+    }
+    await viewport(384,true);
+    await page.eval('document.querySelector(".header-toggle").focus()');
+    await click(page,'.header-toggle');
+    await ready(page, 'document.querySelector("#header-options:popover-open")?.checkVisibility()', 'settings opened');
+    for (const type of ['keyDown','keyUp']) {
+      await page.send('Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
+    }
+    await ready(page, '!document.querySelector(":popover-open") && document.activeElement.matches(".header-toggle")', 'dismiss settings');
+    await appearance('ink');
+    assert(await page.eval('document.activeElement.matches(".header-toggle") && !document.querySelector(":popover-open")'));
+    await click(page,'.header-toggle');
+    await click(page,'#header-options a[href="/settings/models"]');
+    await ready(page, 'document.querySelector("#header-options a[aria-current=page]")?.pathname === "/settings/models"', 'model settings');
+    await click(page,'.header-toggle');
+    await viewport(1360,false);
+    await ready(page, '!document.querySelector(":popover-open") && !document.querySelector(".header-toggle").checkVisibility()', 'inline tools');
+    await grid('header nav a, header button');
+    await appearance('light');
     await go('/');
     const themedGrid = async selector => {
       for (const skin of ['ink','blue','light']) {

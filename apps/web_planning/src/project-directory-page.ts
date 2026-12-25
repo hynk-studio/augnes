@@ -97,7 +97,7 @@ export function directoryPage(data: Directory|null, params: URLSearchParams, can
   ${publicMeta}<title>${title} · Augnes</title><link rel="stylesheet" href="/public-projects/style.css">
   ${sharedPageMeta(env,open?'/public-projects?open=1':'/public-projects',title,description)}
   <link rel="alternate" type="application/json" href="${jsonUrl}"></head>
-  <body class="public-page">${publicHeader({env, recipient})}
+  <body class="public-page">${publicHeader({env, recipient, active:'explore-section'})}
   <main id="main" tabindex="-1" class="public-directory">
   <p class="record-context"><a href="/explore">Explore</a> / Project directory</p>
   <div class="public-title"><h1>${title}</h1><a href="${jsonUrl}" type="application/json">Results JSON</a></div>

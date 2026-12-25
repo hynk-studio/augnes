@@ -68,7 +68,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${env && details?sharedPageMeta(env,'/public-requests/'+value.id,details.summary.title,details.summary.purpose):''}
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <link rel="stylesheet" href="${project?'/public-projects/style.css':'/assets/augnes/workspace-v2.css'}">
-  </head><body class="public-page">${publicHeader({env,canExplore,recipient})}<main id="main" tabindex="-1" class="public-record public-request">
+  </head><body class="public-page">${publicHeader({env, canExplore, recipient, active:'explore-section'})}<main id="main" tabindex="-1" class="public-record public-request">
   ${canExplore ? `<nav class="project-path" aria-label="Request navigation">
     <a data-back-to-results hidden href="/explore?open=1">Back to results</a>
     <a href="/explore?open=1">Open questions</a>
