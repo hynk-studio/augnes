@@ -35,7 +35,7 @@ function sample(left: number, label: string, right: number, unit: string) {
 }
 
 // Callers omit these diagrams when the bundled measurement file fails validation.
-export const palmerCover = `<a class="fold-plate fold-cover" href="${study}"
+export const palmerCover = `<a class="fold-plate fold-cover" href="${study}#compare"
     aria-label="Compare the same ${pooled.n} Palmer penguins together and in ${groups.length} groups">
     <div><strong>${foldMark('source')}Palmer penguins</strong><span>CSV / ${sourceRevision.slice(0,8)}</span></div>
     ${sample(pooled.n, 'birds', groups.length, 'groups')}
