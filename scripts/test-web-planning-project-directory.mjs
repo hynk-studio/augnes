@@ -614,6 +614,10 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const [watch, play, claim] = activities;
     assert(exploreHtml.includes(`data-clips="${watch.material_url}"`));
     assert.deepEqual(watch.inputs, {clip_count:2, choices:['A', 'B', 'Unsure'], timing_cue:'optional'});
+    for (let n = 1; n <= watch.inputs.clip_count; n++) {
+      const choices = Array.from(exploreHtml.matchAll(new RegExp(`name="clip-${n}" value="([^"]+)"`, 'g')), match => match[1]);
+      assert.deepEqual(choices, watch.inputs.choices);
+    }
     assert.match(play.inputs.seed, /^[01]{8}$/);
     assert(exploreHtml.includes(`<code>${play.inputs.seed}</code>`) && play.prompt.includes(play.inputs.seed));
     assert.deepEqual(play.inputs, {seed:play.inputs.seed, position:{min:1, max:8}, title_max_length:100});

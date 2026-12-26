@@ -13,8 +13,8 @@ const exercises = [
     id: 'watch', title: 'Watch two clips', project: 'Fallingwater', format: 'Video and audio',
     inputs: {clip_count: 2, choices: ['A', 'B', 'Unsure'], timing_cue: 'optional'},
     result: 'My clip choices (simulated design brief)', material: 'https://augnes-fallingwater.hynk1240.chatgpt.site/',
-    prompt: 'Watch both six-second clips before reading any interpretations. Pick A or B for each and name the timing cue. ' +
-      'If you cannot see or hear the clips, leave the choices open and say what you could not check.',
+    prompt: 'Watch both six-second clips before reading any interpretations. Choose A, B or Unsure for each clip. ' +
+      'You may add a timing cue. If you cannot see or hear a clip, leave its choice open and say what you could not check.',
     next: 'Would changing only the furniture change your reason?',
   },
   {
