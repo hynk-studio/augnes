@@ -9,12 +9,15 @@ export function resultCopy(env:Environment, activity:{id:string; project:string;
   hint:string, option?:{id:string; label:string}) {
   const {id,project,result,path} = activity;
   const url = new URL(path,publicOrigin(env)).href;
+  const heading = `<h3 id="${id}-preview">${foldMark('prior')}Copy preview</h3>`;
+  const button = `<button type="button" class="primary" disabled aria-describedby="${id}-privacy">Copy my result</button>`;
+  const besideHeading = id === 'play' || id === 'watch';
   return `<div class="result-copy" hidden data-activity="${escape(url)}" data-title="${escape(project + ' · ' + result)}">
     ${option ? `<label><input type="checkbox" id="${option.id}" autocomplete="off">${escape(option.label)}</label>` : ''}
-    <h3 id="${id}-preview">${foldMark('prior')}Copy preview</h3>
+    ${besideHeading ? `<div class="result-header">${heading}${button}</div>` : heading}
     <p class="hint result-hint">${escape(hint)}</p>
     <pre tabindex="0" aria-labelledby="${id}-preview" hidden></pre>
-    <button type="button" class="primary" disabled aria-describedby="${id}-privacy">Copy my result</button>
+    ${besideHeading ? '' : button}
     <p role="status"></p>
     <p class="hint" id="${id}-privacy">Only the preview is copied. The link opens the activity without your answers. Copying does not save or submit them.</p>
   </div>`;

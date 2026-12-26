@@ -61,9 +61,12 @@ export function showsLounge(data:Catalogue, recipient:boolean) {
   return recipient && unfiltered(data);
 }
 
-export function exploreSearch(hasDirectory:boolean,query='',open=false):string {
+export function exploreSearch(hasDirectory:boolean, selection?:Pick<Catalogue,'query'|'open_requests_only'>):string {
+  const {query = '', open_requests_only:open = false} = selection ?? {};
   const label=open && hasDirectory?'Search open questions':hasDirectory?'Search studies, projects or open questions':'Search published studies';
-  return publicSearch('/explore', label, query, open, hasDirectory);
+  // The home form has no scope links. On Explore the active view supplies
+  // the filter, with a hidden open=1 only when searching open questions.
+  return publicSearch('/explore', label, query, open, hasDirectory && (!selection || open));
 }
 
 export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,
@@ -100,7 +103,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
     open?'Find public questions accepting contributions.':'Explore published studies and public projects on Augnes.')}
   <link rel="alternate" type="application/json" href="${machine}"></head>
-  <body class="public-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
+  <body class="public-page explore-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry${open?' questions-view':''}" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1></div>
   ${directory?`<nav class="explore-views" aria-label="Explore views">
@@ -109,7 +112,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>`:''}
   ${open?'<p>Read without signing in. Each request lists who can apply.</p>':''}
   <div class="explore-browse">
-    <div class="search-tools">${exploreSearch(!!directory,query,open)}
+    <div class="search-tools">${exploreSearch(!!directory,data)}
       ${clearSearch}</div>
     ${showLounge && (studies.length || projects.length) ? `<nav class="explore-jumps" aria-label="Jump to results">
       ${studies.length?'<a href="#study-results">Studies</a>':''}
@@ -125,7 +128,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     <p>${emptyHelp}</p>
     <div class="public-actions">
       <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
-  <div class="explore-catalog">${staticNavigation}
+  <div class="explore-catalog">
     ${open?'':`<section aria-labelledby="study-results">
       <h2 id="study-results" tabindex="-1">Published studies <span class="result-count">${studies.length}</span></h2>
       <p class="hint">Examples to explore at your own pace. Look for an open request to contribute.</p>${studyList}
@@ -150,5 +153,5 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   <p>${resultsLink}</p>
-  </main>${publicFooter()}</body></html>`;
+  </main>${staticNavigation}${publicFooter()}</body></html>`;
 }

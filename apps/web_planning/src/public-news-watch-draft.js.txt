@@ -7,10 +7,15 @@ const counters = ['draft-progress', 'draft-count'].map(id => document.getElement
 // Offer a local example only in a blank draft. Never replace restored,
 // transferred or manually edited fields, even when a click races an edit.
 const example = document.getElementById('draft-example');
+const exampleLabel = example?.textContent;
+let fromExample = false;
 const emptyDraft = () => fields.every(({field}) => !field.value);
+const unchangedExample = () => fromExample && fields.every(({field}) => field.value === example.dataset[field.name]);
 if (example) example.onclick = () => {
-  if (!emptyDraft()) return;
-  for (const {field} of fields) field.value = example.dataset[field.name];
+  const undo = unchangedExample();
+  if (!undo && !emptyDraft()) return updatePreview();
+  for (const {field} of fields) field.value = undo ? '' : example.dataset[field.name];
+  fromExample = !undo;
   updatePreview();
   fields[0].field.focus();
 };
@@ -36,8 +41,10 @@ function updatePreview() {
   // not proof of disk storage. Undoing later edits returns to that request.
   const empty = answers.every(answer => !answer);
   if (example) {
+    fromExample = unchangedExample();
     example.hidden = false;
-    example.disabled = !emptyDraft();
+    example.disabled = !fromExample && !emptyDraft();
+    example.textContent = fromExample ? 'Undo example' : exampleLabel;
   }
   const count = answers.filter(Boolean).length + ' / ' + fields.length + ' fields';
   for (const counter of counters) if (counter.textContent !== count) counter.textContent = count;
@@ -86,6 +93,8 @@ form.addEventListener('focusout', event => {
   highlightField(event.relatedTarget);
 });
 form.addEventListener('input', event => {
+  // Returning to the exact sample text does not surrender an edited draft.
+  fromExample = false;
   event.target.setCustomValidity('');
   updatePreview();
 });
