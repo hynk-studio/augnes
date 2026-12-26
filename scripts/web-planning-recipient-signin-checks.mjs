@@ -119,7 +119,9 @@ export async function checkRecipientSignIn({server,root,passed}) {
     }
     assert.doesNotMatch(rest, /<script\b/i);
   };
-  onlyReaderScripts(home, homeHtml);
+  const intro = await readFile(new URL('../apps/web_planning/src/public-intro.js.txt',import.meta.url),'utf8');
+  onlyReaderScripts(home, homeHtml, {inline:`<script data-intro>${intro}</script>`, digest:createHash('sha256').update(intro).digest()});
+  assert.doesNotMatch(home.headers.get('content-security-policy'),/connect-src/);
   const icon = '/favicon.ico';
   assert(homeHtml.includes(`rel="icon" href="${icon}"`));
   const mark = await get(icon);
@@ -161,6 +163,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal(publicEntry.private_work.url,'/#private-work');
   const draft = publicEntry.news_watch;
   assert(homeHtml.includes(`href="${draft.html}"`));
+  assert(homeHtml.includes(`href="${draft.template_url}" download="${draft.filename}"`));
   const editor = await get(draft.html);
   assert.equal(editor.status, 200);
   assert.equal(editor.headers.get('set-cookie'), null);
@@ -200,12 +203,11 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const filtered = await get('/explore?q=neuron');
   assert.equal(filtered.status,200);
   onlyReaderScripts(filtered, await filtered.text(), navigation);
-  // This fixture has no directory. Its empty open-requests view uses
-  // the same filtered policy but renders no catalogue navigation.
+  // Empty filtered results retain search navigation without the Lounge client.
   const empty = await get('/explore?open=1');
   assert.equal(empty.status,200);
   assert.equal(empty.headers.get('content-security-policy'),filtered.headers.get('content-security-policy'));
-  assert.doesNotMatch((await empty.text()).replace(initializer,''), /<script\b/i);
+  onlyReaderScripts(empty, await empty.text(), navigation);
   const readingPath = '/assets/augnes/reading-' + navigation.digest.toString('hex').slice(0,16) + '.js';
   const readingScript = `<script src="${readingPath}"></script>`;
   const readingAsset = await get(readingPath);

@@ -49,11 +49,32 @@ async function checkDraftJump(page) {
 async function checkPublicDraft(browser, server, origin) {
   const page = await browser.publicPage();
   await page.send('Page.navigate', {url: origin + '/'});
-  await ready(page, 'Boolean(document.querySelector(\'link[rel="alternate"][type="application/json"]\'))', 'public entry');
+  await ready(page, `document.readyState === "complete" && Boolean(document.querySelector('link[rel="alternate"][type="application/json"]'))`, 'public entry');
   const alternate = await page.eval(`document.querySelector('link[rel="alternate"][type="application/json"]').href`);
   const {news_watch: draft, private_work} = await (await server.mf.dispatchFetch(alternate)).json();
-  await click(page, `.entry-routes a[href="${draft.html}"]`);
+  await click(page, '.entry-intro a[data-task="start"]');
+  await ready(page, 'document.querySelector("#intro-start:modal")?.checkVisibility()', 'open start options');
+  assert.equal(await page.eval('document.querySelector("#intro-question").value'), '');
+  const question = 'Will the final timetable include Sunday service?';
+  await fill(page, {'#intro-question':question});
+  assert(await page.eval('document.querySelector("#intro-fill").disabled && document.querySelector("#intro-draft").hidden'));
+  const transferred = await openWithKeyboard(page, '#intro-send', new URL(draft.html,origin).href);
+  assert.notEqual(transferred, page, 'keep the home draft in its original tab');
+  try {
+    await ready(transferred, 'document.querySelector("#question")?.value === ' + JSON.stringify(question), 'home question received');
+    assert(await transferred.eval(`!window.opener && !location.hash && !location.search &&
+      !document.querySelector('#source').value && !document.querySelector('#trigger').value &&
+      document.querySelector('#draft-state').dataset.state === 'unsaved'`));
+    await ready(page, 'document.querySelector("#intro-status").textContent.includes("Question copied")', 'copy acknowledged');
+    assert.equal(await page.eval('document.querySelector("#intro-question").value'), question);
+    await fill(transferred, {'#question':''});
+    await transferred.send('Page.close');
+  } finally { await transferred.close(); }
+  await page.send('Page.bringToFront');
+  await fill(page, {'#intro-question':''});
+  await click(page, `#intro-start #intro-draft[href="${draft.html}"]`);
   await ready(page, 'location.pathname === '+JSON.stringify(draft.html)+' && document.querySelector("#edition button:enabled")?.checkVisibility()', 'public draft editor opened');
+  assert.equal(await page.eval('location.href'), new URL(draft.html, origin).href, 'a blank draft opens directly in this tab');
   const html = {
     question: '강변역은 언제 문을 여나?',
     source: 'Transit bulletin, 8 Dec, §2\nTable A & its footnote. https://bulletin.example.test/dec-8',
@@ -268,19 +289,18 @@ async function recoverCommittedSave(page, {urlPattern, submit, recover, confirme
 }
 
 // Follow the reader's actual link and attach to the tab it opened.
-async function openRuleCitation(page, href) {
+async function openWithKeyboard(page, selector, href) {
   const debug = 'http://' + new URL(page.ws.url).host;
   const targets = () => fetch(debug + '/json/list').then(response => response.json());
   const before = new Set((await targets()).map(target => target.id));
-  // A script-only click can be blocked on a new-tab link. Use the keyboard
-  // on the rendered citation and still require its exact historical address.
+  // Script-only clicks can be blocked when opening a new tab.
   await page.send('Page.bringToFront');
-  await ready(page, '!busy && document.querySelector("#news-watch-context a")?.checkVisibility()', 'visible rules citation');
-  assert.equal(await readText(page, '#news-watch-context a'), 'Open editorial rules · revision 1');
-  await page.eval('document.querySelector("#news-watch-context a").focus()');
-  assert(await page.eval('document.activeElement.matches("#news-watch-context a")'));
+  await page.eval('document.querySelector(' + JSON.stringify(selector) + ').focus()');
+  assert(await page.eval('document.activeElement.matches(' + JSON.stringify(selector) + ')'));
+  // Chromium needs the Enter character to activate the button on keypress.
   for (const type of ['keyDown', 'keyUp']) {
-    await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13,
+      text: type === 'keyDown' ? '\r' : ''});
   }
   for (let attempt = 0; attempt < 150; attempt++) {
     if (await page.eval('location.href') === href) return page;
@@ -288,7 +308,7 @@ async function openRuleCitation(page, href) {
     if (opened) return new CDP(opened.webSocketDebuggerUrl).open();
     await delay(40);
   }
-  throw new Error('The article did not open its cited rules.');
+  throw new Error('Expected destination did not open for ' + selector);
 }
 
 async function assertFieldLabel(page, selector, expected) {
@@ -632,7 +652,9 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   assert.match(await readText(page, '#saved-label'), /Saved revision 1 /);
   assert.equal(await page.eval('document.querySelector("#news-watch-context a").href'), rulesURL);
 
-  const cited = await openRuleCitation(page, rulesURL);
+  await ready(page, '!busy && document.querySelector("#news-watch-context a")?.checkVisibility()', 'visible rules citation');
+  assert.equal(await readText(page, '#news-watch-context a'), 'Open editorial rules · revision 1');
+  const cited = await openWithKeyboard(page, '#news-watch-context a', rulesURL);
   try {
     const historical = 'document.querySelector("#work-record")?.innerText.includes("Cited revision 1 · Current work is revision 2.")';
     await ready(cited, historical, 'historical edition in the reader');

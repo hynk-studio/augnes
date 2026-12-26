@@ -1,3 +1,4 @@
+import { introStyle } from './public-intro-style';
 import { publicFoldStyle } from './fold-style';
 import { projectStyle } from './public-project-style';
 import { sharedStyle } from './workspace-style';
@@ -94,30 +95,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 
 /* Entry and discovery */
 .public-entry { container: entry / inline-size; }
-.entry-intro, .public-split, .explore-catalog, .edition-layout, .review-intro, #review-results, .review-scope {
+.public-split, .explore-catalog, .edition-layout, .review-intro, #review-results, .review-scope {
   display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 1.5rem var(--gap);
 }
-.entry-intro {
-  grid-template-columns: minmax(0, .92fr) minmax(0, 1.18fr);
-  align-items: center; margin-block: .5rem clamp(2rem, 3.5vw, 3.4rem);
-}
-/* On one column keep the example, its actions and the tool links in DOM order. */
-@container entry (width > 47rem) {
-  .entry-intro { grid-template-areas: "lead sample" "tools sample" "tools more"; row-gap: 0; }
-  .entry-intro > div:first-child { grid-area: lead; align-self: end; }
-  .entry-sample { grid-area: sample; align-self: end; }
-  .entry-intro .entry-tools { grid-area: tools; align-self: start; }
-  .entry-more { grid-area: more; align-self: start; }
-}
-.entry-intro h1 { font-size: clamp(2.15rem, 3.75vw, 3.38rem); line-height: 1.12; font-weight: 580; letter-spacing: -.057em; max-width: 16ch; }
-.entry-intro > div:first-child > p { font-size: clamp(1rem, 1.3vw, 1.15rem); max-width: 48ch; margin-block: 1rem 0; }
-.entry-start { align-items: flex-start; gap: .65rem 1.5rem; }
-.entry-start > div { flex: 1 1 10rem; }
-.entry-start > div:first-child { flex: 1.5 1 14.65rem; }
-:root:not([data-skin=ink],[data-skin=blue]) .entry-start .action-link .fold-mark { color: #ffc0dc; }
-.entry-start p { font-size: .9rem; color: var(--muted); margin: .35rem 0 0; }
-.entry-tools { margin-top: 1.15rem; color: var(--title); }
-.entry-tools .hint { margin: .25rem 0; color: var(--muted); }
 .tool-links { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .45rem .75rem; }
 .tool-links a {
   display: inline-flex; gap: .45rem; align-items: center; padding: .5rem .8rem; min-height: 44px;
@@ -125,44 +105,22 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .tool-links svg { width: 1.15rem; height: 1.15rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
 .tool-links a:is(:hover,:focus-visible) { background: var(--chosen); border-color: currentColor; color: var(--selected); }
-@container entry (width < 26rem) {
-  .entry-tools .tool-links { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .35rem; }
-  .entry-tools a { flex-direction: column; justify-content: center; text-align: center; gap: .28rem; padding: .45rem .1rem; font-size: .875rem; }
-}
 .entry-choice { padding-top: var(--inset); border-top: 1px solid var(--line); }
-.entry-intro .entry-prompt { display: flex; gap: 1rem; align-items: center; color: var(--title); font-weight: 600; margin: 0 0 .68rem; }
-.entry-prompt::after { content: ''; height: 1px; background: var(--line); flex: 1; }
-.entry-routes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); background: var(--sheet); }
-.entry-routes li { min-width: 0; padding: .35rem clamp(.85rem,1.45vw,1.2rem) 1rem; }
-.entry-routes li + li { border-inline-start: 1px solid var(--line); }
-.entry-routes a, .study-list li > a, .feature-action a {
+.study-list li > a, .feature-action a {
   display: inline-block; max-width: 100%; min-height: 44px; text-decoration: none;
 }
 /* Keep the arrow on the last line with the words that name its action. */
-.entry-routes a::after, .study-list li > a::after, .feature-action a::after { content: ' →' / ''; }
-.entry-routes a:not(.action-link) {
-  padding: .4rem 0; line-height: 1.35; font-size: 1rem; font-weight: 650;
-}
-.entry-routes p { margin: .15rem 0 0; font-size: .89rem; line-height: 1.5; color: var(--muted); }
+.study-list li > a::after, .feature-action a::after { content: ' →' / ''; }
 .entry-lounge {
   display: flex; flex-wrap: wrap; gap: .25rem 1.1rem; margin-top: .65rem; padding: .65rem 1rem;
   background: var(--soft); align-items: center; text-decoration: none; min-height: 44px;
 }
 .entry-lounge:hover strong { text-decoration: underline; }
 .entry-lounge > span { color: var(--muted); font-size: .93rem; }
-.entry-return {
-  display: flex; align-items: center; flex-wrap: wrap; gap: 0 1rem; margin-top: .65rem; padding-top: .25rem;
-  border-top: 1px solid var(--line); font-size: .93rem;
-}
-.entry-return span { color: var(--title); font-weight: 600; }
-.entry-return a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 550; }
-.entry-return a:hover, .entry-routes a:not(.action-link):hover, .study-list li > a:hover { color: var(--selected); background: var(--soft); }
+.study-list li > a:hover { color: var(--selected); background: var(--soft); }
 .feature-action a:hover { color: var(--observation); }
-.public-split, .agent-entry { padding-block: var(--gap); }
-.public-split + .public-split, .agent-entry, .study-method { border-top: 1px solid var(--line); }
-.agent-entry { display: grid; grid-template-columns: 1fr 3fr; gap: .5rem var(--gap); padding-bottom: 0; }
-.agent-entry p { margin-top: 0; }
-.agent-entry .public-actions { margin: 0; }
+.public-split { padding-block: var(--gap); }
+.public-split + .public-split, .study-method { border-top: 1px solid var(--line); }
 .study-list { list-style: none; padding: 0; margin: .4rem 0; }
 .study-list li { padding-block: .9rem 1.35rem; }
 .study-list li + li { border-top: 1px solid var(--line); padding-top: 1.45rem; }
@@ -1025,44 +983,16 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-request .record-handoff h2:not(:first-child) { margin-top: 1.5rem; }
 
 @media (max-width: 62rem) {
-  .entry-intro { grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); }
   .comparison-bench, .feature-bench { grid-template-columns: minmax(0, 1.35fr) minmax(17rem,1fr); }
   .comparison-bench .palmer-chart { border: 0; }
 }
 /* Follow the text size as well as the viewport when the reader zooms. */
 @container page (max-width: 50rem) {
-  .public-split, .agent-entry, .edition-layout, .explore-catalog, .review-intro,
+  .public-split, .edition-layout, .explore-catalog, .review-intro,
   #review-results, .review-scope, .public-page .record-spread { grid-template-columns: minmax(0,1fr); }
   /* Leave the last sticky table heading above the viewport when skipping the fits. */
   #review-selection { scroll-margin-block-start: var(--study-inset, 0px); }
   .review-scope { gap: 0; }
-}
-@container entry (max-width: 47rem) {
-  .entry-intro { grid-template-columns: minmax(0, 1fr); margin: 0 0 1.4rem; gap: .85rem; }
-  .entry-intro h1 { max-width: 19ch; }
-}
-@container entry (max-width: 34rem) {
-  .entry-intro > div:first-child > p { margin-block: .65rem 0; }
-  .entry-start { margin-top: .7rem; display: grid; grid-template-columns: 1.36fr 1fr; gap: .8rem; }
-  .entry-start > div:only-child { grid-column: 1/-1; }
-  .entry-start .action-link { font-size: .86rem; padding-inline: .5rem; }
-  .entry-start p { font-size: .83rem; }
-  .entry-tools, .entry-lounge { margin-top: 0; }
-  .entry-routes { grid-template-columns: minmax(0,1fr); }
-  .entry-routes li + li { border-inline-start: none; border-top: 1px solid var(--line); }
-  .entry-routes p { margin-top: .2rem; max-width: none; }
-  .entry-return { gap: 0 .85rem; }
-}
-@container entry (width < 20rem) {
-  .entry-intro > div:first-child > p { font-size: .95rem; line-height: 1.45; }
-  .entry-intro .entry-prompt { margin-bottom: .45rem; font-size: .9rem; }
-}
-@container entry (17.5rem <= width < 20rem) {
-  .entry-start { grid-template-columns: minmax(0,1.65fr) minmax(0,1fr); gap: .5rem; }
-  .entry-start .action-link { padding-inline: .3rem; }
-}
-@container entry (width < 17.5rem) {
-  .entry-start { grid-template-columns: minmax(0,1fr); }
 }
 @media (max-width: 50rem) {
   .feature-bench { display: flex; flex-direction: column; }
@@ -1081,7 +1011,6 @@ export const publicStyle = sharedStyle + projectStyle + `
   .public-title .action-link { margin-top: .35rem; }
   #review-study > .public-title { gap: 0; margin-bottom: .5rem; }
   .review-scope p { font-size: .9375rem; line-height: 1.45; margin-bottom: .625rem; }
-  .entry-intro h1 { font-size: clamp(1.875rem, 8vw, 2.5rem); }
   .plot-mode div { gap: 0 .6rem; }
   .plot-grid { gap: .3rem .4rem; }
   .plot-key { gap: .25rem .8rem; }
@@ -1102,19 +1031,6 @@ export const publicStyle = sharedStyle + projectStyle + `
   #review-file-evidence thead th { font-size: .8125rem; }
   .public-footer nav { gap: .25rem 1rem; }
   .public-page dl { grid-template-columns: minmax(0,1fr); }
-}
-/* Keep the first review within reach on short phones. Preserve the example,
-   its counts, and the reading and focus order of all the entry links. */
-@media (max-width: 36rem) and (max-height: 45rem) {
-  .public-entry:has(> .entry-intro) { padding-top: .8rem; }
-  .entry-intro > div:first-child > p { margin-top: .45rem; line-height: 1.4; }
-  .entry-start { margin-top: .55rem; gap: .5rem; }
-  .entry-start p { margin-top: .25rem; line-height: 1.38; }
-  .entry-intro .entry-prompt { margin-bottom: .4rem; }
-  .entry-sample .fold-cover { padding-block: .65rem; }
-  .entry-sample .fold-cover .fold-line { margin-block: .4rem; }
-  .entry-sample .fold-cover .fold-drawing { max-height: 3.25rem; }
-  .entry-sample .fold-cover > div:last-child { padding-top: .3rem; }
 }
 @media (max-width: 23rem) {
   .claim-evidence { grid-template-columns: 1fr; }
@@ -1167,4 +1083,4 @@ export const publicStyle = sharedStyle + projectStyle + `
   .plot-grid .plot-marks .filled { fill: CanvasText; }
   #review-fits tr[data-related] th, #review-proposals > div[data-related], #edition-preview .editing { outline: 2px dashed Highlight; }
 }
-` + publicFoldStyle;
+` + publicFoldStyle + introStyle;

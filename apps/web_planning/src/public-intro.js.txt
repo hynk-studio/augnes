@@ -1,0 +1,92 @@
+(() => {
+  for (const link of document.querySelectorAll('.entry-intro a[data-task]')) {
+    const panel = document.getElementById('intro-' + link.dataset.task);
+    if (!panel?.showModal) continue;
+    link.setAttribute('aria-haspopup', 'dialog');
+    link.setAttribute('aria-controls', panel.id);
+    link.addEventListener('click', event => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      panel.showModal();
+      panel.scrollTop = 0;
+    });
+    panel.querySelector('.intro-close').onclick = () => panel.close();
+    panel.addEventListener('click', event => {
+      const anchor = event.target.closest('a');
+      if (anchor && anchor.pathname === location.pathname && anchor.hash) panel.close();
+      if (event.target !== panel) return;
+      const rect = panel.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right ||
+          event.clientY < rect.top || event.clientY > rect.bottom) panel.close();
+    });
+  }
+
+  const demo = document.querySelector('.intro-demo');
+  const cases = demo.querySelectorAll('[data-case]');
+  for (const choice of cases) choice.onclick = () => {
+    for (const item of cases) item.setAttribute('aria-pressed', String(item === choice));
+    for (const item of demo.querySelectorAll('[data-output],[data-source]')) {
+      item.hidden = (item.dataset.output || item.dataset.source) !== choice.dataset.case;
+    }
+  };
+
+  const question = document.getElementById('intro-question');
+  const example = document.getElementById('intro-fill');
+  const draft = document.getElementById('intro-draft');
+  const send = document.getElementById('intro-send');
+  const status = document.getElementById('intro-status');
+  const manual = document.getElementById('intro-manual');
+  const project = document.querySelector('.intro-project a[href="/projects"]');
+  const refresh = () => {
+    manual.hidden = true;
+    example.disabled = !!question.value;
+    draft.hidden = !!question.value.trim();
+    send.hidden = !draft.hidden;
+    if (project) {
+      project.target = draft.hidden ? '_blank' : '_self';
+      project.textContent = draft.hidden ? 'Start a private project (new tab)' : 'Start a private project';
+    }
+    status.textContent = '';
+  };
+  example.onclick = () => {
+    if (question.value) return;
+    question.value = question.placeholder;
+    refresh();
+    question.focus();
+  };
+  question.addEventListener('input', refresh);
+  window.addEventListener('pageshow', refresh);
+
+  // The fragment is a one-use rendezvous ID. No question text in the URL,
+  // storage, or network requests. Leave this tab intact even after receipt.
+  send.onclick = () => {
+    const value = question.value;
+    if (!value.trim() || send.disabled) return;
+    const fallback = 'Could not confirm transfer. Check the new tab or copy your question into News Watch.';
+    let channel, timer;
+    const finish = message => {
+      clearTimeout(timer);
+      channel?.close();
+      send.disabled = false;
+      if (question.value === value) {
+        status.textContent = message;
+        manual.hidden = message !== fallback;
+      }
+    };
+    try {
+      const id = crypto.randomUUID();
+      channel = new BroadcastChannel('augnes.news-watch.home.' + id);
+      send.disabled = true;
+      status.textContent = 'Opening News Watch…';
+      timer = setTimeout(() => finish(fallback), 12000);
+      channel.onmessage = ({data}) => {
+        if (data === 'ready') channel.postMessage({question:value});
+        if (data === 'received') finish('Question copied. Download the draft in News Watch to keep it.');
+        if (data === 'occupied') finish('The other tab already has a draft. It was left unchanged.');
+      };
+      window.open(draft.href + '#from-home-' + id, '_blank', 'noopener');
+    } catch {
+      finish(fallback);
+    }
+  };
+})();

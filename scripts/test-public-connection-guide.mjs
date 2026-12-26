@@ -139,7 +139,7 @@ async function browser(root) {
       await click(page,'.appearance-button');
       await click(page,'.appearance-dialog input[value="' + skin + '"]');
       await click(page,'.appearance-dialog button');
-      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector("dialog")',skin);
+      await ready(page, 'document.documentElement.dataset.skin === "' + skin + '" && !document.querySelector(".appearance-dialog")',skin);
     };
     const publication = '/public-requests/' + palmer.id;
     const research = '#research/' + palmer.id;
@@ -215,9 +215,12 @@ async function browser(root) {
     await page.eval('document.querySelector(".header-toggle").focus()');
     await click(page,'.header-toggle');
     await ready(page, 'document.querySelector("#header-options:popover-open")?.checkVisibility()', 'settings opened');
-    for (const type of ['keyDown','keyUp']) {
-      await page.send('Input.dispatchKeyEvent', {type, key:'Escape', code:'Escape', windowsVirtualKeyCode:27});
-    }
+    const press = async key => {
+      for (const type of ['keyDown','keyUp']) {
+        await page.send('Input.dispatchKeyEvent', {type, key, code:key, windowsVirtualKeyCode:key === 'Enter' ? 13 : 27});
+      }
+    };
+    await press('Escape');
     await ready(page, '!document.querySelector(":popover-open") && document.activeElement.matches(".header-toggle")', 'dismiss settings');
     await appearance('ink');
     assert(await page.eval('document.activeElement.matches(".header-toggle") && !document.querySelector(":popover-open")'));
@@ -245,14 +248,47 @@ async function browser(root) {
     await grid('header nav a, header button');
     await appearance('light');
     await go('/');
-    // Both actions and their help are present. Measure before any helper
-    // scrolls a target into view, including at the narrow column breakpoint.
-    assert(await page.eval('!!document.querySelector(".entry-start #project-help")'));
-    for (const width of [320,352,384]) {
-      await viewport(width,true);
+    // Measure the three destinations before any helper scrolls to a control.
+    const taskLink = task => '.entry-intro a[data-task="' + task + '"]';
+    const tasks = ['explore','start','resume'];
+    const language = 'button[popovertarget="intro-language"]';
+    const agentGuide = '.intro-agent[href="#agents"]';
+    const ways = '.entry-intro a[href="#ways"]';
+    const opened = task => ready(page, `document.querySelector('#intro-${task}:modal')?.contains(document.activeElement)`, task + ' dialog');
+    for (const width of [320,352,384,1366]) {
+      await viewport(width,width < 1366);
       assert.equal(await page.eval('scrollY'),0);
-      assert(await inView('.entry-routes a[href$="#review-study"]'), 'first-screen review target at '+width);
+      for (const selector of [...tasks.map(taskLink),agentGuide,language,ways,'.intro-jump a[href="#with-ai"]']) {
+        assert(await inView(selector), 'first-screen target ' + selector + ' at ' + width);
+      }
     }
+    assert.match(await readText(page, language), /Language/);
+    await click(page, language);
+    await ready(page, 'document.querySelector("#intro-language:popover-open")?.innerText.includes("English")', 'current language');
+    await press('Escape');
+    await ready(page, '!document.querySelector("#intro-language:popover-open")', 'dismiss language');
+    await page.eval(`document.querySelector('${taskLink('explore')}').focus()`);
+    await press('Enter');
+    await opened('explore');
+    assert(await page.eval(`document.querySelector('#intro-explore a[href$="#review-study"]')?.checkVisibility()`));
+    for (const id of ['complete','missing-column','material-only']) {
+      await click(page, '#intro-explore [data-case="' + id + '"]');
+      assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('#intro-explore [data-case][aria-pressed=true]'),
+        button => button.dataset.case)`), [id]);
+    }
+    assert(await page.eval(`document.querySelector('#intro-explore a[href$="#observation-material-only"]')?.checkVisibility()`));
+    await press('Escape');
+    await ready(page, `!document.querySelector(':modal') && document.activeElement.matches('${taskLink('explore')}')`, 'focus returns to Explore');
+    await click(page, taskLink('start'));
+    await opened('start');
+    assert(await page.eval(`document.querySelector('#intro-start #project-help')?.checkVisibility() &&
+      document.querySelector('#intro-start a[href="/projects"]')?.checkVisibility()`));
+    await click(page, '#intro-start .intro-close');
+    await click(page, agentGuide);
+    await ready(page, 'location.hash === "#agents" && document.querySelector("#agents")?.checkVisibility()', 'agent guide');
+    assert(await page.eval(`document.querySelector('main a[href="/public-entry.json"]')?.checkVisibility()`));
+    await click(page, ways);
+    await ready(page, 'location.hash === "#ways" && document.querySelector("#ways")?.checkVisibility()', 'ways to work');
     await configure('open');
     const themedGrid = async selector => {
       for (const skin of ['ink','blue','light']) {
@@ -260,10 +296,15 @@ async function browser(root) {
         await grid(selector);
       }
     };
-    await themedGrid('.entry-intro .public-actions a, .entry-return a, .entry-tools a, .entry-lounge, .fold-cover, .entry-routes a');
+    await themedGrid('.entry-intro a, .intro-agent, ' + language + ', .entry-tools a, .entry-lounge, .fold-cover');
+    for (const task of tasks) {
+      await click(page, taskLink(task));
+      await opened(task);
+      await grid('#intro-' + task + ' :is(a,button)');
+      await click(page, '#intro-' + task + ' .intro-close');
+    }
     assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.fold-cover [data-branch] text'),
       item => Number(item.textContent))`), expectedFits.slice(2).map(([n]) => n));
-    assert(await page.eval(`getComputedStyle(document.querySelector('.entry-start .action-link'),'::before').content === 'none'`));
     assert(await page.eval(`getComputedStyle(document.querySelector('.feature-bench'),'::after').content === 'none'`));
     assert.match(await readText(page,'#tools-help'), /brief.*copy or download.*No account is linked/i);
     await click(page, '.entry-tools a[href="/connect#tools/codex"]');
@@ -274,7 +315,11 @@ async function browser(root) {
     await click(page, '#tools-link');
     await ready(page, 'document.activeElement === document.querySelector("#tool-choice h2")', 'tool focus');
     assert(await page.eval('document.querySelector("#setup-guide").hidden && !document.querySelector("#instructions").textContent'));
+    const additionalClient = '#tool-choice details a[href^="#tools/claude-code"]';
+    assert(await page.eval(`!document.querySelector('#tool-choice').innerText.includes('Claude') &&
+      document.querySelector('${additionalClient}')?.checkVisibility() === false`), 'additional clients start collapsed');
     await click(page, '#tool-choice summary');
+    assert(await page.eval(`document.querySelector('${additionalClient}').checkVisibility()`));
     await themedGrid('.connection-mode a, #tool-choice a, #tool-routes a');
     const clients = await page.eval('Array.from(document.querySelectorAll("#tool-choice .tool-links a"), el => el.hash.split("/").at(-1))');
     assert.deepEqual(clients.slice().sort(), ['antigravity','chatgpt','claude-code','cline','codex','copilot','cursor','hermes',
@@ -292,6 +337,7 @@ async function browser(root) {
     await go('/connect');
     await ready(page, 'document.querySelector("#tools-link").getAttribute("aria-current") === "location" && document.querySelector("#tool-routes").checkVisibility()', 'tools by default');
     await go('/');
+    assert(!await page.eval('document.body.innerText.includes("Claude")'));
     await click(page, '.entry-tools a[href="/connect#tools"]');
     await ready(page, 'document.querySelector("#tool-routes")?.checkVisibility()', 'more tools from home');
     assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#tool-routes a"), a=>a.getAttribute("href"))'),
@@ -358,17 +404,15 @@ async function browser(root) {
       await page.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     };
     await page.eval('document.fonts.ready.then(()=>true)');
-    assert(await page.eval('new Set([...document.querySelectorAll(".entry-tools a")].map(a=>a.offsetTop)).size === 1'));
-    assert(await page.eval(`(() => {
-      const cover = document.querySelector('.fold-cover');
-      const review = document.querySelector('.entry-routes a');
-      const tool = document.querySelector('.entry-tools a');
-      return (cover.compareDocumentPosition(review) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        (review.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING) &&
-        cover.getBoundingClientRect().bottom <= review.getBoundingClientRect().top &&
-        review.getBoundingClientRect().bottom + scrollY <= innerHeight &&
-        review.getBoundingClientRect().bottom <= tool.getBoundingClientRect().top;
-    })()`), 'the mobile review follows the example in both focus and layout order');
+    await tap(taskLink('start'),false);
+    await opened('start');
+    assert(await page.eval(`!document.querySelector('#intro-start #project-help') &&
+      document.querySelector('#intro-start a[href="/news-watch/first-edition"]')?.checkVisibility()`),
+      'a public draft stays available while project enrollment is paused');
+    await tap('#intro-start .intro-close',false);
+    await ready(page, '!document.querySelector(":modal")', 'dismiss project options by touch');
+    assert(await page.eval(`document.querySelectorAll('.entry-tools a').length === 3 &&
+      [...document.querySelectorAll('.entry-tools a')].every(a => a.checkVisibility())`));
     await tap('.entry-lounge');
     await ready(page, 'location.hash === "#lounge" && document.readyState === "complete" && document.querySelector("#lounge")', 'Lounge');
     await page.eval('document.fonts.ready.then(()=>true)');
@@ -632,7 +676,9 @@ async function browser(root) {
     } finally { await independent.close(); }
     console.log('Fresh profile reopened four activities, matched the pinned CSV and rechecked the selected references.');
     await go('/');
-    await click(page,'.entry-intro a[href="/explore?open=1"]');
+    await click(page,taskLink('explore'));
+    await opened('explore');
+    await click(page,'#intro-explore a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
     assert(await page.eval(`document.querySelector('script[data-reading]').compareDocumentPosition(
@@ -769,7 +815,9 @@ async function browser(root) {
     // browser sign-in or an identity passed in the URL.
     await go('/');
     const returning = requests.length;
-    await click(page, '.entry-return a[href="/connect#resume"]');
+    await click(page, taskLink('resume'));
+    await opened('resume');
+    await click(page, '#intro-resume .entry-return a[href="/connect#resume"]');
     await ready(page, 'document.querySelector("#return-task")?.checkVisibility()', 'resume from home');
     assert.deepEqual(requests.slice(returning).filter(r => r.includes('.json') || r.startsWith(meta)),
       ['/public-entry.json',catalog,meta + 'applications']);
