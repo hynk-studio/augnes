@@ -429,6 +429,12 @@ async function browser(root) {
       assert.equal(await page.eval('copies.length'), before + 1);
       const copy = await page.eval('copies.at(-1)');
       assert.equal(copy,await page.eval('document.querySelector(' + JSON.stringify(selector + ' .result-copy pre') + ').textContent'));
+      assert(await page.eval(`(() => {
+        const panel = document.querySelector(${JSON.stringify(selector + ' .result-copy')});
+        if (!panel.querySelector('.result-header')) return true;
+        const status = panel.querySelector('[role=status]');
+        return !!status.textContent && status.getBoundingClientRect().bottom <= panel.querySelector('pre').getBoundingClientRect().top;
+      })()`), 'the copy confirmation stays with the action above an expanding preview');
       return copy;
     };
     const activityURL = copy => copy.match(/^Activity · (https:\/\/\S+)$/m)?.[1];

@@ -128,7 +128,7 @@ const navigation = `(() => {
       field.form.append(hint);
       const edited = () => field.value !== field.defaultValue;
       function describe() {
-        const note = edited() ? 'Draft query · Press Search to update results.' : '';
+        const note = edited() ? 'Press Search to apply your edits.' : '';
         if (hint.textContent !== note) hint.textContent = note;
       }
       // Only an explicit same-tab scope change carries an unsubmitted edit.
