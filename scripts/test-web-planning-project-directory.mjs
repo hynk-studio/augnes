@@ -506,6 +506,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.match(firstHome,/<form action="\/explore" method="get" role="search"/);
     assert(firstHome.includes('class="public-specimen"'));
     const exploreHtml = await exploreResponse.text();
+    assert.equal(news.start_url, news.ai_history.html);
+    assert.equal(news.html, '/news-watch/first-edition');
+    for (const page of [firstHome, exploreHtml]) {
+      const header = page.split('</header>')[0];
+      assert(header.includes(`href="${news.start_url}">News Watch</a>`), 'general navigation opens the graph');
+      assert(!header.includes(`href="${news.html}"`), 'the draft remains a separate action');
+    }
     assert(exploreHtml.includes('href="#study-results"') && !exploreHtml.includes('href="#project-results"'),
       'an empty directory still offers studies without a shortcut to nonexistent listings');
     for (const html of [firstHome, exploreHtml]) assert(html.includes(`href="${review.study}#review-study"`));

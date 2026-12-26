@@ -5,15 +5,25 @@ import assert from 'node:assert/strict';
 export async function checkAIHistory(visit, news) {
   const {html, json, schema} = news.ai_history;
   assert.equal(schema, 'augnes.news-watch.ai-history.v1');
+  assert.equal(news.start_url, html);
+  assert.equal(news.html, '/news-watch/first-edition');
   const page = await visit(html);
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy'), /script-src 'self'; style-src 'self'/);
   assert(page.headers.get('link').includes('<' + json + '>'));
   const body = await page.text();
+  assert(body.includes('id="nw-web" aria-pressed="true"'));
+  assert(body.includes('id="nw-list" aria-pressed="false"'));
+  assert(body.includes('id="nw-graph"'));
+  assert(body.includes('id="nw-fallback"'));
   const data = await visit(json);
   assert.match(data.headers.get('content-type'), /^application\/json/);
   const graph = await data.json();
   assert.equal(graph.schema, schema);
+  assert.equal(graph.proposal.schema, news.ai_history.proposal);
+  assert.equal(graph.proposal.status, 'pending');
+  assert.deepEqual(Object.keys(graph.proposal.fields).sort(),
+    ['asOf', 'from', 'locator', 'reason', 'schema', 'source', 'status', 'to', 'type']);
   const embedded = body.match(/<script id="nw-data" type="application\/json">([^<]+)<\/script>/);
   assert.deepEqual(JSON.parse(embedded[1]), graph, 'reader and agent share one snapshot');
   const {nodes, edges, overlap, topics, questions} = graph;
@@ -55,6 +65,15 @@ export async function checkAIHistory(visit, news) {
     assert(example.includes(records.get(q.id).url));
     assert(example.includes('data-trigger="' + q.recheck + '"'));
     assert(example.includes('id="draft-example" hidden'));
+  }
+  const continued = await (await visit(news.html + '/from/c5/for/c2')).text();
+  const original = questions.find(q => q.id === 'c2');
+  assert(continued.includes('data-question="' + original.question + '"'));
+  assert(continued.includes('data-trigger="' + original.recheck + '"'));
+  assert(continued.includes(records.get('c5').url));
+  for (const invalid of ['c5/for/c3', 'c5/for/', 'c5/for/c2/for/e1', 'unknown/for/c2']) {
+    const res = await visit(news.html + '/from/' + invalid);
+    assert(!res || res.status === 404);
   }
   for (const suffix of ['.css', '.js']) {
     assert(body.includes(html + suffix));

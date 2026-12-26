@@ -8,10 +8,12 @@ export const localSetup = `<a href="${repository}#local-source-setup" rel="noref
 export const localTransfer = `<a href="${repository}/blob/main/docs/WEB_EXPORT_NATIVE_HANDOFF.md" rel="noreferrer">How to bring selected files into a local project</a>`;
 
 export const publicEntryPath = '/public-entry.json';
+export const newsWatchStartPath = '/news-watch/ai-history';
+// Direct drafting and transfers (including Palmer) continue to open the editor.
 export const newsWatchPath = '/news-watch/first-edition';
 export const publicMeta = readerHead;
 
-type Page = 'home' | 'explore' | 'explore-section' | 'connect' | 'news' | 'settings' | 'workspace';
+type Page = 'home' | 'explore' | 'explore-section' | 'connect' | 'news' | 'news-draft' | 'settings' | 'workspace';
 interface Navigation {
   env?: Environment;
   active?: Page;
@@ -24,6 +26,7 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
   const workspace = env && !projectEntryEnabled(env) ? '/' : '/projects';
   const current = (page: Page) => {
     if (page === 'explore' && active === 'explore-section') return ' aria-current="true"';
+    if (page === 'news' && active === 'news-draft') return ' aria-current="true"';
     return active === page ? ' aria-current="page"' : '';
   };
   return `<a class="skip" href="#main">Skip to content</a>
@@ -31,7 +34,7 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
       <a class="wordmark" href="/"${current('home')}>${brandLogo}</a>
       ${canExplore || recipient ? `<nav class="header-main" aria-label="Public work">
         ${canExplore ? `<a href="/explore"${current('explore')}>Explore</a>` : ''}
-        ${recipient ? `<a href="${newsWatchPath}"${current('news')}>News Watch</a>
+        ${recipient ? `<a href="${newsWatchStartPath}"${current('news')}>News Watch</a>
           <a href="/connect"${current('connect')}>Connect</a>` : ''}
       </nav>` : ''}
       ${headerTools(`<a href="${workspace}"${current('workspace')}>Workspace</a>`, active === 'settings' ? 'current' : 'link')}

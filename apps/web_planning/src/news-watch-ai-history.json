@@ -1,6 +1,23 @@
 {
   "schema": "augnes.news-watch.ai-history.v1",
   "asOf": "2026-12-26",
+  "proposal": {
+    "schema": "augnes.news-watch.link-proposal.v1",
+    "status": "pending",
+    "delivery": "Save one local JSON object for editorial review. No automatic publication or write endpoint.",
+    "fields": {
+      "schema": "Use proposal.schema",
+      "status": "pending",
+      "asOf": "Copy this graph's asOf",
+      "from": "Earlier source ID",
+      "to": "Later source ID. On the same day justify direction. Use distinct IDs with no edge in either direction.",
+      "type": "One of the types in edges. Reserve dependency for documented use.",
+      "source": "Exact URL of the to record",
+      "locator": "Passage in target, 1–300 characters",
+      "reason": "What it establishes and any scope limits, 1–1500 characters"
+    },
+    "review": "In the repository, run node scripts/review-news-watch-link.mjs proposal.json and check the cited passage before deciding."
+  },
   "topics": {"model": "Foundation models", "agent": "Agents & tools", "open": "Open weights", "science": "Research", "safety": "Evaluation & safety", "infra": "Infrastructure"},
   "questions": [
     {"id": "c2", "question": "Did AI speed up software development?", "recheck": "When a follow-up study of experienced developers addresses selection bias in tool use."},

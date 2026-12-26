@@ -21,6 +21,7 @@ function article(value: (field: typeof fields[number]) => string) {
 
 export const newsWatchDraft = {
   goal: 'Track a story across editions',
+  start_url: aiHistory.html,
   html: path,
   template_url: path + '.md',
   archived_comparison_url: '/news-watch/drought.json',
@@ -59,7 +60,7 @@ const scriptPath = path + '.js';
 const draftPage = (enrollment?:string, source?:ReturnType<typeof historyDraftSource>) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>News Watch · Augnes</title>
   ${appearanceHead}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
-  <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news'})}
+  <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news-draft'})}
   <main id="main" tabindex="-1" class="news-watch-draft">
   <div class="public-title"><p class="record-context">Edition 1</p>
     <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download blank template</a></div>

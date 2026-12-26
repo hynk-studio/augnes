@@ -30,21 +30,31 @@ remain available to file-based clients.
 
 ## Explore AI history
 
-From the public draft, choose **Explore AI history**. Start with a question,
-search all sources, or open the timeline and jump to a year. The timeline
-orders sources by date. A row is a document, so the spacing does not measure
-elapsed time. Topic lanes organize the view. Use **All** to see links that
-cross lanes. For example, AlphaEvolve connects to an earlier result it
-compares against and to a model family used in its search.
+Choose **News Watch** in the public navigation. The graph opens on the
+whole collection. Dates run left to right on wide screens and down the
+page in portrait. Busy years get more space. Dot size reflects direct link
+count. Colors indicate topics and dashed lines indicate comparisons.
+Use **Filters** for topic, year or relationship. Search with **/** or
+switch to **List** for all matching titles. On the graph, inspect records
+with the arrow keys and open one with Enter.
 
-**Start a draft** opens a fresh editor with an optional source. **Use this
-source** fills a blank form. Check the publisher, date and scope, then edit
-the question and recheck condition before downloading. This collection is
-a curated snapshot. It does not subscribe you to updates.
+Select a dot or choose a question below the graph. The reader highlights
+direct connections and shows the original source, earlier material and
+follow-ups. Check for reports of the same observation. **This topic** can
+hide every connection, as for AlphaEvolve. Use **All** to see the others.
+**Expand** gives the reader more room on a phone.
+
+Follow a connection to keep the question and its recheck condition while
+changing the source. **Use this source alone** drops the earlier question.
+**Start a draft** opens a fresh editor. Choose **Use question and source** to fill
+the blank form, then check the date and scope before downloading. **Blank
+draft** and transfers from a Palmer review still go straight to the editor.
+The collection is a curated snapshot with no live subscription.
 
 ### Read the graph
 
-On the recipient site, read `/public-entry.json` and follow
+On the recipient site, `/public-entry.json` lists the graph at
+`news_watch.start_url` and the editor at `news_watch.html`. Follow
 `news_watch.ai_history.json` to `/news-watch/ai-history.json`. The same graph
 is embedded in the HTML. No model, sign-in or browser is required for JSON.
 
@@ -61,7 +71,7 @@ is embedded in the HTML. No model, sign-in or browser is required for JSON.
 - `overlap` groups sources by shared claim. In particular, c2, c3 and c4
   describe one experiment. An ungrouped source can still repeat a claim.
   Search independently for contrary evidence and for missing links.
-- **Save connections** includes all direct neighbors and marks visible
+- **Save links (JSON)** includes all direct neighbors and marks visible
   edges with `shown`. Other IDs in overlap groups resolve in the full graph.
 
 ### Propose a link for review
@@ -72,6 +82,13 @@ JSON stays local. Agents can prepare the same object using
 `schema` = `augnes.news-watch.link-proposal.v1`, `status` = `pending`,
 the graph's `asOf`, existing `from` and `to` IDs, a `type` from the graph,
 `source` equal to the target URL, `locator` and `reason`.
+
+The graph's `proposal` object lists the fields and review steps. Run
+`node scripts/review-news-watch-link.mjs proposal.json` locally to validate
+a file against the checked-out snapshot. It rejects invalid or existing
+pairs and emits a `needs_human_review` packet with both records and known
+overlaps for a valid candidate. It cannot verify the passage or its meaning.
+Run `node --test scripts/test-review-news-watch-link.mjs` for examples.
 
 Share the proposal with an editor through your normal review channel.
 Review both records, the direction, the claimed version, overlap and the
