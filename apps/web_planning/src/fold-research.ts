@@ -35,7 +35,7 @@ function sample(left: number, label: string, right: number, unit: string) {
 }
 
 // Callers omit these diagrams when the bundled measurement file fails validation.
-export const palmerCover = `<a class="fold-plate fold-cover" href="${study}"
+export const palmerCover = `<a class="fold-plate fold-cover" href="${study}#compare"
     aria-label="Compare the same ${pooled.n} Palmer penguins together and in ${groups.length} groups">
     <div><strong>${foldMark('source')}Palmer penguins</strong><span>CSV / ${sourceRevision.slice(0,8)}</span></div>
     ${sample(pooled.n, 'birds', groups.length, 'groups')}
@@ -64,12 +64,12 @@ export const palmerReview = `<div class="fold-plate fold-review">
 
 // The three observed runs, keyed by the real evidence anchors. Selection
 // follows the existing link, disclosure, history and keyboard handling.
-const runs = [
+export const runs = [
   {id:'complete', inputs:2, outputs:2, title:'Complete file', text:'The recipe found both required columns.'},
   {id:'missing-column', inputs:1, outputs:0, title:'Missing review status', text:'The full recipe stopped before changing either column.'},
   {id:'material-only', inputs:1, outputs:1, title:'Material-only recipe', text:'Only the material name is needed. All three names changed.'},
 ];
-function recipeFlow(stopped: boolean) {
+export function recipeFlow(stopped: boolean) {
   const paths = repeat(2, side => {
     const lines = repeat(27, i => {
       const y = round(55+(i/26-.5)*118);

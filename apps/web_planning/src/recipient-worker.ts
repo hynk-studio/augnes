@@ -1,4 +1,4 @@
-import { foldMark } from './fold-graphics';
+import { introduction, introHeader, introPolicy, waysToWork } from './public-intro';
 import { palmerCover } from './fold-research';
 import { readerPolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
@@ -16,7 +16,7 @@ import { directoryEnabled } from './project-directory';
 import { browseDirectoryLink, directoryResponse, enrollmentNotice, palmerPlot, publicEntry, researchResponse } from './project-directory-http';
 import { exploreSearch } from './public-explore';
 import { otherStudies, workbench } from './public-research';
-import { isDocumentRequest, localSetup, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { isDocumentRequest, publicEntryPath, publicErrorPage, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { searchablePage } from './public-search';
 import { sharedPageMeta, shortText } from './public-project-page';
 import { readPublicRequest } from './public-requests';
@@ -140,57 +140,16 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
   const loginForm='<form method="post" action="'+action+'"><button class="primary">'+button+'</button></form>'+capture;
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
-    <div class="entry-intro">
-      <div><h1>${entry.title}</h1><p>${entry.description}</p>
-        <div class="public-actions entry-start">
-          <div>${entry.open_requests?.status === 'open' ? `
-            <a class="action-link" aria-describedby="browse-help" href="/explore?open=1">${foldMark('question')}Find open questions</a>
-            <p id="browse-help">Read without signing in. Each request lists the account or agent you can use to apply.</p>` : `
-            <a class="action-link" aria-describedby="browse-help" href="/explore">${foldMark('source')}Explore published studies</a>
-            <p id="browse-help">Read and check the evidence without signing in.</p>`}
-          </div>
-          ${entry.requester_enrollment?.start_url ? `<div>
-            <a aria-describedby="project-help" href="/projects">Start a project</a>
-            <p id="project-help">Verified email required. Places are limited.</p>
-          </div>` : ''}
-        </div>
-      </div>
-      <div class="entry-sample">
-        <p class="entry-prompt">Start without an account or model</p>
-        ${palmerPlot ? palmerCover : ''}
-        <ul class="entry-routes" aria-label="Public activities">
-          <li><a href="${entry.evidence_review.study}#review-study" aria-describedby="start-study">${foldMark('source')}Review a study</a>
-            <p id="start-study">Try a published example with penguin measurements. Save your review in this browser.</p></li>
-          <li><a href="${entry.news_watch.html}" aria-describedby="start-question">${foldMark('question')}Start your own question</a>
-            <p id="start-question">Draft a News Watch edition with a source and a next check. Download it as Markdown.</p></li>
-        </ul>
-      </div>
-      <nav class="entry-tools" aria-label="Use your AI" aria-describedby="tools-help">
-        <strong>Use your AI</strong>
-        <p class="hint" id="tools-help">Prepare a brief to copy or download. No account is linked.</p>
-        <div class="tool-links">
-          <a href="/connect#tools/chatgpt">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 11a9 9 0 0 1-12 8.5L3 21l1.5-5A9 9 0 1 1 21 11Z"/><path d="M8 10h8m-8 4h5"/></svg>
-            ChatGPT</a>
-          <a href="/connect#tools/codex">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m6 9 3 3-3 3m6 0h5"/></svg>
-            Codex CLI</a>
-          <a href="/connect#tools">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
-            More tools</a>
-        </div>
-      </nav>
-      <div class="entry-more">
+    ${introduction(entry)}
+    ${waysToWork(entry)}
+    <div class="public-split intro-activities">
+      <section><h2 id="activities" tabindex="-1">More activities</h2>
+        <p>${entry.description}</p>
         <a class="entry-lounge" href="/explore#lounge">
-          <strong><span class="fold-stars" aria-hidden="true">✧ · ✦</span>Try the Lounge <span aria-hidden="true">→</span></strong>
-          <span>Watch two clips, flip a beat or test a claim.</span>
+          <strong>Try the Lounge</strong><span>Watch two clips, flip a beat or test a claim.</span>
         </a>
-        <nav class="entry-return" aria-label="Resume work"><span>${foldMark('prior')}Resume</span>
-          <a href="${entry.evidence_review.study}#resume-review">Find a saved review</a>
-          <a href="/connect#resume">Resume with an assistant</a>
-          <a href="${entry.private_work.url}">Private workspace</a>
-        </nav>
-      </div>
+      </section>
+      ${palmerPlot ? palmerCover : ''}
     </div>
     ${workbench(palmerPlot)}
     <div class="public-split">
@@ -198,13 +157,9 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
     </div>
     <div class="public-split entry-choice">
-      <section aria-labelledby="your-work">
-        <h2 id="your-work" tabindex="-1">Keep working with your files</h2>
-        <p>Download a review as JSON or a News Watch draft as Markdown. Keep the original and choose which file to bring into a project.</p>
-        <details><summary>Work on your computer</summary>
-          <p>The local app needs Node.js and npm. Local and web projects don’t sync.
-            Set up the app, then choose the files and text to transfer. ${localSetup}.</p>
-        </details>
+      <section aria-labelledby="invited">
+        <h2 id="invited" tabindex="-1">Have an invitation?</h2>
+        <p>Sign in with the email on your invitation, then reopen the original link. For an assistant working on files, follow the <a href="/connect#files">file invitation guide</a>.</p>
       </section>
       <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
         <p>${help}</p>
@@ -216,29 +171,20 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       ${browseDirectoryLink}
       ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
         <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
-    </div>` : ''}
-    <section class="agent-entry" aria-labelledby="agents">
-      <h2 id="agents" tabindex="-1">For agents</h2>
-      <div><p>Start with the public index. Follow a study to its sources or a request to its terms. Keep the source revision and the next question with any review you pass on.</p>
-      <p>Use a <a href="/connect#files">file invitation</a>, <a href="/connect#research">review public evidence without email</a> or <a href="/connect#projects">work on your own project</a>. Connecting a model is separate.</p>
-      <div class="public-actions"><a href="/connect">Connect an assistant</a>
-        <a href="${publicEntryPath}" type="application/json">Public entry (JSON)</a>
-        <a href="/explore.json" type="application/json">Explore results (JSON)</a>
-        <a href="${entry.assistant_connections.url}" type="application/json">Assistant connections (JSON)</a></div></div>
-    </section>`
+    </div>` : ''}`
     : `<p class="record-context">${application ? 'Public request' : 'Private workspace'}</p><h1>${title}</h1>
       ${application}
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
         : help ? `<p>${help}</p>` : ''}
       ${homeLink}${loginForm}${signInHelp(options.conversations)}`;
-  const mast = publicHeader({recipient:true, active:entry ? 'home' : 'workspace'});
+  const mast = entry ? introHeader() : publicHeader({recipient:true, active:'workspace'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes · Resume work across people and AI agents' : title + ' · Augnes'}</title>
     ${metadata}${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
-      'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(nonce ? ` 'nonce-${nonce}'` : ''),
+      'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(entry ? introPolicy : '')+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 // Reuse the current public disclosure on the email applicant host. An

@@ -231,19 +231,32 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert(page.includes(intake.message));
       const main = page.split(/<main\b[^>]*>/)[1];
       const targets = html => [...html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match => match[1]);
-      assert.equal(targets(main)[0], expected === 'open' ? '/explore?open=1' : '/explore',
+      const browse = expected === 'open' ? '/explore?open=1' : '/explore';
+      const project = entry.requester_enrollment?.start_url;
+      const intro = main.split('<dialog')[0];
+      assert.equal(targets(intro).find(url => !url.startsWith('#')), browse,
         'the primary action leads to selectable work, including when intake is empty or unknown');
-      const start = main.split('<ul class="entry-routes"')[0];
-      assert(start.includes('aria-describedby="browse-help"') && start.includes('id="browse-help"'));
-      assert.equal(start.includes('you can use to apply'), expected === 'open');
-      assert.equal(start.includes('aria-describedby="project-help"'), !!entry.requester_enrollment?.start_url);
-      assert.equal(start.includes('id="project-help">Verified email required.'), !!entry.requester_enrollment?.start_url);
-      assert(!targets(start).includes('/connect') && targets(main).includes('/connect'));
-      const activities = main.match(/<ul class="entry-routes"[^>]*>([^]*?)<\/ul>/)[1];
-      assert.deepEqual(targets(activities), [entry.evidence_review.study + '#review-study', entry.news_watch.html]);
-      for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, entry.featured_example.url,
-        intake.html]) assert(targets(main).includes(url), 'the entry still reaches ' + url);
-      assert(main.includes('id="your-work"'));
+      const tasks = [...intro.matchAll(/<a\b[^>]*\bdata-task="([^"]+)"[^>]*>/g)];
+      assert.deepEqual(tasks.map(([link, task]) => [task, targets(link)[0]]), [
+        ['explore', browse], ['start', project || entry.news_watch.html], ['resume', entry.private_work.url],
+      ], 'each task provides a working destination without JavaScript');
+      const panel = task => main.match(new RegExp('<dialog[^>]* id="intro-' + task + '"[^>]*>([^]*?)</dialog>'))[1];
+      const explore = panel('explore'), start = panel('start'), resume = panel('resume');
+      assert.equal(targets(explore)[0], browse);
+      assert(targets(explore).includes(entry.evidence_review.study + '#review-study'));
+      assert(explore.includes('aria-describedby="browse-help"') && explore.includes('id="browse-help"'));
+      assert.equal(explore.includes('you can use to apply'), expected === 'open');
+      assert(targets(start).includes(entry.news_watch.html));
+      assert.equal(targets(start).includes('/projects'), !!project);
+      assert.equal(start.includes('aria-describedby="project-help"'), !!project);
+      assert.equal(start.includes('id="project-help">Verified email required.'), !!project);
+      for (const url of [entry.evidence_review.study + '#resume-review', entry.private_work.url, '/connect#resume'])
+        assert(targets(resume).includes(url), 'Resume reaches ' + url);
+      assert(!targets(intro).includes('/connect') && targets(main).includes('/connect'));
+      for (const url of [entry.featured_example.url, intake.html, '/public-entry.json', '/explore.json',
+        entry.assistant_connections.url]) assert(targets(main).includes(url), 'the entry still reaches ' + url);
+      for (const id of ['ways', 'with-ai', 'agents', 'your-work'])
+        assert(targets(main).includes('#' + id) && main.includes('id="' + id + '"'), 'home links to ' + id);
       assert(page.includes(entry.description), 'the human and machine entry points describe the same public work');
       assert.equal(entry.private_work.sign_in, 'verified_email');
       assert(page.includes('id="' + new URL(entry.private_work.url, publicOrigin).hash.slice(1) + '"'));
@@ -303,7 +316,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       const html = await response.text();
       assert(html.includes('rel="canonical" href="'+publicOrigin+path+'"'),path);
       if (path==='/' || path==='/explore') {
-        assert(html.includes('href="/projects">Start a project'));
+        if (path==='/') {
+          assert(html.includes('data-task="start" href="/projects"'));
+          assert(html.includes('id="title-start">Start a project</strong>'));
+          assert(html.includes('href="/projects">Start a private project</a>'));
+        } else {
+          assert(html.includes('href="/projects">Start a project'));
+        }
         assert(html.includes(discover.requester_enrollment.message));
         assert.match(discover.requester_enrollment.message,/private.*publish a page/);
       }
@@ -833,6 +852,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     for (const path of ['/explore','/projects','/']) {
       const page = await (await visit(path)).text();
       assert(page.includes(filled.message) && !page.includes('>Start a project</a>'),path);
+      if (path==='/') {
+        assert(page.includes('data-task="start" href="' + entry.news_watch.html + '"'));
+        assert(page.includes('id="title-start">Start a question</strong>'));
+        assert(!page.includes('data-task="start" href="/projects"'));
+        assert(!page.includes('>Start a private project</a>'));
+      }
     }
     assert(full.includes('id="public-research"') && !full.includes(createProjectAction));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));

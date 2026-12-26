@@ -5,6 +5,13 @@
 Start with a question you want to revisit. The study and News Watch work
 in your browser without an account, model or API key.
 
+On the [Augnes home page](https://augnes.com/), choose **Explore** to check
+public work or **Resume** to find a saved review, sign in to a private
+workspace or check an earlier assistant result. **Ways to work** groups
+browser, AI, agent and local options. **Use your AI** lets you choose
+a tool and prepare a brief. **Agent guide** includes the public JSON entry
+point and separate routes for files, research, projects and receipts.
+
 ## Check a claim
 
 1. Open the [Palmer penguin study](https://augnes.com/research/palmer-penguins#review-study).
@@ -22,6 +29,11 @@ To hand off the review, choose **Download review JSON**. Send the file and
 Opening the file rechecks the measurements and preserves the reader's own review.
 
 ## Track your own question
+
+On the home page choose **Start a project** or, when enrollment is closed,
+**Start a question**. Enter your question and choose **Continue in News Watch**.
+Only the question goes to the new tab. If the transfer is unavailable, copy
+it from the original tab. Starting a private project requires a separate sign-in.
 
 Choose **Continue with this question** after checking the study to carry your
 selection and source into News Watch. Or open a [blank News Watch draft](https://augnes.com/news-watch/first-edition).
@@ -105,7 +117,7 @@ node scripts/assistant-host-config.mjs codex "$TASK" "$ORIGIN" --read-only
 ```
 
 Review the printed entry and merge just its `augnes` tables into your private
-Codex `config.toml`. For OpenClaw, Hermes, Claude Code or another client, use
+Codex `config.toml`. For OpenClaw, Hermes or another client, use
 [its command and destination](ASSISTANT_FILE_REVIEW.md#prepare-the-connection).
 Keep credentials out of prompts, configuration and version control.
 
