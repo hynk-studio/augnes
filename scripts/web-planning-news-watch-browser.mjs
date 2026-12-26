@@ -13,6 +13,39 @@ import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-
 const root = process.env.AUGNES_CANONICAL_TEMP_ROOT;
 assert(root, 'owned_news_watch_browser_root_required');
 
+async function checkDraftJump(page) {
+  await page.send('Page.bringToFront');
+  await page.send('Emulation.setDeviceMetricsOverride', {width: 320, height: 635, deviceScaleFactor: 1, mobile: true});
+  try {
+    await ready(page, 'document.hasFocus() && document.querySelector("#draft-preview").checkVisibility()', 'mobile preview control');
+    assert.equal(await readText(page, '#draft-count'), '0 / 3 fields');
+    assert(await page.eval(`document.documentElement.scrollWidth <= innerWidth &&
+      document.querySelector('#draft-jump').getBoundingClientRect().bottom <= document.querySelector('#question').getBoundingClientRect().top &&
+      ['draft-preview','draft-return'].every(id => document.getElementById(id).getBoundingClientRect().height >= 44)`));
+    await click(page, '#draft-preview');
+    await click(page, '#draft-return');
+    assert.equal(await page.eval('document.activeElement.id'), 'question', 'blank draft returns to the first field');
+    await fill(page, {'#source': 'Local bulletin'});
+    assert.equal(await readText(page, '#draft-count'), '1 / 3 fields');
+    await page.eval(`document.querySelector('#source').focus(); document.querySelector('#source').setSelectionRange(1, 5, 'backward')`);
+    const snapshot = () => page.eval('[location.href, history.length, document.querySelector("#edition-preview").textContent]');
+    const before = await snapshot();
+    await click(page, '#draft-preview');
+    assert(await page.eval(`document.activeElement.id === 'preview-title' &&
+      document.activeElement.getBoundingClientRect().top >= 0 && document.activeElement.getBoundingClientRect().bottom <= innerHeight`));
+    await click(page, '#draft-return');
+    assert.deepEqual(await page.eval(`[document.activeElement.id, document.activeElement.selectionStart,
+      document.activeElement.selectionEnd, document.activeElement.selectionDirection]`), ['source', 1, 5, 'backward']);
+    assert.deepEqual(await snapshot(), before, 'preview preserves history and Markdown');
+    await fill(page, {'#source': ''});
+    await page.send('Emulation.setDeviceMetricsOverride', {width: 1366, height: 768, deviceScaleFactor: 1, mobile: false});
+    assert(await page.eval(`document.querySelector('#draft-progress').checkVisibility() &&
+      !document.querySelector('#draft-preview').checkVisibility() && !document.querySelector('#draft-return').checkVisibility()`));
+  } finally {
+    await page.send('Emulation.clearDeviceMetricsOverride');
+  }
+}
+
 async function checkPublicDraft(browser, server, origin) {
   const page = await browser.publicPage();
   await page.send('Page.navigate', {url: origin + '/'});
@@ -41,6 +74,7 @@ async function checkPublicDraft(browser, server, origin) {
   }
   const draftState = () => page.eval('document.getElementById("draft-state").dataset.state');
   const wouldLeave = () => page.eval('window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
+  await checkDraftJump(page);
   assert.equal(await draftState(),'blank');
   assert(await wouldLeave());
   await click(page, '#draft-example');

@@ -92,10 +92,12 @@ async function browser(root) {
       assert(!navigation.errorText);
       await ready(page, 'location.href === ' + JSON.stringify(origin + dest) + ' && document.readyState === "complete"',dest);
     };
+    const settled = state => `document.querySelector('#connection-results[aria-busy="false"]') &&
+      document.querySelector('#connection-status[data-state="${state}"]')`;
     const checkRoute = async (hash, text) => {
       await go('/connect' + hash);
       // Enrollment can already mention existing owners while the independent route is pending.
-      await ready(page, 'document.querySelector("#connection-status")?.textContent === "" && ' +
+      await ready(page, settled('ready') + ' && ' +
         'document.querySelector("#connection-route")?.innerText.includes(' + JSON.stringify(text) + ')', text);
     };
     const commands = async key => {
@@ -184,18 +186,29 @@ async function browser(root) {
           !document.getElementById('header-options').checkVisibility();
       })()`), 'two mobile navigation rows at '+width);
     }
-    for (const nav of ['.header-main','.explore-views']) {
+    const checkCurrentLink = async (nav, current) => {
       assert(await page.eval(`(()=>{
-        const a = document.querySelector('${nav} a[aria-current="page"]');
-        const css = getComputedStyle(a);
-        return css.textDecorationLine === 'none' && css.boxShadow === 'none' &&
-          getComputedStyle(a,'::after').content !== 'none';
+        const menu = document.querySelector('${nav}');
+        const links = menu.querySelectorAll('a[aria-current]');
+        const a = links[0], peer = menu.querySelector('a:not([aria-current])');
+        if (links.length !== 1 || a.getAttribute('aria-current') !== '${current}' || !a.checkVisibility()) return false;
+        const css = getComputedStyle(a), normal = getComputedStyle(peer);
+        return css.color !== normal.color && Number(css.fontWeight) > Number(normal.fontWeight) &&
+          css.textDecorationLine === 'none' && css.boxShadow === 'none' &&
+          getComputedStyle(a,'::after').content === 'none';
       })()`), 'current destination in '+nav);
-    }
+    };
+    await checkCurrentLink('.header-main','page');
+    await checkCurrentLink('.explore-views','page');
+    await page.send('Emulation.setEmulatedMedia', {features:[{name:'forced-colors',value:'active'}]});
+    assert(await page.eval(`getComputedStyle(document.querySelector('.header-main a[aria-current]')).textDecorationLine === 'underline'`));
+    await page.send('Emulation.setEmulatedMedia', {features:[]});
     await viewport(1366,false);
+    await checkCurrentLink('.header-main','page');
     assert(!await page.eval('document.querySelector(".explore-beat").checkVisibility()'));
     await viewport(384,true);
     assert(!await page.eval('!!document.querySelector(".header-toggle[aria-current]")'));
+    const normalStroke = await page.eval('parseFloat(getComputedStyle(document.querySelector(".header-toggle svg")).strokeWidth)');
     await page.eval('document.querySelector(".header-toggle").focus()');
     await click(page,'.header-toggle');
     await ready(page, 'document.querySelector("#header-options:popover-open")?.checkVisibility()', 'settings opened');
@@ -210,8 +223,9 @@ async function browser(root) {
     await ready(page, 'document.querySelector("#header-options a[aria-current=page]")?.pathname === "/settings/models"', 'model settings');
     assert(await page.eval(`(() => {
       const gear = document.querySelector('.header-toggle[aria-current=true]');
-      return gear?.checkVisibility() && getComputedStyle(gear,'::after').content !== 'none';
-    })()`), 'the compact marker follows the current settings section');
+      return gear?.checkVisibility() && getComputedStyle(gear,'::after').content === 'none' &&
+        parseFloat(getComputedStyle(gear.querySelector('svg')).strokeWidth) > ${normalStroke};
+    })()`), 'the current settings section uses a heavier gear');
     const checkSettings = async expanded => {
       const {nodes} = await page.send('Accessibility.getFullAXTree');
       const gear = nodes.find(n => !n.ignored && n.role?.value === 'button' && n.name?.value === 'Settings');
@@ -588,6 +602,12 @@ async function browser(root) {
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
+    await viewport(320,true);
+    assert(await page.eval(`(() => {
+      const tools = document.querySelector('.questions-view .search-tools');
+      return !tools.querySelector('a') && tools.querySelector('form').offsetWidth === tools.clientWidth &&
+        document.documentElement.scrollWidth <= innerWidth;
+    })()`), 'empty search keeps the whole row');
     await page.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
     await page.eval('document.fonts.ready.then(()=>true)');
     assert(await page.eval(`(() => {
@@ -660,6 +680,8 @@ async function browser(root) {
     assert(!await page.eval('document.querySelector("main input, main textarea, main form") !== null'));
     for (const skin of ['light','ink','blue']) {
       await appearance(skin);
+      await checkCurrentLink('.connection-mode','location');
+      await checkCurrentLink('.connection-paths','location');
       await grid('.connection-paths a, #host, .setup-step button');
     }
 
@@ -684,7 +706,29 @@ async function browser(root) {
     assert.equal(requests.length, beforeJump);
     await checkRoute('#account','Open account overview');
     assert(await page.eval('document.querySelector("#host-setup").hidden'));
-    await checkRoute('#research','Search all open questions');
+    // Hold the public read open so a fast fixture cannot skip the loading state.
+    for (const width of [1366,384]) {
+      await viewport(width,width < 800);
+      await go('/connect#tools');
+      await ready(page, 'document.querySelector("#tool-choice a")?.checkVisibility()', 'tool choices');
+      const gate = Promise.withResolvers();
+      change = (path,response) => path === '/public-entry.json' ? gate.promise.then(() => response) : undefined;
+      const titleTop = () => page.eval('document.fonts.ready.then(() => document.querySelector("#route-title").getBoundingClientRect().top + scrollY)');
+      let top;
+      try {
+        await click(page, '#setup-link');
+        await ready(page, `document.querySelector('#connection-results[aria-busy="true"]') &&
+          document.querySelector('#connection-status[data-state="loading"]')?.checkVisibility()`, 'checking public information');
+        assert.equal(await page.eval('document.activeElement.id'), 'route-title');
+        top = await titleTop();
+      } finally {
+        change = undefined;
+        gate.resolve();
+      }
+      await ready(page, settled('ready') + ' && document.querySelector("#connection-brief").innerText.includes("Search all open questions")', 'public questions ready');
+      assert.equal(await page.eval('document.activeElement.id'), 'route-title');
+      assert(Math.abs(await titleTop() - top) < 2, 'stable route heading at ' + width);
+    }
     // Existing work remains reachable without a current listing, a private
     // browser sign-in or an identity passed in the URL.
     await go('/');
@@ -834,10 +878,10 @@ async function browser(root) {
     change = pathname => pathname === meta + 'projects' ? new Response(null,{status:503}) : undefined;
     await checkRoute('#files','private task setup');
     await go('/connect#projects');
-    await ready(page,'document.querySelector("#connection-options button") && document.querySelector("#host-setup").hidden','failed lookup');
+    await ready(page,settled('error') + ' && document.querySelector("#connection-options button") && document.querySelector("#host-setup").hidden','failed lookup');
     change = undefined;
     await click(page,'#connection-options button');
-    await ready(page,'document.querySelector("#host").checkVisibility()', 'manual retry');
+    await ready(page,settled('ready') + ' && document.querySelector("#host").checkVisibility()', 'manual retry');
     change = mutate(publication + '.json', data => ({...data, available:false, status:'expired'}));
     await checkRoute(research,'expired');
     change = mutate(publication + '.json', data => ({...data,intake:null,intake_at_capacity:{}}));
@@ -848,6 +892,7 @@ async function browser(root) {
     change = undefined;
     await go('/explore?q=missing&open=1');
     assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
+    assert.equal(await page.eval('document.querySelector(".search-tools > a").getAttribute("href")'), '/explore?open=1');
     await grid('main .public-actions a, main .entry-choice a');
     await click(page,'main a[href="/connect#projects"]');
     await ready(page,'location.hash === "#projects" && document.querySelector("#host")?.checkVisibility()','project choices from empty search');

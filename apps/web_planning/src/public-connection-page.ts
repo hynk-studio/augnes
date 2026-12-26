@@ -77,7 +77,6 @@ export function connectionGuide(env: Environment) {
           <a href="#account">Web account<span>Sign in with email</span></a>
         </nav>
         <div>
-          <p id="connection-status" role="status" aria-live="polite"></p>
           <noscript>Enable JavaScript to choose a tool or check live routes. You can also try the <a href="/explore#lounge">Lounge</a>, read <a href="/explore?open=1">public requests</a>
             or follow the <a href="${docs}AGENT_HOSTS.md" rel="noreferrer">manual setup guide</a>.</noscript>
           <section id="connection-route" aria-labelledby="route-title" hidden>
@@ -92,8 +91,11 @@ export function connectionGuide(env: Environment) {
               <p id="resume-web" hidden><a href="/account/overview">Account overview</a> · Sign in to find work and manage available assistant connections.</p>
               <h3>With an agent registration</h3>
             </div>
-            <div id="connection-brief"></div>
-            <div id="connection-options"></div>
+            <p id="connection-status" role="status" aria-live="polite"></p>
+            <div id="connection-results" aria-busy="false">
+              <div id="connection-brief"></div>
+              <div id="connection-options"></div>
+            </div>
           </section>
           <section id="return-guide" aria-labelledby="return-title" hidden>
             <h3 id="return-title">Continue in your private client</h3>

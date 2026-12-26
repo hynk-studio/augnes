@@ -82,6 +82,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     :'<p>No published studies match this search.</p>';
   const projects=directory?.projects??[];
   const showLounge=showsLounge(data,!!entryPath);
+  // Without a directory there is no All public work tab to exit the open view.
+  const clearSearch = query.trim() || (open && !directory)
+    ? `<a href="${open && directory ? '/explore?open=1' : '/explore'}">Clear search</a>` : '';
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
@@ -105,7 +108,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${open?'<p>Read without signing in. Each request lists who can apply.</p>':''}
   <div class="explore-browse">
     <div class="search-tools">${exploreSearch(!!directory,query,open)}
-      ${query || open?'<a href="/explore">Clear search</a>':''}</div>
+      ${clearSearch}</div>
     ${showLounge && (studies.length || projects.length) ? `<nav class="explore-jumps" aria-label="Jump to results">
       ${studies.length?'<a href="#study-results">Studies</a>':''}
       ${projects.length?'<a href="#project-results">Projects</a>':''}

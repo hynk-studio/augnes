@@ -395,6 +395,15 @@
     };
   }
 
+  // Keep the live announcement outside the busy region. A successful read
+  // can still report an unavailable service or a missing capability.
+  function routeState(state, message) {
+    byId('connection-results').setAttribute('aria-busy', String(state === 'loading'));
+    status.dataset.state = state;
+    status.classList.toggle('sr-only', state === 'ready');
+    status.textContent = message;
+  }
+
   async function load(moveFocus = false) {
     active?.abort();
     const controller = new AbortController();
@@ -448,15 +457,18 @@
     options.replaceChildren();
     instructions.replaceChildren();
     byId('copy-status').textContent = '';
-    if (tools) return showTools(moveFocus, keepActivityFocus);
+    if (tools) {
+      routeState('idle', '');
+      return showTools(moveFocus, keepActivityFocus);
+    }
     const timer = setTimeout(() => controller.abort(), 12000);
     route.hidden = false;
     byId('route-title').textContent = Object.hasOwn(guide, key) ? (returning ? returnTitles : guide)[key] : 'Choose a connection';
     if (moveFocus) byId('route-title').focus();
-    status.textContent = 'Checking public information…';
+    routeState('loading', 'Checking public information…');
     try {
       if (!Object.hasOwn(guide, key)) {
-        status.textContent = 'Unknown connection. Select a task to start again.';
+        routeState('error', 'Unknown connection. Select a task to start again.');
         return;
       }
       const entry = await read('/public-entry.json', signal);
@@ -482,10 +494,10 @@
         }
         if (key === 'account') account(catalogue.profiles, returning);
       }
-      if (signal === active.signal) status.textContent = '';
+      if (signal === active.signal) routeState('ready', 'Connection options updated.');
     } catch {
       if (signal !== active.signal) return;
-      status.textContent = 'We couldn’t verify this route. Availability is unknown.';
+      routeState('error', 'We couldn’t verify this route. Availability is unknown.');
       setup.hidden = true;
       resetReturn();
       const retry = add(options, 'button', 'Check again');
