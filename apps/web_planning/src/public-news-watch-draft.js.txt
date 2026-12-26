@@ -3,6 +3,7 @@ const preview = document.getElementById('edition-preview');
 const fields = Array.from(preview.querySelectorAll('[data-field]'), slot => ({
   slot, prompt: slot.textContent, field: form.elements.namedItem(slot.dataset.field),
 }));
+const counters = ['draft-progress', 'draft-count'].map(id => document.getElementById(id)).filter(Boolean);
 // Offer a local example only in a blank draft. Never replace restored,
 // transferred or manually edited fields, even when a click races an edit.
 const example = document.getElementById('draft-example');
@@ -38,7 +39,8 @@ function updatePreview() {
     example.hidden = false;
     example.disabled = !emptyDraft();
   }
-  document.getElementById('draft-progress').textContent = answers.filter(Boolean).length + ' / ' + fields.length + ' fields';
+  const count = answers.filter(Boolean).length + ' / ' + fields.length + ' fields';
+  for (const counter of counters) if (counter.textContent !== count) counter.textContent = count;
   const matches = requested !== null && requested === preview.textContent && answers.every(Boolean);
   dirty = !empty && !matches;
   if (dirty) window.addEventListener('beforeunload', beforeLeaving);
@@ -72,7 +74,17 @@ function highlightField(active) {
   for (const {slot, field} of fields) slot.classList.toggle('editing', field === active);
 }
 form.addEventListener('focusin', event => highlightField(event.target));
-form.addEventListener('focusout', event => highlightField(event.relatedTarget));
+// Keep the selection local to this document. Visiting the preview should
+// neither add a history entry nor change the exported Markdown.
+let lastField = fields[0].field;
+let selection;
+form.addEventListener('focusout', event => {
+  if (fields.some(({field}) => field === event.target)) {
+    lastField = event.target;
+    selection = [lastField.selectionStart, lastField.selectionEnd, lastField.selectionDirection];
+  }
+  highlightField(event.relatedTarget);
+});
 form.addEventListener('input', event => {
   event.target.setCustomValidity('');
   updatePreview();
@@ -175,7 +187,22 @@ function receiveQuestion() {
   } catch { origin.textContent = unavailable; }
 }
 
-document.getElementById('preview-title').textContent = 'Markdown preview';
+const previewTitle = document.getElementById('preview-title');
+previewTitle.textContent = 'Markdown preview';
+const jump = document.getElementById('draft-jump');
+if (jump) {
+  const back = document.getElementById('draft-return');
+  document.getElementById('draft-preview').onclick = () => {
+    previewTitle.focus({preventScroll: true});
+    previewTitle.scrollIntoView({block: 'start'});
+  };
+  back.onclick = () => {
+    lastField.focus({preventScroll: true});
+    if (selection) lastField.setSelectionRange(...selection);
+    lastField.scrollIntoView({block: 'center'});
+  };
+  jump.hidden = back.hidden = false;
+}
 window.addEventListener('pageshow', updatePreview);
 showFilename();
 updatePreview();

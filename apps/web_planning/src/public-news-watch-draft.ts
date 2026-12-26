@@ -65,6 +65,10 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.</p>
   ${archivedEditions()}
   <p id="draft-origin" role="status" hidden></p>
+  <div id="draft-jump" hidden>
+    <span id="draft-count" role="status"></span>
+    <button type="button" id="draft-preview" aria-controls="edition-preview">Preview</button>
+  </div>
   <div class="edition-layout">
   <form id="edition" method="dialog">
     <fieldset disabled aria-label="Edition draft">
@@ -80,7 +84,8 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   </form>
   <aside aria-label="Using your edition">
   <section class="record-evidence" aria-labelledby="preview-title">
-    <span class="fold-progress" id="draft-progress"></span><h2 id="preview-title">Markdown template</h2>
+    <span class="fold-progress" id="draft-progress"></span><h2 id="preview-title" tabindex="-1">Markdown template</h2>
+    <button type="button" id="draft-return" hidden>Back to editing</button>
     <pre id="edition-preview" translate="no">${article(field => `<span data-field="${field.name}">[${escape(field.prompt)}]</span>`)}</pre>
     <p>Keep the file on your device. When the source changes, open it in your editor to compare editions.</p>
   </section>

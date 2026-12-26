@@ -1,18 +1,13 @@
-// Keep the current destination distinct from keyboard focus and hover. A mark
-// outside the text flow doesn't add a border or change a row's height.
+// Weight distinguishes the current destination even when colors look alike.
+// The compact settings button uses the weight of its icon instead of text.
 const selected = `:is(.site-header nav, .explore-views, .connection-mode, .study-nav, .connection-paths, .conversation-filter, .talk-nav) a[aria-current]`;
 const settings = '.site-header .header-tools .header-toggle[aria-current=true]';
 
 export const headerStyle = `
 ${selected}, ${settings} {
-  position: relative; color: var(--selected); font-weight: 650; text-decoration: none;
+  color: var(--selected); font-weight: 650; text-decoration: none;
 }
-${selected}::after, ${settings}::after {
-  content: ""; position: absolute; inset-block-end: 3px; left: 50%; transform: translateX(-50%);
-  width: .78rem; height: .4rem; clip-path: polygon(0 50%,50% 0,100% 50%,50% 100%);
-  background: linear-gradient(to bottom, currentColor 50%, color-mix(in srgb,currentColor 60%,transparent) 50%);
-  pointer-events: none;
-}
+${settings} svg { stroke-width: 2.4; }
 body > .site-header {
   padding-block: .85rem; gap: .25rem clamp(1rem,2.5vw,3rem); font-weight: 500;
 }
@@ -76,9 +71,7 @@ body > .site-header {
   justify-content: start; min-height: 44px; padding: .5rem .75rem; text-align: start;
 }
 .site-header #header-options:popover-open a:hover { background: var(--soft); }
-.site-header #header-options:popover-open a[aria-current]::after { inset: 50% .55rem auto auto; transform: translateY(-50%); }
 @media (forced-colors: active) {
-  ${selected}, ${settings} { text-decoration: underline; }
-  ${selected}::after, ${settings}::after { background: CanvasText; }
+  ${selected} { text-decoration: underline; }
 }
 `;
