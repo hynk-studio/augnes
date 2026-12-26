@@ -297,8 +297,10 @@ async function openWithKeyboard(page, selector, href) {
   await page.send('Page.bringToFront');
   await page.eval('document.querySelector(' + JSON.stringify(selector) + ').focus()');
   assert(await page.eval('document.activeElement.matches(' + JSON.stringify(selector) + ')'));
+  // Chromium needs the Enter character to activate the button on keypress.
   for (const type of ['keyDown', 'keyUp']) {
-    await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13});
+    await page.send('Input.dispatchKeyEvent', {type, key:'Enter', code:'Enter', windowsVirtualKeyCode:13,
+      text: type === 'keyDown' ? '\r' : ''});
   }
   for (let attempt = 0; attempt < 150; attempt++) {
     if (await page.eval('location.href') === href) return page;

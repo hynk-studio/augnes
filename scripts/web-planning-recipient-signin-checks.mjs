@@ -203,12 +203,11 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const filtered = await get('/explore?q=neuron');
   assert.equal(filtered.status,200);
   onlyReaderScripts(filtered, await filtered.text(), navigation);
-  // This fixture has no directory. Its empty open-requests view uses
-  // the same filtered policy but renders no catalogue navigation.
+  // Empty filtered results retain search navigation without the Lounge client.
   const empty = await get('/explore?open=1');
   assert.equal(empty.status,200);
   assert.equal(empty.headers.get('content-security-policy'),filtered.headers.get('content-security-policy'));
-  assert.doesNotMatch((await empty.text()).replace(initializer,''), /<script\b/i);
+  onlyReaderScripts(empty, await empty.text(), navigation);
   const readingPath = '/assets/augnes/reading-' + navigation.digest.toString('hex').slice(0,16) + '.js';
   const readingScript = `<script src="${readingPath}"></script>`;
   const readingAsset = await get(readingPath);
