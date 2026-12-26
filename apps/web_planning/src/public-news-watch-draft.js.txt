@@ -159,7 +159,41 @@ form.addEventListener('submit', event => {
   }
 });
 
+// Home carries a single question. Keep its channel and validation separate
+// from the review handoff, which requires a source, trigger and origin.
+function receiveHomeQuestion(id) {
+  const origin = document.getElementById('draft-origin');
+  origin.hidden = false;
+  origin.textContent = 'Waiting for your question…';
+  const unavailable = 'Transfer unavailable. Copy your question from the home tab.';
+  try {
+    history.replaceState(history.state, '', location.pathname);
+    const channel = new BroadcastChannel('augnes.news-watch.home.' + id);
+    const timer = setTimeout(() => {
+      channel.close();
+      origin.textContent = unavailable;
+    }, 12000);
+    channel.onmessage = ({data}) => {
+      if (typeof data?.question !== 'string' || !data.question.trim() || data.question.length > 2000) return;
+      clearTimeout(timer);
+      const occupied = !emptyDraft();
+      if (occupied) {
+        origin.textContent = 'Your existing draft is unchanged. Copy the question from the home tab if needed.';
+      } else {
+        form.elements.question.value = data.question;
+        origin.textContent = 'Question from the home tab. Add a source and your next check.';
+        updatePreview();
+      }
+      channel.postMessage(occupied ? 'occupied' : 'received');
+      channel.close();
+    };
+    channel.postMessage('ready');
+  } catch { origin.textContent = unavailable; }
+}
+
 function receiveQuestion() {
+  const home = /^#from-home-([a-f0-9-]{36})$/.exec(location.hash);
+  if (home) return receiveHomeQuestion(home[1]);
   const match = /^#from-review-([a-f0-9-]{36})$/.exec(location.hash);
   if (!match) return;
   const origin = document.getElementById('draft-origin');

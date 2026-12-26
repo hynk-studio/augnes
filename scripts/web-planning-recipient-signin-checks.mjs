@@ -119,7 +119,9 @@ export async function checkRecipientSignIn({server,root,passed}) {
     }
     assert.doesNotMatch(rest, /<script\b/i);
   };
-  onlyReaderScripts(home, homeHtml);
+  const intro = await readFile(new URL('../apps/web_planning/src/public-intro.js.txt',import.meta.url),'utf8');
+  onlyReaderScripts(home, homeHtml, {inline:`<script data-intro>${intro}</script>`, digest:createHash('sha256').update(intro).digest()});
+  assert.doesNotMatch(home.headers.get('content-security-policy'),/connect-src/);
   const icon = '/favicon.ico';
   assert(homeHtml.includes(`rel="icon" href="${icon}"`));
   const mark = await get(icon);
@@ -161,6 +163,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
   assert.equal(publicEntry.private_work.url,'/#private-work');
   const draft = publicEntry.news_watch;
   assert(homeHtml.includes(`href="${draft.html}"`));
+  assert(homeHtml.includes(`href="${draft.template_url}" download="${draft.filename}"`));
   const editor = await get(draft.html);
   assert.equal(editor.status, 200);
   assert.equal(editor.headers.get('set-cookie'), null);
