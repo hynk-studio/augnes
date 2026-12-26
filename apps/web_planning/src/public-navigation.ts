@@ -94,7 +94,9 @@ const navigation = `(() => {
   // Pass only an explicit same-tab visit. Do not put a search in a study
   // URL, send it as a referrer, or make a later direct visit inherit it.
   const key = 'augnes.explore.visit';
-  const catalogue = document.querySelector('.explore-catalog, .public-directory');
+  // Explore installs this just after the search form. Delegate from main so
+  // even the first project link can be followed while HTML is still arriving.
+  const catalogue = document.querySelector('.explore-page main, .public-directory');
   function remember(destination, results) {
     try {
       sessionStorage.setItem(key, JSON.stringify({destination,results,at:Date.now()}));
@@ -113,9 +115,9 @@ const navigation = `(() => {
       if (destination.split('#')[0] === location.href.split('#')[0] && Date.now() - at < 60000) return results;
     } catch { /* Unavailable or malformed tab state. */ }
   }
-  const views = document.querySelector('.explore-views');
-  if (catalogue || views) {
+  if (catalogue) {
     const returning = arrival();
+    const views = catalogue.querySelector('.explore-views');
     if (views) {
       const field = document.getElementById('explore-query');
       const hint = document.createElement('p');
@@ -152,9 +154,9 @@ const navigation = `(() => {
     if (Number.isFinite(returning?.y)) {
       window.addEventListener('pageshow', () => scrollTo(0, returning.y), {once:true});
     }
-    catalogue?.addEventListener('click', event => {
+    catalogue.addEventListener('click', event => {
       const link = event.target.closest('a[href^="/research/"],a[href^="/public-projects/"],a[href^="/public-requests/"]');
-      if (!link || !primary(event)) return;
+      if (!link?.closest('.explore-catalog, .public-directory') || !primary(event)) return;
       const params = new URLSearchParams(location.search);
       remember(link.href, {directory:location.pathname === '/public-projects', cursor:params.get('cursor'),
         q:params.get('q'), open:params.get('open') === '1', y:scrollY});

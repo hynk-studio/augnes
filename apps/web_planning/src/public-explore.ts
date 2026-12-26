@@ -114,6 +114,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <div class="explore-browse">
     <div class="search-tools">${exploreSearch(!!directory,data)}
       ${clearSearch}</div>
+    ${staticNavigation}
     ${showLounge && (studies.length || projects.length) ? `<nav class="explore-jumps" aria-label="Jump to results">
       ${studies.length?'<a href="#study-results">Studies</a>':''}
       ${projects.length?'<a href="#project-results">Projects</a>':''}
@@ -153,5 +154,5 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   <p>${resultsLink}</p>
-  </main>${staticNavigation}${publicFooter()}</body></html>`;
+  </main>${publicFooter()}</body></html>`;
 }

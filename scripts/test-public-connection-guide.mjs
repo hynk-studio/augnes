@@ -629,6 +629,9 @@ async function browser(root) {
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
+    assert(await page.eval(`document.querySelector('script[data-reading]').compareDocumentPosition(
+      document.querySelector('#project-results')) & Node.DOCUMENT_POSITION_FOLLOWING`),
+      'return navigation is installed before the first result can be followed');
     await viewport(320,true);
     assert(await page.eval(`(() => {
       const tools = document.querySelector('.questions-view .search-tools');
@@ -933,6 +936,9 @@ async function browser(root) {
     await click(page, '.search-tools > a');
     await ready(page, `location.search === '?open=1' && document.querySelector('#project-results') &&
       document.querySelector('#explore-query').value === '' && !document.querySelector('.search-tools > a')`, 'cleared query stays in open questions');
+    await click(page, '.explore-views a:not([aria-current])');
+    await ready(page, `!location.search && document.querySelector('#study-results') &&
+      !document.querySelector('.explore-search [name=open]')`, 'scope link restores all work without a search');
     await go('/explore?q=missing&open=1');
     assert.equal(await page.eval(`document.querySelector('.explore-views a:not([aria-current])').getAttribute('href')`), '/explore?q=missing');
     await grid('main .public-actions a, main .entry-choice a');
