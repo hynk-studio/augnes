@@ -117,7 +117,7 @@ node scripts/assistant-host-config.mjs codex "$TASK" "$ORIGIN" --read-only
 ```
 
 Review the printed entry and merge just its `augnes` tables into your private
-Codex `config.toml`. For OpenClaw, Hermes, Claude Code or another client, use
+Codex `config.toml`. For OpenClaw, Hermes or another client, use
 [its command and destination](ASSISTANT_FILE_REVIEW.md#prepare-the-connection).
 Keep credentials out of prompts, configuration and version control.
 

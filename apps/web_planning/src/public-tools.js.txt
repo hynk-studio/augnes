@@ -56,9 +56,12 @@
       add(choice, 'h3', 'Chat and agents');
       group(choice, [...chats, ...hosts.filter(([key]) => agent(key))]);
       add(choice, 'h3', 'Coding tools');
-      group(choice, hosts.filter(([key]) => !agent(key) && !limited(key)));
+      const coding = hosts.filter(([key]) => !agent(key) && !limited(key));
+      group(choice, coding.filter(([key]) => key !== 'claude-code'));
       const more = add(choice, 'details');
-      add(more, 'summary', 'File tool discovery only');
+      add(more, 'summary', 'More tools');
+      group(more, coding.filter(([key]) => key === 'claude-code'));
+      add(more, 'h3', 'File tool discovery only');
       group(more, hosts.filter(([key]) => limited(key)));
     }
     if (moveFocus) (keepActivityFocus && selected ? byId('brief-activity') : title).focus();

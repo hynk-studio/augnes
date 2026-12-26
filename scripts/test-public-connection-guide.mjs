@@ -315,7 +315,11 @@ async function browser(root) {
     await click(page, '#tools-link');
     await ready(page, 'document.activeElement === document.querySelector("#tool-choice h2")', 'tool focus');
     assert(await page.eval('document.querySelector("#setup-guide").hidden && !document.querySelector("#instructions").textContent'));
+    const additionalClient = '#tool-choice details a[href^="#tools/claude-code"]';
+    assert(await page.eval(`!document.querySelector('#tool-choice').innerText.includes('Claude') &&
+      document.querySelector('${additionalClient}')?.checkVisibility() === false`), 'additional clients start collapsed');
     await click(page, '#tool-choice summary');
+    assert(await page.eval(`document.querySelector('${additionalClient}').checkVisibility()`));
     await themedGrid('.connection-mode a, #tool-choice a, #tool-routes a');
     const clients = await page.eval('Array.from(document.querySelectorAll("#tool-choice .tool-links a"), el => el.hash.split("/").at(-1))');
     assert.deepEqual(clients.slice().sort(), ['antigravity','chatgpt','claude-code','cline','codex','copilot','cursor','hermes',
@@ -333,6 +337,7 @@ async function browser(root) {
     await go('/connect');
     await ready(page, 'document.querySelector("#tools-link").getAttribute("aria-current") === "location" && document.querySelector("#tool-routes").checkVisibility()', 'tools by default');
     await go('/');
+    assert(!await page.eval('document.body.innerText.includes("Claude")'));
     await click(page, '.entry-tools a[href="/connect#tools"]');
     await ready(page, 'document.querySelector("#tool-routes")?.checkVisibility()', 'more tools from home');
     assert.deepEqual(await page.eval('Array.from(document.querySelectorAll("#tool-routes a"), a=>a.getAttribute("href"))'),
