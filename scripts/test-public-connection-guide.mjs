@@ -893,6 +893,12 @@ async function browser(root) {
     await go('/explore?q=missing&open=1');
     assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
     assert.equal(await page.eval('document.querySelector(".search-tools > a").getAttribute("href")'), '/explore?open=1');
+    assert.equal(await page.eval(`document.querySelectorAll('main a[href="/explore?open=1"]').length`), 1);
+    await click(page, '.search-tools > a');
+    await ready(page, `location.search === '?open=1' && document.querySelector('#project-results') &&
+      document.querySelector('#explore-query').value === '' && !document.querySelector('.search-tools > a')`, 'cleared query stays in open questions');
+    await go('/explore?q=missing&open=1');
+    assert.equal(await page.eval(`document.querySelector('.explore-views a:not([aria-current])').getAttribute('href')`), '/explore?q=missing');
     await grid('main .public-actions a, main .entry-choice a');
     await click(page,'main a[href="/connect#projects"]');
     await ready(page,'location.hash === "#projects" && document.querySelector("#host")?.checkVisibility()','project choices from empty search');

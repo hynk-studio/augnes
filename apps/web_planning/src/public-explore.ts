@@ -83,7 +83,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const projects=directory?.projects??[];
   const showLounge=showsLounge(data,!!entryPath);
   // Without a directory there is no All public work tab to exit the open view.
-  const clearSearch = query.trim() || (open && !directory)
+  const clearSearch = query || (open && !directory)
     ? `<a href="${open && directory ? '/explore?open=1' : '/explore'}">Clear search</a>` : '';
   const emptyProjects=open?'No matching projects have an open contribution request.':query.trim()?'No listed projects match this search.':'No projects are listed yet.';
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
@@ -93,6 +93,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
+  const emptyHelp = !open ? 'Try fewer words or a broader topic.'
+    : directory ? 'Choose All public work to include published studies.' : 'Clear this search to include published studies.';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   ${publicMeta}<title>Explore · Augnes</title><link rel="stylesheet" href="/auth/style.css">
   ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
@@ -120,8 +122,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
   ${empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
-    <p>${open ? 'Clear this search to include published studies.' : 'Try fewer words or a broader topic.'}</p>
-    <div class="public-actions">${open && query?'<a href="/explore?open=1">See all open questions</a>':''}
+    <p>${emptyHelp}</p>
+    <div class="public-actions">
       <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
   <div class="explore-catalog">${staticNavigation}
     ${open?'':`<section aria-labelledby="study-results">
