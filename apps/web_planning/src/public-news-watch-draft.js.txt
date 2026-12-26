@@ -44,7 +44,7 @@ function updatePreview() {
     fromExample = unchangedExample();
     example.hidden = false;
     example.disabled = !fromExample && !emptyDraft();
-    example.textContent = fromExample ? 'Undo example' : exampleLabel;
+    example.textContent = fromExample ? (example.dataset.undo || 'Undo example') : exampleLabel;
   }
   const count = answers.filter(Boolean).length + ' / ' + fields.length + ' fields';
   for (const counter of counters) if (counter.textContent !== count) counter.textContent = count;

@@ -1,0 +1,840 @@
+(() => {
+  'use strict';
+  const get = id => document.getElementById('nw-' + id);
+  const archive = JSON.parse(get('data').textContent);
+  const { nodes, edges, questions, topics, overlap } = archive;
+  const records = new Map(nodes.map(n => [n.id, n]));
+  const adjacency = new Map(nodes.map(n => [n.id, []]));
+  for (const edge of edges) {
+    adjacency.get(edge.from).push(edge);
+    adjacency.get(edge.to).push(edge);
+  }
+  const around = id => adjacency.get(id);
+  const other = (id, e) => records.get(e.from === id ? e.to : e.from);
+  const promptFor = id => questions.find(q => q.id === id);
+  const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const colors = { model: '#ab9afd', agent: '#4de1c9', open: '#77b9ff', science: '#ffc26d', safety: '#ff8eb0', infra: '#a4db86' };
+  const color = n => colors[n.topic];
+  const dot = key => `<svg aria-hidden="true" class="nw-dot" viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="${colors[key]}"/></svg>`;
+  const canvas = get('canvas'), graph = get('graph'), panel = get('panel'), results = get('results'), search = get('search');
+  const root = document.getElementById('main');
+  const state = { id: null, question: null, restricted: false, list: false, query: '', topic: '', time: '', type: '', z: 1, dx: 0, dy: 0 };
+  let matches = [], allowed = new Set(), pointMap = {}, keyboardID = null;
+  const filterKeys = ['topic', 'time', 'type'];
+  const options = (name, all, items) => {
+    get(name).innerHTML = `<option value="">${all}</option>` + items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join('');
+  };
+  options('topic', 'All topics', Object.entries(topics));
+  const yearsAvailable = [...new Set(nodes.map(n => n.date.slice(0, 4)))];
+  options('time', 'All years', yearsAvailable.map(y => [y, y]));
+  options('type', 'All types', [...new Set(edges.map(e => e.type))].sort().map(t => [t, t]));
+  get('legend').innerHTML = Object.entries(topics).map(([key, name]) => `<button data-topic="${key}" aria-pressed="false">${dot(key)}${esc(name)}</button>`).join('');
+
+  const tally = (count, label) => count + ' ' + label + (count === 1 ? '' : 's');
+
+  function item(n) {
+    return `<button class="nw-result" data-id="${n.id}" aria-current="${n.id === state.id}">
+    ${dot(n.topic)}<span><strong>${esc(n.title)}</strong>
+    <small>${n.date} · ${esc(n.source)} · ${esc(topics[n.topic])} · ${n.id}</small></span>
+    <span>${tally(around(n.id).length, 'link')}</span></button>`;
+  }
+
+  function filter() {
+    const terms = state.query.toLowerCase().split(/\s+/);
+    matches = points.filter(n => (!state.topic || n.topic === state.topic) && n.date.startsWith(state.time)
+      && (!state.type || around(n.id).some(e => e.type === state.type)) && terms.every(term => n.text.includes(term)));
+    allowed = new Set(matches.map(n => n.id));
+    const count = edges.filter(e => (!state.type || e.type === state.type) && allowed.has(e.from) && allowed.has(e.to)).length;
+    const active = filterKeys.filter(k => state[k]);
+    get('fc').textContent = active.length || '';
+    get('reset').hidden = !(active.length || state.query);
+    get('count').textContent = `${tally(matches.length, 'source')} · ${tally(count, 'link')}`;
+    get('filters').title = active.map(k => topics[state[k]] || state[k]).join(' · ') || 'Filters';
+    get('legend').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', state.topic === b.dataset.topic));
+    get('empty').hidden = !!matches.length;
+    results.hidden = !state.list;
+    canvas.hidden = get('zoom').hidden = state.list;
+    get('web').setAttribute('aria-pressed', !state.list);
+    get('list').setAttribute('aria-pressed', state.list);
+    if (state.list)
+      results.innerHTML = matches.slice().reverse().map(item).join('');
+    draw();
+  }
+
+  function suggest() {
+    const score = n => n.id === state.query.toLowerCase() ? Infinity : n.deg;
+    const top = matches.slice().sort((a, b) => score(b) - score(a)).slice(0, 6);
+    get('suggest').innerHTML = `<p>${tally(matches.length, 'result')}${matches.length > 6 ? ' · See all in List' : ''}</p>` + top.map(item).join('');
+    get('suggest').hidden = !state.query;
+    search.setAttribute('aria-expanded', !get('suggest').hidden);
+  }
+
+  function hidePop() {
+    get('suggest').hidden = get('tip').hidden = true;
+    search.setAttribute('aria-expanded', 'false');
+  }
+
+  function relations(n, links, group) {
+    // Adjacent stories about the same observation stay together.
+    const groups = new Map();
+    for (const e of links) {
+      const m = other(n.id, e);
+      const key = group?.members.includes(m.id) ? group.claim : m.id;
+      if (!groups.has(key))
+        groups.set(key, []);
+      groups.get(key).push(`<button class="nw-link" data-id="${m.id}" data-related>
+      <small>${dot(m.topic)} ${esc(topics[m.topic])} · ${m.date} · ${esc(m.source)}</small>
+      <strong>${esc(m.title)} →</strong><span><b>${esc(e.type)}</b> ${esc(e.reason)}</span></button>`);
+    }
+    return [...groups].map(([key, items]) => (key === group?.claim ? `<p class="nw-shared">Same claim · ${esc(key)}. Count the underlying evidence once.</p>` : '') + items.join('')).join('');
+  }
+
+  function renderPanel() {
+    const n = records.get(state.id);
+    panel.hidden = !n;
+    if (!n) {
+      panel.innerHTML = '';
+      panel.classList.remove('expanded');
+      return;
+    }
+    const links = around(n.id);
+    const same = links.filter(e => other(n.id, e).topic === n.topic);
+    const visible = state.restricted ? same : links;
+    const q = promptFor(state.question);
+    const prompt = q?.question ?? `What changed after “${n.title}”?`;
+    const trigger = q?.recheck ?? 'When a later release, correction or independent study changes this account.';
+    const draft = root.dataset.draft + n.id + (q && q.id !== n.id ? '/for/' + q.id : '');
+    const group = overlap.find(g => g.members.includes(n.id));
+    const section = (title, entries) => !entries.length ? '' :
+      `<h3>${title} · ${entries.length}</h3>${relations(n, entries, group)}`;
+    panel.innerHTML = `<div class="nw-row nw-panel-head">
+    <button id="nw-back" ${history.state?.nw ? '' : 'disabled'} aria-label="Go back">←</button>
+    <span>${tally(links.length, 'link')} · ${links.length - same.length} cross-topic</span>
+    <button id="nw-expand">${panel.classList.contains('expanded') ? 'Map' : 'Expand'}</button>
+    <button id="nw-close" aria-label="Close details">×</button></div>
+    <div class="nw-scroll" tabindex="0">
+      <small>${dot(n.topic)} ${esc(topics[n.topic])} · ${n.id} · ${n.kind}</small>
+      <h2>${esc(n.title)}</h2>
+      <small>${esc(n.source)} · ${n.date} · ${esc(n.dateBasis)}</small>
+      <p>${esc(n.summary)}</p>
+      <div class="nw-actions"><a href="${esc(n.url)}" rel="noreferrer" target="_blank">Read source ↗</a>
+        ${n.additionalUrl ? `<a href="${esc(n.additionalUrl)}" rel="noreferrer" target="_blank">Supporting source ↗</a>` : ''}
+      </div>
+      <section class="nw-question">
+        <small>${q ? 'Following a question' : 'Suggested question'}</small>
+        <strong>${esc(prompt)}</strong>
+        <p><b>Check again</b> ${esc(trigger)}</p>
+        <div class="nw-actions">
+          <a class="action-link" target="_blank" rel="noopener" href="${draft}">Start a draft ↗</a>
+          ${q && q.id !== n.id ? '<button id="nw-detach">Use this source alone</button>' : ''}
+        </div>
+      </section>
+      <div class="nw-actions">
+        <button id="nw-export">Save links (JSON)</button>
+        <button id="nw-propose" aria-haspopup="dialog">Propose a link</button>
+      </div>
+      <div class="nw-toggle" role="group" aria-label="Direct connections">
+        <button data-scope="all" aria-pressed="${!state.restricted}">All ${links.length}</button>
+        <button data-scope="local" aria-pressed="${state.restricted}">This topic ${same.length}</button>
+      </div>
+      <p class="nw-note" role="status">${state.restricted ? `${links.length - same.length} outside this topic. Choose All to include them.` :
+            'All direct connections, including those outside search filters.'}</p>
+      ${section('Follow-ups', visible.filter(e => e.from === n.id).reverse())}
+      ${section('Earlier sources', visible.filter(e => e.to === n.id).reverse())}
+    </div>`;
+    get('export').onclick = () => saveNeighborhood(n.id);
+    get('propose').onclick = () => propose(n.id);
+    get('back').onclick = () => history.back();
+    get('close').onclick = () => clearDetail(true);
+    get('expand').onclick = e => {
+      e.currentTarget.textContent = panel.classList.toggle('expanded') ? 'Map' : 'Expand';
+    };
+    if (get('detach'))
+      get('detach').onclick = () => {
+        state.question = null;
+        renderPanel();
+        remember();
+        panel.querySelector('a.action-link').focus();
+      };
+  }
+
+  function download(filename, obj) {
+    const anchor = document.createElement('a');
+    anchor.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+  }
+
+  function saveNeighborhood(active) {
+    const links = around(active);
+    const root = records.get(active);
+    const ids = new Set([active, ...links.map(e => other(active, e).id)]);
+    download(`news-watch-${active}.json`, {
+      schema: 'augnes.news-watch.neighborhood.v1', asOf: archive.asOf, root: active,
+      question: promptFor(state.question) || null, topics,
+      nodes: nodes.filter(n => ids.has(n.id)), edges: links.map(e => ({
+        ...e, shown: !state.restricted || other(active, e).topic === root.topic
+      })), overlap: overlap.filter(g => g.members.some(id => ids.has(id)))
+    });
+  }
+
+  function propose(active) {
+    const dialog = get('contribute');
+    dialog.showModal();
+    if (dialog.dataset.source === active)
+      return get('proposal').elements.other.focus();
+    dialog.dataset.source = active;
+    const root = records.get(active);
+    const existing = new Set(around(active).map(e => other(active, e).id));
+    const types = [...new Set(edges.map(e => e.type))].sort();
+    get('form').innerHTML = `<form method="dialog" id="nw-proposal">
+      <div class="nw-row"><h2 id="nw-proposal-title">Propose a link</h2><button type="button" data-dismiss aria-label="Close proposal">×</button></div>
+      <p><strong>${active} · ${esc(root.title)}</strong></p>
+      <p>Save a file for editorial review. Nothing is submitted or added to this graph.</p>
+      <label>Find a source<input name="find" type="search" placeholder="Title, publisher or ID" autocomplete="off"></label>
+      <label>Other source<select name="other" required><option value="">Choose an unlinked source</option>
+        ${nodes.filter(n => n.id !== active && !existing.has(n.id)).map(n => `<option value="${n.id}">${n.id} · ${esc(n.title)} · ${n.date}</option>`).join('')}</select></label>
+      <p id="nw-direction" role="status"></p>
+      <label>Relationship<select name="type" required><option value="">Choose a type</option>
+        ${types.map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
+      <label>Where in the target source?<input name="locator" required maxlength="300" placeholder="Section, page or figure"></label>
+      <label>What does it establish?<textarea name="reason" required maxlength="1500" rows="3"></textarea></label>
+      <button class="primary">Save proposal (JSON)</button><p id="nw-saved" role="status"></p>
+    </form>`;
+    const form = get('proposal');
+    const select = form.elements.other;
+    const candidates = Array.from(select.options).slice(1);
+    form.elements.find.oninput = () => {
+      const terms = form.elements.find.value.trim().toLowerCase().split(/\s+/);
+      const matches = candidates.filter(option => {
+        const record = records.get(option.value);
+        const text = (option.text + ' ' + record.source).toLowerCase();
+        return terms.every(term => text.includes(term));
+      });
+      const previous = select.value;
+      select.replaceChildren(new Option(matches.length ? 'Choose an unlinked source' : 'No matching sources', ''), ...matches);
+      select.value = matches.some(o => o.value === previous) ? previous : '';
+      select.onchange();
+    };
+    // On a tie the record currently open is the target.
+    const pair = () => [records.get(select.value), root].sort((a, b) => a.date.localeCompare(b.date));
+    select.onchange = () => {
+      if (!select.value) {
+        get('direction').textContent = '';
+        return;
+      }
+      const [from, to] = pair();
+      get('direction').innerHTML = `${from.id} → ${to.id} · <a href="${esc(to.url)}" target="_blank" rel="noreferrer">${esc(to.title)} ↗</a>`;
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!select.value || existing.has(select.value) || select.value === active || !records.has(select.value))
+        return;
+      const [from, to] = pair();
+      const { type, locator, reason } = Object.fromEntries(new FormData(form));
+      if (!types.includes(type) || !locator.trim() || !reason.trim()) {
+        get('direction').textContent = 'Choose a type and enter a location and reason.';
+        return;
+      }
+      select.onchange();
+      download(`proposal-${from.id}-${to.id}.json`, {
+        schema: archive.proposal.schema, status: archive.proposal.status, asOf: archive.asOf,
+        from: from.id, to: to.id, type, source: to.url, locator: locator.trim(), reason: reason.trim()
+      });
+      get('saved').textContent = 'Download requested. Check the file before sharing it for review.';
+    };
+    form.oninput = () => { get('saved').textContent = ''; };
+    select.focus();
+  }
+
+  // Editorial labels and cross-axis positions belong to stable IDs, never array offsets.
+  // The time coordinate comes only from the ordered dates. New records get a neutral lane.
+
+  const nameMap = {
+    o10: "GPT-4o", o01: "ChatGPT", g01: "AlphaGo", a5: "MCP",
+    w35: "DeepSeek-R1", g28: "AlphaEvolve", g12: "Gemini", g05: "AlphaFold",
+    o29: "GPT-5", e1: "SWE-bench", e15: "Transformer", a6: "Claude Code",
+    g40: "Gemini 4", w01: "H100", o42: "GPT-6.3", w14: "Llama 2",
+    c2: "METR study", o25: "Codex", g04: "AlphaZero", b3: "AAIF",
+    w04: "Blackwell", w42: "DeepSeek V4", a7: "Claude 4", g21: "AlphaProof",
+    g31: "Genie 3", o28: "gpt-oss", g24: "Gemini 2.0", w27: "Qwen3",
+    o02: "GPT-4", w09: "FlashAttention", c6: "Agent Skills", b17: "4o rollback",
+    o13: "o1", g30: "Deep Think", w16: "Llama 3.1", w08: "Rubin",
+    g32: "SIMA 2", o33: "GPT-5.2", o21: "Responses API", e0: "Benchmark review",
+    g09: "AlphaTensor", a2: "Claude 3", a0: "Claude", g26: "Gemma 3",
+    g38: "Deep Research", g35: "Aletheia", g33: "Gemini 3", o36: "GPT-5.3-Codex",
+    a4: "Computer use", w25: "Qwen2", c10: "Research speed", o04: "Function calling",
+    o17: "Operator", g23: "Genie 2", g41: "Genie 4", o27: "ChatGPT agent",
+    g18: "AlphaFold 3", o37: "GPT-5.4", w13: "LLaMA", w31: "DeepSeek V2",
+    w24: "Mistral 3", w19: "Mistral 7B", o06: "GPT-4 Turbo", g10: "AlphaDev",
+    a8: "Sonnet 4.5", w34: "DeepSeek V3", o24: "o3", b6: "MCP spec",
+    w39: "V3.2-Exp", g17: "SIMA", o30: "GPT-5-Codex", g37: "Gemma 4",
+    g14: "Gemini 1.5"
+  };
+
+  const lanes = {
+    g01: 11, g02: 16, e15: 60, g03: 8, g04: 13, g05: 24, g06: 6, g07: 20, w01: 89,
+    w09: 73, g08: 26, w02: 94, g09: 9, o01: 43, w13: 78, o02: 36, a0: 56, o03: 49,
+    w12: 68, g10: 18, o04: 45, a1: 60, w10: 75, w14: 83, o05: 31, w19: 70, e14: 65,
+    g11: 24, o06: 39, o07: 52, w03: 90, g12: 27, e3: 34, e2: 19, w20: 76, w29: 86,
+    o08: 49, w30: 92, g13: 10, o09: 37, g14: 30, g15: 71, g16: 4, a2: 57, g17: 16,
+    w04: 96, w15: 81, w31: 88, g18: 23, o10: 41, g19: 28, w25: 76, w32: 94, a3: 58,
+    g20: 67, w11: 90, o11: 34, w16: 81, g21: 14, o12: 46, e1: 64, w33: 89, o13: 37,
+    w26: 73, w17: 80, o14: 48, g22: 22, w21: 70, a4: 55, b9: 59, o15: 32, a5: 51,
+    b0: 46, g23: 5, o16: 37, g24: 27, g25: 20, w34: 91, w05: 97, w35: 84, o17: 46,
+    e8: 76, w22: 68, o18: 33, o19: 38, a6: 54, o20: 28, o21: 42, g26: 72, w23: 63,
+    w06: 91, c0: 10, o22: 36, g27: 24, b1: 51, w18: 80, b2: 45, o23: 31, o24: 38,
+    w27: 73, b14: 60, b15: 66, b16: 58, b17: 63, b18: 70, b19: 61, g28: 18, o25: 43,
+    o26: 50, a7: 55, w36: 86, e9: 91, e12: 46, g29: 77, c2: 9, c4: 5, c3: 14,
+    o27: 35, g30: 22, w28: 74, o28: 81, g31: 4, e6: 87, e7: 77, o29: 32, e4: 28,
+    e5: 39, w37: 94, o30: 43, w38: 86, w39: 91, a8: 55, b11: 66, o31: 49, o32: 38,
+    w07: 96, c6: 60, g32: 12, g33: 21, a9: 54, b5: 46, w40: 89, w24: 74, b3: 64,
+    b4: 70, o33: 34, o34: 7, g34: 24, o35: 40, w08: 93, c1: 12, e13: 30, o36: 46,
+    a10: 59, g35: 5, b20: 36, c8: 17, g36: 23, e0: 63, c5: 9, o37: 39, b12: 53,
+    g37: 75, g38: 27, o38: 32, w41: 87, g39: 21, b6: 48, o39: 96, w42: 80, o40: 37,
+    g40: 25, b8: 63, c7: 70, g41: 6, c10: 12, o41: 41, g42: 30, b7: 54, o42: 34,
+    c9: 18, c11: 52, c13: 59, c12: 65
+  };
+  const bands = [0, .175, .323, .536, .814, 1];
+
+  const years = ['2016–22', '2023', '2024', '2025', '2026'];
+  const cuts = [0, ...years.slice(1).map(year => nodes.findIndex(n => n.date >= year)), nodes.length];
+  const points = nodes.map((n, index) => {
+    const band = cuts.findIndex(c => c > index) - 1;
+    const fraction = (index - cuts[band] + .45) / (cuts[band + 1] - cuts[band]);
+    const t = bands[band] + (bands[band + 1] - bands[band]) * fraction;
+    const text = [n.id, n.date, n.title, n.summary, n.source, n.kind, n.url, nameMap[n.id], topics[n.topic]].join(' ').toLowerCase();
+    return { ...n, index, t, l: (lanes[n.id] ?? 50) / 100, deg: around(n.id).length, text };
+  });
+
+  function direct(id) {
+    return around(id).filter(e => !state.restricted || other(id, e).topic === records.get(id).topic);
+  }
+
+  // Preserve the overview while fitting labels. Reserve places for key mobile
+  // labels before shifting dots perpendicular to time to resolve collisions.
+
+  const measure = document.createElement('canvas').getContext('2d');
+  const font = 'Geist, "Apple SD Gothic Neo", "Noto Sans CJK KR", sans-serif';
+  const rank = Object.keys(nameMap);
+  const mobile = () => innerWidth <= 650 || (innerWidth <= 900 && innerHeight > innerWidth);
+  const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+  const dims = () => [canvas.clientWidth, canvas.clientHeight];
+  const near = (x, y, p) => Math.hypot(p.x - x, p.y - y);
+
+  function draw() {
+    const [W, H] = dims();
+    if (state.list || !W || !H)
+      return;
+    const vert = mobile(), slim = W < 570;
+    const picked = points.find(n => n.id === state.id);
+    const focus = new Set(picked ? [state.id, ...direct(state.id).map(e => other(state.id, e).id)] : []);
+    const filtered = !!(state.topic || state.query || state.time || state.type);
+    const isHot = n => focus.size ? focus.has(n.id) : allowed.has(n.id);
+    const z = state.z;
+    const project = (t, l) => vert ? [l, t] : [t, l];
+    const padT = vert ? 15 : 34, padL = vert ? 42 : 47;
+    const space = Math.max(48, (vert ? W : H) - padL - (vert ? 17 : 65)), span = Math.max(48, (vert ? H : W) - padT - (vert ? 58 : 32));
+    const rawTime = t => padT + t * span;
+    state.dx = clamp(state.dx, W * (1 - z), 0);
+    state.dy = clamp(state.dy, H * (1 - z), 0);
+    const pts = {};
+    const placed = [];
+    const timeScreen = t => rawTime(t) * z + (vert ? state.dy : state.dx);
+    const marked = new Map(), boxes = [];
+    if (vert && z === 1 && !picked && !filtered) {
+      const special = ['o01', 'o10', 'g01', 'w35', 'a5', 'o29', 'g28', 'e15', 'w01', 'g12', 'o42', 'g05', 'c2', 'g40', 'o25', 'w14'];
+      const targets = special.slice(0, Math.min(special.length, Math.floor(W * H / 14500)));
+      const busy = [{ x: W - 152, y: H - 57, w: 152, h: 57 }];
+      for (const key of targets) {
+        const node = points.find(n => n.id === key);
+        if (!node)
+          continue;
+        const px = padL + node.l * space, py = rawTime(node.t);
+        const size = slim ? 12 : 14;
+        measure.font = '650 ' + size + 'px ' + font;
+        const w = measure.measureText(nameMap[key]).width + 5, h = size + 6;
+        let score = Infinity, found;
+        const gap = slim ? 10 : 13;
+        for (const [a, b] of [[gap, -h / 2], [-w - gap, -h / 2], [-w / 2, -h - gap], [-w / 2, gap], [gap, -gap - h], [-gap - w, gap]]) {
+          const x = px + a, y = py + b;
+          if (x < 38 || y < 3 || x + w > W - 6 || y + h > H - 6)
+            continue;
+          if (busy.some(t => x < t.x + t.w + 5 && x + w > t.x - 5 && y < t.y + t.h + 2 && y + h > t.y - 2))
+            continue;
+          let cost = 0;
+          for (const m of points) {
+            if (m === node)
+              continue;
+            const X = padL + m.l * space, Y = rawTime(m.t);
+            if (Math.hypot(X - clamp(X, x, x + w), Y - clamp(Y, y, y + h)) < 9)
+              cost += targets.includes(m.id) ? 100 : 1;
+          }
+          if (cost < score) {
+            found = { x, y, w, h, key, size };
+            score = cost;
+          }
+        }
+        if (found && score < 100) {
+          busy.push(found);
+          boxes.push(found);
+          marked.set(key, found);
+        }
+      }
+    }
+    const movers = points.slice().sort((a, b) => Number(focus.has(b.id)) - Number(focus.has(a.id)) || Number(marked.has(b.id)) - Number(marked.has(a.id)) || b.deg - a.deg || a.index - b.index);
+    for (const n of movers) {
+      const time = rawTime(n.t), l = padL + n.l * space;
+      const radius = Math.min(9, (slim ? 1.9 : 2.35) + Math.sqrt(n.deg) * (slim ? .93 : 1.37) + (nameMap[n.id] ? .55 : 0));
+      let lane = l, best = Infinity;
+      const obstacles = boxes.filter(b => time > b.y - radius - 2 && time < b.y + b.h + radius + 2);
+      const nearby = placed.filter(p => Math.abs(time - p.time) < 24);
+      for (let k = 0; k <= (obstacles.length ? 105 : 36); k++) {
+        const d = Math.ceil(k / 2) * 2.5 * (k % 2 ? 1 : -1), y = l + d;
+        if (y < padL - 3 || y > padL + space + 5)
+          continue;
+        let score = Math.abs(d) * (marked.has(n.id) ? 4 : 1);
+        for (const b of obstacles) {
+          if (y > b.x - radius - 2 && y < b.x + b.w + radius + 2)
+            score += 1400;
+        }
+        for (const p of nearby)
+          score += Math.max(0, radius + p.r + (slim ? 4 : 8) - Math.hypot(y - p.lane, time - p.time)) * 28;
+        if (score < best) {
+          best = score;
+          lane = y;
+        }
+        if (score === Math.abs(d))
+          break;
+      }
+      placed.push({ time, lane, r: radius });
+      const [x, y] = project(time, lane);
+      pts[n.id] = { x: x * z + state.dx, y: y * z + state.dy, r: radius * Math.min(1.52, Math.sqrt(z)) + (n === picked ? 2 : 0), n, lit: isHot(n) };
+    }
+    pointMap = pts;
+    let guide = '', lines = '', bright = '', dots = '', labels = '';
+    for (let i = 0; i < years.length; i++) {
+      const t = timeScreen(bands[i]), year = vert && i === 0 ? '2016' : years[i];
+      if (vert) {
+        if (i)
+          guide += `<path d="M40 ${t}H${W}" fill="none" stroke="#647399" stroke-dasharray="3 7" opacity=".27"/>`;
+        guide += `<text class="year" x="7" y="${t + 5}">${year}</text>`;
+        if (!i && H > 490)
+          guide += `<text class="year" x="7" y="${timeScreen(.135)}">2022</text>`;
+      }
+      else {
+        guide += `<path d="M${t} 28V${H}" stroke="#8290ad" stroke-dasharray="3 7" opacity=".22"/><text class="year" x="${t + 4}" y="24">${year}</text>`;
+      }
+    }
+    for (const e of edges) {
+      const a = pts[e.from], b = pts[e.to], hot = !!picked && a.lit && b.lit && (e.from === state.id || e.to === state.id);
+      const match = !picked && a.lit && b.lit && (!state.type || e.type === state.type);
+      const xa = a.x, ya = a.y, xb = b.x, yb = b.y;
+      const d = vert ? yb - ya : xb - xa;
+      const offset = (Math.abs(vert ? xa - xb : ya - yb) < 10 ? Math.min(32, Math.abs(d) * .22) * (a.n.index % 2 ? 1 : -1) : 0);
+      const curve = vert ? `M${xa} ${ya}C${xa + offset} ${ya + d * .43} ${xb + offset} ${yb - d * .43} ${xb} ${yb}` : `M${xa} ${ya}C${xa + d * .43} ${ya + offset} ${xb - d * .43} ${yb + offset} ${xb} ${yb}`;
+      const stroke = hot ? '#ffdf88' : color(a.n), alpha = hot ? .98 : match ? filtered ? .8 : (a.n.topic === b.n.topic ? .53 : .33) : .075;
+      const style = `<path d="${curve}" stroke="${stroke}" stroke-opacity="${alpha}" stroke-width="${hot ? 2.15 : match ? 1.28 : 1}" ${e.type === 'comparison' ? 'stroke-dasharray="5 4"' : ''}/>`;
+      if (hot)
+        bright += style;
+      else
+        lines += style;
+    }
+    const visible = Object.values(pts).filter(p => p.x > -10 && p.y > -10 && p.x < W + 10 && p.y < H + 10);
+    for (const p of visible.sort((a, b) => Number(a.lit) - Number(b.lit))) {
+      const { x, y, r, n, lit } = p, c = color(n);
+      const glow = lit && (n.deg >= 4 || (slim ? marked.has(n.id) : nameMap[n.id]) || picked || filtered);
+      dots += `<g class="pt" data-node="${n.id}" transform="translate(${x} ${y})" opacity="${lit ? 1 : .19}">` +
+        (glow ? `<circle r="${r * 3.6}" fill="${c}" opacity=".055"/><circle r="${r * 1.92}" fill="${c}" opacity=".11"/><circle r="${r + 3}" stroke="${c}" stroke-opacity=".45" fill="#131928"/>` : '') +
+        `<circle r="${r}" fill="${c}" stroke="#101421" stroke-width="${lit ? 1.25 : 1}"/>` +
+        (lit && n.deg > 5 ? `<circle r="${r * .3}" fill="white" opacity=".78"/>` : '') +
+        (n === picked || n.id === keyboardID ? `<circle r="${r + 6}" stroke="#ffdf88" stroke-width="2.2" fill="none"/>` : '') + '</g>';
+    }
+    const reserved = [{ x: W - 154, y: H - 64, w: 154, h: 64 }];
+    if (vert && z === 1 && !picked && !filtered) {
+      for (const b of boxes) {
+        reserved.push(b);
+        const u = pts[b.key];
+        const hx = clamp(u.x, b.x, b.x + b.w), hy = clamp(u.y, b.y, b.y + b.h);
+        labels += '<path d="M' + u.x + ' ' + u.y + 'L' + hx + ' ' + hy + '" stroke="' + color(u.n) + '" stroke-opacity=".84" stroke-linecap="round"/>';
+        labels += '<text class="label" data-node="' + b.key + '" x="' + (b.x + 2.5) + '" y="' + (b.y + b.size + .5) + '" fill="' + color(u.n) + '" font-size="' + b.size + '" font-weight="650">' + esc(nameMap[b.key]) + '</text>';
+      }
+    }
+    const tags = visible.filter(p => p.lit && !marked.has(p.n.id)).sort((a, b) => {
+      const key = p => p.n === picked ? -10 : p.n.id === keyboardID ? -8 : rank.includes(p.n.id) ? rank.indexOf(p.n.id) : 150 - p.n.deg;
+      return key(a) - key(b);
+    });
+    const quota = Math.max(7, Math.round(W * H / (slim ? 17100 : 21300)));
+    let total = boxes.length;
+    for (const p of tags) {
+      const n = p.n, hero = rank.indexOf(n.id) >= 0 && rank.indexOf(n.id) < 14;
+      if (!picked && !filtered && !keyboardID && z < 1.2 && (!nameMap[n.id] || total >= quota))
+        continue;
+      if (!picked && !filtered && total > quota * 1.55)
+        break;
+      let text = nameMap[n.id] || n.title;
+      if (text.length > 23)
+        text = text.slice(0, 21) + '…';
+      const size = slim ? (hero ? 12 : 11.5) : (hero ? 14 : 12.5);
+      const weight = n === picked || hero ? 650 : 540;
+      measure.font = weight + ' ' + size + 'px ' + font;
+      const w = measure.measureText(text).width + 5, h = size + 6;
+      const gap = p.r + (n === picked ? 10 : 5);
+      const order = [[gap, -h / 2], [-w - gap, -h / 2], [-w / 2, -h - gap], [-w / 2, gap], [gap, -h - gap], [gap, gap], [-w - gap, gap], [-w - gap, -h - gap]];
+      let box = null;
+      for (const [ox, oy] of order) {
+        const x = p.x + ox, y = p.y + oy;
+        if (x < (vert ? 38 : 6) || y < (vert ? 5 : 31) || x + w > W - 5 || y + h > H - 5)
+          continue;
+        if (reserved.some(b => x < b.x + b.w + 4 && x + w > b.x - 4 && y < b.y + b.h + 3 && y + h > b.y - 3))
+          continue;
+        if (visible.some(b => b !== p && b.lit && near(clamp(b.x, x, x + w), clamp(b.y, y, y + h), b) < b.r + 2))
+          continue;
+        box = { x, y, w, h };
+        break;
+      }
+      if (!box)
+        continue;
+      total++;
+      reserved.push(box);
+      labels += `<text class="label" data-node="${n.id}" x="${box.x + 2.5}" y="${box.y + size + .5}" fill="${n === picked ? '#ffdf88' : hero ? '#f2f5ff' : '#d1daef'}" font-size="${size}" font-weight="${weight}">${esc(text)}</text>`;
+    }
+    graph.innerHTML = guide + '<g fill="none">' + lines + bright + '</g>' + dots + labels;
+    get('zout').disabled = z <= 1;
+    get('zin').disabled = z >= 6;
+  }
+
+  function scale(v, x = canvas.clientWidth / 2, y = canvas.clientHeight / 2) {
+    const z = clamp(v, 1, 6);
+    state.dx = x - (x - state.dx) * z / state.z;
+    state.dy = y - (y - state.dy) * z / state.z;
+    state.z = z;
+    get('tip').hidden = true;
+    draw();
+  }
+
+  function pick(target, x, y) {
+    const node = target.closest('[data-node]')?.dataset.node;
+    if (node && target.classList.contains('label') && (pointMap[node]?.lit || state.id))
+      return node;
+    let k = null, best = mobile() ? 16 : 11;
+    for (const [id, p] of Object.entries(pointMap)) {
+      const dist = near(x, y, p);
+      if (dist < best && (p.lit || state.id)) {
+        best = dist;
+        k = id;
+      }
+    }
+    return k;
+  }
+
+  function tip(id) {
+    const t = get('tip'), p = pointMap[id];
+    if (!p) {
+      t.hidden = true;
+      return;
+    }
+    const n = records.get(id);
+    t.innerHTML = `${esc(n.title)}<small>${dot(n.topic)} ${esc(n.source)} · ${n.date} · ${tally(around(id).length, 'link')}</small>`;
+    t.hidden = false;
+    t.style.left = clamp(p.x + 14, 6, canvas.clientWidth - t.offsetWidth - 6) + 'px';
+    t.style.top = clamp(p.y - t.offsetHeight - 14, 6, canvas.clientHeight - t.offsetHeight - 6) + 'px';
+  }
+
+  // Keep search text and filter choices in tab memory, never in the URL.
+  // Browser history stores only a position and a shareable public record ID.
+
+  const views = [];
+  const position = () => history.state?.nw ?? 0;
+  history.scrollRestoration = 'manual';
+  history.replaceState({ nw: 0 }, '', location.href);
+
+  function remember() {
+    views[position()] = { ...state, scroll: results.scrollTop, y: panel.querySelector('.nw-scroll')?.scrollTop };
+  }
+
+  function push(id) {
+    remember();
+    const index = position() + 1;
+    views.length = index;
+    history.pushState({ nw: index }, '', location.pathname + (id ? '#' + id : ''));
+  }
+
+  function focusCurrent() {
+    const current = state.id ? panel.querySelector('.nw-scroll') : state.list ? results.querySelector('button') : canvas;
+    current?.focus({ preventScroll: true });
+  }
+
+  function restore() {
+    hidePop();
+    const id = location.hash.slice(1);
+    const saved = views[position()];
+    if (saved && (saved.id || '') === id)
+      Object.assign(state, saved);
+    else {
+      state.id = records.has(id) ? id : null;
+      state.question = promptFor(id)?.id || null;
+      state.restricted = false;
+    }
+    search.value = state.query;
+    renderPanel();
+    filter();
+    if (saved) {
+      results.scrollTop = saved.scroll;
+      if (state.id)
+        panel.querySelector('.nw-scroll').scrollTop = saved.y || 0;
+    }
+    focusCurrent();
+  }
+  window.addEventListener('popstate', restore);
+
+  function choose(id, related = false, shortcut = false) {
+    if (!records.has(id))
+      return;
+    hidePop();
+    search.blur();
+    keyboardID = null;
+    push(id);
+    if (shortcut) {
+      state.topic = state.time = state.query = state.type = search.value = '';
+      state.list = false;
+    }
+    state.id = id;
+    state.question = related && state.question ? state.question : promptFor(id)?.id || null;
+    state.restricted = false;
+    state.z = 1;
+    state.dx = state.dy = 0;
+    renderPanel();
+    filter();
+    if (state.list)
+      results.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+    remember();
+  }
+
+  function visitNode(id) {
+    const related = state.id && direct(state.id).some(e => other(state.id, e).id === id);
+    choose(id, related);
+  }
+
+  function clearDetail(focus = false) {
+    if (state.id)
+      push(null);
+    state.id = state.question = keyboardID = null;
+    state.restricted = false;
+    renderPanel();
+    filter();
+    remember();
+    if (focus)
+      focusCurrent();
+  }
+
+  function reset() {
+    state.topic = state.time = state.query = state.type = search.value = '';
+    state.z = 1;
+    hidePop();
+    clearDetail();
+  }
+  let frame = 0;
+
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; draw(); });
+  }
+  new ResizeObserver(schedule).observe(canvas);
+  document.fonts.ready.then(schedule);
+  const pointers = new Map();
+  let gesture = null;
+
+  function xy(e) { const b = canvas.getBoundingClientRect(); return [e.clientX - b.left, e.clientY - b.top]; }
+
+  function pair() { const [[x, y], [u, v]] = [...pointers.values()]; return { x: (x + u) / 2, y: (y + v) / 2, d: Math.hypot(x - u, y - v) || 1 }; }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0)
+      return;
+    const [x, y] = xy(e), id = pick(e.target, x, y);
+    hidePop();
+    pointers.set(e.pointerId, [x, y]);
+    canvas.setPointerCapture(e.pointerId);
+    if (pointers.size === 1)
+      gesture = { id, x, y, dx: state.dx, dy: state.dy, tap: true };
+    if (pointers.size === 2)
+      gesture = { ...pair(), dx: state.dx, dy: state.dy, z: state.z, pinch: true };
+  });
+  canvas.addEventListener('pointermove', e => {
+    const [x, y] = xy(e);
+    if (!pointers.has(e.pointerId)) {
+      if (!gesture && e.pointerType === 'mouse') {
+        const id = pick(e.target, x, y);
+        tip(id);
+        canvas.style.cursor = id ? 'pointer' : 'grab';
+      }
+      return;
+    }
+    pointers.set(e.pointerId, [x, y]);
+    if (!gesture)
+      return;
+    const g = gesture;
+    if (g.pinch && pointers.size === 2) {
+      const m = pair();
+      state.z = clamp(g.z * m.d / g.d, 1, 6);
+      state.dx = m.x - (g.x - g.dx) * state.z / g.z;
+      state.dy = m.y - (g.y - g.dy) * state.z / g.z;
+      schedule();
+    }
+    else if (!g.pinch && near(x, y, g) > 5) {
+      g.tap = false;
+      state.dx = g.dx + x - g.x;
+      state.dy = g.dy + y - g.y;
+      schedule();
+    }
+  });
+  canvas.addEventListener('pointerup', e => {
+    pointers.delete(e.pointerId);
+    const g = gesture;
+    if (pointers.size === 0)
+      gesture = null;
+    if (g?.tap && g.id)
+      visitNode(g.id);
+    else if (g?.tap && state.id)
+      clearDetail();
+  });
+  canvas.addEventListener('pointercancel', e => { pointers.delete(e.pointerId); gesture = null; });
+  canvas.addEventListener('pointerleave', () => { get('tip').hidden = true; });
+  canvas.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey || (!e.shiftKey && state.z === 1 && e.deltaY > 0))
+      return;
+    e.preventDefault();
+    scale(state.z * Math.exp(-e.deltaY * .0018), ...xy(e));
+  }, { passive: false });
+  get('zin').onclick = () => scale(state.z * 1.45);
+  get('zout').onclick = () => scale(state.z / 1.45);
+  get('home').onclick = () => scale(1);
+  get('undo').onclick = get('reset').onclick = reset;
+  get('filters').onclick = () => {
+    hidePop();
+    for (const k of filterKeys)
+      get(k).value = state[k];
+    get('menu').showModal();
+  };
+  get('apply').onclick = () => {
+    get('menu').close();
+    for (const k of filterKeys)
+      state[k] = get(k).value;
+    state.z = 1;
+    clearDetail();
+    results.scrollTop = 0;
+  };
+  get('clear').onclick = () => {
+    for (const k of filterKeys)
+      get(k).value = '';
+    get('apply').click();
+  };
+  search.oninput = () => {
+    state.query = search.value.trim();
+    state.z = 1;
+    clearDetail();
+    suggest();
+    results.scrollTop = 0;
+  };
+  search.onfocus = () => { if (search.value)
+    suggest(); };
+  search.onkeydown = e => {
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const b = get('suggest').querySelector('button');
+      if (b)
+        e.key === 'Enter' ? b.click() : b.focus();
+    }
+  };
+
+  function switchView(list) {
+    state.list = list;
+    hidePop();
+    filter();
+    if (list && state.id)
+      results.querySelector('[aria-current=true]')?.scrollIntoView({ block: 'nearest' });
+    remember();
+  }
+  get('web').onclick = () => switchView(false);
+  get('list').onclick = () => switchView(true);
+  get('info').onclick = () => get('guide').showModal();
+  for (const event of ['pointerdown', 'focusin']) {
+    document.addEventListener(event, e => { if (!e.target.closest('#nw-finder'))
+      hidePop(); });
+  }
+  root.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b)
+      return;
+    if (b.hasAttribute('data-dismiss'))
+      b.closest('dialog').close();
+    if (b.dataset.id || b.dataset.question) {
+      choose(b.dataset.id || b.dataset.question, b.hasAttribute('data-related'), !!b.dataset.question);
+      if (e.detail === 0)
+        focusCurrent();
+    }
+    if (b.dataset.scope) {
+      state.restricted = b.dataset.scope === 'local';
+      const scroll = panel.querySelector('.nw-scroll').scrollTop;
+      renderPanel();
+      panel.querySelector('.nw-scroll').scrollTop = scroll;
+      panel.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+      draw();
+      remember();
+    }
+    if (b.dataset.topic) {
+      state.topic = state.topic === b.dataset.topic ? '' : b.dataset.topic;
+      state.z = 1;
+      clearDetail();
+      results.scrollTop = 0;
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('dialog[open]') || e.altKey || e.ctrlKey || e.metaKey)
+      return;
+    if (e.key === 'Escape') {
+      if (!get('suggest').hidden) {
+        hidePop();
+        search.blur();
+      }
+      else if (state.id)
+        clearDetail(true);
+      else
+        reset();
+      return;
+    }
+    if (e.target.matches('input,select,textarea'))
+      return;
+    if (e.key === '/') {
+      e.preventDefault();
+      search.focus();
+      search.select();
+      return;
+    }
+    if (document.activeElement !== canvas)
+      return;
+    if (e.key === 'Enter' && keyboardID) {
+      visitNode(keyboardID);
+      focusCurrent();
+    }
+    if (e.key.startsWith('Arrow')) {
+      e.preventDefault();
+      const ids = state.id ? [state.id, ...direct(state.id).map(e => other(state.id, e).id)] : matches.map(n => n.id);
+      if (!ids.length)
+        return;
+      const i = ids.indexOf(keyboardID || state.id);
+      const step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+      keyboardID = ids[i < 0 ? 0 : (i + step + ids.length) % ids.length];
+      state.z = 1;
+      draw();
+      tip(keyboardID);
+    }
+  });
+  get('app').hidden = false;
+  if (records.has(location.hash.slice(1)))
+    restore();
+  else
+    filter();
+  get('fallback').hidden = true;
+  remember();
+})();
