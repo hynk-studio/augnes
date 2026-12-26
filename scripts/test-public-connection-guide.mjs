@@ -920,13 +920,14 @@ async function browser(root) {
     change = mutate('/explore.json', data => ({...data,directory:{status:'unavailable',projects:[]}}));
     await checkRoute('#research','Availability is unknown');
     change = undefined;
-    await go('/explore?q=missing');
+    // Use the directory suite's empty query. "missing" matches a public study.
+    await go('/explore?q=no-match');
     await fill(page, {'#explore-query':'unsubmitted text'});
-    for (const route of ['?open=1&q=missing','?q=missing']) {
+    for (const route of ['?open=1&q=no-match','?q=no-match']) {
       await click(page, '.explore-views a:not([aria-current])');
       await ready(page, `location.search === ${JSON.stringify(route)} && document.readyState === 'complete' &&
         document.querySelector('#empty-heading') && document.querySelector('#explore-query').value === 'unsubmitted text' &&
-        document.querySelector('#explore-query').defaultValue === 'missing' && document.querySelector('#search-pending')?.textContent &&
+        document.querySelector('#explore-query').defaultValue === 'no-match' && document.querySelector('#search-pending')?.textContent &&
         !sessionStorage.getItem('augnes.explore.visit')`, 'one-hop draft across empty results ' + route);
     }
     await go('/explore?q=missing&open=1');
