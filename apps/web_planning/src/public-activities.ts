@@ -11,13 +11,15 @@ const codaBridge = {
 const exercises = [
   {
     id: 'watch', title: 'Watch two clips', project: 'Fallingwater', format: 'Video and audio',
+    inputs: {clip_count: 2, choices: ['A', 'B', 'Unsure'], timing_cue: 'optional'},
     result: 'My clip choices (simulated design brief)', material: 'https://augnes-fallingwater.hynk1240.chatgpt.site/',
-    prompt: 'Watch both six-second clips before reading any interpretations. Pick A or B for each and name the timing cue. ' +
-      'If you cannot see or hear the clips, leave the choices open and say what you could not check.',
+    prompt: 'Watch both six-second clips before reading any interpretations. Choose A, B or Unsure for each clip. ' +
+      'You may add a timing cue. If you cannot see or hear a clip, leave its choice open and say what you could not check.',
     next: 'Would changing only the furniture change your reason?',
   },
   {
     id: 'play', title: 'Flip one beat', project: 'CodaBridge', format: 'Text only',
+    inputs: {seed, position: {min: 1, max: seed.length}, title_max_length: 100},
     result: 'Skipping Stones (fictional exercise)', listing: codaBridge,
     prompt: 'In Skipping Stones (' + seed + '), 1 is a tap and 0 is a rest. Change exactly one digit. ' +
       'Give the eight digits, a new title and the changed position, counting from 1. This is a fictional exercise.',
@@ -25,6 +27,7 @@ const exercises = [
   },
   {
     id: 'check', title: 'Test a claim', project: 'CodaBridge', format: 'Prediction',
+    inputs: {prediction: 'text'},
     result: 'Dialogue Transfer v0.2', listing: codaBridge,
     prompt: 'In Dialogue Transfer v0.2 one group supplied 168 of 723 codas. Predict which result after removing this group ' +
       'would make you narrow a claim about timing. Label it as a prediction. Do not download data or report a measured result.',
@@ -37,6 +40,15 @@ const exercises = [
 export const loungeActivities = exercises.map(item => ({
   ...item, path: '/explore#lounge-' + item.id,
 }));
+
+// Only the public exercise travels with the link. Keep listing matches and
+// the browser's local result preview out of the discovery documents.
+export const publicLoungeActivities = loungeActivities.map(item => ({
+  id: item.id, title: item.title, format: item.format, path: item.path,
+  requires_sign_in: false, inputs: item.inputs, prompt: item.prompt, next: item.next,
+  ...('material' in item ? {material_url: item.material} : {}),
+}));
+
 export const palmerActivity = {
   id: 'palmer', title: 'Review a study', project: 'Palmer penguins', format: 'Evidence',
   result: 'Review of measurements', path: studyPath + '#review-study',

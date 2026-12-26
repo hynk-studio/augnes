@@ -599,6 +599,32 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const entryLink = firstHome.match(/rel="alternate" type="application\/json" href="([^"]+)"/)?.[1];
     assert(entryLink, 'the home identifies its machine-readable public entry');
     const entry = await (await visit(entryLink)).json();
+    const activities = entry.lounge_activities;
+    assert.deepEqual((await catalogue('')).lounge_activities, activities);
+    assert.deepEqual(activities.map(item => item.id), ['watch', 'play', 'check']);
+    for (const item of activities) {
+      const fields = ['id', 'title', 'format', 'path', 'requires_sign_in', 'inputs', 'prompt', 'next'];
+      if (item.id === 'watch') fields.push('material_url');
+      assert.deepEqual(Object.keys(item).sort(), fields.sort());
+      assert.equal(item.requires_sign_in, false);
+      assert.equal(item.path, '/explore#lounge-' + item.id);
+      assert(exploreHtml.includes(`id="lounge-${item.id}"`) && exploreHtml.includes(`<h3>${item.title}</h3>`));
+      assert(item.prompt && item.next && exploreHtml.includes(item.format) && exploreHtml.includes(item.next));
+    }
+    const [watch, play, claim] = activities;
+    assert(exploreHtml.includes(`data-clips="${watch.material_url}"`));
+    assert.deepEqual(watch.inputs, {clip_count:2, choices:['A', 'B', 'Unsure'], timing_cue:'optional'});
+    for (let n = 1; n <= watch.inputs.clip_count; n++) {
+      const choices = Array.from(exploreHtml.matchAll(new RegExp(`name="clip-${n}" value="([^"]+)"`, 'g')), match => match[1]);
+      assert.deepEqual(choices, watch.inputs.choices);
+    }
+    assert.match(play.inputs.seed, /^[01]{8}$/);
+    assert(exploreHtml.includes(`<code>${play.inputs.seed}</code>`) && play.prompt.includes(play.inputs.seed));
+    assert.deepEqual(play.inputs, {seed:play.inputs.seed, position:{min:1, max:8}, title_max_length:100});
+    assert.deepEqual(claim.inputs, {prediction:'text'});
+    for (const filtered of [studySearch, await catalogue('?open=1')])
+      assert(!Object.hasOwn(filtered, 'lounge_activities'));
+    passed('public Lounge activities match Explore and exclude listing details and filtered views');
     const guide = entry.collaboration_guide;
     assert.deepEqual(guide, {html:'/explore#collaboration', json:'/explore/collaboration.json'});
     assert.deepEqual(studySearch.collaboration_guide, guide);
@@ -1077,6 +1103,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const wrongQuery = '?' + new URLSearchParams({ q: 'unrelated', cursor: first.next });
     assert.equal((await read(server.origin, wrongQuery)).status, 400, 'the continuation belongs to its original search');
     const second = await directory(server.origin, nextQuery);
+    const ownerExplore = await success(await server.mf.dispatchFetch(server.origin + '/explore.json'));
+    assert(!Object.hasOwn(ownerExplore, 'lounge_activities'));
     const cataloguePage=await success(await server.mf.dispatchFetch(server.origin+'/explore.json?q=Catalog+window'));
     assert.deepEqual(cataloguePage.directory.projects,first.projects);
     assert.deepEqual(await success(await server.mf.dispatchFetch(server.origin+cataloguePage.directory.next.json)),second);
