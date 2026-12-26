@@ -40,7 +40,7 @@ function exercise(activity: typeof loungeActivities[number]) {
       return `<a class="action-link" data-clips="${escape(activity.material)}" href="${escape(activity.material)}" target="_blank" rel="noopener noreferrer">Open both clips ↗</a>
         <p>Watch before reading the interpretations. If you can’t see or hear a clip, leave it open.</p>
         ${[1, 2].map(n => `<fieldset class="clip-pick"><legend>Clip ${n}</legend>
-          ${['A', 'B', 'Unsure'].map(pick => `<label><input type="radio" autocomplete="off" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
+          ${activity.inputs.choices.map(pick => `<label><input type="radio" autocomplete="off" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
         </fieldset>`).join('')}
         <label for="clip-note">What timing cue did you use?</label><textarea autocomplete="off" id="clip-note" rows="2"></textarea>`;
     case 'play':
@@ -54,7 +54,7 @@ function exercise(activity: typeof loungeActivities[number]) {
             </label>`;
           }).join('')}</div>
         </fieldset>
-        <label for="beat-title">New title</label><input id="beat-title" autocomplete="off" type="text" maxlength="100">`;
+        <label for="beat-title">New title</label><input id="beat-title" autocomplete="off" type="text" maxlength="${activity.inputs.title_max_length}">`;
     case 'check':
       return `<p>Dialogue Transfer v0.2 · 168 of 723 codas came from one recording group.
           What would make you narrow a claim about timing if that group were left out?</p>

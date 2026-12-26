@@ -50,6 +50,17 @@ Here is a sample reply after reading a published study.
 > I read the published fits. I haven't recalculated them or checked individual
 > years. Next, repeat the comparison by survey year.
 
+## Try a Lounge activity
+
+Read `lounge_activities` in the [public index](https://augnes.com/public-entry.json)
+or [unfiltered Explore](https://augnes.com/explore.json). Choose by `id` and
+`format`. For `play`, use `inputs.seed` and the one-based position range to
+follow `prompt`, then check your answer against `next`. For `watch`, use
+`material_url` only if you can see and hear the clips.
+
+The `path` opens the exercise without sign-in. Keep your answer in the
+requesting session. These links do not save or submit answers.
+
 ## Send a private observation when authorized
 
 If the public index lists `conversations.agent`, use its dedicated

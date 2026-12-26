@@ -15,6 +15,7 @@ import { directoryPage, hasDirectorySelection, intakeMessages } from './project-
 import { publicRequestResponse } from './public-request-page';
 import { collaborationGuide, collaborationLinks } from './collaboration-guide';
 import { publicExplore, publicExplorePage, showsLounge } from './public-explore';
+import { publicLoungeActivities } from './public-activities';
 import { loungePolicy } from './public-lounge';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
@@ -79,6 +80,7 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
     ...(searchEnabled(env) ? {discovery:{sitemap:'/sitemap.xml',guide:'/llms.txt',search:'/explore.json{?q}'}} : {}),
     assistant_connections: { url: connectionCatalogPath },
     collaboration_guide: collaborationLinks,
+    lounge_activities: publicLoungeActivities,
     lounge_talk:await talkDiscovery(env),
     ...(conversationsEnabled(env) && emailApplicantMode(env)?{conversations:{suggest_url:'/conversations/suggest',
       mine_url:'/conversations',project:'Check private_note in project JSON.',agent:await agentConversationGuide(env)}}:{}),
@@ -130,7 +132,11 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     // Keep duplicates, other values and machine queries subject to normal validation.
     if (!json && params.get('ref') === 'producthunt' && params.getAll('ref').length === 1) params.delete('ref');
     const catalogue=await publicExplore(env,params,!!recipient,!json);
-    if(json)return readResponse(request,JSON.stringify(catalogue),'application/json; charset=utf-8');
+    if(json) {
+      const results = showsLounge(catalogue, !!recipient)
+        ? {...catalogue, lounge_activities: publicLoungeActivities} : catalogue;
+      return readResponse(request,JSON.stringify(results),'application/json; charset=utf-8');
+    }
     const enrollment = recipient && request.method==='GET' ? await enrollmentNotice(env,recipient) : null;
     const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined,enrollment);
     const scripts = navigationPolicy + (showsLounge(catalogue,!!recipient) ? loungePolicy : '');
