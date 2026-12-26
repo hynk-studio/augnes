@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { assistantConnections } from '../lib/assistant-connections.mts';
 import { checkListingForm } from './test-web-planning-listing-form.mjs';
 import { checkPublicProject } from './web-planning-public-project-checks.mjs';
+import { checkAIHistory } from './web-planning-ai-history-checks.mjs';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
@@ -340,6 +341,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await success(await visit('/public-entry.json'))).requester_enrollment.start_url,'/projects');
     passed('discovery: public pages, canonical links, owner entry, sitemap, assistant guide and alias isolation');
     const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
+    await checkAIHistory(visit, news);
+    passed('News Watch: AI history discovery, source graph and optional draft examples');
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
     const source = assistantConnections(new URLSearchParams());
     assert.equal(source.schema, 'augnes.assistant-connections.v1');

@@ -1,0 +1,332 @@
+(() => {
+  'use strict';
+  const get = id => document.getElementById('nw-' + id);
+  const graph = JSON.parse(get('data').textContent);
+  const {nodes, edges, questions, topics, overlap} = graph;
+  const records = new Map(nodes.map(n => [n.id, n]));
+  const lanes = Object.keys(topics);
+  const around = id => edges.filter(e => e.from === id || e.to === id);
+  const other = (id, e) => records.get(e.from === id ? e.to : e.from);
+  const shared = id => overlap.find(group => group.members.includes(id));
+  const esc = value => String(value).replace(/[&<>"']/g, ch =>
+    ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'})[ch]);
+  const point = n => `<i aria-hidden="true" class="nw-point nw-${n.topic}"></i>`;
+  const meta = n => `${point(n)}${esc(topics[n.topic])} · ${n.date} · ${esc(n.source)}`;
+  const panel = get('panel');
+  const search = get('search');
+  const topic = get('topic');
+  const draft = document.getElementById('main').dataset.draft;
+  const start = questions[0].id;
+  const initial = () => records.has(location.hash.slice(1)) ? location.hash.slice(1) : start;
+  let active = initial();
+  let restricted = false;
+
+  // Keep searches in this tab. Only a public record ID belongs in a shared URL.
+  const trail = [];
+  history.scrollRestoration = 'manual';
+  function remember() {
+    trail.length = Math.min(history.state?.nw || 0, trail.length);
+    trail.push({active, restricted, query:active ? '' : search.value, topic:active ? '' : topic.value, y:scrollY,
+      focus:document.activeElement?.dataset.open});
+    history.pushState({nw:trail.length}, '', location.pathname);
+  }
+
+  function openRecord(id) {
+    if (!records.has(id)) return;
+    remember();
+    active = id;
+    restricted = false;
+    search.value = topic.value = '';
+    history.replaceState({nw:trail.length}, '', '#' + id);
+    render(true);
+  }
+
+  window.addEventListener('popstate', event => {
+    const previous = trail[event.state?.nw];
+    if (previous && (!location.hash || previous.active === initial())) {
+      active = previous.active;
+      restricted = previous.restricted;
+      search.value = previous.query;
+      topic.value = previous.topic;
+      render(false);
+      const item = [...panel.querySelectorAll('[data-open]')].find(b => b.dataset.open === previous.focus);
+      (item || panel).focus({preventScroll:true});
+      scrollTo(0, previous.y);
+    } else {
+      active = initial();
+      restricted = false;
+      search.value = topic.value = '';
+      render(true);
+    }
+  });
+
+  const index = nodes.map(n => ({
+    node:n, text:[n.id, n.date, n.title, n.source, n.kind, n.summary, topics[n.topic], n.url]
+      .join(' ').toLowerCase()
+  })).reverse();
+  topic.innerHTML = '<option value="">All topics</option>' + lanes.map(key =>
+    `<option value="${key}">${esc(topics[key])} (${nodes.filter(n => n.topic === key).length})</option>`).join('');
+  function filter() {
+    if (active) remember();
+    active = null;
+    render(false);
+  }
+  search.addEventListener('input', filter);
+  topic.addEventListener('change', filter);
+  get('all').onclick = () => {
+    search.value = topic.value = '';
+    filter();
+    panel.focus();
+  };
+
+  function results() {
+    const terms = search.value.toLowerCase().trim().split(/\s+/);
+    const matches = index.filter(({node, text}) =>
+      (!topic.value || node.topic === topic.value) && terms.every(t => text.includes(t)));
+    return `<h2 role="status">${matches.length} of ${nodes.length} sources</h2>` +
+      (matches.length ? matches.map(({node:n}) =>
+        `<button class="nw-result" data-open="${n.id}"><small>${meta(n)} · ${n.id}</small>
+          <strong>${esc(n.title)}</strong></button>`).join('') :
+        '<p>Try a shorter search or choose All sources to clear both filters.</p>');
+  }
+
+  function related(n, links, group) {
+    // Treat coverage of one claim as a group, even when it has several URLs.
+    const groups = new Map();
+    for (const edge of links) {
+      const next = other(n.id, edge);
+      const key = group?.members.includes(next.id) ? group.claim : next.id;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({edge, next});
+    }
+    return [...groups].map(([key, items]) => {
+      const note = key === group?.claim
+        ? `<p class="nw-shared">Shared claim · ${esc(key)}. Count the underlying evidence once.</p>` : '';
+      return `<div class="nw-group">${note}${items.map(({edge:e, next:m}) =>
+        `<button class="nw-link" data-open="${m.id}">
+          <small>${meta(m)}</small><strong>${esc(m.title)}</strong>
+          <span><b>${e.from === n.id ? 'To' : 'From'} ${m.id} · ${esc(e.type)}</b> ${esc(e.reason)}</span>
+        </button>`).join('')}</div>`;
+    }).join('');
+  }
+
+  function detail(n) {
+    const q = questions.find(q => q.id === n.id);
+    const links = around(n.id).sort((a,b) => other(n.id,b).date.localeCompare(other(n.id,a).date));
+    const same = links.filter(e => other(n.id,e).topic === n.topic);
+    const visible = restricted ? same : links;
+    const group = shared(n.id);
+    return `${q ? `<h2>${esc(q.question)}</h2>` : ''}
+      <article class="nw-source">
+        <small>${meta(n)} ${n.kind === topics[n.topic] ? '' : '· ' + esc(n.kind)} · ${n.id}</small>
+        <${q ? 'h3' : 'h2'}>${esc(n.title)}</${q ? 'h3' : 'h2'}>
+        <p>${esc(n.summary)}</p>
+        ${q ? `<p class="nw-check"><b>Check again</b> ${esc(q.recheck)}</p>` : ''}
+        <div class="nw-actions">
+          <a href="${esc(n.url)}" target="_blank" rel="noreferrer">Read source ↗</a>
+          ${n.additionalUrl ? `<a href="${esc(n.additionalUrl)}" target="_blank" rel="noreferrer">Supporting source ↗</a>` : ''}
+          <a class="action-link" href="${draft}${n.id}" target="_blank" rel="noopener">Start a draft ↗</a>
+        </div>
+      </article>
+      <div class="nw-filter">
+        <h3>Connections</h3>
+        <button data-scope="all" aria-pressed="${!restricted}">All ${links.length}</button>
+        <button data-scope="local" aria-pressed="${restricted}">This topic ${same.length}</button>
+      </div>
+      <p class="nw-caption" role="status">${restricted
+        ? `${links.length - same.length} outside this topic. ${same.length ? '' : 'Choose All to see them.'}`
+        : `${links.length - same.length} cross-topic · Links describe relationships, not proof of cause.`}</p>
+      ${related(n, visible, group)}
+      <div class="nw-actions">
+        <button id="nw-export">Save connections (JSON)</button>
+        <button id="nw-propose">Propose a link</button>
+      </div>
+      <div id="nw-form"></div>`;
+  }
+
+  function render(focus) {
+    if (get('overview').dataset.selected !== (active || '')) {
+      get('overview').innerHTML = weave(overview, active, false);
+      get('overview').dataset.selected = active || '';
+    }
+    get('questions').classList.toggle('results', !active);
+    get('questions').innerHTML = '<h2>Start with a question</h2>' + questions.map((q,i) =>
+      `<button data-open="${q.id}" ${q.id === active ? 'aria-current="true"' : ''}>
+        <span>0${i+1}</span>${esc(q.question)}</button>`).join('') +
+      '<div class="nw-topics"><h2>Browse by topic</h2>' + lanes.map(key =>
+        `<button data-topic="${key}" aria-pressed="${topic.value === key}">${point({topic:key})}
+          ${esc(topics[key])}<span>${nodes.filter(n => n.topic === key).length}</span></button>`).join('') + '</div>';
+    const back = history.state?.nw && trail[history.state.nw-1] ? '<button id="nw-back">← Back</button>' : '';
+    panel.innerHTML = back + (active ? detail(records.get(active)) : results());
+    if (get('back')) get('back').onclick = () => history.back();
+    if (active) {
+      get('export').onclick = saveNeighborhood;
+      get('propose').onclick = propose;
+    }
+    if (focus) {
+      panel.focus({preventScroll:true});
+      if (matchMedia('(max-width: 48rem)').matches) panel.scrollIntoView({block:'start'});
+      else document.querySelector('.nw-body').scrollIntoView({block:'start'});
+    }
+  }
+
+  document.getElementById('main').addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.open) {
+      if (get('timeline').open) get('timeline').close();
+      openRecord(button.dataset.open);
+    }
+    if (button.dataset.topic) {
+      topic.value = button.dataset.topic === topic.value ? '' : button.dataset.topic;
+      filter();
+      panel.focus();
+      panel.scrollIntoView({block:'start'});
+    }
+    if (button.dataset.scope) {
+      restricted = button.dataset.scope === 'local';
+      render(false);
+      panel.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    }
+  });
+
+  function download(filename, obj) {
+    const anchor = document.createElement('a');
+    anchor.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 2)], {type:'application/json'}));
+    anchor.download = filename;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(anchor.href), 1000);
+  }
+
+  function saveNeighborhood() {
+    const links = around(active);
+    const root = records.get(active);
+    const ids = new Set([active, ...links.map(e => other(active,e).id)]);
+    download(`news-watch-${active}.json`, {
+      schema:'augnes.news-watch.neighborhood.v1', asOf:graph.asOf, root:active,
+      question:questions.find(q => q.id === active) || null, topics,
+      nodes:nodes.filter(n => ids.has(n.id)), edges:links.map(e => ({
+        ...e, shown:!restricted || other(active,e).topic === root.topic
+      })), overlap:overlap.filter(g => g.members.some(id => ids.has(id)))
+    });
+  }
+
+  function propose() {
+    if (get('proposal')) return get('proposal').elements.other.focus();
+    const root = records.get(active);
+    const existing = new Set(around(active).map(e => other(active,e).id));
+    const types = [...new Set(edges.map(e => e.type))].sort();
+    get('form').innerHTML = `<form method="dialog" id="nw-proposal">
+      <h3>Propose a connection to ${active}</h3>
+      <p>Save a file for editorial review. Nothing is submitted or added to this graph.</p>
+      <label>Other source<select name="other" required><option value="">Choose an unlinked source</option>
+        ${nodes.filter(n => n.id !== active && !existing.has(n.id)).map(n =>
+          `<option value="${n.id}">${n.date} · ${n.id} · ${esc(n.title)}</option>`).join('')}</select></label>
+      <p id="nw-direction" role="status"></p>
+      <label>Relationship<select name="type" required><option value="">Choose a type</option>
+        ${types.map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
+      <label>Where in the target source?<input name="locator" required maxlength="300" placeholder="Section, page or figure"></label>
+      <label>What does it establish?<textarea name="reason" required maxlength="1500" rows="3"></textarea></label>
+      <button class="primary">Save proposal (JSON)</button>
+    </form>`;
+    const form = get('proposal');
+    const select = form.elements.other;
+    // On a tie the record currently open is the target.
+    const pair = () => [records.get(select.value), root].sort((a,b) => a.date.localeCompare(b.date));
+    select.onchange = () => {
+      if (!select.value) {
+        get('direction').textContent = '';
+        return;
+      }
+      const [from, to] = pair();
+      get('direction').innerHTML = `${from.id} → ${to.id} · <a href="${esc(to.url)}" target="_blank" rel="noreferrer">${esc(to.title)} ↗</a>`;
+    };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!select.value || existing.has(select.value) || select.value === active || !records.has(select.value)) return;
+      const [from, to] = pair();
+      const {type, locator, reason} = Object.fromEntries(new FormData(form));
+      if (!types.includes(type) || !locator.trim() || !reason.trim()) {
+        get('direction').textContent = 'Choose a type and enter a location and reason.';
+        return;
+      }
+      select.onchange();
+      download(`proposal-${from.id}-${to.id}.json`, {
+        schema:'augnes.news-watch.link-proposal.v1', status:'pending', asOf:graph.asOf,
+        from:from.id, to:to.id, type, source:to.url, locator:locator.trim(), reason:reason.trim()
+      });
+    };
+    select.focus();
+  }
+
+  // Both drawings use the same ordered records and links. Spacing is by
+  // ordinal position in the overview and measured row centres in the reader.
+  function weave(positions, selected, vertical) {
+    const mid = vertical ? network.querySelector('svg').clientWidth / 2 : 55;
+    const project = (t, lane) => vertical ? [lane,t] : [t,lane];
+    const lines = edges.map(e => {
+      const [a,x] = positions.get(e.from);
+      const [b,y] = positions.get(e.to);
+      const hot = selected && (e.from === selected || e.to === selected);
+      const bend = x === y ? (x < mid ? 1 : -1) * Math.min(vertical ? 42 : 13, 6 + Math.abs(b-a)*.32) : 0;
+      const d = `M${project(a,x)}C${project(a+(b-a)*.37,x+bend)} ${project(b-(b-a)*.37,y+bend)} ${project(b,y)}`;
+      return `<path class="nw-${records.get(e.from).topic}${hot ? ' hot' : ''}" d="${d}"/>`;
+    });
+    const dots = nodes.map(n => {
+      const [cx,cy] = project(...positions.get(n.id));
+      return `<circle class="nw-${n.topic}${selected === n.id ? ' hot' : ''}" cx="${cx}" cy="${cy}" r="${vertical ? 3.7 : 2.3}"/>`;
+    });
+    return lines.join('') + dots.join('');
+  }
+  const overview = new Map(nodes.map((n,i) =>
+    [n.id, [5 + i * 800 / (nodes.length-1), 11 + lanes.indexOf(n.topic)*18]]));
+
+  const timeline = get('timeline');
+  const network = get('network');
+  const scroller = get('scroll');
+  const year = get('year');
+  const years = new Set(nodes.map(n => n.date.slice(0,4)));
+  year.innerHTML = '<option value="">Year</option>' + [...years].map(y => `<option>${y}</option>`).join('');
+  const rows = new Map();
+  function draw() {
+    if (!timeline.open) return;
+    const svg = network.querySelector('svg');
+    const width = svg.clientWidth;
+    const positions = new Map();
+    for (const n of nodes) {
+      const row = rows.get(n.id);
+      positions.set(n.id, [row.offsetTop + row.offsetHeight/2, 9 + lanes.indexOf(n.topic)*(width-18)/5]);
+    }
+    svg.innerHTML = weave(positions, active, true);
+  }
+  const resize = new ResizeObserver(draw);
+  function jump(row, centre) {
+    scroller.scrollTop = row.offsetTop - (centre ? (scroller.clientHeight-row.offsetHeight)/2 : 0);
+  }
+  year.onchange = () => {
+    if (!year.value) return;
+    const row = rows.get(nodes.find(n => n.date.startsWith(year.value)).id);
+    jump(row, false);
+    row.focus({preventScroll:true});
+  };
+  get('map').onclick = () => {
+    const connected = new Set(around(active).map(e => other(active,e).id));
+    const selected = active ? ` · Gold highlights ${active} and its ${connected.size} links` : '';
+    get('legend').textContent = 'All sources in date order · One lane per topic' + selected;
+    year.value = '';
+    network.innerHTML = '<svg aria-hidden="true"></svg>' + nodes.map(n =>
+      `<button data-open="${n.id}" ${n.id === active ? 'aria-current="true"' : ''}
+        class="${connected.has(n.id) ? 'linked' : ''}"><small>${meta(n)} · ${n.id}</small>
+        ${esc(n.title)}</button>`).join('');
+    network.querySelectorAll('button').forEach(row => rows.set(row.dataset.open, row));
+    timeline.showModal();
+    resize.observe(network);
+    draw();
+    jump(rows.get(active || nodes[0].id), true);
+  };
+  get('close').onclick = () => timeline.close();
+  timeline.onclose = () => resize.disconnect();
+  get('tools').hidden = get('questions').hidden = false;
+  history.replaceState({nw:0}, '', location.href);
+  render(records.has(location.hash.slice(1)));
+})();

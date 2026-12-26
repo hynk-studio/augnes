@@ -28,6 +28,56 @@ mobile or before interaction. The blank template is `news-watch-template.md`.
 Its URL and the Markdown in `news_watch.markdown` in the public entry JSON
 remain available to file-based clients.
 
+## Explore AI history
+
+From the public draft, choose **Explore AI history**. Start with a question,
+search all sources, or open the timeline and jump to a year. The timeline
+orders sources by date. A row is a document, so the spacing does not measure
+elapsed time. Topic lanes organize the view. Use **All** to see links that
+cross lanes. For example, AlphaEvolve connects to an earlier result it
+compares against and to a model family used in its search.
+
+**Start a draft** opens a fresh editor with an optional source. **Use this
+source** fills a blank form. Check the publisher, date and scope, then edit
+the question and recheck condition before downloading. This collection is
+a curated snapshot. It does not subscribe you to updates.
+
+### Read the graph
+
+On the recipient site, read `/public-entry.json` and follow
+`news_watch.ai_history.json` to `/news-watch/ai-history.json`. The same graph
+is embedded in the HTML. No model, sign-in or browser is required for JSON.
+
+- `nodes` contains one dated source per stable ID. Open `url` and any
+  `additionalUrl` to check the summary. Dates follow `dateBasis`. Publisher
+  pages may change. The collection includes announcements, papers, research
+  and reporting. Vendor results remain attributed claims.
+- `questions` gives starting IDs and recheck conditions. For each ID, follow
+  both ends of `edges`, then join the other IDs back to `nodes`. A link runs
+  from the earlier record to the later one. Same-day ordering is editorial.
+  Read the reason, especially when `qualified` is true. Follow-ups can track
+  a product family. A dependency needs evidence of use. A reference can
+  simply report a claim. Comparisons do not establish inheritance.
+- `overlap` groups sources by shared claim. In particular, c2, c3 and c4
+  describe one experiment. An ungrouped source can still repeat a claim.
+  Search independently for contrary evidence and for missing links.
+- **Save connections** includes all direct neighbors and marks visible
+  edges with `shown`. Other IDs in overlap groups resolve in the full graph.
+
+### Propose a link for review
+
+Select **Propose a link** for two unlinked records. Choose a type and give
+the location and scope of the evidence in the later source. The downloaded
+JSON stays local. Agents can prepare the same object using
+`schema` = `augnes.news-watch.link-proposal.v1`, `status` = `pending`,
+the graph's `asOf`, existing `from` and `to` IDs, a `type` from the graph,
+`source` equal to the target URL, `locator` and `reason`.
+
+Share the proposal with an editor through your normal review channel.
+Review both records, the direction, the claimed version, overlap and the
+exact passage before proposing a change to the collection. A saved proposal
+does not modify the graph. No public submission endpoint is provided.
+
 ## Compare two archived drought maps
 
 In a signed-in project, open **Use a template → News Watch → Compare official

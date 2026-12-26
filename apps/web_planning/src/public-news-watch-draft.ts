@@ -5,6 +5,7 @@ import { newsWatchPath as path, publicFooter, publicHeader } from './public-shel
 import { newsWatchHeading as heading, newsWatchFields as fields } from './news-watch-format';
 import client from './public-news-watch-draft.js.txt?raw';
 import { publicDroughtExample } from './news-watch-drought';
+import { aiHistory, historyDraftSource, historyExample, historyResponse } from './public-news-watch-history';
 
 const continuation = {
   url: '/#private-work',
@@ -23,6 +24,7 @@ export const newsWatchDraft = {
   html: path,
   template_url: path + '.md',
   archived_comparison_url: '/news-watch/drought.json',
+  ai_history: aiHistory,
   filename: 'news-watch-template.md',
   instructions: 'Save the Markdown locally and replace the three bracketed prompts. Reopen the file when the next check comes due.',
   markdown: article(field => `[${field.prompt}]`),
@@ -54,7 +56,7 @@ function archivedEditions() {
 }
 
 const scriptPath = path + '.js';
-const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
+const draftPage = (enrollment?:string, source?:ReturnType<typeof historyDraftSource>) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>News Watch · Augnes</title>
   ${appearanceHead}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
   <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news'})}
@@ -62,8 +64,9 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   <div class="public-title"><p class="record-context">Edition 1</p>
     <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download blank template</a></div>
   <h1>Draft a News Watch edition</h1>
-  <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.</p>
-  ${archivedEditions()}
+  <p class="public-lead">Track one question over time. No account or model needed. Download the Markdown to keep your work.
+    <a href="${aiHistory.html}" target="_blank" rel="noopener">Explore AI history ↗</a></p>
+  ${source ? historyExample(source) : archivedEditions()}
   <p id="draft-origin" role="status" hidden></p>
   <div id="draft-jump" hidden>
     <span id="draft-count" role="status"></span>
@@ -109,7 +112,9 @@ const draftPage = (enrollment?:string) => `<!doctype html><html lang="en"><head>
   </main>${publicFooter()}</body></html>`;
 
 export function newsWatchDraftResponse(request: Request, url: URL, headers: Record<string,string>, enrollment?:string) {
-  if (![path, newsWatchDraft.template_url, newsWatchDraft.archived_comparison_url, scriptPath].includes(url.pathname)) return;
+  const source = historyDraftSource(url.pathname);
+  if (!source && ![path, newsWatchDraft.template_url, newsWatchDraft.archived_comparison_url, scriptPath].includes(url.pathname))
+    return historyResponse(request, url.pathname, headers);
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, HEAD' } });
   const responseHeaders = new Headers(headers);
@@ -125,7 +130,7 @@ export function newsWatchDraftResponse(request: Request, url: URL, headers: Reco
     responseHeaders.set('Content-Type', 'text/javascript; charset=utf-8');
     body = client;
   } else {
-    body = draftPage(enrollment);
+    body = draftPage(enrollment, source);
     responseHeaders.set('Content-Type', 'text/html; charset=utf-8');
     responseHeaders.set('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
     responseHeaders.set('Link', `<${newsWatchDraft.template_url}>; rel="alternate"; type="text/markdown"`);
