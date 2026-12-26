@@ -316,7 +316,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       const html = await response.text();
       assert(html.includes('rel="canonical" href="'+publicOrigin+path+'"'),path);
       if (path==='/' || path==='/explore') {
-        assert(html.includes('href="/projects">Start a project'));
+        if (path==='/') {
+          assert(html.includes('data-task="start" href="/projects"'));
+          assert(html.includes('id="title-start">Start a project</strong>'));
+          assert(html.includes('href="/projects">Start a private project</a>'));
+        } else {
+          assert(html.includes('href="/projects">Start a project'));
+        }
         assert(html.includes(discover.requester_enrollment.message));
         assert.match(discover.requester_enrollment.message,/private.*publish a page/);
       }
@@ -846,6 +852,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     for (const path of ['/explore','/projects','/']) {
       const page = await (await visit(path)).text();
       assert(page.includes(filled.message) && !page.includes('>Start a project</a>'),path);
+      if (path==='/') {
+        assert(page.includes('data-task="start" href="' + entry.news_watch.html + '"'));
+        assert(page.includes('id="title-start">Start a question</strong>'));
+        assert(!page.includes('data-task="start" href="/projects"'));
+        assert(!page.includes('>Start a private project</a>'));
+      }
     }
     assert(full.includes('id="public-research"') && !full.includes(createProjectAction));
     assert(!full.includes(beta.email) && !full.includes(beta.project.project_id));
