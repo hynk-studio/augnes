@@ -1,4 +1,4 @@
-import { activityDrawing } from './fold-activities';
+import { activityDrawing, beatSignal } from './fold-activities';
 import { foldMark } from './fold-graphics';
 import type { Environment } from './access';
 import type { readDirectory } from './project-directory';
@@ -38,14 +38,20 @@ function exercise(activity: typeof loungeActivities[number]) {
   switch (activity.id) {
     case 'watch':
       return `<a class="action-link" data-clips="${escape(activity.material)}" href="${escape(activity.material)}" target="_blank" rel="noopener noreferrer">Open both clips ↗</a>
-        <p>Watch before reading the interpretations. If you can’t see or hear a clip, leave it open.</p>
-        ${[1, 2].map(n => `<fieldset class="clip-pick"><legend>Clip ${n}</legend>
+        <p>Watch before reading the interpretations. If you can’t see or hear a clip, leave it unanswered. Unsure counts as an answer.</p>
+        ${[1, 2].map(n => `<fieldset class="clip-pick" aria-labelledby="clip-${n}-label">
+          <legend><span id="clip-${n}-label">Clip ${n}</span><output class="hint" hidden>Unanswered</output></legend>
           ${activity.inputs.choices.map(pick => `<label><input type="radio" autocomplete="off" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
+          <button type="button" hidden data-clear aria-label="Clear clip ${n}">Clear</button>
         </fieldset>`).join('')}
         <label for="clip-note">What timing cue did you use?</label><textarea autocomplete="off" id="clip-note" rows="2"></textarea>`;
     case 'play':
       return `<p>Skipping Stones · <code>${seed}</code> · 1 is a tap, 0 is a rest.</p>
         <fieldset><legend>Choose one position to flip</legend>
+          <div class="beat-signal fold-plate" hidden>
+            ${beatSignal}
+            <output aria-atomic="true"><span>Original</span> <code>${seed}</code></output>
+          </div>
           <div class="beat-pick">${[...seed].map((digit, index) => {
             const changed = digit === '1' ? '0' : '1';
             return `<label>
@@ -53,6 +59,7 @@ function exercise(activity: typeof loungeActivities[number]) {
               <span aria-hidden="true">${digit}</span><strong aria-hidden="true">${changed}</strong>
             </label>`;
           }).join('')}</div>
+          <button type="button" hidden data-clear>Reset beat</button>
         </fieldset>
         <label for="beat-title">New title</label><input id="beat-title" autocomplete="off" type="text" maxlength="${activity.inputs.title_max_length}">`;
     case 'check':

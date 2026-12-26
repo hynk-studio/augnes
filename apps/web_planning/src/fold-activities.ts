@@ -13,14 +13,27 @@ function twoClips() {
   }) + `<path stroke="${pink}" stroke-dasharray="3 5" d="M116 41L217 84"/>`;
 }
 
+function wave(x: number, height: number) {
+  return repeat(13, j => `M${x-19} 62Q${x} ${round(62+(j/12-.5)*height)} ${x+19} 62`);
+}
+
 function beats() {
   return repeat(seed.length, i => {
     const x = 24 + 43 * i, tap = seed[i] === '1';
     const color = i === 3 ? pink : tap ? ice : iris;
-    const lines = repeat(13, j => `M${x-19} 62Q${x} ${round(62+(j/12-.5)*(tap ? 176 : 52))} ${x+19} 62`);
+    const lines = wave(x, tap ? 176 : 52);
     return `<path stroke="${color}" opacity=".79" d="${lines}"/>` + dot(x,62,color);
   });
 }
+
+// Reuse the card's wave, but start the exercise with no highlighted answer.
+export const beatSignal = `<svg class="fold-drawing" aria-hidden="true" focusable="false"
+  viewBox="0 10 348 104" preserveAspectRatio="none" fill="none" stroke-linecap="round">
+  <defs><path id="beat-wave" d="${wave(24,176)}"/></defs>
+  ${repeat(seed.length, i => `<g transform="translate(${43*i} 0)" data-digit="${seed[i]}">
+    <use href="#beat-wave" stroke="currentColor" opacity=".8"/>${dot(24,62,'currentColor')}
+  </g>`)}
+</svg>`;
 
 // A schematic of leaving one group out. No observed values are encoded.
 function prediction() {

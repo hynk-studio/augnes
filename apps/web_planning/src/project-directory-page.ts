@@ -23,7 +23,7 @@ export function hasDirectorySelection(params: URLSearchParams): boolean {
   return Boolean(params.get('q')?.trim() || params.has('open') || params.has('cursor'));
 }
 
-export function publicSearch(destination: '/explore' | '/public-projects', label: string, query: string, open: boolean, hasDirectory: boolean) {
+export function publicSearch(destination: '/explore' | '/public-projects', label: string, query: string, open: boolean, includeFilter: boolean) {
   const explore = destination === '/explore';
   const id = explore ? 'explore-query' : 'directory-query';
   return `<form action="${destination}" method="get" role="search" aria-label="${explore ? 'Search public work' : 'Search public projects'}" class="explore-search">
@@ -32,8 +32,8 @@ export function publicSearch(destination: '/explore' | '/public-projects', label
       <input id="${id}" type="search" name="q" value="${escape(query)}" maxlength="120">
       <button class="primary" type="submit">Search</button>
     </div>
-    ${explore && hasDirectory && open ? '<input type="hidden" name="open" value="1">' :
-      hasDirectory ? `<label class="search-filter"><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>` : ''}
+    ${explore && includeFilter && open ? '<input type="hidden" name="open" value="1">' :
+      includeFilter ? `<label class="search-filter"><input type="checkbox" name="open" value="1"${open ? ' checked' : ''}>Only projects with an open contribution request</label>` : ''}
   </form>`;
 }
 

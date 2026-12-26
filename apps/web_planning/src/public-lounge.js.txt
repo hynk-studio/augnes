@@ -3,6 +3,14 @@ for (const task of document.querySelectorAll('#lounge .lounge-task')) {
   const pick = name => find('input[name="' + name + '"]:checked')?.value;
   const note = selector => find(selector).value.trim();
 
+  function beat() {
+    const position = Number(pick('beat')) || 0;
+    const original = find('code').textContent;
+    const digits = [...original];
+    if (position) digits[position - 1] = digits[position - 1] === '1' ? '0' : '1';
+    return {position, original, result:digits.join('')};
+  }
+
   const refresh = bindResultCopy(find('.result-copy'), includeCue => {
     if (!task.matches(':target')) return {lines:[]};
     if (task.id === 'lounge-watch') {
@@ -16,13 +24,10 @@ for (const task of document.querySelectorAll('#lounge .lounge-task')) {
       return {lines, references:clips && clips.href === clips.dataset.clips ? ['Clips · ' + clips.href] : []};
     }
     if (task.id === 'lounge-play') {
-      const position = Number(pick('beat'));
+      const {position, original, result} = beat();
       if (!position) return {lines:[]};
-      const original = find('code').textContent;
-      const digits = [...original];
-      digits[position - 1] = digits[position - 1] === '1' ? '0' : '1';
       const title = note('#beat-title');
-      return {incomplete:!title, lines:['Original · ' + original, 'My result · ' + digits.join(''),
+      return {incomplete:!title, lines:['Original · ' + original, 'My result · ' + result,
         'Changed position · ' + position + ' (counting from 1)', 'Title · ' + title]};
     }
     if (task.id !== 'lounge-check') return {lines:[]};
@@ -30,6 +35,44 @@ for (const task of document.querySelectorAll('#lounge .lounge-task')) {
     return {lines:prediction ? ['Leaving out the group with 168 of 723 codas',
       'My prediction (untested) · ' + prediction] : []};
   });
+  for (const clear of task.querySelectorAll('button[data-clear]')) {
+    const group = clear.closest('fieldset');
+    const first = group.querySelector('input');
+    const output = group.querySelector('output');
+    const signal = group.querySelector('.beat-signal');
+    function reflect() {
+      const answer = pick(first.name);
+      clear.disabled = !answer;
+      if (!signal) {
+        const label = answer || 'Unanswered';
+        if (output.textContent !== label) output.textContent = label;
+        return;
+      }
+      const {position, original, result} = beat();
+      if (output.querySelector('code').textContent === result) return;
+      signal.querySelectorAll('g').forEach((wave, i) => {
+        wave.dataset.digit = result[i];
+        wave.classList.toggle('changed', position === i + 1);
+      });
+      output.querySelector('span').textContent = position
+        ? 'Position ' + position + ' · ' + original[position - 1] + ' → ' + result[position - 1] : 'Original';
+      output.querySelector('code').textContent = result;
+      find('.result-hint').textContent = position ? 'Add a title to copy.' : 'Flip one position and enter a title to copy.';
+    }
+    clear.addEventListener('click', () => {
+      const selected = group.querySelector('input:checked');
+      if (!selected) return;
+      selected.checked = false;
+      reflect();
+      refresh();
+      first.focus();
+    });
+    group.addEventListener('input', reflect);
+    window.addEventListener('pageshow', reflect);
+    reflect();
+    clear.hidden = output.hidden = false;
+    if (signal) signal.hidden = false;
+  }
   task.addEventListener('input', refresh);
   window.addEventListener('hashchange', refresh);
 }

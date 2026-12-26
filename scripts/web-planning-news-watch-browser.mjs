@@ -80,7 +80,20 @@ async function checkPublicDraft(browser, server, origin) {
   await click(page, '#draft-example');
   assert.match(await page.eval('document.querySelector("#source").value'), /37\.83%.*34\.06%/);
   assert.equal(await draftState(),'unsaved');
-  assert(await page.eval('document.querySelector("#draft-example").disabled'));
+  assert(!await wouldLeave());
+  assert.equal(await readText(page,'#draft-example'),'Undo example');
+  await click(page, '#draft-example');
+  assert.equal(await draftState(),'blank');
+  assert(await wouldLeave());
+  assert(await page.eval(`document.activeElement.id === 'question' &&
+    [...document.querySelectorAll('#edition textarea')].every(field => !field.value) &&
+    [...document.querySelectorAll('#edition-preview [data-field]')].every(slot => slot.classList.contains('prompt'))`));
+  assert.match(await readText(page,'#draft-progress'), /0 \/ 3/);
+  await click(page, '#draft-example');
+  const original = await page.eval('document.getElementById("question").value');
+  await fill(page, {'#question': original + '!'});
+  await fill(page, {'#question': original});
+  assert(await page.eval('document.querySelector("#draft-example").disabled'), 'matching the example again cannot re-enable undo');
   await fill(page, {'#question': html.question, '#source': html.source, '#trigger': html.trigger});
   assert.equal(await draftState(),'unsaved');
   assert(!await wouldLeave());

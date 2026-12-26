@@ -171,6 +171,10 @@ export const publicStyle = sharedStyle + projectStyle + `
 .study-list p { margin-block: .1rem; max-width: 58ch; }
 .study-options { display: flex; flex-wrap: wrap; gap: 0 1.3rem; font-size: .95rem; }
 .study-options a { padding-block: .65rem; }
+/* Slow stylesheet delivery can start the shared color transition from
+   browser defaults at first paint. Keep hover and focus instant on Explore. */
+.explore-page :is(header nav a, button:enabled, .action-link) { transition: none; }
+.search-pending:empty { margin: 0; }
 .search-tools { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1.4rem; margin: 1.5rem 0; }
 .search-tools .explore-search { flex: 1 1 32rem; max-width: 50rem; }
 .search-tools:has(+ .explore-jumps) { margin-block: .85rem .5rem; }
@@ -283,6 +287,11 @@ export const publicStyle = sharedStyle + projectStyle + `
 .lounge-task .action-link { margin-top: .5rem; }
 .lounge-task .clip-pick { margin-block: .5rem; }
 .result-copy { margin-top: .75rem; }
+.result-header {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: .4rem .75rem; margin-bottom: .5rem;
+}
+#lounge .result-header h3 { margin: 0; }
 .result-copy label { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 .result-copy pre {
   margin: .5rem 0 .8rem; padding: .85rem; white-space: pre-wrap; overflow-wrap: anywhere;
@@ -291,7 +300,24 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .result-copy [role=status]:empty { margin: 0; }
 .result-copy [role=status]:not(:empty) { margin: .5rem 0; color: var(--selected); }
-.clip-pick label { display: inline-flex; align-items: center; min-height: 44px; padding-right: 1.2rem; margin: 0; cursor: pointer; }
+.clip-pick label { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding-right: clamp(.35rem, 2cqi, 1.2rem); margin: 0; cursor: pointer; }
+.clip-pick output { margin-inline-start: .55rem; }
+.beat-signal {
+  max-width: 33rem; padding: .45rem .65rem; margin-top: .45rem;
+}
+.beat-signal svg { height: clamp(3.5rem, 12cqi, 5rem); }
+.beat-signal g { color: var(--trace); }
+.beat-signal g[data-digit="0"] { color: var(--link); }
+.beat-signal use { transform-origin: center; transform-box: fill-box; }
+.beat-signal [data-digit="0"] use { transform: scaleY(.295); }
+.beat-signal g.changed { color: var(--selected); stroke-width: 1.5; }
+.beat-signal .changed circle { r: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .beat-signal .changed use { transition: transform 150ms; }
+}
+.beat-signal output { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .25rem; font-size: .9rem; }
+.beat-signal code { color: inherit; background: none; padding: 0; letter-spacing: .08em; }
+.beat-pick + button { margin-top: .5rem; }
 .beat-pick { display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
 .beat-pick label {
   display: grid; place-items: center; min-height: 48px; position: relative; margin: 0; cursor: pointer;

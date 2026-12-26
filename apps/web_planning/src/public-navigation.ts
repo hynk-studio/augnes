@@ -94,9 +94,14 @@ const navigation = `(() => {
   // Pass only an explicit same-tab visit. Do not put a search in a study
   // URL, send it as a referrer, or make a later direct visit inherit it.
   const key = 'augnes.explore.visit';
-  const catalogue = document.querySelector('.explore-catalog, .public-directory');
+  // Explore installs this just after the search form. Delegate from main so
+  // even the first project link can be followed while HTML is still arriving.
+  const catalogue = document.querySelector('.explore-page main, .public-directory');
   function remember(destination, results) {
-    try { sessionStorage.setItem(key, JSON.stringify({destination,results,at:Date.now()})); }
+    try {
+      sessionStorage.setItem(key, JSON.stringify({destination,results,at:Date.now()}));
+      return true;
+    }
     catch { /* Native Back remains available without tab storage. */ }
   }
   function arrival() {
@@ -112,12 +117,46 @@ const navigation = `(() => {
   }
   if (catalogue) {
     const returning = arrival();
+    const views = catalogue.querySelector('.explore-views');
+    if (views) {
+      const field = document.getElementById('explore-query');
+      const hint = document.createElement('p');
+      hint.id = 'search-pending';
+      hint.className = 'hint search-pending';
+      hint.setAttribute('role', 'status');
+      field.setAttribute('aria-describedby', hint.id);
+      field.form.append(hint);
+      const edited = () => field.value !== field.defaultValue;
+      function describe() {
+        const note = edited() ? 'Press Search to apply your edits.' : '';
+        if (hint.textContent !== note) hint.textContent = note;
+      }
+      // Only an explicit same-tab scope change carries an unsubmitted edit.
+      // Consume the existing one-hop tab record even on an empty result page.
+      const draft = returning?.draft;
+      if (typeof draft === 'string' && draft.length <= field.maxLength && !edited()) field.value = draft;
+      describe();
+      field.addEventListener('input', describe);
+      window.addEventListener('pageshow', describe);
+      views.addEventListener('click', event => {
+        const link = event.target.closest('a');
+        if (!link || !primary(event) || !edited()) return;
+        if (link.hasAttribute('aria-current')) {
+          event.preventDefault();
+          field.focus();
+        } else if (!remember(link.href, {draft:field.value})) {
+          event.preventDefault();
+          hint.textContent = 'This tab cannot carry your edit. Search or clear the edit before switching views.';
+          field.focus();
+        }
+      });
+    }
     if (Number.isFinite(returning?.y)) {
       window.addEventListener('pageshow', () => scrollTo(0, returning.y), {once:true});
     }
     catalogue.addEventListener('click', event => {
       const link = event.target.closest('a[href^="/research/"],a[href^="/public-projects/"],a[href^="/public-requests/"]');
-      if (!link || !primary(event)) return;
+      if (!link?.closest('.explore-catalog, .public-directory') || !primary(event)) return;
       const params = new URLSearchParams(location.search);
       remember(link.href, {directory:location.pathname === '/public-projects', cursor:params.get('cursor'),
         q:params.get('q'), open:params.get('open') === '1', y:scrollY});

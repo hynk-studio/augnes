@@ -749,8 +749,12 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     const openEmpty = await (await visit('/explore?open=1')).text();
     assert(!openEmpty.includes('id="collaboration"'));
-    assert(openEmpty.match(/<div class="search-tools">([\s\S]*?)<\/form>([\s\S]*?)<\/div>/)?.[2].includes('href="/explore"'),
-      'the open filter alone can be cleared without typing a query');
+    const views = openEmpty.match(/<nav class="explore-views"[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    assert(views?.includes('href="/explore"') && views.includes('href="/explore?open=1" aria-current="page"'),
+      'the unfiltered view is one link away even without any open requests');
+    assert(openEmpty.includes('type="hidden" name="open" value="1"') &&
+      !exploreHtml.includes('type="checkbox" name="open"') && firstHome.includes('type="checkbox" name="open"'),
+      'Explore submits the active scope while the home search retains its independent filter');
     const noRequests = await (await visit(entry.open_requests.html)).text();
     assert(noRequests.includes(entry.open_requests.message) && noRequests.includes('id="public-research"'));
     const projectEntry = emptyPage.match(/<a href="([^"]+)">Sign in with email to start a project<\/a>/)?.[1];

@@ -147,6 +147,9 @@ async function browser(root) {
     const meta = '/.well-known/oauth-protected-resource/api/agent-';
     // A wrapping third row can still pass overflow and hit-target checks.
     await go('/explore');
+    assert(await page.eval(`!document.querySelector('.explore-search [name=open]') &&
+      ['.header-main a', '.search-line button', '.explore-browse .action-link'].every(selector =>
+        getComputedStyle(document.querySelector(selector)).transitionDuration === '0s')`), 'no duplicate scope or default-color transition');
     const viewport = async (width, mobile) => {
       await page.send('Emulation.setDeviceMetricsOverride', {width,height:635,deviceScaleFactor:1,mobile});
       await page.eval('document.fonts.ready.then(()=>true)');
@@ -377,10 +380,24 @@ async function browser(root) {
     assert(await page.eval(`document.querySelector('#lounge-watch a[target="_blank"]').href === 'https://augnes-fallingwater.hynk1240.chatgpt.site/'`));
     await click(page, '#lounge-watch input[value="Unsure"]');
     await fill(page, {'#clip-note':'local-only cue'});
+    await click(page, 'input[name="clip-2"][value="B"]');
+    await click(page, '#include-cue');
+    await click(page, 'button[aria-label="Clear clip 1"]');
+    assert(await page.eval(`document.activeElement.name === 'clip-1' && !document.querySelector('input[name="clip-1"]:checked') &&
+      document.querySelector('#include-cue').checked && document.querySelector('#clip-note').value === 'local-only cue'`));
+    const remaining = await readText(page,'#lounge-watch pre');
+    assert(!remaining.includes('Clip 1') && remaining.includes('Clip 2 · B') && remaining.includes('Timing cue · local-only cue'));
+    await click(page, 'button[aria-label="Clear clip 2"]');
+    await click(page, '#include-cue');
+    assert(await page.eval('document.querySelector("#lounge-watch .result-copy button").disabled && document.querySelector("#lounge-watch pre").hidden'));
+    await click(page, '#lounge-watch input[value="Unsure"]');
     await themedGrid('.lounge-cards a, #lounge-watch a, #lounge-watch label, #clip-note, #lounge-watch button');
     await click(page, '#lounge-watch a[href="#lounge"]');
     await click(page, beatCard);
     assert(await page.eval('!document.querySelector("#lounge-watch").checkVisibility()'));
+    const copyTop = () => page.eval(`document.querySelector('#lounge-play .result-copy button').getBoundingClientRect().top -
+      document.getElementById('lounge-play').getBoundingClientRect().top`);
+    const initialTop = await copyTop();
     await page.eval('document.querySelector(".beat-pick input").focus()');
     for (const type of ['keyDown','keyUp']) {
       await page.send('Input.dispatchKeyEvent',{type,key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
@@ -389,8 +406,15 @@ async function browser(root) {
     await click(page, '.beat-pick label:nth-child(4)');
     assert(await page.eval(`[...document.querySelectorAll('.beat-pick strong')].filter(el=>el.checkVisibility()).length === 1 &&
       document.querySelector('.beat-pick input:checked').value === '4'`));
-    assert(await page.eval('document.querySelector("#lounge-play button").disabled'));
+    assert(await page.eval('document.querySelector("#lounge-play .result-copy button").disabled'));
+    assert.equal(await copyTop(), initialTop);
     await fill(page, {'#beat-title':'local-only title'});
+    assert.equal(await copyTop(), initialTop);
+    await click(page, '#lounge-play [data-clear]');
+    assert(await page.eval(`document.querySelector('#beat-title').value === 'local-only title' &&
+      document.querySelector('#lounge-play .result-copy button').disabled && !document.querySelector('.beat-pick :checked') &&
+      document.querySelector('.beat-signal code').textContent === '10010010' && !document.querySelector('.beat-signal .changed')`));
+    await click(page, '.beat-pick label:nth-child(4)');
     await themedGrid('#lounge-play a, .beat-pick label, #beat-title, #lounge-play button');
     await click(page, 'a[href="#lounge-check"]');
     await fill(page, {'#claim-note':'   '});
@@ -405,6 +429,12 @@ async function browser(root) {
       assert.equal(await page.eval('copies.length'), before + 1);
       const copy = await page.eval('copies.at(-1)');
       assert.equal(copy,await page.eval('document.querySelector(' + JSON.stringify(selector + ' .result-copy pre') + ').textContent'));
+      assert(await page.eval(`(() => {
+        const panel = document.querySelector(${JSON.stringify(selector + ' .result-copy')});
+        if (!panel.querySelector('.result-header')) return true;
+        const status = panel.querySelector('[role=status]');
+        return !!status.textContent && status.getBoundingClientRect().bottom <= panel.querySelector('pre').getBoundingClientRect().top;
+      })()`), 'the copy confirmation stays with the action above an expanding preview');
       return copy;
     };
     const activityURL = copy => copy.match(/^Activity · (https:\/\/\S+)$/m)?.[1];
@@ -439,12 +469,15 @@ async function browser(root) {
       assert.equal(result.match(/https?:\/\//g).length,1);
       flip = result;
       const digits = result.match(/My result · ([01]{8})\n/)[1];
+      assert.equal(await readText(page,'.beat-signal code'), digits);
+      assert.deepEqual(await page.eval(`Array.from(document.querySelectorAll('.beat-signal g'), g => g.dataset.digit)`), [...digits]);
+      assert.equal(await readText(page,'.beat-signal output span'), 'Position ' + position + ' · ' + '10010010'[position-1] + ' → ' + digits[position-1]);
       assert.deepEqual([...digits].flatMap((bit,i)=>bit !== '10010010'[i] ? [i+1] : []),[position]);
       assert(result.includes('position · ' + position + ' ') && result.endsWith('local-only title'));
       assert(!result.includes('local-only cue') && !result.includes('local-only prediction'));
     }
     await page.eval('navigator.clipboard.writeText = async () => { throw Error("declined"); }');
-    await click(page,'#lounge-play button');
+    await click(page,'#lounge-play .result-copy button');
     await ready(page,'document.activeElement.matches("#lounge-play pre") && window.getSelection().toString() === copies.at(-1)','select result for manual copy');
     await click(page,'a[href="#lounge-check"]');
     assert.equal(requests.length,loungeReads,'editing and copying stay on the page');
@@ -602,6 +635,9 @@ async function browser(root) {
     await click(page,'.entry-intro a[href="/explore?open=1"]');
     await ready(page,'document.querySelector("#project-results") && location.search === "?open=1"', 'open directory');
     assert(!await page.eval('!!document.querySelector("#lounge, .explore-jumps, .explore-beat")'));
+    assert(await page.eval(`document.querySelector('script[data-reading]').compareDocumentPosition(
+      document.querySelector('#project-results')) & Node.DOCUMENT_POSITION_FOLLOWING`),
+      'return navigation is installed before the first result can be followed');
     await viewport(320,true);
     assert(await page.eval(`(() => {
       const tools = document.querySelector('.questions-view .search-tools');
@@ -890,6 +926,16 @@ async function browser(root) {
     change = mutate('/explore.json', data => ({...data,directory:{status:'unavailable',projects:[]}}));
     await checkRoute('#research','Availability is unknown');
     change = undefined;
+    // Use the directory suite's empty query. "missing" matches a public study.
+    await go('/explore?q=no-match');
+    await fill(page, {'#explore-query':'unsubmitted text'});
+    for (const route of ['?open=1&q=no-match','?q=no-match']) {
+      await click(page, '.explore-views a:not([aria-current])');
+      await ready(page, `location.search === ${JSON.stringify(route)} && document.readyState === 'complete' &&
+        document.querySelector('#empty-heading') && document.querySelector('#explore-query').value === 'unsubmitted text' &&
+        document.querySelector('#explore-query').defaultValue === 'no-match' && document.querySelector('#search-pending')?.textContent &&
+        !sessionStorage.getItem('augnes.explore.visit')`, 'one-hop draft across empty results ' + route);
+    }
     await go('/explore?q=missing&open=1');
     assert(await page.eval('!!document.querySelector("#empty-heading") && !document.querySelector(".context-note")'));
     assert.equal(await page.eval('document.querySelector(".search-tools > a").getAttribute("href")'), '/explore?open=1');
@@ -897,6 +943,9 @@ async function browser(root) {
     await click(page, '.search-tools > a');
     await ready(page, `location.search === '?open=1' && document.querySelector('#project-results') &&
       document.querySelector('#explore-query').value === '' && !document.querySelector('.search-tools > a')`, 'cleared query stays in open questions');
+    await click(page, '.explore-views a:not([aria-current])');
+    await ready(page, `!location.search && document.querySelector('#study-results') &&
+      !document.querySelector('.explore-search [name=open]')`, 'scope link restores all work without a search');
     await go('/explore?q=missing&open=1');
     assert.equal(await page.eval(`document.querySelector('.explore-views a:not([aria-current])').getAttribute('href')`), '/explore?q=missing');
     await grid('main .public-actions a, main .entry-choice a');
