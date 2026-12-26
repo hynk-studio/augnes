@@ -73,7 +73,9 @@ export async function checkAIHistory(visit, news) {
   assert(continued.includes(records.get('c5').url));
   for (const invalid of ['c5/for/c3', 'c5/for/', 'c5/for/c2/for/e1', 'unknown/for/c2']) {
     const res = await visit(news.html + '/from/' + invalid);
-    assert(!res || res.status === 404);
+    // Anonymous requests that miss public routes receive the Worker's standard denial.
+    assert.equal(res.status, 401, invalid);
+    assert.deepEqual(await res.json(), {error:'access_denied'}, invalid);
   }
   for (const suffix of ['.css', '.js']) {
     assert(body.includes(html + suffix));
