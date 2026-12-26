@@ -19,6 +19,7 @@ import { publicLoungeActivities } from './public-activities';
 import { loungePolicy } from './public-lounge';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
+import { historyDraftSource } from './public-news-watch-history';
 import { presentRequest, projectDiscovery, readPublicProject, readQuestionEvidence } from './public-project';
 import { publicProjectPage, questionEvidencePage } from './public-project-page';
 import { readPublicRequest } from './public-requests';
@@ -258,7 +259,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     return entry;
   }
   if (recipient) {
-    const notice = url.pathname===newsWatchPath ? await enrollmentNotice(env,recipient) : null;
+    const notice = url.pathname===newsWatchPath || historyDraftSource(url.pathname) ? await enrollmentNotice(env,recipient) : null;
     const draft = newsWatchDraftResponse(request, url, headers, notice?.message);
     if (draft) return draft;
   }

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { assistantConnections } from '../lib/assistant-connections.mts';
 import { checkListingForm } from './test-web-planning-listing-form.mjs';
 import { checkPublicProject } from './web-planning-public-project-checks.mjs';
+import { checkAIHistory } from './web-planning-ai-history-checks.mjs';
 import { headBinding } from '../apps/web_planning/src/contract.ts';
 import { renderPalmerPlot } from '../apps/web_planning/src/palmer-plot.ts';
 import { draftClaims, nextQuestion, publishedPalmerRows, recheckWhen } from '../apps/web_planning/src/palmer-review-basis.mjs';
@@ -359,6 +360,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal((await success(await visit('/public-entry.json'))).requester_enrollment.start_url,'/projects');
     passed('discovery: public pages, canonical links, owner entry, sitemap, assistant guide and alias isolation');
     const {evidence_review: review, assistant_connections: connections, news_watch: news} = await success(await visit('/public-entry.json'));
+    await checkAIHistory(visit, news);
+    passed('News Watch: AI history discovery, source graph and optional draft examples');
     const profiles = async query => (await success(await visit(connections.url + query))).profiles;
     const source = assistantConnections(new URLSearchParams());
     assert.equal(source.schema, 'augnes.assistant-connections.v1');
@@ -522,6 +525,13 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.match(firstHome,/<form action="\/explore" method="get" role="search"/);
     assert(firstHome.includes('class="public-specimen"'));
     const exploreHtml = await exploreResponse.text();
+    assert.equal(news.start_url, news.ai_history.html);
+    assert.equal(news.html, '/news-watch/first-edition');
+    for (const page of [firstHome, exploreHtml]) {
+      const header = page.split('</header>')[0];
+      assert(header.includes(`href="${news.start_url}">News Watch</a>`), 'general navigation opens the graph');
+      assert(!header.includes(`href="${news.html}"`), 'the draft remains a separate action');
+    }
     assert(exploreHtml.includes('href="#study-results"') && !exploreHtml.includes('href="#project-results"'),
       'an empty directory still offers studies without a shortcut to nonexistent listings');
     for (const html of [firstHome, exploreHtml]) assert(html.includes(`href="${review.study}#review-study"`));

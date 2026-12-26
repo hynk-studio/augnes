@@ -28,6 +28,73 @@ mobile or before interaction. The blank template is `news-watch-template.md`.
 Its URL and the Markdown in `news_watch.markdown` in the public entry JSON
 remain available to file-based clients.
 
+## Explore AI history
+
+Choose **News Watch** in the public navigation. The graph opens on the
+whole collection. Dates run left to right on wide screens and down the
+page in portrait. Busy years get more space. Dot size reflects direct link
+count. Colors indicate topics and dashed lines indicate comparisons.
+Use **Filters** for topic, year or relationship. Search with **/** or
+switch to **List** for all matching titles. On the graph, inspect records
+with the arrow keys and open one with Enter.
+
+Select a dot or choose a question below the graph. The reader highlights
+direct connections and shows the original source, earlier material and
+follow-ups. Check for reports of the same observation. **This topic** can
+hide every connection, as for AlphaEvolve. Use **All** to see the others.
+**Expand** gives the reader more room on a phone.
+
+Follow a connection to keep the question and its recheck condition while
+changing the source. **Use this source alone** drops the earlier question.
+**Start a draft** opens a fresh editor. Choose **Use question and source** to fill
+the blank form, then check the date and scope before downloading. **Blank
+draft** and transfers from a Palmer review still go straight to the editor.
+The collection is a curated snapshot with no live subscription.
+
+### Read the graph
+
+On the recipient site, `/public-entry.json` lists the graph at
+`news_watch.start_url` and the editor at `news_watch.html`. Follow
+`news_watch.ai_history.json` to `/news-watch/ai-history.json`. The same graph
+is embedded in the HTML. No model, sign-in or browser is required for JSON.
+
+- `nodes` contains one dated source per stable ID. Open `url` and any
+  `additionalUrl` to check the summary. Dates follow `dateBasis`. Publisher
+  pages may change. The collection includes announcements, papers, research
+  and reporting. Vendor results remain attributed claims.
+- `questions` gives starting IDs and recheck conditions. For each ID, follow
+  both ends of `edges`, then join the other IDs back to `nodes`. A link runs
+  from the earlier record to the later one. Same-day ordering is editorial.
+  Read the reason, especially when `qualified` is true. Follow-ups can track
+  a product family. A dependency needs evidence of use. A reference can
+  simply report a claim. Comparisons do not establish inheritance.
+- `overlap` groups sources by shared claim. In particular, c2, c3 and c4
+  describe one experiment. An ungrouped source can still repeat a claim.
+  Search independently for contrary evidence and for missing links.
+- **Save links (JSON)** includes all direct neighbors and marks visible
+  edges with `shown`. Other IDs in overlap groups resolve in the full graph.
+
+### Propose a link for review
+
+Select **Propose a link** for two unlinked records. Choose a type and give
+the location and scope of the evidence in the later source. The downloaded
+JSON stays local. Agents can prepare the same object using
+`schema` = `augnes.news-watch.link-proposal.v1`, `status` = `pending`,
+the graph's `asOf`, existing `from` and `to` IDs, a `type` from the graph,
+`source` equal to the target URL, `locator` and `reason`.
+
+The graph's `proposal` object lists the fields and review steps. Run
+`node scripts/review-news-watch-link.mjs proposal.json` locally to validate
+a file against the checked-out snapshot. It rejects invalid or existing
+pairs and emits a `needs_human_review` packet with both records and known
+overlaps for a valid candidate. It cannot verify the passage or its meaning.
+Run `node --test scripts/test-review-news-watch-link.mjs` for examples.
+
+Share the proposal with an editor through your normal review channel.
+Review both records, the direction, the claimed version, overlap and the
+exact passage before proposing a change to the collection. A saved proposal
+does not modify the graph. No public submission endpoint is provided.
+
 ## Compare two archived drought maps
 
 In a signed-in project, open **Use a template → News Watch → Compare official

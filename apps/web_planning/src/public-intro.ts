@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { dot, graphic, repeat, round, separateStep } from './fold-graphics';
 import { recipeFlow, runs } from './fold-research';
 import type { publicEntry } from './project-directory-http';
-import { localSetup, localTransfer, newsWatchPath, publicEntryPath } from './public-shell';
+import { localSetup, localTransfer, newsWatchStartPath, publicEntryPath } from './public-shell';
 import { headerTools } from './web-header';
 import { brandLogo } from './workspace-brand';
 import client from './public-intro.js.txt?raw';
@@ -14,7 +14,7 @@ type Task = 'explore' | 'start' | 'resume';
 export const introPolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'";
 
 export function introHeader() {
-  const shortcuts = `<a href="/explore">Explore</a><a href="${newsWatchPath}">News Watch</a>
+  const shortcuts = `<a href="/explore">Explore</a><a href="${newsWatchStartPath}">News Watch</a>
     <a href="/connect">Connect</a><a href="/projects">Workspace</a>`;
   return `<a class="skip" href="#main">Skip to content</a>
     <header class="public-header site-header intro-header" id="top">
