@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { canonicalChildAcceptanceFailure, runCanonicalChild } from './canonical-child-runner.mjs';
 import { buildCanonicalChildEnvironment, cleanupCanonicalTestResources, createCanonicalTestResourceRoot } from './canonical-test-environment.mjs';
+import { locales, translate } from '../design/i18n/catalogue.mjs';
 import { digest, expectedFits, sourceRows } from './fixtures/agentic-review-model.mjs';
 
 async function managed() {
@@ -267,6 +268,24 @@ async function browser(root) {
     await ready(page, 'document.querySelector("#intro-language:popover-open")?.innerText.includes("English")', 'current language');
     await press('Escape');
     await ready(page, '!document.querySelector("#intro-language:popover-open")', 'dismiss language');
+    // Exercise the real controls and leave English selected for the rest of this journey.
+    const destinations = () => page.eval(`Array.from(document.querySelectorAll('.entry-intro a, .intro-ways a'),
+      link => link.getAttribute('href'))`);
+    const beforeLanguage = await destinations();
+    for (const width of [320, 384, 1366]) {
+      await viewport(width, width < 1366);
+      for (const {tag, dir} of [...locales.slice(1), locales[0]]) {
+        await click(page, language);
+        await click(page, '#intro-language [data-locale="' + tag + '"]');
+        assert.deepEqual(await page.eval('[document.documentElement.lang, document.documentElement.dir]'), [tag, dir]);
+        assert.equal(await readText(page, agentGuide), translate(tag, 'home.agentGuide'));
+        assert.equal(await readText(page, '#agents'), translate(tag, 'ways.agents'));
+        assert.deepEqual(await destinations(), beforeLanguage);
+        for (const selector of [...tasks.map(taskLink), agentGuide, language, ways, '.intro-jump a[href="#with-ai"]']) {
+          assert(await inView(selector), tag + ' first-screen target ' + selector + ' at ' + width);
+        }
+      }
+    }
     await page.eval(`document.querySelector('${taskLink('explore')}').focus()`);
     await press('Enter');
     await opened('explore');

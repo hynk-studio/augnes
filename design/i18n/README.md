@@ -1,9 +1,19 @@
 # Augnes UI localization
 
-The public site still serves English. The six introduction keys exercise the shared
-catalogue. The 11 additional locales are draft targets. Language selection, storage,
-plural rules and translated pages are future work. Arabic needs a real RTL layout
-review before release.
+The web introduction, three task panels, Ways to work, shared web header,
+appearance chooser and public footer support English plus the eleven targets
+in `catalogue.mjs`. Select **Language** on the introduction or in the shared
+header (under settings on narrow screens). A manual choice is local to this
+browser and origin. When storage fails the choice lasts for this page only.
+Browsers without scripts or popovers get usable English links by default.
+
+The HTML and discovery responses remain English. The browser changes marked
+text and accessibility labels using a page-specific dictionary of reviewed
+strings. Arabic sets RTL on translated regions. English articles, evidence,
+account and enrollment details, downstream editors and the local app keep
+their own language. User input is never passed to the translator. Locale
+changes do not affect routes, account state, tool identifiers, APIs, exported
+files or the language of an existing draft. Plural rules are out of scope.
 
 ## Inventory
 
@@ -51,7 +61,8 @@ budgets. A single English phrase can require different translations by context.
    inventory as translation input.
 3. Run `node scripts/i18n-review.mjs import < translated.json > candidate.json`.
    Use a new output path. Inspect the successful complete JSON output, then replace
-   `drafts.json` with it. Unchanged entries survive a partial import. Invalid,
+   `drafts.json` with it. The preview overlays these entries on `released.json`.
+   Unchanged entries survive a partial import. Invalid,
    repeated, stale or unknown tasks reject the batch. The CLI checks plain text,
    control characters and the exact placeholder multiset.
 4. Run check and regenerate the queue. After an independent language and context
@@ -59,15 +70,25 @@ budgets. A single English phrase can require different translations by context.
    `reviews.json`. The digest binds the key, locale, English and draft. A change
    returns that task to the queue. Reviewer names are attribution. The PR records
    who actually reviewed the work.
-5. `node scripts/i18n-review.mjs release` fails while any catalogue task lacks a
-   current review. It cannot publish a language or certify coverage beyond the
-   catalogue. A separate change must connect reviewed strings to the runtime and
-   verify the complete user journey.
+5. `node scripts/i18n-review.mjs release` checks the combined candidate against
+   current review digests. It never writes or activates translations. To promote
+   a reviewed candidate in a PR, put the complete reviewed table in
+   `released.json`, clear the promoted overrides from `drafts.json`, then run the
+   checks below. To revise an existing translation, remove its old review first.
+   The runtime imports only the reviewed table. The catalogue test checks this
+   table against the reviews independently of the preview.
+6. Test the controls, links, text direction, stored preference and draft transfer
+   on both desktop and touch layouts. For this first set the translators and
+   the separate language reviewers recorded in `reviews.json` are AI agents.
+   A digest records the exact text reviewed and cannot establish fluency or
+   independently verify a reviewer's identity.
 
 ## Focused checks
 
 ```sh
+node scripts/i18n-review.mjs release
 node --import tsx --test scripts/test-i18n-*.mjs scripts/test-locale-catalogue.mjs
+node --import tsx scripts/test-public-connection-guide.mjs
 ```
 
 The compatibility fixtures run real client functions with synthetic controls,

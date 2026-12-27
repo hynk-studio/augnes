@@ -1,10 +1,11 @@
+import { language } from './web-language-client';
 import { createHash } from 'node:crypto';
 import { appearanceScript } from '../../../design/appearance';
 import { workspaceAssetRoot } from './workspace-brand';
 
 export { appearanceButton } from '../../../design/appearance';
 
-export const appearance = appearanceScript('web');
+export const appearance = appearanceScript('web') + '\n' + language;
 const digest = createHash('sha256').update(appearance);
 export const appearanceFile = 'appearance-' + digest.copy().digest('hex').slice(0, 16) + '.js';
 

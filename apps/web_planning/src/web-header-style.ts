@@ -71,6 +71,35 @@ body > .site-header {
   justify-content: start; min-height: 44px; padding: .5rem .75rem; text-align: start;
 }
 .site-header #header-options:popover-open a:hover { background: var(--soft); }
+/* Nested in the compact settings popover, and directly on the home page. */
+.site-header .language-trigger {
+  color: var(--title); background: transparent; border: 0; font: inherit;
+  font-size: .94rem; min-height: 44px; padding: .4rem .25rem;
+}
+.site-header #header-options:popover-open .language-trigger { text-align: start; padding: .5rem .75rem; }
+.site-header .language-trigger:hover { color: var(--link); text-decoration: underline; }
+.site-header #intro-language {
+  position: fixed; inset: 0; margin: auto; width: min(25rem,100% - 1.5rem);
+  max-height: calc(100dvh - 2rem); overflow: auto; padding: .9rem;
+  border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 .6rem 2rem #14162f22;
+  color: var(--ink); background: var(--surface); text-align: start;
+}
+#intro-language .language-list {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .2rem;
+  margin-block: .65rem; padding-block: .5rem; border-block: 1px solid var(--line);
+}
+#intro-language .language-list button {
+  font: inherit; padding: .45rem; min-height: 44px; text-align: start; border: 1px solid transparent;
+  color: var(--title); background: transparent; overflow-wrap: anywhere; white-space: normal;
+}
+#intro-language .language-list button:hover { background: var(--soft); }
+#intro-language .language-list button[aria-pressed=true] {
+  border-color: var(--selected); color: var(--selected); font-weight: 650; background: var(--chosen);
+}
+#intro-language p { margin: .35rem 0 0; color: var(--muted); font-size: .88rem; }
+#intro-language p:empty { display: none; }
+.site-header:dir(rtl) #header-options:popover-open { left: var(--gutter,1rem); right: auto; }
+.site-header .header-main a, .site-header .header-tools > a { min-width: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   ${selected} { text-decoration: underline; }
 }

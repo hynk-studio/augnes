@@ -138,37 +138,38 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       if(${pattern}.test(location.hash))event.formData.set('location',location.hash);
     });
   </script>`:'';
-  const loginForm='<form method="post" action="'+action+'"><button class="primary">'+button+'</button></form>'+capture;
+  const loginForm='<form method="post" action="'+action+'"><button class="primary"'+(entry?' data-copy="home.email"':'')+'>'+button+'</button></form>'+capture;
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
     ${introduction(entry)}
     ${waysToWork(entry)}
     <div class="public-split intro-activities">
-      <section><h2 id="activities" tabindex="-1">More activities</h2>
-        <p>${entry.description}</p>
+      <section><h2 id="activities" tabindex="-1" data-copy="home.more">More activities</h2>
+        <p data-copy="home.summary">${entry.description}</p>
         <a class="entry-lounge" href="/explore#lounge">
-          <strong>Try the Lounge</strong><span>Watch two clips, flip a beat or test a claim.</span>
+          <strong data-copy="home.lounge">Try the Lounge</strong><span data-copy="home.activities">Watch two clips, flip a beat or test a claim.</span>
         </a>
       </section>
-      ${palmerPlot ? palmerCover : ''}
+      ${palmerPlot ? '<div lang="en" dir="ltr">'+palmerCover+'</div>' : ''}
     </div>
-    ${workbench(palmerPlot)}
-    <div class="public-split">
+    <div lang="en" dir="ltr">${workbench(palmerPlot)}</div>
+    <div lang="en" dir="ltr" class="public-split">
       ${otherStudies}
       <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
     </div>
     <div class="public-split entry-choice">
       <section aria-labelledby="invited">
-        <h2 id="invited" tabindex="-1">Have an invitation?</h2>
-        <p>Sign in with the email on your invitation, then reopen the original link. For an assistant working on files, follow the <a href="/connect#files">file invitation guide</a>.</p>
+        <h2 id="invited" tabindex="-1" data-copy="home.invitation">Have an invitation?</h2>
+        <p data-copy="home.inviteHelp">Sign in with the email on your invitation, then reopen the original link.</p>
+        <a href="/connect#files" data-copy="home.fileGuide">File invitation guide for assistants</a>
       </section>
-      <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1">Open your private work</h2>
-        <p>${help}</p>
+      <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1" data-copy="home.private">Open your private work</h2>
+        <div lang="en" dir="ltr"><p>${help}</p>
         ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
-        ${loginForm}${signInHelp(options.conversations)}
+        </div>${loginForm}<div lang="en" dir="ltr">${signInHelp(options.conversations)}</div>
       </section>
     </div>
-    ${entry.directory ? `<div class="public-split">
+    ${entry.directory ? `<div lang="en" dir="ltr" class="public-split">
       ${browseDirectoryLink}
       ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
         <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
