@@ -232,7 +232,10 @@ function manageApplications(row, publication) {
     const agent = application.applicant_kind === 'agent_registration';
     heading.textContent = agent ? 'Agent registration ' + application.applicant : application.applicant;
     section.append(heading);
-    paragraph(section, application.offer);
+    const offer = document.createElement('p');
+    offer.translate = false;
+    offer.textContent = application.offer;
+    section.append(offer);
     paragraph(section, 'Status: ' + application.status + ' · Application expiry: ' + new Date(application.expires).toLocaleString());
     if (agent && application.owner_interested) paragraph(section, 'You expressed interest in this offer.');
     panel.append(section);

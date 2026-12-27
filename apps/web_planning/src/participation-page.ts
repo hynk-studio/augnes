@@ -1,3 +1,4 @@
+import { languagePicker } from './web-language';
 import { appearanceButton, appearanceHead } from './web-appearance';
 import type { Access } from './access';
 import { workspaceMasthead } from './web-header';
@@ -7,8 +8,8 @@ export function participantPage(csrf:string,id:string,a:Access,toolSession:strin
   const root='/api/participation/'+id;
   const signout = `<a id="signout" href="${escape(a.signout)}" data-copy="nav.signout">Sign out</a>`;
   const header = a.publicParticipant
-    ? workspaceMasthead({explore:true, modelSettings:false}, signout, false)
-    : `<header><span class="wordmark">${brandLogo}</span>${appearanceButton}${signout}</header>`;
+    ? workspaceMasthead({explore:true, modelSettings:false}, signout, false, '', 'participate')
+    : `<header><span class="wordmark">${brandLogo}</span>${languagePicker('participate')}${appearanceButton}${signout}</header>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="csrf-token" content="${csrf}"><meta name="participation" content="${id}"><title>File request · Augnes</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head><body>
 ${header}
 ${a.local?'<p class="local-banner">Disposable local fixture · simulated separate email principal</p>':''}
@@ -54,7 +55,7 @@ export function participantRecoveryPage(id:string) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="participation" content="${id}"><title>Recover pending return · Augnes</title>
 ${appearanceHead}<link rel="stylesheet" href="/assets/augnes/workspace-v2.css"><script src="/api/participation/${id}/recovery.js" defer></script></head>
-<body class="public-page"><header class="public-header">${brandLogo}${appearanceButton}</header>
+<body class="public-page"><header class="public-header">${brandLogo}${languagePicker('participate')}${appearanceButton}</header>
 <main class="public-message"><h1>Request access is unavailable</h1>
 <p>You can no longer read the request, originals or feedback here. This page cannot confirm whether your return was saved.</p>
 <p class="notice warning" id="recovery-status" role="status">Checking this browser for your pending return…</p>

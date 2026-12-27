@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { locales, messages, released } from '../design/i18n/catalogue.mjs';
-import { dictionaries, languageAssets } from '../apps/web_planning/src/web-language-packs.ts';
+import { dictionaries, languageAssets, recordKeys } from '../apps/web_planning/src/web-language-packs.ts';
 import { languagePicker } from '../apps/web_planning/src/web-language.ts';
 
 test('each surface advertises integrity metadata only and loads one reviewed locale', () => {
@@ -25,6 +25,8 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
       const [group, name] = key.split('.');
       if (group === 'explore' && shared[surface]?.includes(name)) return true;
       if (surface === 'editor' && key === 'news.choose') return true;
+      if (surface === 'sharing' && recordKeys.has(key)) return true;
+      if (group === 'collabShared') return ['participate','sharing','settings','inbox'].includes(surface);
       if (group === 'workShared') return ['workspace','editor'].includes(surface);
       if (surface === 'workspace' && group === 'account') return [
         'sharedWork','moreShared','requests','noRequests','moreRequests','discover','workLabel',
@@ -37,7 +39,7 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
       if (surface === 'home') return false;
       return surface !== 'nav' && group === surface;
     });
-    assert(!keys.some(key => /^(explore|account|signin|entrySearch|workShared|workspace|editor)\./.test(key)));
+    assert(!keys.some(key => /^(explore|account|signin|entrySearch|workShared|workspace|editor|participate|sharing|settings|inbox|collabShared)\./.test(key)));
     assert.equal(new Set(bodyKeys.map(key => messages[key])).size, bodyKeys.length);
     const allowed = [];
     for (const {tag} of locales.slice(1)) {
@@ -59,6 +61,16 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
     }
     assert.equal(policy, allowed.join(''));
   }
-  assert.equal(files.size, 9 * (locales.length - 1));
+  assert.equal(files.size, 13 * (locales.length - 1));
   assert.deepEqual(files, new Set(languageAssets.keys()));
+});
+
+test('grant decisions and received status stay consistent with the UI instructions', () => {
+  for (const {tag} of locales) {
+    const copy = tag === 'en' ? messages : released[tag];
+    // This is a literal recognized by followUpInput(), even in non-English UIs.
+    assert(copy['sharing.recordTheDetailsThisQuestionDependsOnEnter'].includes('Unknown'), tag);
+    assert(copy['participate.returnHereWithTheSameEmailToCheck'].includes(copy['participate.received']), tag);
+    assert(copy['participate.saveTheMyParticipationApplicationPageReopenIt'].includes(copy['participate.sendReturn']), tag);
+  }
 });

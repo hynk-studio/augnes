@@ -1,4 +1,5 @@
 // UI copy only. Pending translations never enter the runtime import graph.
+import collaboration from './collaboration.json' with { type: 'json' };
 import workspace from './workspace.json' with { type: 'json' };
 import workflows from './workflows.json' with { type: 'json' };
 import reviewed from './released.json' with { type: 'json' };
@@ -42,6 +43,7 @@ export function resolveLocale(tag) {
 export const messages = {
   ...workflows,
   ...workspace,
+  ...collaboration,
   "home.explore": "Explore",
   "home.startProject": "Start a project",
   "home.startQuestion": "Start a question",
@@ -137,7 +139,7 @@ export const messages = {
   "home.private": "Open your private work",
   "home.email": "Sign in with email",
   "nav.language": "Language",
-  "nav.scope": "Your current choice applies to the introduction, menus, Explore, sign-in and account guidance, Workspace, the project editor, Connect, Palmer and News Watch. Sources and agent instructions keep their original language.",
+  "nav.scope": "Language applies to navigation, sign-in, Workspace, project and collaboration tools, Explore, Connect, Palmer, News Watch and model settings. Original content and agent instructions keep their language.",
   "nav.unavailable": "Could not load this language. Try again.",
   "nav.temporary": "This page only. Your browser could not save this setting.",
   "nav.skip": "Skip to content",

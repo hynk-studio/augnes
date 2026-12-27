@@ -106,7 +106,12 @@ async function publications(more=false){
   const value=await api(root+(more&&cursor?'?cursor='+cursor:''));cursor=value.next;
   if(!more)$('publications').replaceChildren();
   for(const p of value.publications){
-    const row=document.createElement('section');paragraph(row,p.summary.title+' · '+(p.revoked_at?'Withdrawn':p.expires<=Date.now()?'Expired':'Published; open the public view for current response status'));
+    const row=document.createElement('section');
+    const title=document.createElement('span'), line=document.createElement('p');
+    title.translate=false;
+    title.textContent=p.summary.title;
+    line.append(title,' · ',p.revoked_at?'Withdrawn':p.expires<=Date.now()?'Expired':'Published; open the public view for current response status');
+    row.append(line);
     if(p.link){
       const link=document.createElement('a');link.href=p.link;link.textContent=p.link;row.append(link);
       const json=document.createElement('a');json.href=p.link+'.json';json.textContent=' JSON';row.append(json);

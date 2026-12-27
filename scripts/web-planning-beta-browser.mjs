@@ -255,17 +255,20 @@ async function checkPublicPage(owner, server, privateName, privateGoal) {
     assert.equal(response.status, 200);
     return (await response.json()).projects;
   }
-  await ready(owner, 'document.querySelector("#listing-editor")?.checkVisibility()', 'owner listing after creation');
+  // The deferred listing script restores the return fragment on the back
+  // link and the form actions. A visible server form can precede that script.
+  await ready(owner, 'document.readyState==="complete" && document.querySelector("#listing-editor")?.checkVisibility()', 'owner listing after creation');
+  assert.equal(await owner.eval('document.querySelector("#listing-editor").getAttribute("action").split("#")[1]'), 'template=news-watch');
   assert.deepEqual(await owner.eval('[document.querySelector("#listing-name").value,document.querySelector("#listing-purpose").value]'), ['', '']);
   assert.deepEqual(await anonymousProjects(), [], 'creation alone lists nothing');
   const name = 'Open meeting review', purpose = 'Share selected calendar findings.';
   await fill(owner, {'#listing-name':name, '#listing-purpose':purpose});
   await click(owner, '#listing-editor button[value=preview]');
-  await ready(owner, 'document.querySelector("#listing-preview")?.checkVisibility()', 'private visitor preview');
+  await ready(owner, 'document.readyState==="complete" && document.querySelector("#listing-preview")?.checkVisibility()', 'private visitor preview');
   assert.equal(await owner.eval('document.querySelector("#listing-back").hash'), '#template=news-watch');
   assert.deepEqual(await anonymousProjects(), [], 'preview is private');
   await click(owner, '#listing-editor button[value=save]');
-  await ready(owner, 'Boolean(document.querySelector(".listing-address"))', 'published public address');
+  await ready(owner, 'document.readyState==="complete" && Boolean(document.querySelector(".listing-address"))', 'published public address');
   const projects = await anonymousProjects();
   assert.deepEqual(projects.map(item=>item.name), [name]);
   const detail = await server.mf.dispatchFetch(origin + projects[0].project_json_url);
@@ -279,7 +282,7 @@ async function checkPublicPage(owner, server, privateName, privateGoal) {
     assert(!JSON.stringify([projects,page]).includes(text), 'only selected material is visible');
   await click(owner, '#listing-management details > summary', 'Withdraw from the directory');
   await click(owner, '#listing-management button', 'Withdraw listing');
-  await ready(owner, 'Boolean(document.querySelector("#listing-editor")) && !document.querySelector(".listing-address")', 'withdrawn');
+  await ready(owner, 'document.readyState==="complete" && Boolean(document.querySelector("#listing-editor")) && !document.querySelector(".listing-address")', 'withdrawn');
   assert.deepEqual(await anonymousProjects(), []);
   await click(owner, '#listing-back');
   await ready(owner, 'document.querySelector("#news-watch-dialog")?.open', 'return to the chosen template');
@@ -329,16 +332,28 @@ async function checkSecondProject(owner, recipient, server, primaryURL) {
   return {name:secondName,url:secondURL};
 }
 
-async function submitWithLostAcknowledgement(page, link) {
+async function submitWithLostAcknowledgement(page, link, chooseLanguage) {
   await readParticipantFile(page, '#files', original);
   const permitted = await readText(page, '#main');
   assert(permitted.includes(brief));
   assert((await readText(page, '#conditions')).includes(terms));
   assert(!permitted.includes('private-costs.txt') && !permitted.includes(excluded) && !permitted.includes(goal));
   assert.equal(await page.eval('Boolean(document.querySelector("#load-projects")?.checkVisibility())'), false);
-  await click(page, '#files button', 'Edit notice.txt');
+  // Use a translated control on a real grant. The caption may change, but
+  // filenames, selected evidence, unsent edits and the submitted bytes cannot.
+  await chooseLanguage('ko', page);
+  assert.equal(await readText(page, '#main h1'), translate('ko','participate.contributeToThisRequest'));
+  assert.equal(await readText(page, '#brief'), brief);
+  assert((await readText(page, '#conditions')).includes(terms));
+  await click(page, '#files button', translate('ko','participate.editFile',{file:'notice.txt'}));
   await fill(page, {'#find':'Entrance pending.', '#replacement':'Use entrance E2.', '#message':'Replaced the entrance line.', '#next':proposed});
 
+  const draft = '["find","replacement","message","next"].map(id=>document.getElementById(id).value)';
+  const before = await page.eval(draft);
+  await chooseLanguage('ar', page);
+  assert.equal(await readText(page,'#send'), translate('ar','participate.sendReturn'));
+  assert.deepEqual(await page.eval(draft), before);
+  assert.equal(await page.eval('document.querySelector("#files pre").textContent'), original);
   const saveURL = link.replace('/participate/', '/api/participation/') + '/save';
   let saves = 0, resolutions = 0;
   page.handlers.push(({method,params}) => {
@@ -366,6 +381,8 @@ async function submitWithLostAcknowledgement(page, link) {
   await page.send('Page.navigate', {url:link});
   await ready(page, 'document.querySelector("#returned")?.innerText.includes("Replaced the entrance line.") && !busy && !pending', 'saved return reconciliation after navigation');
   assert.deepEqual({saves,resolutions}, {saves:1,resolutions:1});
+  await ready(page, 'document.documentElement.lang === "ar"', 'language after reconciling submission');
+  await chooseLanguage('en', page);
   await readParticipantFile(page, '#returned', corrected);
   return returnKey;
 }
@@ -460,13 +477,13 @@ try {
   const entry = await browser.publicPage();
   const destination = origin + '/projects';
   await entry.send('Page.navigate', {url: destination});
-  async function chooseLanguage(tag) {
-    await ready(entry, 'document.querySelector(".language-trigger:not([hidden])")', 'language menu');
-    if (!await entry.eval('document.querySelector(".language-trigger").checkVisibility()')) await click(entry, '.header-toggle');
-    await click(entry, '.language-trigger');
-    await click(entry, '#intro-language [data-locale="' + tag + '"]');
-    await ready(entry, 'document.documentElement.lang === "' + tag + '" && !document.querySelector("#intro-language:popover-open")', 'language ' + tag);
-    if (await entry.eval('Boolean(document.querySelector("#header-options:popover-open"))')) await click(entry, '.header-toggle');
+  async function chooseLanguage(tag, page = entry) {
+    await ready(page, 'document.querySelector(".language-trigger:not([hidden])")', 'language menu');
+    if (!await page.eval('document.querySelector(".language-trigger").checkVisibility()')) await click(page, '.header-toggle');
+    await click(page, '.language-trigger');
+    await click(page, '#intro-language [data-locale="' + tag + '"]');
+    await ready(page, 'document.documentElement.lang === "' + tag + '" && !document.querySelector("#intro-language:popover-open")', 'language ' + tag);
+    if (await page.eval('Boolean(document.querySelector("#header-options:popover-open"))')) await click(page, '.header-toggle');
   }
   await chooseLanguage('ko');
   assert.equal(await entry.eval('document.querySelector("main form").getAttribute("action")'), '/auth/login?next=%2Fprojects');
@@ -481,7 +498,7 @@ try {
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
   assert.equal(new URL(link).origin, origin);
   const b = await browser.signIn(contributor, link);
-  const returnKey = await submitWithLostAcknowledgement(b, link);
+  const returnKey = await submitWithLostAcknowledgement(b, link, chooseLanguage);
   await decide(owner, projectURL);
 
   const aFresh = await browser.signIn(author, citationURL);

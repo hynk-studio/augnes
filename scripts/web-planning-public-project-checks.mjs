@@ -155,11 +155,15 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
     for(const output of [reading,JSON.stringify(exact),linkedHtml,JSON.stringify(linkedRead)])assert(!output.includes(text),text);
   for(const text of ['My participation application','Check my application','Open my recipient grant','Send return'])
     assert(applicant.after_approval.includes(text) && page.includes(text) && linkedHtml.includes(text));
+  for (const html of [page,linkedHtml,reading]) {
+    assert(html.includes('data-surface="participate"'));
+    for (const {integrity} of dictionaries.participate.packs.values()) assert(html.includes(integrity));
+  }
   const scripts=[...linkedHtml.matchAll(/<script (data-appearance|data-reading)>([\s\S]*?)<\/script>/g)];
   assert.deepEqual(scripts.map(match=>match[1]),['data-appearance','data-reading']);
   const allowed=scripts.map(([, ,body])=>`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
   const policy=linkedPage.headers.get('content-security-policy').split(';').map(s=>s.trim());
-  assert.deepEqual(policy.filter(s=>s.startsWith('script-src')),['script-src '+allowed[0]+dictionaries.nav.policy+' '+allowed[1]]);
+  assert.deepEqual(policy.filter(s=>s.startsWith('script-src')),['script-src '+allowed[0]+dictionaries.participate.policy+' '+allowed[1]]);
   assert(policy.includes("default-src 'none'") && policy.includes("form-action 'none'"));
   passed('question evidence: same selected entry on brief and revision, exact source and public scope, read-only routes');
   passed('project overview: read-only preview, owner selection, material limits, public scope, ordering and direct evidence');

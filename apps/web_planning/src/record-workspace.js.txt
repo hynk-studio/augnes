@@ -88,7 +88,7 @@ function resumeSection(view,openFile) {
     foldStamp(group.firstElementChild,step.kind==='owner_decision'?'recorded':'question');
     if(step.follow_up) {
       const q=step.follow_up,details=recordElement('dl');
-      for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(recordQuestionLabels[key],value??'Unknown'));
+      for(const [key,value] of Object.entries(q.conditions))details.append(recordPair(recordQuestionLabels[key],value??'Unknown',null,value===null));
       group.append(details);
       group.append(recordNoteLink('Reopen saved question · revision '+q.ref.revision,q.ref));
       if(q.previous)group.append(recordNoteLink('Read previous question · revision '+q.previous.revision,q.previous));

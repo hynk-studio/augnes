@@ -35,7 +35,7 @@ export type WorkspaceLinks = {
 };
 
 export function workspaceMasthead(entry: WorkspaceLinks, signoutLink: string,
-    current: boolean | 'account-overview', extra = '', surface: 'nav' | 'account' | 'workspace' | 'editor' = 'nav') {
+    current: boolean | 'account-overview', extra = '', surface: 'nav' | 'account' | 'workspace' | 'editor' | 'participate' | 'sharing' = 'nav') {
   const more = `${entry.conversations?'<a href="/conversations" data-copy="nav.chats">My conversations</a>':''}
     ${entry.operator?'<a href="/operator-inbox" data-copy="nav.inbox">Operator inbox</a>':''}${extra}`.trim();
   return `<header class="site-header">

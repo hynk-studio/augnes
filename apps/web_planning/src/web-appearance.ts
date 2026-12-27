@@ -17,6 +17,7 @@ export const appearanceHead = `${favicon}<script src="${workspaceAssetRoot}${app
 export const readerHead = `${favicon}<script data-appearance>${appearance}</script>`;
 const initializer = `; script-src 'sha256-${digest.digest('base64')}'`;
 export const readerPolicy = initializer + dictionaries.nav.policy;
+export const participatePolicy = initializer + dictionaries.participate.policy;
 export const homePolicy = initializer + dictionaries.home.policy;
 export const explorePolicy = initializer + dictionaries.explore.policy;
 export const accountPolicy = initializer + dictionaries.account.policy;

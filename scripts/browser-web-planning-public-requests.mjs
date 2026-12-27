@@ -73,9 +73,10 @@ export async function browserPublicRequest({publisher,visitor,newContext,local,r
     assert.equal(page.status, 200);
     assert((await page.text()).includes(summary.title));
     assert(policy.includes("default-src 'none'") && policy.includes("form-action 'none'"));
-    assert.deepEqual(policy.filter(value => value.startsWith('script-src')), [`script-src 'sha256-${digest}'` + dictionaries.nav.policy]);
+    assert.deepEqual(policy.filter(value => value.startsWith('script-src')), [`script-src 'sha256-${digest}'` + dictionaries.participate.policy]);
     assert.deepEqual(await visitor.eval('[...document.scripts].map(tag => [tag.getAttributeNames(), tag.textContent])'),
       [[["data-appearance"], script]]);
+    assert.equal(await visitor.eval('document.getElementById("site-copy").dataset.surface'), 'participate');
     assert.equal(await visitor.eval('document.forms.length'), 0);
     assert.equal(await visitor.eval('document.documentElement.dataset.skin'), 'light');
   }

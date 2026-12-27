@@ -5,7 +5,11 @@ appearance chooser, public footer, Connect, Palmer, News Watch AI history
 and its first-edition editor support English plus the eleven targets in
 `catalogue.mjs`. The same languages cover Explore and public search, Augnes
 sign-in and retry prompts, first enrollment, the account overview and
-connection controls. Select **Language** on the introduction or in the shared
+connection controls, Workspace and the project editor. The public project and
+request readers, evidence history, listing editor, application and publication
+forms, participant returns and recovery, browser tool consent, project notes,
+delegation, shared work, model settings and News Watch review inbox also use
+these languages. Select **Language** on the introduction or in the shared
 header (under settings on narrow screens). A manual choice is local to this
 browser and origin. When storage fails the choice lasts for this page only.
 Browsers without scripts or popovers get usable English links by default.
@@ -13,7 +17,7 @@ Browsers without scripts or popovers get usable English links by default.
 The HTML and discovery responses remain English. The browser changes marked
 text and accessibility labels using a page-specific dictionary of reviewed
 strings. Arabic sets RTL on translated regions. Articles, evidence, project
-titles, application names, account identifiers, downstream editors and the local
+titles, application names, account identifiers, original notes and the local
 app keep their own language. External sign-in screens use the provider's
 language settings. User input is never passed to the translator. Locale
 changes do not affect routes, account state, tool identifiers, APIs, exported
@@ -22,12 +26,13 @@ files or the language of an existing draft. Plural rules are out of scope.
 ## What the browser loads
 
 English is in the page. For another language, the browser requests one same-origin
-script per selected locale and page family (header, introduction, Connect,
-Palmer, News Watch, Explore or account). History and the draft editor share
-a family. Sign-in and enrollment use the account family. The introduction
+script per selected locale and page family. The two News Watch readers
+share one family. Its review inbox has its own dictionary, as do model
+settings, participation and sharing. Sign-in and enrollment use the account
+family. The introduction
 includes just the shared search and sign-in messages its sections use. The Worker
-still bundles the full reviewed catalogue. It builds 77 content-addressed
-responses from it and serves only registered paths. A locale switch does not
+still bundles the full reviewed catalogue. It builds one content-addressed
+response per family and target language from it and serves only registered paths. A locale switch does not
 submit the current page, prompt, form contents or query string. Each script
 assigns its data to its own script element. The picker binds its URL and SHA-256
 integrity value, and static readers permit the matching hashes in their script
@@ -40,8 +45,11 @@ marks its extra regions with `data-entry-copy`. Other workflows and their
 client scripts can add controls after navigation. The observer in
 `web-workflow-copy.ts` translates known whole text nodes and selected display
 attributes, keeping the original values for language switches. Never decide
-which content to translate from the active menu item. The private link-review
-inbox shares the News Watch tab but uses header translation only.
+which content to translate from the active menu item. For collaboration features, protect
+authored nodes with `translate="no"` and keep display options separate from
+their submitted values. The literal `Unknown` in the follow-up instructions
+is parsed as a missing condition. Keep that token in every language.
+The shared record reuses selected editor messages through `recordKeys`.
 
 Keep study claims, measurements, source material, proposals, personal notes,
 commands, technical payloads and saved files in their original language. Some
@@ -86,7 +94,7 @@ budgets. A single English phrase can require different translations by context.
 ## Translate and review
 
 1. Trace each use to its sink. Give display-only text a stable semantic key in
-   `catalogue.mjs` or its imported `workflows.json`. For the latter, use a
+   `catalogue.mjs`, `workflows.json`, `workspace.json` or `collaboration.json`. Use a
    unique English source per family and match normalized text at the display
    node. Explicitly handle any new runtime slot in `web-workflow-copy.ts`.
    Rewrite fragments into complete messages with named parameters

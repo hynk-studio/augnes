@@ -6,7 +6,7 @@ export const workspaceCopy = String.raw`
     '.saved-context > h2,.relation-preview > h4:first-of-type,#comparison-summary p,#material-choices .note-text',
     '#archive-subject,.project-line > strong,.ch-project,[data-work-id],.list-record :is(p,small)',
     '#work-list details > p,#search-results h3,.record-pick span,.record-note p,.record-binding pre',
-    '.resume-file a,.resume-steps p,.record-log dd:not([data-display-label]),.record-resume dd,.record-note dd:not([data-display-label])',
+    '.resume-file a,.resume-steps p,.record-log dd:not([data-display-label]),.record-resume dd:not([data-display-label]),.record-note dd:not([data-display-label])',
     '#work-chronicle [data-mark],.ch-goal,.ch-headline,.ch-value,.ch-row-name,.ch-option,.ch-timeline-scope',
     '#notes .record-note,#scene-context,#scene-review-summary,#authored-state,#scene-sources option',
     '#authored-file option:not([value=""]),#return-destination option,#branch-choices,#scene-proposals option,#reassessment-work option',

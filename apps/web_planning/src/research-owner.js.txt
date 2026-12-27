@@ -68,7 +68,12 @@ function researchOwner(section, path, button, field) {
     };
     const item = disclosure(panel, titles[kind] + ' · ' + new Date(event.at).toLocaleString());
     item.open = latest;
-    if (event.message) paragraph(item, event.message);
+    if (event.message) {
+      const body = document.createElement('p');
+      body.translate = false;
+      body.textContent = event.message;
+      item.append(body);
+    }
     if (basis) {
       paragraph(item, basis.study + ' · ' + basis.source_url);
       paragraph(item, 'Revision ' + basis.revision + ' · SHA-256 ' + basis.sha256);
@@ -96,7 +101,7 @@ function researchOwner(section, path, button, field) {
       paragraph(evidence, 'Method · ' + review.method + ' ' + (review.method_revision ?? ''));
       if (review.reviewer) paragraph(evidence, 'Reported reviewer · ' + review.reviewer.network + ' ' + (review.reviewer.sha256 ?? ''));
       paragraph(item, 'Publication consent · ' + (event.publication_consent === true ? 'Yes' : 'No') +
-        ' · Successor consent · ' + (event.successor_consent === true ? 'Yes' : 'No'));
+        ' · Consent to share the result with a successor · ' + (event.successor_consent === true ? 'Yes' : 'No'));
     }
     if (event.result_digest) paragraph(item, 'Result · ' + event.result_digest);
   }
@@ -142,12 +147,17 @@ function researchOwner(section, path, button, field) {
         const select = field(form, label, name, 'select');
         select.required = true;
         select.add(new Option(placeholder, ''));
-        for (const [value, text] of Object.entries(options)) select.add(new Option(text, value));
+        for (const [value, text] of Object.entries(options)) {
+          const option = new Option(text, value);
+          if (['preset','predecessor','target'].includes(name)) option.translate = false;
+          select.add(option);
+        }
         return select;
       }
       // Long identifiers may be clipped in a native select.
       function showSelection(select) {
         const preview = document.createElement('p');
+        preview.translate = false;
         form.append(preview);
         select.onchange = () => { preview.textContent = select.value ? select.selectedOptions[0].textContent : ''; };
       }
