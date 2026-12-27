@@ -1,3 +1,4 @@
+import { dictionaries } from '../apps/web_planning/src/web-language-packs.ts';
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { projectOk } from './web-planning-project-checks.mjs';
@@ -158,7 +159,7 @@ export async function checkPublicProject({server,owner,otherPublication,ownerFor
   assert.deepEqual(scripts.map(match=>match[1]),['data-appearance','data-reading']);
   const allowed=scripts.map(([, ,body])=>`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
   const policy=linkedPage.headers.get('content-security-policy').split(';').map(s=>s.trim());
-  assert.deepEqual(policy.filter(s=>s.startsWith('script-src')),['script-src '+allowed.join(' ')]);
+  assert.deepEqual(policy.filter(s=>s.startsWith('script-src')),['script-src '+allowed[0]+dictionaries.nav.policy+' '+allowed[1]]);
   assert(policy.includes("default-src 'none'") && policy.includes("form-action 'none'"));
   passed('question evidence: same selected entry on brief and revision, exact source and public scope, read-only routes');
   passed('project overview: read-only preview, owner selection, material limits, public scope, ordering and direct evidence');

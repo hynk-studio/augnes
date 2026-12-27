@@ -218,10 +218,20 @@ if (import.meta.main) {
   const catalogue = 'design/i18n/catalogue.mjs';
   if (tracked.includes(catalogue)) {
     const lines = readFileSync(catalogue, 'utf8').split('\n');
-    for (const [key, text] of Object.entries(messages)) {
-      rows.push({ surface: 'shared', path: catalogue, line: lines.findIndex(l => l.includes(JSON.stringify(key)) || l.includes("'" + key + "'")) + 1, group: 'ui', kind: key, text });
+    const workflow = 'design/i18n/workflows.json';
+    const extra = readFileSync(workflow, 'utf8').split('\n');
+    const positions = new Map();
+    for (const [path, source] of [[catalogue, lines], [workflow, extra]]) {
+      source.forEach((line, index) => {
+        const key = /^\s*["']([\w.]+)["']\s*:/.exec(line)?.[1];
+        if (key) positions.set(key, {path, line:index+1});
+      });
+      files.push(path);
     }
-    files.push(catalogue);
+    for (const [key, text] of Object.entries(messages)) {
+      if (!positions.has(key)) throw new Error('Missing source location for ' + key);
+      rows.push({ surface: 'shared', ...positions.get(key), group: 'ui', kind: key, text });
+    }
   }
   const groups = Object.fromEntries(['ui', 'review', 'projection', 'content', 'protected'].map(group =>
     [group, summarize(rows.filter(row => row.group === group))]));

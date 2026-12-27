@@ -70,7 +70,7 @@
     if (p.intake_mode === 'paused') add(brief, 'p', mode === 'projects'
       ? 'New projects are paused. Check the current revision before continuing.'
       : 'New registrations are paused. Existing assignments can still be available.');
-    for (const [title] of choices) task.add(new Option(title));
+    for (const [title] of choices) task.add(new Option(title, title));
     task.onchange = () => {
       target.replaceChildren();
       feedback.textContent = '';

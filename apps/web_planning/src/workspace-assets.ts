@@ -1,3 +1,4 @@
+import { languageAssets } from './web-language-packs';
 import { listingEditorFile, listingEditorScript } from './project-listing-assets';
 import { navigation, navigationFile } from './public-navigation';
 import { appearance, appearanceFile } from './web-appearance';
@@ -29,7 +30,8 @@ export function faviconResponse(request: Request, url: URL, origin: string) {
 function serveAsset(request: Request, url: URL, origin: string, name: string) {
   const data = name === '/favicon.ico' ? icon : assets.get(name);
   const stylesheet = name === 'workspace.css' || name === 'workspace-v2.css';
-  const script = name === appearanceFile ? appearance : name === navigationFile ? navigation : name === listingEditorFile ? listingEditorScript : null;
+  const pack = languageAssets.get(name);
+  const script = pack ?? (name === appearanceFile ? appearance : name === navigationFile ? navigation : name === listingEditorFile ? listingEditorScript : null);
   const headers = {
     'Cache-Control': 'no-store', 'Vary': 'Origin', 'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', 'X-Web-Planning-Response': '1',
@@ -40,7 +42,7 @@ function serveAsset(request: Request, url: URL, origin: string, name: string) {
   if (request.method !== 'GET' && request.method !== 'HEAD')
     return new Response(null, {status: 405, headers: {...headers, Allow: 'GET, HEAD'}});
   const contentType = name === '/favicon.ico' ? 'image/x-icon' : script ? 'text/javascript; charset=utf-8' : stylesheet ? 'text/css; charset=utf-8' : name.endsWith('.png') ? 'image/png' : 'font/woff2';
-  const publicHeaders = {...headers, 'Cache-Control': 'public, max-age=86400', 'Content-Type': contentType};
+  const publicHeaders = {...headers, 'Cache-Control': pack ? 'public, max-age=31536000, immutable' : 'public, max-age=86400', 'Content-Type': contentType};
   if (request.method === 'HEAD') return new Response(null, {headers: publicHeaders});
   const body = typeof data === 'string'
     ? Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), ch => ch.charCodeAt(0))

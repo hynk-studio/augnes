@@ -28,8 +28,10 @@ for (const { tag, name, dir } of locales) {
   for (const [key, source] of Object.entries(messages)) {
     assert.ok(draft[key].trim());
     assert.deepEqual(placeholders(draft[key]), placeholders(source));
-    assert.equal(preview(tag, key), draft[key]);
-    assert.equal(translate(tag, key), tag === 'en' ? source : released[tag][key]);
+    const params = Object.fromEntries(placeholders(source).map(name => [name, '$& {' + name + '}']));
+    assert.equal(preview(tag, key, params), formatMessage(draft[key], params));
+    const published = tag === 'en' ? source : released[tag][key];
+    assert.equal(translate(tag, key, params), formatMessage(published, params));
   }
 }
 

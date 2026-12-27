@@ -1,4 +1,5 @@
 // UI copy only. Pending translations never enter the runtime import graph.
+import workflows from './workflows.json' with { type: 'json' };
 import reviewed from './released.json' with { type: 'json' };
 export const locales = /** @type {const} */ ([
   { tag: 'en', name: 'English', dir: 'ltr' },
@@ -38,6 +39,7 @@ export function resolveLocale(tag) {
 }
 
 export const messages = {
+  ...workflows,
   "home.explore": "Explore",
   "home.startProject": "Start a project",
   "home.startQuestion": "Start a question",
@@ -133,7 +135,8 @@ export const messages = {
   "home.private": "Open your private work",
   "home.email": "Sign in with email",
   "nav.language": "Language",
-  "nav.scope": "This language applies to the introduction and navigation. Other content is in English.",
+  "nav.scope": "The introduction, menus, Connect, Palmer and News Watch controls follow your choice. Original sources and agent instructions keep their language.",
+  "nav.unavailable": "Could not load this language. Try again.",
   "nav.temporary": "This page only. Your browser could not save this setting.",
   "nav.skip": "Skip to content",
   "nav.skipWork": "Skip to work",

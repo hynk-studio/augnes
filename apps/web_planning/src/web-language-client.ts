@@ -1,10 +1,14 @@
-export const language = String.raw`// Only the UI preference lives in storage. No account, URL, cookie or request changes.
+import { workflowCopy } from './web-workflow-copy';
+
+export const language = String.raw`// Only the UI preference lives in storage. Each non-English choice loads one integrity-checked local dictionary.
 document.addEventListener('DOMContentLoaded', () => {
   const picker = document.getElementById('intro-language');
   const trigger = document.querySelector('.language-trigger');
   if (!picker || !trigger) return;
   const storage = 'augnes.web.language.v1';
-  const {keys, rows} = JSON.parse(document.getElementById('site-copy').content.textContent);
+  const template = document.getElementById('site-copy');
+  const surface = template.dataset.surface;
+  const {keys, values} = JSON.parse(template.content.textContent);
   const options = [...picker.querySelectorAll('[data-locale]')];
   const home = document.querySelector('.entry-intro');
   const hero = home?.querySelector('h1');
@@ -12,6 +16,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let temporary = false;
   let current = 'en';
   let text;
+  ${workflowCopy}
 
   function set(element, key) {
     if (element && text[key]) element.textContent = text[key];
@@ -34,19 +39,19 @@ document.addEventListener('DOMContentLoaded', () => {
     set(status, status.hasAttribute('data-temporary') ? 'nav.temporary' : 'nav.saved');
   }
 
-  function apply(tag) {
-    const selected = options.find(item => item.dataset.locale === tag) || options[0];
+  function apply(selected, data) {
     current = selected.dataset.locale;
-    text = Object.fromEntries(keys.map((key, i) => [key, rows[current][i]]));
+    text = Object.fromEntries(keys.map((key, i) => [key, data.common[i]]));
     for (const item of options) item.setAttribute('aria-pressed', String(item === selected));
     for (const root of document.querySelectorAll('.site-header,.public-footer,.skip[data-copy],#intro-language')) {
       root.lang = current;
       root.dir = selected.dir;
     }
-    if (home) {
+    if (home || workflow) {
       document.documentElement.lang = current;
       document.documentElement.dir = selected.dir;
-      document.title = text['home.title'];
+      if (home) document.title = text['home.title'];
+      translateWorkflow(data.body);
     }
     for (const node of document.querySelectorAll('[data-copy]')) {
       // Retain the deliberate line break in the original English heading.
@@ -68,25 +73,69 @@ document.addEventListener('DOMContentLoaded', () => {
     appearance();
     if (home) document.dispatchEvent(new CustomEvent('augnes-language', {detail:text}));
   }
+  const english = { common:values, body:[] };
+  const cache = new Map([['en', english]]);
+  const status = picker.querySelector('[role=status]');
+  let generation = 0;
+  function load(selected) {
+    const {locale, source, integrity} = selected.dataset;
+    if (cache.has(locale)) return cache.get(locale);
+    const result = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      const finish = () => {
+        clearTimeout(timer);
+        script.remove();
+        const data = script.augnesCopy;
+        if (data?.tag === locale && data.common.length === keys.length) resolve(data);
+        else reject(new Error('language_unavailable'));
+      };
+      const timer = setTimeout(finish, 10000);
+      script.integrity = integrity;
+      script.referrerPolicy = 'no-referrer';
+      script.src = source;
+      script.onload = script.onerror = finish;
+      document.head.append(script);
+    }).catch(error => { cache.delete(locale); throw error; });
+    cache.set(locale, result);
+    return result;
+  }
+  async function choose(selected, persist) {
+    const id = ++generation;
+    picker.setAttribute('aria-busy','true');
+    let data;
+    try { data = await load(selected); }
+    catch {
+      if (id === generation) {
+        status.textContent = text['nav.unavailable'];
+        picker.removeAttribute('aria-busy');
+      }
+      return;
+    }
+    if (id !== generation) return;
+    if (persist) {
+      try { localStorage.setItem(storage, selected.dataset.locale); temporary = false; }
+      catch { temporary = true; }
+    }
+    apply(selected, data);
+    picker.removeAttribute('aria-busy');
+    if (persist && !temporary && picker.matches(':popover-open')) {
+      picker.hidePopover();
+      trigger.focus({preventScroll:true});
+    }
+  }
   function restore() {
     if (temporary) return;
     let saved;
     try { saved = localStorage.getItem(storage); }
     catch { temporary = true; }
-    apply(saved);
+    choose(options.find(item => item.dataset.locale === saved) || options[0], false);
   }
-  restore();
+  apply(options[0], english);
   picker.hidden = trigger.hidden = !picker.showPopover;
+  if (picker.showPopover) restore();
   picker.addEventListener('click', event => {
     const button = event.target.closest('[data-locale]');
-    if (!button) return;
-    try { localStorage.setItem(storage, button.dataset.locale); temporary = false; }
-    catch { temporary = true; }
-    apply(button.dataset.locale);
-    if (!temporary) {
-      picker.hidePopover();
-      trigger.focus({preventScroll:true});
-    }
+    if (button) choose(button, true);
   });
   document.addEventListener('augnes-appearance', appearance);
   window.addEventListener('pageshow', event => { if (event.persisted) restore(); });

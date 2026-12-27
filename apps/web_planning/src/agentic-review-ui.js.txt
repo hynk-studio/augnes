@@ -418,6 +418,7 @@ function showEvidence(container, review, checks) {
       tr.dataset.comparison = outcome.toLowerCase();
       label.append(node('span', ' ' + outcome));
       tr.append(check ? measurementCell(check.fit, check.fit.unit) : node('td', 'Not checked'));
+      if (!check) tr.cells[2].dataset.copyEmpty = '';
       tr.cells[1].dataset.column = headings[1];
       tr.cells[2].dataset.column = headings[2];
     }
@@ -1146,8 +1147,14 @@ async function openReviewFile(event) {
     el('review-file-claims').replaceChildren(...review.claims.map(claim => {
       const item = node('li');
       item.append(node('strong', claim.disposition === 'retain' ? 'Retained' : 'Revised'), node('p', claim.after));
-      if (claim.disposition === 'revise') item.append(node('p','Previous wording — ' + claim.before));
+      if (claim.disposition === 'revise') {
+        const original = node('p');
+        original.append(node('span','Previous wording'), ' — ' + claim.before);
+        original.className = 'review-evidence-label';
+        item.append(original);
+      }
       const sources = node('p', 'Evidence in file: ');
+      sources.className = 'review-evidence-label';
       for (const id of claim.evidence_ids) {
         if (sources.lastElementChild) sources.append(', ');
         const link = node('a', checks.get(id)?.fit.label ?? id);

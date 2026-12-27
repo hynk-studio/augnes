@@ -29,6 +29,9 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-page h2 { font-size: clamp(1.25rem, 1.65vw, 1.5rem); margin: 0 0 .8rem; letter-spacing: -.032em; }
 .public-page h3 { font-size: 1.05rem; margin-block: 1rem .5rem; }
 .public-page p { max-width: 75ch; }
+.public-page:lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
+.public-page:lang(ar) :is(h1, h2, h3, h4) { line-height: 1.45; letter-spacing: normal; }
+.public-page:dir(rtl) :is(code,pre,#tool-brief textarea,.research-case td,#review-draft,#review-next,#review-recheck,.record-annotation details,.record-evidence tbody,.nw-scroll > h2,.nw-scroll > p:not(.nw-note),.nw-question strong,.nw-result strong,.nw-link strong,[data-offer-question]) { direction: ltr; text-align: left; }
 .public-page a { text-decoration-thickness: 1px; text-underline-offset: .18em; }
 .public-page a:is(:hover,:focus-visible) { text-decoration-thickness: 2px; }
 .public-page :focus-visible, #review-save:target:focus { outline: 3px solid var(--focus); outline-offset: 3px; }
@@ -51,7 +54,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 ) {
   position: relative;
   &::after {
-    content: ''; position: absolute; inset: .15em auto auto var(--arrival-offset, -.6rem);
+    content: ''; position: absolute; inset-block-start: .15em; inset-inline-start: var(--arrival-offset, -.6rem);
     height: 1.1em; border-inline-start: 3px solid var(--focus); pointer-events: none;
   }
 }

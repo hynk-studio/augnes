@@ -1,6 +1,6 @@
 import { introduction, introHeader, introPolicy, waysToWork } from './public-intro';
 import { palmerCover } from './fold-research';
-import { readerPolicy } from './web-appearance';
+import { readerPolicy, homePolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
@@ -186,7 +186,7 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
-      'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy+(entry ? introPolicy : '')+(nonce ? ` 'nonce-${nonce}'` : ''),
+      'Content-Security-Policy':headers['Content-Security-Policy']+(entry ? homePolicy + introPolicy : readerPolicy)+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 // Reuse the current public disclosure on the email applicant host. An

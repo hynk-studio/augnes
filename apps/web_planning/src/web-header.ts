@@ -1,3 +1,4 @@
+import type { Surface } from './web-language-packs';
 import { languagePicker } from './web-language';
 import { modelSettingsPath } from './model-connection-policy';
 import { appearanceButton } from './web-appearance';
@@ -5,7 +6,7 @@ import { brandLogo } from './workspace-brand';
 
 // Keep a single copy of each permitted destination. The same options sit inline
 // on wide screens and open from the gear on compact screens.
-export function headerTools(workspace: string, model: 'link' | 'current' | 'hidden', more = '', intro = false) {
+export function headerTools(workspace: string, model: 'link' | 'current' | 'hidden', more = '', surface: Surface = 'nav') {
   const label = more ? 'Settings and more' : 'Settings';
   // The compact trigger identifies the current section. Its description comes
   // from the page link even when the native popover is closed.
@@ -19,7 +20,7 @@ export function headerTools(workspace: string, model: 'link' | 'current' | 'hidd
       </svg>
     </button>
     <div id="header-options" popover role="group" data-label="${more?"nav.more":"nav.settings"}" aria-label="${label}">
-      ${more}${intro ? '' : languagePicker()}${appearanceButton}
+      ${more}${surface === 'home' ? '' : languagePicker(surface)}${appearanceButton}
       ${model === 'hidden' ? '' : `<a id="header-model-settings" href="${modelSettingsPath}"${model==='current'?' aria-current="page"':''} data-copy="nav.models">Model settings</a>`}
     </div>
   </nav>`;

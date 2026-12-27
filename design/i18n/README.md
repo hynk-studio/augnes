@@ -1,7 +1,8 @@
 # Augnes UI localization
 
 The web introduction, three task panels, Ways to work, shared web header,
-appearance chooser and public footer support English plus the eleven targets
+appearance chooser, public footer and the public controls on Connect, Palmer,
+News Watch AI history and its first-edition editor support English plus the eleven targets
 in `catalogue.mjs`. Select **Language** on the introduction or in the shared
 header (under settings on narrow screens). A manual choice is local to this
 browser and origin. When storage fails the choice lasts for this page only.
@@ -14,6 +15,33 @@ account and enrollment details, downstream editors and the local app keep
 their own language. User input is never passed to the translator. Locale
 changes do not affect routes, account state, tool identifiers, APIs, exported
 files or the language of an existing draft. Plural rules are out of scope.
+
+## What the browser loads
+
+English is in the page. For another language, the browser requests one same-origin
+script per selected locale and page family (header, introduction, Connect,
+Palmer or News Watch). History and the draft editor share a family. The Worker
+still bundles the full reviewed catalogue. It builds 55 content-addressed
+responses from it and serves only registered paths. A locale switch does not
+submit the current page, prompt, form contents or query string. Each script
+assigns its data to its own script element. The picker binds its URL and SHA-256
+integrity value, and static readers permit the matching hashes in their script
+policy. A page reuses a successful load. A stale response cannot override a
+later choice. On failure, keep the previous display and preference and allow
+a retry. A new page starts in English while restoring a saved choice.
+
+Public workflow templates opt in explicitly via the header's surface. Their
+client scripts can add controls after navigation. The observer in
+`web-workflow-copy.ts` translates known whole text nodes and selected display
+attributes, keeping the original values for language switches. Never decide
+which content to translate from the active menu item. The private link-review
+inbox shares the News Watch tab but uses header translation only.
+
+Keep study claims, measurements, source material, proposals, personal notes,
+commands, technical payloads and saved files in their original language. Some
+advanced setup notes, research commentary and downstream interfaces remain
+in English. When adding dynamic UI, separate display labels from data and
+include explicit option values. Check exclusions with data that equals a label.
 
 ## Inventory
 
@@ -52,7 +80,10 @@ budgets. A single English phrase can require different translations by context.
 ## Translate and review
 
 1. Trace each use to its sink. Give display-only text a stable semantic key in
-   `catalogue.mjs`. Rewrite fragments into complete messages with named parameters
+   `catalogue.mjs` or its imported `workflows.json`. For the latter, use a
+   unique English source per family and match normalized text at the display
+   node. Explicitly handle any new runtime slot in `web-workflow-copy.ts`.
+   Rewrite fragments into complete messages with named parameters
    before translation. Keep tool names, API inputs, scopes, IDs, source text,
    persisted rules, fingerprints and export headings independent of labels.
    Use textContent, JSX or the appropriate HTML escaping at the rendering sink.
@@ -78,7 +109,7 @@ budgets. A single English phrase can require different translations by context.
    The runtime imports only the reviewed table. The catalogue test checks this
    table against the reviews independently of the preview.
 6. Test the controls, links, text direction, stored preference and draft transfer
-   on both desktop and touch layouts. For this first set the translators and
+   on both desktop and touch layouts. For these sets the translators and
    the separate language reviewers recorded in `reviews.json` are AI agents.
    A digest records the exact text reviewed and cannot establish fluency or
    independently verify a reviewer's identity.

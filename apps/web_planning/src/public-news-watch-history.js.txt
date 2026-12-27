@@ -200,7 +200,7 @@
         ${nodes.filter(n => n.id !== active && !existing.has(n.id)).map(n => `<option value="${n.id}">${n.id} · ${esc(n.title)} · ${n.date}</option>`).join('')}</select></label>
       <p id="nw-direction" role="status"></p>
       <label>Relationship<select name="type" required><option value="">Choose a type</option>
-        ${types.map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
+        ${types.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select></label>
       <label>Where in the target source?<input name="locator" required maxlength="300" placeholder="Section, page or figure"></label>
       <label>What does it establish?<textarea name="reason" required maxlength="1500" rows="3"></textarea></label>
       <div class="nw-actions"><button class="${can_submit?'':'primary'}">Save proposal (JSON)</button>

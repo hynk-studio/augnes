@@ -1,6 +1,6 @@
 import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
-import { readerPolicy } from './web-appearance';
+import { readerPolicy, connectPolicy } from './web-appearance';
 import { talkDiscovery } from './lounge-store';
 import { agentConversationGuide } from './agent-conversations';
 import { conversationsEnabled, emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
@@ -211,7 +211,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
     if (url.search) return readResponse(request, publicErrorPage(400, true), 'text/html; charset=utf-8', 400);
     const page = readResponse(request, connectionGuide(env), 'text/html; charset=utf-8');
-    page.headers.set('Content-Security-Policy', headers['Content-Security-Policy'] + readerPolicy + connectionGuidePolicy);
+    page.headers.set('Content-Security-Policy', headers['Content-Security-Policy'] + connectPolicy + connectionGuidePolicy);
     return searchablePage(page,env,url);
   }
   if (recipient && url.pathname === connectionCatalogPath) {

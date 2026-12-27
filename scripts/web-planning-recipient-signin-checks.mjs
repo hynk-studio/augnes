@@ -1,3 +1,4 @@
+import { dictionaries } from '../apps/web_planning/src/web-language-packs.ts';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -108,9 +109,11 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const onlyReaderScripts = (response, html, ...scripts) => {
     const policy = response.headers.get('content-security-policy').split(';').map(d => d.trim());
     assert(policy.includes("default-src 'none'"));
-    const hashes = [digest, ...scripts.map(script => script.digest)];
+    const surface = html.includes('data-surface="home"') ? 'home' : 'nav';
+    const allowed = dictionaries[surface].policy;
+    const hashes = scripts.map(script => " 'sha256-" + script.digest.toString('base64') + "'").join('');
     assert.deepEqual(policy.filter(d => d.startsWith('script-src')),
-      ['script-src ' + hashes.map(hash => "'sha256-" + hash.toString('base64') + "'").join(' ')]);
+      ["script-src 'sha256-" + digest.toString('base64') + "'" + allowed + hashes]);
     assert(html.includes(initializer));
     let rest = html.replace(initializer,'');
     for (const {inline} of scripts) {

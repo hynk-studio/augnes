@@ -48,7 +48,7 @@ function historyPage(collection:Collection) {
   <link rel="stylesheet" href="${path}.css">
   <link rel="alternate" type="application/json" href="${aiHistory.json}">
   <script defer src="${path}.js"></script></head>
-  <body class="public-page nw-page">${publicHeader({recipient:true, active:'news'})}
+  <body class="public-page nw-page">${publicHeader({recipient:true, active:'news', surface:'news'})}
   <main id="main" tabindex="-1" class="nw-history" data-draft="${draftPrefix}">
     <div id="nw-fallback">
       <h1>AI history</h1>
