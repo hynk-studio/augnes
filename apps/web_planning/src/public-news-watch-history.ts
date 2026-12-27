@@ -1,3 +1,4 @@
+import { inboxPath, type publicGraph } from './news-watch-queue';
 import { escape } from './page';
 import { publicFooter, publicHeader, newsWatchPath, newsWatchStartPath as path } from './public-shell';
 import { appearanceHead } from './web-appearance';
@@ -38,7 +39,8 @@ export function historyExample({node, prompt}: NonNullable<ReturnType<typeof his
   </div>`;
 }
 
-function historyPage() {
+type Collection = Awaited<ReturnType<typeof publicGraph>>;
+function historyPage(collection:Collection) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>AI history · News Watch · Augnes</title>
@@ -97,6 +99,7 @@ function historyPage() {
         <button data-question="c2">Productivity</button>
         <button data-question="b1">MCP adoption</button>
         <button data-question="e1">Coding tests</button>
+        ${'inbox' in collection.proposal ? `<a href="${inboxPath}" class="nw-reviews">Reviews</a>` : ''}
         <a href="${aiHistory.json}">Full graph (JSON)</a>
       </div>
     </div>
@@ -116,11 +119,11 @@ function historyPage() {
       <p>Curated through ${archive.asOf} · <a href="${aiHistory.json}">Open graph JSON</a></p>
     </dialog>
     <dialog id="nw-contribute" aria-labelledby="nw-proposal-title"><div id="nw-form"></div></dialog>
-    <script id="nw-data" type="application/json">${JSON.stringify(archive).replaceAll('<','\\u003c')}</script>
+    <script id="nw-data" type="application/json">${JSON.stringify(collection).replaceAll('<','\\u003c')}</script>
   </main>${publicFooter()}</body></html>`;
 }
 
-export function historyResponse(request: Request, pathname: string, headers: Record<string,string>) {
+export function historyResponse(request: Request, pathname: string, headers: Record<string,string>, collection:Collection=archive) {
   const file = files.get(pathname);
   if (pathname !== path && !file) return;
   if (request.method !== 'GET' && request.method !== 'HEAD')
@@ -129,7 +132,8 @@ export function historyResponse(request: Request, pathname: string, headers: Rec
   response.set('Content-Type', (file ? file[0] : 'text/html') + '; charset=utf-8');
   if (!file) {
     response.set('Link', `<${aiHistory.json}>; rel="alternate"; type="application/json"`);
-    response.set('Content-Security-Policy', "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+    const connect='inbox' in collection.proposal ? " connect-src 'self';" : '';
+    response.set('Content-Security-Policy', `default-src 'none'; script-src 'self'; style-src 'self';${connect} img-src 'self'; font-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`);
   }
-  return new Response(request.method === 'HEAD' ? null : file ? file[1] : historyPage(), {headers:response});
+  return new Response(request.method === 'HEAD' ? null : file ? (pathname===aiHistory.json && collection!==archive ? JSON.stringify(collection) : file[1]) : historyPage(collection), {headers:response});
 }

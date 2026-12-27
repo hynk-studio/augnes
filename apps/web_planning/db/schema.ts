@@ -486,3 +486,30 @@ export const privateMessage=sqliteTable('web_planning_private_message',{
   check('web_planning_private_text',sql`length(${t.body}) BETWEEN 1 AND 500 AND json_valid(${t.responses})
     AND json_type(${t.responses})='array' AND json_array_length(${t.responses})<=8 AND ${t.seen} BETWEEN 0 AND json_array_length(${t.responses})`),
 ]);
+
+// Each decision appends the exact candidate it evaluated. An operation key
+// belongs to its authenticated actor across proposals and archive snapshots.
+export const newsLink=sqliteTable('web_planning_news_link',{
+  workspace_id:text('workspace_id').notNull(),snapshot:text('snapshot').notNull(),
+  id:text('id').notNull(),revision:integer('revision').notNull(),pair:text('pair').notNull(),
+  proposer:text('proposer').notNull(),actor:text('actor').notNull(),
+  operation_id:text('operation_id').notNull(),fingerprint:text('fingerprint').notNull(),
+  action:text('action').notNull(),state:text('state').notNull(),
+  candidate:text('candidate').notNull(),note:text('note').notNull(),created_ms:integer('created_ms').notNull(),
+},t=>[
+  primaryKey({columns:[t.workspace_id,t.id,t.revision]}),
+  unique('web_planning_news_operation').on(t.workspace_id,t.actor,t.operation_id),
+  index('web_planning_news_pair').on(t.workspace_id,t.snapshot,t.pair),
+  index('web_planning_news_queue').on(t.workspace_id,t.snapshot,t.state,t.id),
+  index('web_planning_news_sender').on(t.workspace_id,t.proposer,t.created_ms),
+  index('web_planning_news_window').on(t.workspace_id,t.snapshot,t.created_ms),
+  check('web_planning_news_event',sql`typeof(${t.revision})='integer' AND ${t.revision} BETWEEN 1 AND 24
+    AND (${t.action}='submit')=(${t.revision}=1)
+    AND ((${t.action} IN ('submit','revise') AND ${t.state}='pending')
+      OR (${t.action}='recommend' AND ${t.state}='recommended')
+      OR (${t.action}='reject' AND ${t.state}='rejected')
+      OR (${t.action}='approve' AND ${t.state}='approved')
+      OR (${t.action}='withdraw' AND ${t.state}='withdrawn'))`),
+  check('web_planning_news_content',sql`json_valid(${t.candidate}) AND json_type(${t.candidate})='object'
+    AND length(${t.note})<=800 AND typeof(${t.created_ms})='integer'`),
+]);

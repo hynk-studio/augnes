@@ -19,7 +19,8 @@ import { publicLoungeActivities } from './public-activities';
 import { loungePolicy } from './public-lounge';
 import { connectionGuide, connectionGuidePolicy } from './public-connection-page';
 import { newsWatchDraft, newsWatchDraftResponse } from './public-news-watch-draft';
-import { historyDraftSource } from './public-news-watch-history';
+import { agentPath, edition, enabled as newsEnabled, inboxPath, metadataPath, publicGraph, writable as newsWritable } from './news-watch-queue';
+import { aiHistory, historyResponse, historyDraftSource } from './public-news-watch-history';
 import { presentRequest, projectDiscovery, readPublicProject, readQuestionEvidence } from './public-project';
 import { publicProjectPage, questionEvidencePage } from './public-project-page';
 import { readPublicRequest } from './public-requests';
@@ -87,7 +88,10 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
       mine_url:'/conversations',project:'Check private_note in project JSON.',agent:await agentConversationGuide(env)}}:{}),
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
-    news_watch: newsWatchDraft,
+    news_watch: newsEnabled(env) ? {...newsWatchDraft, inbox:{
+      html:inboxPath,snapshot:edition,accepting:newsWritable(env),
+      agent:agentOfferPolicy(env)?{url:agentPath,metadata_url:metadataPath}:null,
+      visibility:'Private submissions. A separate review and explicit publisher approval are required.'}} : newsWatchDraft,
     featured_example: featuredResearchExample, examples: publicResearchExamples, directory, evidence_review:reviewDiscovery,
     open_requests: status ? { status, message: intakeMessages[status],
       html: directoryLinks.html + '?open=1', json: directoryLinks.json + '?open=1' } : null,
@@ -259,6 +263,11 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     return entry;
   }
   if (recipient) {
+    if (newsEnabled(env) && (url.pathname===aiHistory.html || url.pathname===aiHistory.json)) {
+      if (request.method!=='GET' && request.method!=='HEAD') return readOnly();
+      try { return historyResponse(request,url.pathname,headers,await publicGraph(env)); }
+      catch { return readResponse(request,JSON.stringify({error:'graph_unavailable'}),'application/json',503); }
+    }
     const notice = url.pathname===newsWatchPath || historyDraftSource(url.pathname) ? await enrollmentNotice(env,recipient) : null;
     const draft = newsWatchDraftResponse(request, url, headers, notice?.message);
     if (draft) return draft;

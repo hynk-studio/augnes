@@ -3,7 +3,7 @@ import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
 import { beatShortcut, lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
-import { localSetup, newsWatchPath, publicFooter, publicHeader, publicMeta } from './public-shell';
+import { localSetup, newsWatchPath, newsWatchStartPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
 import { directoryEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
@@ -41,8 +41,12 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
   const studies=open?[]:findPublicStudies(query);
   const reading=open?null:query?studies[0]?.url:featuredResearchExample.url;
   const directory=await exploreDirectory(env,params,recipient,html && !open);
+  // A separate collection shortcut, never a study or an open project request.
+  const history = recipient && query.split(/[ -]+/).every(term =>
+    'ai history news watch timeline graph artificial intelligence'.includes(term));
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    ai_history:history?{title:'AI history',html:newsWatchStartPath,json:newsWatchStartPath+'.json'}:undefined,
     project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
     studies,specimen:reading?studySpecimen(reading):null,
@@ -93,6 +97,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
     projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open}):'<p>'+emptyProjects+'</p>';
+  const history = entryPath && data.ai_history;
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
@@ -105,7 +110,16 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   <link rel="alternate" type="application/json" href="${machine}"></head>
   <body class="public-page explore-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
   <main class="public-entry${open?' questions-view':''}" id="main" tabindex="-1">
-  <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1></div>
+  <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
+    ${history?`<a class="explore-history" href="${history.html}">
+      <svg width="44" height="32" viewBox="0 0 44 32" fill="currentColor" aria-hidden="true">
+        <path d="M4 20 16 6 27 24 40 12M4 20 27 24M16 6 40 12" stroke="currentColor" fill="none"/>
+        <circle cx="4" cy="20" r="3"/><circle cx="16" cy="6" r="4"/>
+        <circle cx="27" cy="24" r="5"/><circle cx="40" cy="12" r="3"/>
+      </svg>
+      <span><strong>${history.title}</strong><small>Explore the News Watch graph</small></span>
+      <span aria-hidden="true">→</span></a>`:''}
+  </div>
   ${directory?`<nav class="explore-views" aria-label="Explore views">
     <a href="/explore${query?'?q='+encodeURIComponent(query):''}"${open?'':' aria-current="page"'}>All public work</a>
     <a href="/explore?open=1${query?'&amp;q='+encodeURIComponent(query):''}"${open?' aria-current="page"':''}>${foldMark('question')}Open questions</a>
@@ -124,7 +138,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${open?'':startProject}
   </div>
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
-  ${empty ? `<section class="notice" aria-labelledby="empty-heading">
+  ${empty && history && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${emptyHelp}</p>
     <div class="public-actions">

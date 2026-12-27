@@ -25,6 +25,7 @@ import { agentKeyResponse } from './agent-key-http';
 import { agentControlResponse } from './agent-control-http';
 import { agentProjectsResponse } from './agent-project-http';
 import { loungeResponse } from './lounge-http';
+import { newsWatchAgentResponse } from './news-watch-agent';
 import { agentConversationResponse } from './agent-conversations';
 import { agentOfferResponse } from './agent-offer-http';
 import { participantMcpResponse } from './participant-mcp-http';
@@ -266,6 +267,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
   if (projects) return projects;
   const lounge=await loungeResponse(request,env,url);
   if(lounge)return lounge;
+  const news=await newsWatchAgentResponse(request,env,url);
+  if(news)return news;
   const conversation=await agentConversationResponse(request,env,url);
   if(conversation)return conversation;
   const agent = await agentOfferResponse(request, env, url);
