@@ -895,7 +895,11 @@
     "palmer.evidenceInFile": "파일의 근거:",
     "palmer.previousWording": "이전 문구",
     "palmer.versionNInThisBrowserIncludesCountOf": "이 브라우저에 저장된 버전 {n}에는 주장 2개 중 {count}개가 포함되어 있습니다. 이어서 하면 데이터를 다시 확인하고 해당 선택을 복원합니다. 새 검토는 두 주장이 모두 선택된 상태로 시작합니다.",
-    "palmer.downloadRequestedForVersionNLookForFile": "버전 {n} 다운로드를 요청했습니다. 다운로드 목록에서 {file} 파일을 찾으세요."
+    "palmer.downloadRequestedForVersionNLookForFile": "버전 {n} 다운로드를 요청했습니다. 다운로드 목록에서 {file} 파일을 찾으세요.",
+    "palmer.verifiedResume": "CSV 확인 완료 · 이 브라우저에서 회귀식 8개를 계산했습니다. 버전 {n}에서 선택한 항목을 복원했습니다.",
+    "palmer.verifiedRecover": "CSV 확인 완료 · 이 브라우저에서 회귀식 8개를 계산했습니다. 저장하지 않은 선택을 복구했습니다.",
+    "palmer.recoverAvailable": "이 탭에 저장하지 않은 선택이 있습니다. 이 기기에서 다시 확인해 복구하세요. 이전 검토자 정보는 이어받지 않습니다.",
+    "palmer.recoverChanged": "자리를 비운 사이 데이터나 저장한 검토가 변경되었습니다. 현재 버전을 확인한 후 다시 선택하세요."
   },
   "ja": {
     "home.explore": "探す",
@@ -1793,7 +1797,11 @@
     "palmer.evidenceInFile": "ファイル内の根拠：",
     "palmer.previousWording": "以前の表現",
     "palmer.versionNInThisBrowserIncludesCountOf": "このブラウザーに保存された版 {n} には、2件の主張のうち{count}件が含まれます。再開するとデータを再確認し、選択を復元します。新しいレビューでは最初から両方の主張が選択されています。",
-    "palmer.downloadRequestedForVersionNLookForFile": "版 {n} のダウンロードをリクエストしました。ダウンロード一覧で {file} を探してください。"
+    "palmer.downloadRequestedForVersionNLookForFile": "版 {n} のダウンロードをリクエストしました。ダウンロード一覧で {file} を探してください。",
+    "palmer.verifiedResume": "CSV確認済み · このブラウザーで8件の回帰結果を算出しました。バージョン{n}の選択を復元しました。",
+    "palmer.verifiedRecover": "CSV確認済み · このブラウザーで8件の回帰結果を算出しました。未保存の選択を復元しました。",
+    "palmer.recoverAvailable": "このタブには未保存の選択があります。この端末で再検証して復元してください。前のレビュアー情報は引き継がれません。",
+    "palmer.recoverChanged": "このページを離れている間にデータまたは保存済みのレビューが変わりました。現在のバージョンを確認してから、もう一度選択してください。"
   },
   "zh-Hans": {
     "home.explore": "探索",
@@ -2691,7 +2699,11 @@
     "palmer.evidenceInFile": "文件中的依据：",
     "palmer.previousWording": "先前的措辞",
     "palmer.versionNInThisBrowserIncludesCountOf": "此浏览器中的版本 {n} 包含 2 项论断中的 {count} 项。继续评审会复查数据并恢复当时的选择。新评审默认选中两项论断。",
-    "palmer.downloadRequestedForVersionNLookForFile": "已请求下载版本 {n}。请在下载列表中查找 {file}。"
+    "palmer.downloadRequestedForVersionNLookForFile": "已请求下载版本 {n}。请在下载列表中查找 {file}。",
+    "palmer.verifiedResume": "CSV 已核实 · 已在此浏览器中计算 8 项拟合结果。已恢复版本 {n} 中的选择。",
+    "palmer.verifiedRecover": "CSV 已核实 · 已在此浏览器中计算 8 项拟合结果。已恢复未保存的选择。",
+    "palmer.recoverAvailable": "此标签页中有未保存的选择。请在本机重新核验以恢复这些选择。不会沿用原评审者的信息。",
+    "palmer.recoverChanged": "你离开期间，数据或已保存的评审记录发生了变化。请核对当前版本后再选择。"
   },
   "zh-Hant": {
     "home.explore": "探索",
@@ -3589,7 +3601,11 @@
     "palmer.evidenceInFile": "檔案中的依據：",
     "palmer.previousWording": "先前的措辭",
     "palmer.versionNInThisBrowserIncludesCountOf": "此瀏覽器中的版本 {n} 包含 2 項主張中的 {count} 項。繼續審閱會重新查核資料並還原當時的選擇。新審閱預設會選取兩項主張。",
-    "palmer.downloadRequestedForVersionNLookForFile": "已要求下載版本 {n}。請在下載清單中尋找 {file}。"
+    "palmer.downloadRequestedForVersionNLookForFile": "已要求下載版本 {n}。請在下載清單中尋找 {file}。",
+    "palmer.verifiedResume": "CSV 已查核 · 已在此瀏覽器中計算 8 項擬合結果。已復原版本 {n} 中的選擇。",
+    "palmer.verifiedRecover": "CSV 已查核 · 已在此瀏覽器中計算 8 項擬合結果。已復原未儲存的選擇。",
+    "palmer.recoverAvailable": "此分頁有未儲存的選擇。請在本機重新查核以復原這些選擇。原審閱者資訊不會沿用。",
+    "palmer.recoverChanged": "你離開期間，資料或已儲存的審閱紀錄有所變更。請先確認目前的版本，再重新選擇。"
   },
   "es": {
     "home.explore": "Explorar",
@@ -4487,7 +4503,11 @@
     "palmer.evidenceInFile": "Pruebas del archivo:",
     "palmer.previousWording": "Redacción anterior",
     "palmer.versionNInThisBrowserIncludesCountOf": "La versión {n} guardada en este navegador incluye {count} de las 2 afirmaciones. Retoma la revisión para volver a verificar los datos y recuperar esa selección. Una revisión nueva empieza con ambas afirmaciones seleccionadas.",
-    "palmer.downloadRequestedForVersionNLookForFile": "Se solicitó la descarga de la versión {n}. Busca {file} en tus descargas."
+    "palmer.downloadRequestedForVersionNLookForFile": "Se solicitó la descarga de la versión {n}. Busca {file} en tus descargas.",
+    "palmer.verifiedResume": "CSV verificado · Ocho ajustes calculados en este navegador. Se ha restaurado la selección de la versión {n}.",
+    "palmer.verifiedRecover": "CSV verificado · Ocho ajustes calculados en este navegador. Se ha recuperado la selección sin guardar.",
+    "palmer.recoverAvailable": "Hay opciones sin guardar en esta pestaña. Vuelve a verificarlas en este dispositivo para recuperarlas. No se conservará la identidad de quien hizo la revisión anterior.",
+    "palmer.recoverChanged": "Los datos o la revisión guardada han cambiado en tu ausencia. Comprueba la versión actual antes de volver a elegir."
   },
   "pt-BR": {
     "home.explore": "Explorar",
@@ -5385,7 +5405,11 @@
     "palmer.evidenceInFile": "Evidências do arquivo:",
     "palmer.previousWording": "Redação anterior",
     "palmer.versionNInThisBrowserIncludesCountOf": "A versão {n} neste navegador inclui {count} das 2 afirmações. Retome a revisão para verificar os dados novamente e restaurar essa seleção. Uma nova revisão começa com as duas afirmações selecionadas.",
-    "palmer.downloadRequestedForVersionNLookForFile": "O download da versão {n} foi solicitado. Procure {file} nos seus downloads."
+    "palmer.downloadRequestedForVersionNLookForFile": "O download da versão {n} foi solicitado. Procure {file} nos seus downloads.",
+    "palmer.verifiedResume": "CSV verificado · Oito ajustes calculados neste navegador. A seleção da versão {n} foi restaurada.",
+    "palmer.verifiedRecover": "CSV verificado · Oito ajustes calculados neste navegador. A seleção não salva foi recuperada.",
+    "palmer.recoverAvailable": "Há escolhas não salvas nesta aba. Faça uma nova verificação neste dispositivo para recuperá-las. A identificação de quem fez a revisão anterior não será mantida.",
+    "palmer.recoverChanged": "Os dados ou a revisão salva mudaram enquanto você estava fora. Confira a versão atual antes de escolher novamente."
   },
   "fr": {
     "home.explore": "Explorer",
@@ -6283,7 +6307,11 @@
     "palmer.evidenceInFile": "Preuves dans le fichier :",
     "palmer.previousWording": "Formulation précédente",
     "palmer.versionNInThisBrowserIncludesCountOf": "La version {n} enregistrée dans ce navigateur comprend {count} des 2 affirmations. Reprenez l’analyse pour revérifier les données et rétablir cette sélection. Au début d’une nouvelle analyse, les deux affirmations sont sélectionnées.",
-    "palmer.downloadRequestedForVersionNLookForFile": "Le téléchargement de la version {n} a été demandé. Cherchez {file} dans vos téléchargements."
+    "palmer.downloadRequestedForVersionNLookForFile": "Le téléchargement de la version {n} a été demandé. Cherchez {file} dans vos téléchargements.",
+    "palmer.verifiedResume": "CSV vérifié · Huit ajustements calculés dans ce navigateur. La sélection de la version {n} a été restaurée.",
+    "palmer.verifiedRecover": "CSV vérifié · Huit ajustements calculés dans ce navigateur. La sélection non enregistrée a été récupérée.",
+    "palmer.recoverAvailable": "Cet onglet contient une sélection non enregistrée. Relancez la vérification sur cet appareil pour la récupérer. L’identité du responsable de l’analyse précédente ne sera pas reprise.",
+    "palmer.recoverChanged": "Les données ou l’analyse enregistrée ont changé pendant votre absence. Vérifiez la version actuelle avant de refaire votre choix."
   },
   "de": {
     "home.explore": "Entdecken",
@@ -7181,7 +7209,11 @@
     "palmer.evidenceInFile": "Belege in der Datei:",
     "palmer.previousWording": "Vorheriger Wortlaut",
     "palmer.versionNInThisBrowserIncludesCountOf": "Version {n} in diesem Browser enthält {count} von 2 Aussagen. Setze die Prüfung fort, um die Daten erneut zu prüfen und die Auswahl wiederherzustellen. Bei einer neuen Prüfung sind anfangs beide Aussagen ausgewählt.",
-    "palmer.downloadRequestedForVersionNLookForFile": "Download für Version {n} angefordert. Suche in deinen Downloads nach {file}."
+    "palmer.downloadRequestedForVersionNLookForFile": "Download für Version {n} angefordert. Suche in deinen Downloads nach {file}.",
+    "palmer.verifiedResume": "CSV geprüft · Acht Regressionen in diesem Browser berechnet. Die Auswahl aus Version {n} wurde wiederhergestellt.",
+    "palmer.verifiedRecover": "CSV geprüft · Acht Regressionen in diesem Browser berechnet. Die ungespeicherte Auswahl wurde wiederhergestellt.",
+    "palmer.recoverAvailable": "In diesem Tab gibt es eine ungespeicherte Auswahl. Prüfe die Daten erneut auf diesem Gerät, um die Auswahl wiederherzustellen. Die Angaben zum vorherigen Prüfer werden nicht übernommen.",
+    "palmer.recoverChanged": "Die Daten oder die gespeicherte Prüfung haben sich in deiner Abwesenheit geändert. Prüfe die aktuelle Version, bevor du erneut auswählst."
   },
   "ru": {
     "home.explore": "Обзор",
@@ -8079,7 +8111,11 @@
     "palmer.evidenceInFile": "Данные в файле:",
     "palmer.previousWording": "Предыдущая формулировка",
     "palmer.versionNInThisBrowserIncludesCountOf": "В версии {n} в этом браузере выбрано утверждений: {count} из 2. Продолжите проверку, чтобы перепроверить данные и восстановить выбор. В начале новой проверки выбраны оба утверждения.",
-    "palmer.downloadRequestedForVersionNLookForFile": "Запрошено скачивание версии {n}. Найдите файл {file} в загрузках."
+    "palmer.downloadRequestedForVersionNLookForFile": "Запрошено скачивание версии {n}. Найдите файл {file} в загрузках.",
+    "palmer.verifiedResume": "CSV проверен · В этом браузере рассчитаны восемь регрессий. Восстановлен выбор из версии {n}.",
+    "palmer.verifiedRecover": "CSV проверен · В этом браузере рассчитаны восемь регрессий. Несохранённый выбор восстановлен.",
+    "palmer.recoverAvailable": "В этой вкладке есть несохранённый выбор. Повторите проверку на этом устройстве, чтобы восстановить его. Сведения о предыдущем проверяющем не переносятся.",
+    "palmer.recoverChanged": "За время вашего отсутствия данные или сохранённая проверка изменились. Проверьте текущую версию перед повторным выбором."
   },
   "id": {
     "home.explore": "Jelajahi",
@@ -8977,7 +9013,11 @@
     "palmer.evidenceInFile": "Bukti dalam file:",
     "palmer.previousWording": "Redaksi sebelumnya",
     "palmer.versionNInThisBrowserIncludesCountOf": "Versi {n} di browser ini mencakup {count} dari 2 klaim. Lanjutkan tinjauan untuk memeriksa ulang data dan memulihkan pilihan tersebut. Tinjauan baru dimulai dengan kedua klaim terpilih.",
-    "palmer.downloadRequestedForVersionNLookForFile": "Unduhan versi {n} telah diminta. Cari {file} di daftar unduhan Anda."
+    "palmer.downloadRequestedForVersionNLookForFile": "Unduhan versi {n} telah diminta. Cari {file} di daftar unduhan Anda.",
+    "palmer.verifiedResume": "CSV terverifikasi · Delapan regresi dihitung di browser ini. Pilihan dari versi {n} telah dipulihkan.",
+    "palmer.verifiedRecover": "CSV terverifikasi · Delapan regresi dihitung di browser ini. Pilihan yang belum disimpan telah dipulihkan.",
+    "palmer.recoverAvailable": "Ada pilihan yang belum disimpan di tab ini. Lakukan pemeriksaan ulang di perangkat ini untuk memulihkannya. Identitas peninjau sebelumnya tidak disertakan.",
+    "palmer.recoverChanged": "Data atau tinjauan tersimpan berubah saat Anda meninggalkan halaman ini. Periksa versi saat ini sebelum memilih lagi."
   },
   "ar": {
     "home.explore": "استكشف",
@@ -9875,6 +9915,10 @@
     "palmer.evidenceInFile": "الأدلة في الملف:",
     "palmer.previousWording": "الصياغة السابقة",
     "palmer.versionNInThisBrowserIncludesCountOf": "عدد الادعاءات في الإصدار {n} في هذا المتصفح هو {count} من أصل 2. استأنف المراجعة لإعادة التحقق من البيانات واستعادة اختياراتك. عند بدء مراجعة جديدة، يكون كلا الادعاءين محدّدًا.",
-    "palmer.downloadRequestedForVersionNLookForFile": "طُلب تنزيل الإصدار {n}. ابحث عن {file} في التنزيلات."
+    "palmer.downloadRequestedForVersionNLookForFile": "طُلب تنزيل الإصدار {n}. ابحث عن {file} في التنزيلات.",
+    "palmer.verifiedResume": "تم التحقق من ملف CSV · حُسبت ثماني نتائج انحدار في هذا المتصفح. تمت استعادة الاختيارات من الإصدار {n}.",
+    "palmer.verifiedRecover": "تم التحقق من ملف CSV · حُسبت ثماني نتائج انحدار في هذا المتصفح. تمت استعادة الاختيارات غير المحفوظة.",
+    "palmer.recoverAvailable": "في علامة التبويب هذه اختيارات غير محفوظة. أعد التحقق على هذا الجهاز لاستعادتها. لن تُنقل هوية المراجع السابق.",
+    "palmer.recoverChanged": "تغيّرت البيانات أو المراجعة المحفوظة أثناء غيابك. تحقّق من الإصدار الحالي قبل الاختيار من جديد."
   }
 }
