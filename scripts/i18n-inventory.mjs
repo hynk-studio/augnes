@@ -51,6 +51,8 @@ function classify(node) {
     }
     if (/^(===?|!==?|[<>]=?)$/.test(parent.operatorToken.getText())) return ['protected', 'comparison'];
   }
+  if (ts.isNewExpression(parent) && parent.expression.getText() === 'Option' && parent.arguments?.[0] === node)
+    return ['ui', 'option'];
   if (ts.isCallExpression(parent)) {
     const fn = parent.expression.getText().split('.').pop();
     const i = parent.arguments.indexOf(node);
@@ -59,8 +61,8 @@ function classify(node) {
       return;
     }
     if (/^(getElementById|querySelectorAll|querySelector|createElement|matches|closest|addEventListener|require|import|\$|homeText)$/.test(fn)) return;
-    if ((i === 0 && /^(button|group|alert|confirm|prompt|setCustomValidity|createTextNode|newsStatus)$/.test(fn)) ||
-        (i === 2 && (fn === 'el' || fn === 'link' || (fn === 'add' && /^(p|button|h[1-6]|span|strong|label|small)$/.test(parent.arguments[1].text)))) || (i === 1 && /^(option|panel)$/.test(fn))) return ['ui', 'control'];
+    if ((i === 0 && /^(button|group|alert|confirm|prompt|setCustomValidity|createTextNode|newsStatus|status|issue)$/.test(fn)) ||
+        (i === 2 && (fn === 'addText' || fn === 'el' || fn === 'link' || (fn === 'add' && /^(p|button|h[1-6]|span|strong|label|small)$/.test(parent.arguments[1].text)))) || (i === 1 && /^(option|panel|paragraph|element|text|button)$/.test(fn))) return ['ui', 'control'];
   }
   if (ts.isPropertyAssignment(parent) || ts.isVariableDeclaration(parent)) {
     const name = parent.name.getText();

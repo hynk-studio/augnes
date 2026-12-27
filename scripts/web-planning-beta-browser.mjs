@@ -346,6 +346,9 @@ async function submitWithLostAcknowledgement(page, link, chooseLanguage) {
   assert.equal(await readText(page, '#brief'), brief);
   assert((await readText(page, '#conditions')).includes(terms));
   await click(page, '#files button', translate('ko','participate.editFile',{file:'notice.txt'}));
+  // The file reader enables the editor before it focuses the first field on
+  // the next frame. Wait for that handoff before entering the draft.
+  await ready(page, 'document.activeElement?.id === "find" && !busy', 'focused participant editor');
   await fill(page, {'#find':'Entrance pending.', '#replacement':'Use entrance E2.', '#message':'Replaced the entrance line.', '#next':proposed});
 
   const draft = '["find","replacement","message","next"].map(id=>document.getElementById(id).value)';
@@ -479,7 +482,10 @@ try {
   await entry.send('Page.navigate', {url: destination});
   async function chooseLanguage(tag, page = entry) {
     await ready(page, 'document.querySelector(".language-trigger:not([hidden])")', 'language menu');
-    if (!await page.eval('document.querySelector(".language-trigger").checkVisibility()')) await click(page, '.header-toggle');
+    if (await page.eval('document.querySelector(".header-toggle")?.checkVisibility() && Boolean(document.querySelector("#header-options:not(:popover-open) .language-trigger"))')) {
+      await click(page, '.header-toggle');
+      await ready(page, 'document.querySelector("#header-options:popover-open .language-trigger")', 'language in open settings');
+    }
     await click(page, '.language-trigger');
     await click(page, '#intro-language [data-locale="' + tag + '"]');
     await ready(page, 'document.documentElement.lang === "' + tag + '" && !document.querySelector("#intro-language:popover-open")', 'language ' + tag);

@@ -38,7 +38,10 @@ assigns its data to its own script element. The picker binds its URL and SHA-256
 integrity value, and static readers permit the matching hashes in their script
 policy. A page reuses a successful load. A stale response cannot override a
 later choice. On failure, keep the previous display and preference and allow
-a retry. A new page starts in English while restoring a saved choice.
+a retry. The initial HTML is English. On pages with a picker, a supported
+saved translation can defer the first display for up to 600 ms while its script
+loads. Failure or timeout reveals the English page. A late success can still
+apply the saved language unless the user has made a newer choice.
 
 Workflow templates opt in explicitly via the header's surface. The introduction
 marks its extra regions with `data-entry-copy`. Other workflows and their
@@ -56,6 +59,32 @@ commands, technical payloads and saved files in their original language. Some
 advanced setup notes, research commentary and downstream interfaces remain
 in English. When adding dynamic UI, separate display labels from data and
 include explicit option values. Check exclusions with data that equals a label.
+
+## Check a UI change
+
+With normal npm lifecycle scripts, `npm run web:typecheck` runs the language
+check before TypeScript. To check a specific PR comparison, run from the root
+with the relevant base commit available locally.
+
+```sh
+npm run web:i18n -- --base "$(git merge-base HEAD origin/main)"
+```
+
+The check compares the working tree, including untracked source files, with
+the base. By default it uses the merge base with local `origin/main` or `main`,
+then the previous commit or HEAD when neither ref exists. In a source archive
+without Git metadata the default check verifies only released translations.
+
+New, unregistered UI text in hosted or shared sources is reported as `missing`
+and fails the check. Unchanged historical text is outside this comparison.
+Mixed literals marked `inspect` need a human decision. Check that each new
+control is covered by its own page dictionary even when another page uses the
+same label. Verify interpolated text and attributes in the browser. The scan
+cannot establish complete coverage or translation quality.
+
+The check also rejects missing or stale approvals for the released catalogue,
+including when a draft translation is available. Follow the review steps below
+to promote approved text.
 
 ## Inventory
 
