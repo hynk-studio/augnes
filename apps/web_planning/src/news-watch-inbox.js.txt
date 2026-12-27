@@ -1,0 +1,158 @@
+(() => {
+  'use strict';
+  const by = id => document.getElementById(id);
+  const api = location.pathname + '.json';
+  const status = by('status');
+  const titles = {revise:'Save revision', recommend:'Recommend to publisher', reject:'Reject proposal',
+    approve:'Approve and publish', withdraw:'Withdraw from graph'};
+  const consent = {
+    recommend:'I checked the target passage, relationship, direction and shared claims.',
+    approve:'Publish this exact revision, including its reason and locator, on the public graph.',
+    withdraw:'Remove this link from the public graph and keep its decision history.',
+    reject:'Close this proposal. A new submission will require a fresh review.'
+  };
+  const messages = {
+    stale_revision:'A newer revision exists. Reload this proposal before deciding.',
+    decision_conflict:'The record changed or the review limit was reached. Check the latest record.',
+    wrong_snapshot:'This proposal is for a different edition. Check the latest graph.',
+    public_material_not_publishable:'Remove private details, local paths and credentials before sharing.',
+    already_linked:'These sources are already linked.',
+    already_in_review_or_linked:'This pair is already in review or published.',
+    unchanged_proposal:'Change the relationship, locator or explanation before saving a revision.',
+    submission_limit:'The daily submission limit has been reached.',
+    csrf_required:'Refresh the page to renew your session.'
+  };
+  function element(tag,text,cls) {
+    const el=document.createElement(tag);
+    el.textContent=text;
+    if (cls) el.className=cls;
+    return el;
+  }
+  function issue(text) {
+    status.className='nw-issue';
+    status.textContent=text;
+    status.scrollIntoView({block:'center'});
+  }
+  let view, imported;
+  const operations=new Map();
+  async function save(command,button) {
+    const key=JSON.stringify(command);
+    if (!operations.has(key)) operations.set(key,crypto.randomUUID());
+    button.disabled=true;
+    try {
+      const response=await fetch(api,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':view.csrf},
+        body:JSON.stringify({...command,operation_id:operations.get(key),snapshot:view.snapshot})});
+      const result=await response.json();
+      if (!response.ok) {
+        issue(messages[result.error] || 'Could not save. Check your access and fields. ' + (result.error || ''));
+        return;
+      }
+      location.assign('?id='+encodeURIComponent(result.id));
+    } catch {
+      issue('Receipt unavailable. Check the inbox or retry the same decision here to recover it.');
+    } finally { button.disabled=false; }
+  }
+  function decision(article,item) {
+    const form=by('editor').content.firstElementChild.cloneNode(true);
+    const fields=form.elements, choices=fields.namedItem('action'), confirm=fields.namedItem('confirm');
+    const change=form.querySelector('fieldset'), button=form.querySelector('button');
+    for (const key of item.actions) choices.add(new Option(titles[key],key));
+    for (const name of ['type','locator','reason']) fields.namedItem(name).value=item.proposal[name];
+    choices.onchange=()=>{
+      const action=choices.value;
+      change.disabled=change.hidden=action!=='revise';
+      confirm.checked=false;
+      confirm.required=!!consent[action];
+      confirm.parentElement.hidden=!confirm.required;
+      confirm.nextElementSibling.textContent=consent[action]||'';
+      button.disabled=!action;
+      button.textContent=titles[action]||'Record decision';
+    };
+    choices.onchange();
+    form.onsubmit=event=>{
+      event.preventDefault();
+      const action=choices.value;
+      const input={id:item.id,revision:item.revision,action,note:fields.namedItem('note').value.trim()};
+      if (action==='revise') {
+        input.proposal={...item.proposal};
+        for (const name of ['type','locator','reason']) input.proposal[name]=fields.namedItem(name).value.trim();
+      }
+      if (action==='approve') input.publish=confirm.checked;
+      if (action==='recommend') input.checked=confirm.checked;
+      save(input,button);
+    };
+    article.append(form);
+  }
+  function render(item) {
+    const card=element('article','');
+    const header=element('div','','nw-line');
+    const link=element('a','Revision '+item.revision+' →');
+    link.href='?id='+item.id;
+    header.append(element('strong',item.state.toUpperCase()+(item.own?' · Yours':'')),link);
+    const p=item.proposal;
+    card.append(header,element('h2',p.from+' → '+p.to+' · '+p.type));
+    const pair=element('div','','nw-pair');
+    for (const source of [item.from,item.to]) {
+      const a=element('a','');
+      a.href=source.url;
+      a.target='_blank';
+      a.rel='noreferrer';
+      a.append(element('small',(source===item.to?'Target':'Earlier record')+' · '+source.date),element('strong',source.title+' ↗'));
+      pair.append(a);
+    }
+    card.append(pair,element('p',p.reason),element('p','Evidence · '+p.locator));
+    if (item.to.date===item.from.date) card.append(element('p','Same date. Confirm direction in the review note.','nw-issue'));
+    for (const group of item.overlap) card.append(element('p','Shared claim · '+group.claim+' ('+group.members.join(', ')+')','nw-issue'));
+    if (item.note) card.append(element('p','Latest note · '+item.note));
+    if (view.history) {
+      const history=element('details','');
+      history.append(element('summary','Decision history ('+view.history.length+')'));
+      for (const step of view.history)
+        history.append(element('p',[step.revision+' · '+step.action+' · '+step.at,step.note,
+          step.proposal.type+' · '+step.proposal.locator,step.proposal.reason].filter(Boolean).join('\n')));
+      card.append(history);
+    }
+    if (item.actions.length) {
+      if (view.history) decision(card,item);
+      else card.append(Object.assign(element('a','Inspect and decide →'),{href:link.href}));
+    }
+    by('items').append(card);
+  }
+  by('file').onchange=async()=>{
+    imported=null;
+    by('send').disabled=true;
+    const file=by('file').files[0];
+    by('preview').textContent='';
+    if (!file) return;
+    try {
+      if (file.size>16384) throw Error();
+      const text=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+      if (file!==by('file').files[0]) return;
+      const p=JSON.parse(text);
+      if (!p || Object.keys(p).length!==9 || Object.values(p).some(x=>typeof x!=='string') ||
+          p.status!=='pending' || text.match(/"(?:[^"\\]|\\.)*"/g)?.length!==18) throw Error();
+      by('preview').textContent=JSON.stringify(p,null,2);
+      imported=p;
+      by('send').disabled=false;
+    } catch { issue('Select a valid pending proposal from Save proposal (JSON), up to 16 KiB.'); }
+  };
+  by('send').onclick=()=>{ if (imported) save({action:'submit',proposal:imported},by('send')); };
+  (async()=>{
+    const response=await fetch(api+location.search);
+    if (!response.ok) throw Error();
+    view=await response.json();
+    const role=view.role;
+    by('intro').textContent=role==='publisher'?'Only recommended revisions can be published. Review the exact claim and evidence before approval.':
+      role==='reviewer'?'Check both sources. Revising keeps the proposal pending. A recommendation still needs publisher approval.':
+      'Your proposals and decisions. A separate reviewer checks the evidence before a publisher can approve a link.';
+    status.textContent=view.read_only?'Read only. Decisions and submissions are paused.':'';
+    by('import').hidden=!view.can_submit || !!view.history;
+    if (!view.history) document.querySelector('[data-status="'+view.state+'"]').setAttribute('aria-current','page');
+    for (const item of view.items) render(item);
+    if (!view.items.length) by('items').append(element('p','No proposals in this view.'));
+    if (view.next_cursor) {
+      by('more').hidden=false;
+      by('more').href='?state='+view.state+'&cursor='+encodeURIComponent(view.next_cursor);
+    }
+  })().catch(()=>issue('The inbox could not open. Check your session and try again.'));
+})();

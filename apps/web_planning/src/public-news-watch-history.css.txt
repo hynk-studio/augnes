@@ -40,7 +40,7 @@
 #nw-suggest .nw-result span:last-child, #nw-fc:empty { display: none; }
 .nw-toolbar .nw-toggle { margin-left: auto; }
 .nw-toggle { gap: 0; }
-.nw-history .nw-toggle button { border-radius: .4rem 0 0 .4rem; }
+.nw-history .nw-toggle button { min-width: 44px; border-radius: .4rem 0 0 .4rem; }
 .nw-history .nw-toggle button + button { border-radius: 0 .4rem .4rem 0; border-left: 0; }
 .nw-toggle button[aria-pressed=true] { background: var(--action); border-color: var(--action); color: var(--action-ink); }
 .nw-toolbar .action-link { margin-left: .5rem; }
@@ -153,9 +153,11 @@
   .nw-scroll h2 { font-size: 1.1rem; }
   .nw-panel-head { padding: 0 .3rem; }
   #nw-panel .nw-panel-head button { padding-inline: .35rem; }
-  #nw-app .nw-foot button { white-space: nowrap; flex: auto; }
-  .nw-foot { justify-content: space-between; gap: .25rem; padding: .2rem .65rem; }
+  #nw-app .nw-foot button { white-space: nowrap; flex: 1 0 auto; }
+  .nw-foot { flex-wrap: wrap; justify-content: space-between; gap: .25rem; padding: .2rem .65rem; }
   .nw-foot span, .nw-foot a, .nw-body:has(#nw-panel:not([hidden])) + .nw-foot { display: none; }
+  .nw-foot a.nw-reviews { display: inline-flex; min-width: 44px; font-size: .8rem; margin-inline: .25rem; }
+  #nw-app .nw-foot:has(.nw-reviews) button { padding-inline: .25rem; }
   #nw-app .nw-foot button { font-size: .8rem; padding-inline: .4rem; }
   .nw-strip { padding: 0 .85rem; min-height: 44px; }
 }
@@ -164,6 +166,8 @@
   .nw-toolbar h1 { font-size: 1.08rem; }
   #nw-app .nw-toolbar .action-link, #nw-app .nw-toolbar .nw-toggle button { padding-inline: .37rem; font-size: .78rem; }
   #nw-app .nw-foot button { font-size: .76rem; }
+  #nw-app .nw-foot:has(.nw-reviews) button { padding-inline: .15rem; }
+  .nw-foot a.nw-reviews { font-size: .76rem; margin-inline: 0; }
   .nw-foot { padding-inline: .35rem; }
 }
 @media (max-height: 520px) and (min-width: 651px) {

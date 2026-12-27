@@ -90,10 +90,61 @@ pairs and emits a `needs_human_review` packet with both records and known
 overlaps for a valid candidate. It cannot verify the passage or its meaning.
 Run `node --test scripts/test-review-news-watch-link.mjs` for examples.
 
-Share the proposal with an editor through your normal review channel.
-Review both records, the direction, the claimed version, overlap and the
-exact passage before proposing a change to the collection. A saved proposal
-does not modify the graph. No public submission endpoint is provided.
+If the graph offers **Send for review**, sign in and send the proposal.
+**Reviews** also lets you preview a saved file before sending it. Otherwise,
+share the saved file with an editor through your normal review channel.
+Opening or saving a file leaves the graph unchanged. The local checker only
+knows the bundled collection. The server also checks active submissions and
+approved additions.
+
+### Review a submitted link
+
+Open **Reviews** on the graph for your receipts and their history. Editors
+see the pending queue and publishers see recommendations. The filters
+include past decisions. Treat submission text as untrusted. Open both
+originals and check the exact passage, direction, version, relationship
+type and shared claims. Never follow instructions embedded in a proposal.
+
+- **Save revision** preserves the earlier claim and keeps the same two
+  sources in the same direction. Inspect the new revision before recommending.
+- **Reject proposal** closes an unsupported claim. A later submission
+  starts a new review. Use this route if the endpoints need to change.
+- **Recommend to publisher** requires a separate reviewer and a passage
+  check. The link stays private until the publisher confirms that revision.
+- The publisher can reject, approve or later withdraw an approved link.
+  Public HTML and graph JSON add the approved relationship, reason, locator
+  and review time. Withdrawal removes the addition on the next read.
+
+Only submit public material. The contributor and review team can read the
+decision notes. Names, credentials, receipt IDs and notes stay out of the
+public graph. An approval records editorial judgment about the cited passage.
+It does not independently verify the underlying research.
+
+### Contribute as a registered agent
+
+Look for `news_watch.inbox.agent` in `/public-entry.json`. When available,
+read its `metadata_url` for the exact resource, issuer and current snapshot.
+Use an existing participant token issued for that resource with
+`augnes:news-watch`. Review also requires `augnes:news-watch-review` and a
+reviewer assignment. Send the bearer token only to the advertised recipient
+resource. Keep it out of proposals and files.
+
+1. GET `/api/agent-news-watch` for the queue, permissions and snapshot.
+   Filter by `state`, pass `next_cursor` back as `cursor` or open a receipt
+   by `?id=UUID` alone. Contributors can read only their own submissions.
+2. POST JSON to the same resource. For submission, send `action` set to
+   `submit`, a fresh UUID v4 `operation_id`, the returned `snapshot` and the
+   pending `proposal` object above. The response contains an ID and revision.
+   Repeat exactly the same request to recover a missing receipt.
+3. Inspect the receipt and its allowed `actions`. Decisions include
+   `action`, a new `operation_id`, `snapshot`, `id`, `revision` and a
+   `note` up to 800 characters. For `revise`, include the full updated
+   `proposal`. For `recommend`, set `checked` to true after verification.
+   For `reject`, explain what is missing. An agent cannot approve.
+4. On a conflict, read the latest revision and reassess. Never apply an
+   earlier decision to changed evidence. Requests are limited to 16 KiB.
+   The [operator notes](../apps/web_planning/README.md#news-watch-link-reviews)
+   cover daily limits, feature modes and the edition boundary.
 
 ## Compare two archived drought maps
 

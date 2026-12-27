@@ -173,7 +173,17 @@ export const publicStyle = sharedStyle + projectStyle + `
 .public-directory > section, .public-directory .search-tools { max-width: 56rem; }
 .explore-views { display: flex; flex-wrap: wrap; gap: .25rem 1.4rem; margin-block: 1rem; border-bottom: 1px solid var(--line); }
 .explore-views a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 500; text-decoration: none; }
+.explore-page .explore-history {
+  display: inline-flex; align-items: center; gap: .85rem; padding: .55rem .9rem;
+  border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); text-decoration: none;
+}
+.explore-history:hover { border-color: currentColor; }
+.explore-history svg { flex: none; color: var(--selected); }
+.explore-history strong { font: 600 1rem var(--heading); }
+.explore-history small { display: block; font-size: .86rem; color: var(--muted); }
+.explore-history span[aria-hidden] { margin-inline-start: auto; font-size: 1.25rem; }
 @container entry (width < 34rem) {
+  .explore-page .explore-history { width: 100%; padding-inline: .6rem; gap: .55rem; }
   .explore-jumps .explore-beat {
     display: grid; flex-basis: 100%; grid-template-columns: minmax(0,1fr) clamp(5.125rem,25vw,6.5625rem) auto;
     gap: .7rem; min-height: 4.25rem; padding-block: .6rem; border-top: 1px solid var(--line);
