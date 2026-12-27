@@ -111,7 +111,7 @@
 .nw-question strong { display: block; margin-top: .2rem; }
 .nw-question p { font-size: .89rem; }
 .nw-question .nw-actions { margin: .65rem 0 0; }
-.nw-scroll .nw-link { display: block; }
+.nw-history .nw-scroll .nw-link { display: block; }
 .nw-link strong { color: var(--link); }
 .nw-link span { display: block; line-height: 1.5; }
 .nw-link b { color: var(--trace); margin-right: .35rem; }
@@ -126,6 +126,9 @@
 .nw-history dialog label { display: block; font-size: .9rem; margin: .6rem 0; }
 .nw-history dialog :is(select, input, textarea) { display: block; font-size: 1rem; min-width: 0; margin-top: .25rem; }
 .nw-history dialog p { font-size: .95rem; margin-block: .85rem; }
+/* Keep space for the receipt when the form is scrolled to the bottom. */
+#nw-proposal:has([name=send]) #nw-saved { min-height: 44px; }
+#nw-saved a { display: inline-flex; align-items: center; min-height: 44px; }
 @media (max-width: 70rem) {
   #nw-legend button { padding-inline: .35rem; font-size: .78rem; }
   .nw-toolbar { gap: .4rem; }
