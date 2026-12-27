@@ -99,10 +99,15 @@ async function openNewsWatchTemplate(selected = false) {
 }
 
 function configuredNewsRules() {
-  return ['coverage','language','editor','followup','standard'].map(key => {
-    const input = $('news-watch-'+key);
-    return input.labels[0].textContent+': '+input.value.trim();
-  }).join('\n');
+  // Persist the original rule headings even when the visible labels change.
+  const headings = [
+    ['coverage', 'Coverage'], ['language', 'Edition language'],
+    ['editor', 'Responsible editor'], ['followup', 'Follow-up condition'],
+    ['standard', 'Evidence standard'],
+  ];
+  return headings.map(([key, heading]) =>
+    heading+': '+$('news-watch-'+key).value.trim()
+  ).join('\n');
 }
 
 function showDroughtComparison(result) {
