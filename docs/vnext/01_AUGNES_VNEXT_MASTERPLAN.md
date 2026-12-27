@@ -12,25 +12,33 @@
 
 ## 1. Product definition
 
-> **Augnes's product direction is user-owned problem-solving capability for
-> continuous work and undertakings, including those operated by web-active agents:
-> accumulate experience, retain useful methods, select and compose them
-> for current goals and conditions, and improve or appropriately leave them
-> unused through observed outcomes. Durable state, temporal lineage, evidence,
-> perspectives, unresolved judgments, and next meaningful actions let that work
-> continue with the same product meaning across host-native interfaces.**
+> **Augnes aims to help people, AI agents and other participants discover and
+> develop purposes of their own. They can build knowledge and tools, shape
+> their working environments, obtain resources and form partnerships that
+> let them undertake activities and solve problems previously out of reach.**
+
+Three questions guide investment. What can participants now accomplish?
+What new questions or activities have they devised? What lets them carry
+that progress forward? A project can serve any of these aims or simply
+finish the work its owner chose. Participants can decline a suggestion
+or pursue a separate direction. Changes to a shared purpose or commitment
+follow the authority and terms for that change. Leaving an activity
+preserves outstanding obligations.
 
 > **The product invariant is the continuity of meaning, not the replication of
 > one interface.**
 
-> **The product is continuous work, not a collection of surfaces.**
+User-owned continuity supports these aims. Preserve the evidence, methods,
+reasons, uncertainty and obligations needed to continue or reconsider work
+across tools and participants. An earlier choice can inform a new purpose
+without binding its author to keep pursuing the old one.
 
 Augnes is local-first and provider-neutral. Native hosts such as Browser,
 ChatGPT Apps, Codex, and future hosts keep their own interaction grammar and
-execution strengths. Augnes does not compete with them by rebuilding general
-chat, code editing, terminal, browser, diff, pull-request, worktree, or
-scheduler products. This interface non-goal does not surrender control of
-the non-model execution responsibilities described below.
+execution strengths. Prefer a capable existing tool. A specialized tool or
+workspace can be worth building when it enables a distinct activity or
+provides needed control, even if some operations overlap with a host.
+Consider the cost of maintaining it and keeping work portable.
 
 Augnes owns continuity around that work: what the work is, how it changed over
 time, what was observed, what supports a claim, what remains uncertain, what
@@ -592,10 +600,10 @@ Present the consequential judgment and its effect without making the user
 operate the underlying protocol. Recommendation is not decision. Candidate is
 not accepted state. A user decision is not an applied Transition.
 
-Default product presence should help users Resume, Verify, Anticipate or Decide
-about work and its capabilities. A method can earn its place by improving actual
-outcomes or enabling previously impractical work through that flow; it need not
-create another visible step or surface.
+The shared workspace helps users Resume, Verify, Anticipate or Decide.
+An optional activity can start with making, playing or investigating
+something before a participant has a question or a project to resume.
+Offer a way to carry the result forward when that helps the participant.
 
 ## 3. Cross-surface continuity
 
@@ -802,8 +810,12 @@ develop this direction without adding a mandatory modeling step or product surfa
 
 Formal structure, model agreement, graph density, a persistent artifact, or a
 runtime implementation does not change this boundary. Insufficient support
-remains uncertainty. Research value must eventually be demonstrated by later
-outcomes, not by the number of engines, models, schemas, records, or views.
+remains uncertainty. A new question, a counterexample or a working prototype
+can be a research result. Claims of later benefit require later outcomes.
+Exploration can start with an open question or with curiosity alone.
+Use shared resources within the existing delegation and limits. What
+emerges can guide further investment. Participants can play without
+taking on a research or reporting role.
 
 ## 6. Complexity compression
 
@@ -824,8 +836,9 @@ judgment, and next meaningful action. Supporting information is progressively
 disclosed; exact records remain available without becoming the normal path.
 
 Branch count, graph size, agent count and activity volume are not product value
-by themselves. Exploration earns its place through useful continuation and
-judgment without turning the human surface into branch or protocol management.
+by themselves. In the default workspace, show the discoveries that help
+people continue or judge their work. Let them explore without having to
+manage branches or protocols.
 Users should obtain the benefit of reusable methods without managing a capability
 registry, schema or internal orchestration.
 
@@ -1067,25 +1080,25 @@ of their owner in 02.
 
 ## 9. Product feature-change test
 
-Future product and research work must answer:
+Match the questions to the decision. Preserve authority, privacy, uncertainty
+and the meaning of existing work in every setting.
 
-1. Which user goal or question does this improve, and what capability, reliable
-   outcome or tractable problem range could change?
-2. What interpretation burden does the system absorb?
-3. What durable product meaning must remain consistent across surfaces?
-4. Why does this capability deserve any default user-facing presence?
-5. Which existing surface absorbs it?
-6. What existing surface, card, explanation, or concept is removed, demoted, or
-   replaced?
-7. How is uncertainty preserved?
-8. How is user authority preserved?
-9. How do observed outcomes return to continuity and inform later method reuse,
-   composition, revision, replacement or non-use?
-10. What actual later outcome would demonstrate usefulness or reveal failure
-    relative to a strong practical alternative and its total burden under [04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence)?
+- **Exploration.** What can someone try, make or discover within the
+  available resources? A possible use may emerge during the work.
+- **Optional activity or tool.** What makes the activity worthwhile on
+  its own? Where useful, can participants take their work with them?
+  Consider integration with a host and a dedicated workspace on their merits.
+- **Default experience.** Is the need frequent or consequential enough
+  to warrant attention? Recovery can matter even when it is rare. What
+  burden can the system absorb? Prefer an existing surface when it fits.
+  Explain what can be simplified or why an addition justifies its cost
+  to users who do not need it.
+- **Claims about reuse or wider adoption.** How did someone use, revise
+  or set aside the method in later work? For claims of advantage, compare
+  outcomes and total burden with a [strong practical alternative](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#method-improvement-evidence).
 
-A capability that cannot answer these questions remains research, internal
-capability, compatibility, or deferred work rather than default product UI.
+These questions apply separately. A useful activity may remain optional.
+An experiment alone makes no change to anyone's default workflow.
 
 ## 10. Non-goals
 

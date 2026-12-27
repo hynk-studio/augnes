@@ -2704,9 +2704,9 @@ separate claims. Unobserved costs remain unknown.
 
 ### Growth in the range of solvable problems
 
-For a claim of sustained growth, identify the technical obstacle, the work
-it blocked and an independent check for success. Compare earlier and later
-versions of the project's accumulated methods and evidence. Give fresh
+For a claim of sustained growth under fixed resources, identify the technical
+obstacle, the work it blocked and an independent check for success. Compare
+earlier and later versions of the project's methods and evidence. Give fresh
 workers the same held-out problems, model, tools, source access and total
 budget in each comparison. If the model also changes, compare both versions
 within each model or leave the contribution of experience unresolved.
@@ -2734,6 +2734,41 @@ Only call the observed range a strict expansion if it gains tasks, loses
 none and all pairs are resolved. Confirm sustained gains on fresh families.
 Report the cost of building and maintaining the record separately from
 the cost per new task, and include both in the cumulative comparison.
+
+### Other outcomes and their limits
+
+Choose the question before a deciding comparison. Keep the original
+verdict and report later interpretations separately. Identify whose ability
+changed, the time available and the commitments that must still be met.
+Gains elsewhere cannot offset a breach of those commitments.
+
+- **Specialization.** Define the target domain and acceptable losses in
+  advance. Check repeatable gains there and report losses elsewhere. An
+  unexpected pattern can motivate a new test on fresh cases.
+- **Recovery.** Have a worker find, restore and use the earlier method.
+  Include selection, retries, checking and other work displaced by the
+  attempt. Report what succeeded by the deadline and what came too late.
+- **Joint work.** Check the result delivered by the actual arrangement.
+  The union of separate successes is a comparison target. Count coordination,
+  unsuccessful contributions and integration against the shared budget.
+- **New purposes.** Record what the assignment and examples supplied.
+  Look for a question the participant chose and an action or artifact
+  shaped by it. A claim of independent uptake needs another participant's
+  own use, with assistance and incentives disclosed.
+- **Sustaining progress.** When work secures new tools, access, funding or
+  collaborators, compare starting conditions, acquisition and upkeep costs,
+  remaining obligations and the next completed task. Report outside support
+  separately. A claim of independence from a particular source of support
+  needs evidence that the work can continue without it.
+
+Experience can survive in an executable check even when nobody reopens
+the original notes. To assess the check's usefulness, compare it with a
+strong alternative on fresh cases. To study how experience contributed to
+its creation, one option is to compare how workers with and without that
+experience build a check from the same starting tools and current inputs.
+To isolate the added value of the notes at use time, give both sides the
+same check. Use only the comparison the claim requires. Account for
+differences in tools, models and information when attributing an effect.
 
 ### Next decisions and concise reporting
 
