@@ -559,11 +559,15 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
   heading.setAttribute('aria-live','polite');
   const views=group('Perspectives','ch-views'),route=group('Recorded path to this event','ch-route');
   const lenses={Progress:progress,Lineage:lineage,Outlook:outlook,Capability:capability};
-  for(const name of Object.keys(lenses))views.append(button(name,'',()=>{
-    state.lens=name;
-    drawReading();
-    section.scrollTop=0;
-  }));
+  for(const name of Object.keys(lenses)){
+    const tab=button(name,'',()=>{
+      state.lens=name;
+      drawReading();
+      section.scrollTop=0;
+    });
+    tab.dataset.lens=name;
+    views.append(tab);
+  }
   const desk=chronicleDecisionDesk(host,origin,()=>tracks,ui,showPanel,dismiss,()=>{if(state.agent)drawAgent(projection());});
   section.append(views,historyNav,route,heading,reading,desk.bar);
   timeline.append(overview,reports,plot,situation);
@@ -1354,7 +1358,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     const footer=el('div','ch-foot');
     footer.append(legend,el('span','ch-help','Choose a revision to set the cutoff or a mark to inspect.'),
-      mono(code(start+1)+'–'+code(slice.at(-1).n)+' of '+cut));
+      mono((start+1)+'–'+slice.at(-1).n+' of '+cut));
     plot.replaceChildren(scroll,footer);
   }
   function center(){
@@ -1551,7 +1555,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     desk.show(view.latest&&!!e);
     dialog.dataset.perspective=lens;
     heading.replaceChildren();reading.replaceChildren();route.replaceChildren();historyNav.replaceChildren();
-    for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.textContent===lens));
+    for(const tab of views.children)tab.setAttribute('aria-pressed',String(tab.dataset.lens===lens));
     route.hidden=lens!=='Lineage'||view.path.length<2;
     if(!route.hidden){
       for(const step of view.path){
@@ -1576,7 +1580,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
           e.label==='Follow-up question'?'question':e.r.exchange||e.origin?'prior':'source';
         foldStamp(headline,mark);
       }
-      heading.append(mono(caption),headline);
+      const status=mono(caption);
+      if(!state.calendar&&!source)status.dataset.displayLabel='';
+      heading.append(status,headline);
       const article=el('div','ch-article'),rail=el('div','ch-rail');
       const checks=sourceChecks(view);
       const impact=chronicleImpact(view,finder.lookup,host.canDraft(),false,reviewPage);

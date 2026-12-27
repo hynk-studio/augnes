@@ -26,16 +26,52 @@ const publicNext = 'No further changes are needed.';
 const privateReason = 'Consulted the internal workshop inspection record.';
 const digest = value => 'sha256:' + createHash('sha256').update(value).digest('hex');
 
-async function createRequest(page) {
+async function createRequest(page, chooseLanguage) {
   await click(page, '#beta-join');
   await ready(page, 'document.querySelector("#project-name")?.checkVisibility()', 'ordinary project creation form after enrollment');
   assert(await page.eval('document.querySelector("#project-private").checked'), 'publishing is opt-in');
-  await fill(page, {'#project-name':'Workshop desk', '#project-purpose':goal, '#project-judgment':'The entrance needs checking.',
+  await fill(page, {'#project-name':'Workshop desk', '#project-purpose':goal, '#project-judgment':'Save',
     '#project-source':'Workshop coordinator', '#project-unfinished':'Entrance confirmation', '#project-next':'Ask for a corrected notice.'});
+  await chooseLanguage('ko');
+  assert.equal(await readText(page,'#project-submit'), translate('ko','workspace.createPrivateProject'));
+  assert.equal(await page.eval('document.querySelector("#project-purpose").value'), goal);
   await click(page, '#project-submit');
-  await ready(page, 'document.querySelector("#saved-label")?.textContent.startsWith("Saved revision 1 ")', 'ordinary first project and work');
+  await ready(page, 'document.documentElement?.lang === "ko" && document.querySelector("#saved-label")?.textContent.startsWith(' +
+    JSON.stringify(translate('ko','editor.savedRevisionN',{n:1})) + ')', 'project keeps the chosen UI language after creation');
   const projectURL = await page.eval('location.href');
   await ready(page, 'document.querySelectorAll("#work-record .record-pick").length > 1 && !busy', 'initial source notes');
+  // User text can equal a translated command. A language switch must not edit
+  // a draft, the stored record, or the identifiers used for programmatic access.
+  const unchanged = 'JSON.stringify([draft(), saved, dirty, location.href, document.querySelector("#work-record .record-binding pre").textContent])';
+  const initialState = await page.eval(unchanged);
+  await chooseLanguage('ar');
+  assert.equal(await page.eval('document.documentElement.dir'), 'rtl');
+  assert.equal(await page.eval('document.querySelector("#new-work").textContent'), translate('ar','editor.newWork'));
+  assert.equal(await page.eval('document.querySelector("#editor-title").textContent'), goal);
+  assert.equal(await page.eval(unchanged), initialState);
+  assert(await page.eval('[...document.querySelectorAll(".record-pick .note-text")].some(n => n.textContent === "Save")'));
+  // A label is not an action identifier. Navigate two perspectives, then
+  // compare the exact agent preview with the same saved basis in English.
+  async function preview(tag) {
+    await click(page, '#open-chronicle');
+    await click(page, '[data-lens="Lineage"]');
+    await ready(page, 'document.querySelector(\'[data-lens="Lineage"][aria-pressed="true"]\')', 'lineage lens');
+    const control = '#chronicle-actions button[aria-pressed]';
+    assert.equal(await readText(page,control), translate(tag,'editor.agentView'));
+    await click(page, control);
+    await ready(page, 'document.querySelector(".ch-agent pre")?.textContent', 'agent preview');
+    const body = await page.eval('document.querySelector(".ch-agent pre").textContent');
+    const agent = JSON.parse(body);
+    assert.equal(agent.read_only, true);
+    assert.equal(agent.perspective, 'Lineage');
+    assert.equal(agent.scope[0].through.fingerprint, await page.eval('saved.fingerprint'));
+    await click(page, '#chronicle-close');
+    return body;
+  }
+  const localized = await preview('ar');
+  await chooseLanguage('en');
+  assert.equal(await preview('en'), localized);
+  assert.equal(await page.eval(unchanged), initialState);
   const initial = await page.eval(`(() => {
     const savedNote = JSON.parse(document.querySelector('#work-record .record-binding pre').textContent);
     const labels = ['saved-label','save-state'].map(id => document.getElementById(id).textContent);
@@ -441,7 +477,7 @@ try {
   const before = await owner.eval(joinForm);
   await chooseLanguage('en');
   assert.deepEqual(await owner.eval(joinForm), before);
-  const {projectURL, link, citationURL} = await createRequest(owner);
+  const {projectURL, link, citationURL} = await createRequest(owner, chooseLanguage);
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
   assert.equal(new URL(link).origin, origin);
   const b = await browser.signIn(contributor, link);

@@ -186,7 +186,7 @@ function syncDependencies(){
   for(const row of rows){
     const number=rows.indexOf(row)+1;
     // History owns the revision and origin shown on a reused note.
-    if(!row._historyEdit)row.querySelector('h4').textContent='Note '+number+' · '+row.querySelector('[data-field=label]').selectedOptions[0].textContent;
+    if(!row._historyEdit)row.querySelector('h4').textContent='Note '+number+' · '+noteTypeLabel(row.querySelector('[data-field=label]').value);
     row.querySelector('.note-heading button').setAttribute('aria-label','Remove context note '+number+' from selection');
     const select=row.querySelector('.dependencies');
     select.replaceChildren();for(const other of rows.filter(r=>r!==row)){const o=document.createElement('option');o.value=other.id;o.textContent=`Note ${rows.indexOf(other)+1}: ${(other._decision?.text??other.querySelector('[data-field=text]').value).slice(0,80)}`;o.selected=row._depIds.includes(other.id);select.append(o);}for(const id of row._depIds.filter(id=>!rows.some(r=>r.id===id))){const o=document.createElement('option');o.value=id;o.textContent='Missing required note — restore it or explicitly revise this dependency';o.selected=true;select.append(o);}
@@ -413,6 +413,7 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   criteriaError();
   $('notes').replaceChildren();for(const n of r?.sources??[])noteRow(noteInput(n),n.source_ref);const rows=[...$('notes').children];for(const row of rows){const m=r?.relations?.materials.find(m=>m.source_ref===row._original);row._depIds=(m?.dependencies??[]).map(ref=>rows.find(n=>n._original===ref)?.id??'missing:'+ref);}syncDependencies();resetDirections();
   markOpenWork();
+  $('editor-title').translate=!r;
   $('editor-title').textContent=r?r.definition.goal:'New work';
   for(const id of ['open-chronicle','saved-context','refresh-work','history-tools','directions'])$(id).hidden=!r;
   for(const id of ['uncertain','conflict','rebase-draft','erase-confirm'])$(id).hidden=true;
@@ -434,12 +435,15 @@ async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=
   if(!current())return;
   await loadScenes(r);
 }
+function confirmWorkspace(text){
+  return confirm($('private-view')?.workspacePrompt?.(text)??text);
+}
 function mayLeave(){
   const question=newsDialog.open?'Discard unsaved edits in the work behind News Watch?':'Discard the unsaved edits in this tab?';
-  return !reassessmentRows.length && (!(reassessmentEdited||reassessmentPrepared)||confirm('Discard the unsaved consumer decision?')) &&
-    !returnMarker && (!(returnEdited||returnPrepared) || confirm('Discard the unsaved return decision?')) &&
-    !exchangePending && (!exchangeDraft || confirm("Discard the unsent file request or return?")) &&
-    !pending && !relationPending && !sceneReviewPending && (!(dirty||directionDirty||releaseWaitFormHasInput()) || confirm(question));
+  return !reassessmentRows.length && (!(reassessmentEdited||reassessmentPrepared)||confirmWorkspace('Discard the unsaved consumer decision?')) &&
+    !returnMarker && (!(returnEdited||returnPrepared) || confirmWorkspace('Discard the unsaved return decision?')) &&
+    !exchangePending && (!exchangeDraft || confirmWorkspace("Discard the unsent file request or return?")) &&
+    !pending && !relationPending && !sceneReviewPending && (!(dirty||directionDirty||releaseWaitFormHasInput()) || confirmWorkspace(question));
 }
 const number=value=>value.toLocaleString('en-US');
 function capacityQuantity(name,q,unit='bytes') {return q.used===null?`${name}: unavailable until the invalid material is corrected.`:
@@ -1501,7 +1505,7 @@ function encodedText(text){if(!text.isWellFormed())throw new Error('invalid_auth
 function textFile(name){return /\.(txt|md|markdown)$/iu.test(name);}
 function refreshAuthoredChoices(){const select=$('authored-file');if(!select)return;const current=select.value;select.replaceChildren();const blank=document.createElement('option');blank.value='';blank.textContent='Choose a text file';select.append(blank);for(const file of selectedFiles.filter(f=>textFile(f.name))){const o=document.createElement('option');o.value=file.name;o.textContent=file.name;select.append(o);}select.value=authored?.name??current;}
 function clearAuthored(){if(reviewed)clearConflictReview();invalidateSceneContext();invalidateSceneReview();activeScene=null;sceneModified=false;authoredEpoch++;authored=null;authoredUnavailable=false;setNewsWritingLabel();$('authored-text').value='';$('authored-text').readOnly=false;$('authored-text').disabled=true;$('authored-name').disabled=false;$('authored-state').textContent='No text file is open. Saved attachments and earlier versions remain available.';}
-function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').textContent=saved?saved.definition.goal:value==='story'?'New story':'New work';}
+function applyPresentation(value){$('authored-material').open=value==='story';$('presentation').value=value;$('authored-heading').textContent=value==='story'?'Your manuscript and world':'Original writing (optional)';$('presentation-hint').textContent=value==='story'?'Story & Worldbuilding v1. Keep fictional facts, announcements, character beliefs and undecided intentions in your own words. Saving a draft does not adopt canon.':'Optional presentation. Identity, access and history stay with this work.';$('editor-title').translate=!saved;$('editor-title').textContent=saved?saved.definition.goal:value==='story'?'New story':'New work';}
 async function fileText(file,r){let bytes;
   if(file.data!==undefined)bytes=Uint8Array.from(atob(file.data),c=>c.charCodeAt(0));
   else {const index=r.files.findIndex(f=>f.name===file.name&&f.digest===file.digest);if(index<0)throw new Error('file_not_in_saved_selection');const response=await request(`/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint.slice(7)}/${index}`);bytes=new Uint8Array(await readPrivate(response,'arrayBuffer'));const digest='sha256:'+Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');if(bytes.length!==file.bytes||digest!==file.digest)throw new Error('file_content_integrity');}

@@ -642,7 +642,7 @@ function describeDestination(option,target){
 async function inspectReturned(ref,index,refresh=false){
   if(reassessmentBlocksReturn())return;
   if(returnMarker){$('return-recovery').hidden=false;status('Check the pending return save first.');return;}
-  if(!refresh&&(returnEdited||returnPrepared)&&!confirm('Discard this unsaved return decision?'))return;
+  if(!refresh&&(returnEdited||returnPrepared)&&!confirmWorkspace('Discard this unsaved return decision?'))return;
   const edits=inputEpoch,prior=returnView;
   let view;try{view=await api('/api/work/'+ref.work_id+'/inspect-return',{returned:ref,index,after:null});}
   catch(e){if(returnInputsChanged(edits))return;if(refresh)throw e;if(ref.work_id!==work&&['work_not_found','work_erased','return_selection_unavailable'].includes(e.message)){
@@ -814,7 +814,7 @@ $('return-targets').onclick=()=>run(async()=>{
   returnTargetCursor=list.next??false;$('return-targets').hidden=!list.next;$('return-targets').textContent='List more saved work';
 });
 $('return-fields').addEventListener('input',()=>{returnEdited=true;returnOptions();});
-$('return-cancel').onclick=()=>{if(!busy&&!returnMarker&&(!returnDecisionActive()||confirm('Discard this unsaved return decision?')))resetReturnPanel();};
+$('return-cancel').onclick=()=>{if(!busy&&!returnMarker&&(!returnDecisionActive()||confirmWorkspace('Discard this unsaved return decision?')))resetReturnPanel();};
 $('return-mode').onchange=$('return-destination').onchange=returnOptions;
 const returnDraftBusy=()=>dirty||directionDirty||pending||relationPending||sceneReviewPending||exchangePending||exchangeDraft||sceneModified;
 $('return-prepare').onclick=()=>run(async()=>{

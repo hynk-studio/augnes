@@ -29,7 +29,10 @@ async function findWork(append){
       identity.append(historyElement('summary','Exact matched basis'),historyElement('small','Work '+item.work_id),historyElement('p',item.fingerprint));
       row.append(historyElement('h3',item.goal),revision,identity);
       for(const match of item.matches){
-        row.append(historyElement('p',(match.field==='goal'?'Goal':'Note '+match.note)+' matched: '+match.excerpt));
+        const line=historyElement('p',''),excerpt=historyElement('bdi',match.excerpt);
+        excerpt.translate=false;
+        line.append((match.field==='goal'?'Goal':'Note '+match.note)+' matched',': ',excerpt);
+        row.append(line);
         if(match.source_ref)identity.append(historyElement('p','Note '+match.note+' · '+match.source_ref));
         const inspect=historyElement('button',match.field==='goal'?'Inspect matched revision':'Inspect matched note '+match.note);inspect.type='button';
         inspect.onclick=()=>run(async()=>{

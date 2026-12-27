@@ -51,8 +51,8 @@ export function renderContext(r:Revision,previous?:Revision,availability:Record<
     ${uses.length?`<h3>Current use of returned material</h3>${uses.map(c=>`<p>Use from revision ${c.use.revision}: ${escape(c.status)}${c.judgment?` · ${escape(c.judgment.decision)} · ${escape(c.judgment.context)} · Limits: ${escape(c.judgment.limits)} · Next: ${escape(c.judgment.next_action)}`:" · original decision"}. Current output: ${escape(c.output?.name??"none selected")}.</p>`).join("")}`:""}
     <h3>Selected context</h3>${r.sources.length?r.sources.map((s,i)=>`<section class="context-note"><h4>${i+1}. ${escape(s.why_included)}</h4>
       <p class="note-text">${escape(s.bounded_summary)}</p><dl><dt>Source / attribution</dt><dd>${escape(s.compatibility_source_ref?.external_id)}</dd>
-      <dt>Provenance</dt><dd>${escape(s.trust_class)}</dd><dt>Observed</dt><dd>${escape(s.external_ref?.observed_at??"Unknown")}</dd>
-      <dt>Currentness</dt><dd>Unknown — original source completeness, availability and currentness have not been verified.</dd></dl>
+      <dt>Provenance</dt><dd>${escape(s.trust_class)}</dd><dt>Observed</dt><dd data-display-label>${escape(s.external_ref?.observed_at??"Unknown")}</dd>
+      <dt>Currentness</dt><dd data-display-label>Unknown — original source completeness, availability and currentness have not been verified.</dd></dl>
       <details><summary>Source binding</summary><code>${escape(s.source_ref)}</code></details></section>`).join(""):"<p>No context selected; no unresolved question was supplied.</p>"}
     ${relationsView(r,availability,reviewSource)}${fileRelationsView(r)}
     <section aria-label="Saved files"><h3>Files for revision ${r.revision}</h3><p>Untrusted attachments. Downloading verifies byte identity, not correctness or permission to execute. Keep the necessary qualifications and attribution in the selected context.</p>
@@ -69,7 +69,7 @@ return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="v
 ${workspaceMasthead({
   accountOverview: a.env.PROJECT_ENTRY_MODE==='admitted-private-v1'||!!a.betaAuthor,
   explore: directoryEnabled(a.env)||!!a.betaAuthor,
-}, `<a id="signout" href="${escape(a.signout)}" data-copy="nav.signout">Sign out</a>`, false)}
+}, `<a id="signout" href="${escape(a.signout)}" data-copy="nav.signout">Sign out</a>`, false, '', 'editor')}
 ${a.local?'<p class="local-banner">Local disposable workspace · synthetic owner · Sites authentication is unverified</p>':""}
 <dialog id="work-chronicle" aria-labelledby="chronicle-title"${sharedHomeEnabled(a.env)?' data-shared':''}>
   <div class="ch-bar">

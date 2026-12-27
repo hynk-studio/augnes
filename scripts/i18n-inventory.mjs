@@ -217,11 +217,9 @@ if (import.meta.main) {
   const rows = files.flatMap(path => extract(path, readFileSync(path, 'utf8')));
   const catalogue = 'design/i18n/catalogue.mjs';
   if (tracked.includes(catalogue)) {
-    const lines = readFileSync(catalogue, 'utf8').split('\n');
-    const workflow = 'design/i18n/workflows.json';
-    const extra = readFileSync(workflow, 'utf8').split('\n');
     const positions = new Map();
-    for (const [path, source] of [[catalogue, lines], [workflow, extra]]) {
+    for (const path of [catalogue, 'design/i18n/workflows.json', 'design/i18n/workspace.json']) {
+      const source = readFileSync(path, 'utf8').split('\n');
       source.forEach((line, index) => {
         const key = /^\s*["']([\w.]+)["']\s*:/.exec(line)?.[1];
         if (key) positions.set(key, {path, line:index+1});
