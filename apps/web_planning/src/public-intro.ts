@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { translate, type messages } from '../../../design/i18n/catalogue.mjs';
 import { dot, graphic, repeat, round, separateStep } from './fold-graphics';
 import { recipeFlow, runs } from './fold-research';
 import type { publicEntry } from './project-directory-http';
@@ -10,17 +11,22 @@ import client from './public-intro.js.txt?raw';
 type Entry = Awaited<ReturnType<typeof publicEntry>>;
 type Task = 'explore' | 'start' | 'resume';
 
+// Text nodes only. The public entry stays English until each path is reviewed.
+function homeText(key: keyof typeof messages) {
+  return translate('en', key).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 // Only the signed-out home has this additional reader script. No interpolated content.
 export const introPolicy = " 'sha256-" + createHash('sha256').update(client).digest('base64') + "'";
 
 export function introHeader() {
-  const shortcuts = `<a href="/explore">Explore</a><a href="${newsWatchStartPath}">News Watch</a>
+  const shortcuts = `<a href="/explore">${homeText('home.explore')}</a><a href="${newsWatchStartPath}">News Watch</a>
     <a href="/connect">Connect</a><a href="/projects">Workspace</a>`;
   return `<a class="skip" href="#main">Skip to content</a>
     <header class="public-header site-header intro-header" id="top">
       <a class="wordmark" href="/" aria-current="page">${brandLogo}</a>
       <nav class="intro-controls" aria-label="Getting started">
-        <a class="intro-agent" href="#agents">Agent guide</a>
+        <a class="intro-agent" href="#agents">${homeText('home.agentGuide')}</a>
         <button type="button" popovertarget="intro-language">Language</button>
         <div id="intro-language" popover role="group" aria-label="Language">
           <strong lang="en">English</strong> · Current language
@@ -90,23 +96,23 @@ export function introduction(entry: Entry) {
   const open = entry.open_requests?.status === 'open';
   const browse = open ? '/explore?open=1' : '/explore';
   const project = entry.requester_enrollment?.start_url;
-  const startTitle = project ? 'Start a project' : 'Start a question';
+  const startTitle = project ? homeText('home.startProject') : homeText('home.startQuestion');
   const draft = entry.news_watch.html;
   const study = entry.evidence_review.study;
   return `<div class="entry-intro">
     <div class="intro-lead">
       <h1>A workspace for<br>people and AI agents.</h1>
       <p>Keep your questions, evidence and decisions together so you or your AI can pick up the work later.</p>
-      <div class="intro-jump"><a href="#ways">Ways to work</a><a href="#with-ai">Use your AI</a></div>
+      <div class="intro-jump"><a href="#ways">${homeText('home.ways')}</a><a href="#with-ai">Use your AI</a></div>
     </div>
     <nav aria-label="Choose a task">
-      ${option('explore','Explore',browse,open?'Find open questions and public research.':'Browse published research and check the evidence.')}
+      ${option('explore',homeText('home.explore'),browse,open?'Find open questions and public research.':'Browse published research and check the evidence.')}
       ${option('start',startTitle,project || draft,project?'Draft a question or sign in for a project.':'Draft a question without signing in.')}
-      ${option('resume','Resume',entry.private_work.url,'Open a saved review, project or handoff.')}
+      ${option('resume',homeText('home.resume'),entry.private_work.url,'Open a saved review, project or handoff.')}
       <div class="intro-extra"><a href="#activities">More activities</a><a href="#invited">I have an invitation</a></div>
     </nav>
   </div>
-  ${panel('explore','Explore',`
+  ${panel('explore',homeText('home.explore'),`
     <div class="intro-links">
       <a class="action-link" aria-describedby="browse-help" href="${browse}">${open?'Find open questions':'Browse public work'}</a>
       ${open?'<a href="/explore">Browse all work</a>':''}
@@ -131,7 +137,7 @@ export function introduction(entry: Entry) {
         <p id="project-help">Verified email required. Places are limited. Drafts are separate.</p>`:
         `<a href="#private-work">Open an existing project</a>`}
     </div>`)}
-  ${panel('resume','Resume',`
+  ${panel('resume',homeText('home.resume'),`
     <nav class="entry-return" aria-label="Resume work">
       <a href="${study}#resume-review">Find a saved review<span>In this browser or from a review file</span></a>
       <a href="${entry.private_work.url}">Private workspace<span>Sign in for a project or invitation</span></a>
@@ -146,7 +152,7 @@ function way(id: string, label: string, note: string, links: string) {
 }
 export function waysToWork(entry: Entry) {
   return `<section class="intro-ways" aria-labelledby="ways">
-    <h2 id="ways" tabindex="-1">Ways to work</h2>
+    <h2 id="ways" tabindex="-1">${homeText('home.ways')}</h2>
     ${way('browser-work','In your browser','Check public evidence or write a draft without signing in.',`
       <a href="${entry.evidence_review.study}#review-study">Review a study</a>
       <a href="${entry.news_watch.html}">Start your own question</a>

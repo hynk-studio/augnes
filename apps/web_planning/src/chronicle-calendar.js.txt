@@ -63,6 +63,7 @@ function chronicleCalendar(view,ui,state,actions){
   zoomer.setAttribute('aria-label','Timeline scale');
   for(const name of ['Year','Quarter','Month','Day','Event']){
     const option=el('option','',name);
+    option.value=name; // The zoom action uses the scale ID, independent of the visible label.
     option.selected=name===zoom;
     zoomer.append(option);
   }
