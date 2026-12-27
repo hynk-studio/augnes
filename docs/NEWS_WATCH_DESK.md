@@ -21,14 +21,24 @@ for example `2026-12-27T05:35:00.000Z`. Use the actual observation cutoff.
 Keep the Node tool, archive, register and preview together at their pinned
 revisions for historical replay.
 
+Before opening a ledger or taking one over, obtain the expected edition and
+digest directly from the asset owner through a separate trusted handoff.
+Keep them in a private JSON file `PIN` with exactly two string keys, `edition`
+and `digest`. The digest format is `sha256:` plus the lowercase SHA-256 hex
+of UTF-8 `JSON.stringify(pack)`, preserving key order. Never generate the
+expectation from the incoming preview or the ledger being checked. The
+operator verifies the origin of the pin. Keep its contents out of Git.
+
 ```sh
-node scripts/news-watch-desk.mjs open "$R" "$A" "$START"
-node scripts/news-watch-desk.mjs inspect "$R" "$A" "$NOW" "$L"
-node scripts/news-watch-desk.mjs prepare "$R" "$A" "$NOW" "$L" "$VERSION" "$B"
+node scripts/news-watch-desk.mjs open --expect "$PIN" "$R" "$A" "$START"
+node scripts/news-watch-desk.mjs inspect --expect "$PIN" "$R" "$A" "$NOW" "$L"
+node scripts/news-watch-desk.mjs prepare --expect "$PIN" "$R" "$A" "$NOW" "$L" "$VERSION" "$B"
 ```
 
-1. Append the output of `open` once. It pins the archive, the ordered pilot
-   source plan and the preview edition and digest. Preserve ordinary prose.
+1. For a new ledger, append the output of `open` once. It requires the
+   independent record and pins the archive, source plan and verified preview.
+   For an existing ledger, start with `inspect --expect` and check for
+   `assetCheck` equal to `external`. Stop on any mismatch. Preserve ordinary prose.
    Only exact `news-watch-desk` fences contain machine records, one per line.
 2. Read the current file and storage version. Use `inspect` for balances, open
    and closed gaps, source cursors, pending observations, due promises and
@@ -43,6 +53,11 @@ node scripts/news-watch-desk.mjs prepare "$R" "$A" "$NOW" "$L" "$VERSION" "$B"
    check existing IDs, reservations and cursors before doing anything again.
    Keep unresolved work on hold. Never reconstruct a missing receipt from
    an expected run or an unstructured note.
+
+For a previously verified ledger, the existing `inspect` and `prepare`
+commands also work without `--expect`. This checks continuity against the
+saved header only (`assetCheck` is `ledger` on inspection). It cannot establish
+initial trust if the ledger and preview were replaced together.
 
 ## Record what actually arrived
 
@@ -75,6 +90,16 @@ A single `poll` puts one check's fields directly beside `slot`. A `window`
 batches checks. The sample evidence ID is `w1.1:1` (window, check, document,
 one-based). For a single poll or a pre-poll `baseline` the form is `id:1`.
 A baseline takes `source` and `docs`. It cannot establish list coverage.
+
+For a baseline or any subsequent poll, record each document's canonical
+URL in the usual `docs` entry. Reopen the saved ledger and use `inspect` to
+read `documents[].assetNode` and `documents[].references`, even for unscreened
+items. The URL must match a source in the pinned preview after standard URL
+normalization. An unmatched URL gives null and an empty list. Check aliases
+manually. References are rebuilt from the observation and pinned edition on
+every replay. Leave the original events intact. No proposal, additional
+read reservation or question registration is needed. Unknown source
+versions stay unknown.
 
 - Use `complete` only for a verified interval from `before` through `after`.
   The first list establishes a baseline. Subsequent changes to previously
@@ -114,8 +139,11 @@ from direct observations. Review the attribution yourself.
 A `propose` event takes `actor`, archive `anchors`, `evidence` IDs, `change`,
 `counterexample` and an `action` of `retain`, `amend`, `hold` or `withdraw`.
 The owner of the unpublished assets preview maintains its definitions.
-Reference affected claims, checks and questions by ID and revision. A
-dependency calls for re-reading. Questions remain proposed and unscored.
+For a comparison, cite each observation in `evidence`. Before review,
+inspect the combined references from all anchors and matching citations.
+Each claim, check and question appears once by ID and revision. A shared
+check alone cannot add a sibling article's claims. A dependency calls for
+re-reading. Questions remain proposed and unscored.
 A new pack cannot silently replace an old one.
 
 A `review` names another `actor`, the `proposal` ID, a `rationale` and a

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +29,13 @@ const pack = {
   questions:[{ id:'Q-T', revision:1, anchor:'c2', check_refs:['C91'],
     state:'proposed', locked_at:null, outcome:null }],
 };
-const config = inputs(register, pack);
+// Simulate the owner issuing a record before a separate copy is received.
+const issuePin = original => ({
+  edition:original.edition,
+  digest:'sha256:' + createHash('sha256').update(JSON.stringify(original)).digest('hex'),
+});
+const pin = issuePin(pack);
+const config = inputs(register, pack, pin);
 const header = opening(start, config);
 const read = (events, until = slot(2)) => replay(header, events, config, until);
 const doc = (name, version = 'r1') => ({
@@ -47,6 +54,61 @@ const draft = { id:'d', op:'propose', at:start, actor:'writer', anchors:['a5'],
   evidence:['baseline:1'], action:'hold', change:'Check the market.', counterexample:'An exception.' };
 const review = { op:'review', at:start, id:'r', actor:'reader', proposal:'d',
   verdict:'recommend', rationale:'Read the cited table.' };
+
+const pair = ['a5','b0'];
+const comparison = {
+  ...pack,
+  sources:Object.fromEntries(pair.map(id => [id, {
+    url:records.get(id).url, source_date:records.get(id).date,
+  }])),
+  claims:pair.map((node, i) => ({ id:'CL9' + (i + 1), revision:1, node, locator:'Fixture' })),
+  checks:[{ ...pack.checks[0], anchor:pair[0], context_nodes:pair, claim_refs:['CL91','CL92'] }],
+  questions:[{ ...pack.questions[0], anchor:pair[0] }],
+};
+const paired = inputs(register, comparison, issuePin(comparison));
+const readPair = events => replay(opening(start, paired), events, paired, slot(2));
+const articles = pair.map(id => ({ ...doc('sample'), url:records.get(id).url }));
+const both = ['CL91@1','CL92@1','C91@2','Q-T@1'];
+
+test('each cited article contributes once before review with either anchor or both', () => {
+  const first = { ...seed, docs:articles };
+  for (const anchors of [[pair[0]], [pair[1]], pair]) {
+    const proposal = { ...draft, anchors, evidence:['baseline:2','baseline:1'] };
+    const result = readPair([first, proposal, review]);
+    assert.deepEqual(result.cases[0].references, both);
+    assert.equal(result.cases[0].review.verdict, 'recommend');
+    assert.equal(result.questionsRegistered, 0);
+    assert.deepEqual(result.consumed, { '2026-12-21/bundles':1 });
+  }
+});
+
+test('a single citation cannot borrow the other claim through a shared check', () => {
+  for (const [i, node] of pair.entries()) {
+    const first = { ...seed, docs:articles };
+    const proposal = { ...draft, anchors:[node], evidence:['baseline:' + (i + 1)] };
+    const result = readPair([first, proposal, review]);
+    assert.deepEqual(result.cases[0].references, [both[i], 'C91@2','Q-T@1']);
+  }
+});
+
+test('baseline and pending observations expose references without spending a proposal', () => {
+  const first = { ...seed, docs:[{ ...articles[0], version:null }] };
+  const events = [first, poll(0), poll(1, { docs:[articles[1], doc('unrelated')] })];
+  const result = readPair(events);
+  assert.deepEqual(result.documents.map(d => [d.assetNode,d.references]), [
+    [pair[0], ['CL91@1','C91@2','Q-T@1']], [pair[1], ['CL92@1','C91@2','Q-T@1']], [null, []],
+  ]);
+  assert.equal(result.documents[0].versionKnown, false);
+  assert.deepEqual(result.pending, ['p1:1','p1:2']);
+  assert.deepEqual(result.cases, []);
+  assert.deepEqual(result.consumed, {});
+  assert.equal(result.questionsRegistered, 0);
+  assert.deepEqual(readPair([...events, ...events]).documents, result.documents);
+  const proposal = { ...draft, at:slot(1), evidence:['baseline:1','p1:1'] };
+  const screened = [...events, screen(['p1:1']), proposal];
+  assert.deepEqual(readPair(screened).cases[0].references, both);
+  assert.throws(() => readPair([...screened, { ...review, at:slot(1) }]), /unknown/);
+});
 
 test('a 30-day schedule has 60 windows, 480 source checks and a short last window', () => {
   const before = read([], start);
@@ -196,11 +258,12 @@ test('an asset edition, source or graph cannot silently change under the same le
   for (const edit of edits) {
     const bad = structuredClone(pack);
     edit(bad);
-    assert.throws(() => inputs(register, bad));
+    assert.throws(() => inputs(register, bad, issuePin(bad)));
   }
-  const updated = inputs(register, { ...pack, edition:'new' });
+  const nextPack = { ...pack, edition:'new' };
+  const updated = inputs(register, nextPack, issuePin(nextPack));
   assert.throws(() => replay(header, [], updated, start), /changed/);
-  const shorter = inputs({ source_candidates:register.source_candidates.slice(1) }, pack);
+  const shorter = inputs({ source_candidates:register.source_candidates.slice(1) }, pack, pin);
   assert.throws(() => replay(header, [], shorter, start), /changed/);
 });
 
@@ -234,6 +297,59 @@ test('archive search crosses topics, skips linked pairs and exports only a pendi
   assert.equal(JSON.stringify(graph).includes(text), false);
 });
 
+test('initial binding rejects a missing or different owner record even under the same edition', () => {
+  const original = structuredClone(comparison);
+  original.checks.push({ ...original.checks[0], id:'C92' });
+  original.questions[0].check_refs.push('C92');
+  const expected = issuePin(original);
+  assert.throws(() => inputs(register, original), /edition digest/);
+  const dir = mkdtempSync(join(tmpdir(), 'desk-pin-'));
+  try {
+    const put = (name, data) => {
+      const path = join(dir, name);
+      writeFileSync(path, JSON.stringify(data, null, 2));
+      return path;
+    };
+    const files = [put('register', register), put('pack', original), start];
+    const owner = ['--expect', put('owner', expected)];
+    const ledger = join(dir, 'journal');
+    const open = () => run(['open', ...owner, ...files]);
+    const inspect = () => run(['inspect', ...owner, ...files, ledger]);
+    assert.throws(() => run(['open', ...files]), /requires --expect/);
+    const initial = open();
+    writeFileSync(ledger, initial);
+    assert.equal(inspect().assetCheck, 'external');
+    assert.equal(run(['inspect', ...files, ledger]).assetCheck, 'ledger');
+    assert.throws(() => run(['open', '--expect', files[1], ...files]), /fields/);
+    put('owner', { ...expected, edition:'other' });
+    assert.throws(open, /mismatch/);
+    assert.throws(inspect, /mismatch/);
+    put('owner', null);
+    assert.throws(inspect, /fields/);
+    put('owner', expected);
+    for (const edit of [
+      p => { p.checks[0].revision = 1; },
+      p => { p.questions[0].check_refs.pop(); },
+    ]) {
+      const changed = structuredClone(original);
+      edit(changed);
+      // Each variant is structurally valid. Only the prior expectation detects it.
+      const other = inputs(register, changed, issuePin(changed));
+      put('pack', changed);
+      assert.throws(open, /mismatch/);
+      assert.throws(() => run(['inspect', ...files, ledger]), /mismatch/);
+      writeFileSync(ledger, block([opening(start, other)]));
+      assert.throws(inspect, /mismatch/);
+      writeFileSync(ledger, initial);
+    }
+    put('pack', original);
+    assert.equal(open(), initial);
+    assert.equal(inspect().events, 0);
+  } finally {
+    rmSync(dir, { recursive:true, force:true });
+  }
+});
+
 test('the file adapter refuses stale, truncated or future input and never writes the ledger', () => {
   const dir = mkdtempSync(join(tmpdir(), 'desk-test-'));
   try {
@@ -243,7 +359,7 @@ test('the file adapter refuses stale, truncated or future input and never writes
       return path;
     };
     const configFiles = [put('sources', register), put('preview', pack)];
-    const initial = '# Private\n' + run(['open', ...configFiles, start]);
+    const initial = '# Private\n' + run(['open', '--expect', put('pin', pin), ...configFiles, start]);
     const ledger = put('ledger', initial);
     const inspect = () => run(['inspect', ...configFiles, slot(0), ledger]);
     const batch = put('batch', [seed,seed]);

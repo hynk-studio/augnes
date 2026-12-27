@@ -48,16 +48,23 @@ export function run([command, ...args]) {
   if (['candidate', 'discover', 'edition'].includes(command) && args.length === 1) {
     return ({ candidate, discover:rediscover, edition })[command](readJSON(args[0]));
   }
-  const [register, assets, instant, ledger, expected, batch] = args;
+  const independent = args[0] === '--expect';
+  if (command === 'open') check(independent, 'open requires --expect and a private asset pin file');
+  const pinFile = independent ? args[1] : null;
+  if (independent) args = args.slice(2);
+  const [register, assets, instant, ledger, expectedVersion, batch] = args;
   check(({ open:3, inspect:4, prepare:6 })[command] === args.length, 'see docs/NEWS_WATCH_DESK.md');
-  const config = inputs(readJSON(register), readJSON(assets));
+  const markdown = command === 'open' ? null : readFile(ledger);
+  const [header, ...events] = markdown === null ? [] : parseLedger(markdown);
+  // Only an existing trusted ledger may resume from its own pin. Never fall
+  // back to that header if an independent pin was supplied but failed.
+  const pin = independent ? readJSON(pinFile) : { edition:header.assetEdition, digest:header.assets };
+  const config = inputs(readJSON(register), readJSON(assets), pin);
   if (command === 'open') return block([opening(instant, config)]);
-  const markdown = readFile(ledger);
-  const [header, ...events] = parseLedger(markdown);
   const version = digest(markdown);
   const report = replay(header, events, config, instant);
-  if (command === 'inspect') return { version, ...report };
-  check(expected === version, 'stale ledger');
+  if (command === 'inspect') return { version, assetCheck:independent ? 'external' : 'ledger', ...report };
+  check(expectedVersion === version, 'stale ledger');
   check(events.every(e => Date.parse(e.at) <= Date.parse(instant)), 'future entry in ledger');
   const incoming = readJSON(batch);
   check(Array.isArray(incoming) && incoming.length, 'expected a nonempty event array');

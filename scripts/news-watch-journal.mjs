@@ -40,8 +40,8 @@ function windows(start, end) {
   return slots;
 }
 
-export function inputs(register, pack) {
-  const assets = bindAssets(pack);
+export function inputs(register, pack, expectedAssets) {
+  const assets = bindAssets(pack, expectedAssets);
   const sources = new Map();
   const urls = new Set();
   for (const row of register.source_candidates) {
@@ -98,7 +98,12 @@ function ingest(s, docs, event, baseline) {
     const initial = baseline && !previous;
     const status = initial ? 'baseline' : unknown ? 'uncertain' : previous ? 'difference' :
       d.published <= date(s.start) ? 'historical_or_same_day' : 'discovery';
-    s.docs.set(id, { ...d, url, id, revision, previous:previous ?? null, source:event.source,
+    // A replayable projection, independent of screening or proposal creation.
+    // Do not change the stored event, evidence revision or observation ID.
+    const assetNode = s.assets.nodeByURL.get(url) ?? null;
+    const references = assetNode === null ? [] : affected(s.assets, assetNode);
+    s.docs.set(id, { ...d, url, id, revision, assetNode, references,
+      previous:previous ?? null, source:event.source,
       seen:event.at, status, versionKnown:!unknown });
     s.latest.set(url, id);
     if (!initial) s.pending.add(id);
@@ -208,8 +213,9 @@ function handle(s, e, at) {
       check(Array.isArray(e.evidence) && e.evidence.length && e.evidence.every(id =>
         s.docs.has(id) && !s.pending.has(id)), 'evidence unavailable');
       charge(s, at, { bundles:1 });
-      const references = new Set(e.anchors.flatMap(id => affected(s.assets, id)));
-      s.cases.set(e.id, { ...e, references:[...references], review:null });
+      const cited = e.evidence.map(id => s.docs.get(id).assetNode).filter(id => id !== null);
+      const references = affected(s.assets, [...e.anchors, ...cited]);
+      s.cases.set(e.id, { ...e, references, review:null });
       break;
     }
     case 'review': {

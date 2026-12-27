@@ -45,17 +45,26 @@ function checkRefs(ids, index) {
     ids.every(id => index.has(id)), 'dangling or duplicate asset reference');
 }
 
-// Bind the input bytes as parsed (same compact JSON convention as the pack).
-// Only revisioned references and dependency paths survive this projection.
-export function bindAssets(pack) {
+// Initial trust comes from an independent owner record. Digest the parsed pack
+// as compact JSON, preserving member order. Never derive the expectation here.
+export function bindAssets(pack, expected) {
+  fields(expected, 'edition digest');
+  const edition = label(pack.edition, 64);
+  const fingerprint = digest(pack);
+  requireThat(expected.edition === edition && expected.digest === fingerprint,
+    'asset edition or digest mismatch');
   requireThat(pack.schema === 'augnes.news-watch.assets.preview.v1' &&
     pack.state === 'unpublished_candidate' && pack.graph.archive_digest === archive &&
     pack.graph.asOf === graph.asOf && pack.graph.schema === graph.schema, 'wrong asset or graph edition');
   const nodes = new Set(Object.keys(pack.sources));
+  const nodeByURL = new Map();
   for (const id of nodes) {
     const item = records.get(id);
     requireThat(item && item.url === pack.sources[id].url &&
       item.date === pack.sources[id].source_date, 'source mismatch');
+    const url = new URL(item.url).href;
+    requireThat(!nodeByURL.has(url), 'ambiguous asset source');
+    nodeByURL.set(url, id);
   }
   const claims = entries(pack.claims, /^CL\d+$/u);
   const checks = entries(pack.checks, /^C\d+$/u);
@@ -79,15 +88,16 @@ export function bindAssets(pack) {
     'questions are proposals only');
     refs.push({ ref:ref(q), nodes:[q.anchor], via:q.check_refs.map(id => ref(checks.get(id))) });
   }
-  return { edition:label(pack.edition, 64), digest:digest(pack), refs };
+  return { edition, digest:fingerprint, refs, nodeByURL };
 }
 
-export function affected(binding, node) {
+export function affected(binding, nodes) {
+  const selected = new Set(Array.isArray(nodes) ? nodes : [nodes]);
   const ids = new Set();
-  // Claims precede checks, which in turn precede questions. A match requests
-  // another reading, and is never an automatic revocation or a scored trial.
+  // Walk forward in pack order. A shared check can lead to a question but
+  // cannot pull in claims from an uncited sibling article.
   for (const item of binding.refs) {
-    if (item.nodes.includes(node) || item.via.some(id => ids.has(id))) ids.add(item.ref);
+    if (item.nodes.some(id => selected.has(id)) || item.via.some(id => ids.has(id))) ids.add(item.ref);
   }
   return [...ids];
 }
