@@ -102,3 +102,83 @@ the restored manifest with the receipt. Initialization, backup and restore
 refuse existing destinations. The API appends records. A user with direct
 filesystem access can still alter or delete the database and local receipts.
 Keep the original packets and evidence separately for audit or reconstruction.
+
+## Manual refresh
+
+Use `refresh` for subsequent reviewed snapshots. The first intake or source
+status entry upgrades a private v1 file to v2 in one transaction. Back up v1
+first if an older reader is still needed. The new CLI reads both versions.
+Once a source has an intake contract, `load` can only replay existing releases
+for that source. Keep the backup file and both verification digests together
+with your protected local records.
+
+Start from a trusted manifest for one complete source revision. Freeze the
+contract and verify it against the supplier's expected files and calendar
+before submitting any part. Supply local paths explicitly. The CLI never
+fetches a path or URL from the manifest. It reads small normalized inputs
+into memory. Large raw archives stay upstream of this step.
+
+| Field | Meaning |
+| --- | --- |
+| `header` | All snapshot metadata except `received_at` and `verified_at`. Include the declared row count and original artifact digests. The new receipt and verification clocks are assigned at completion. |
+| `required` | Logical name to SHA-256 of each mandatory UTF-8 JSON array of rows. Parts must be nonempty and disjoint. |
+| `optional` | Name to SHA-256 of supporting files. These never supply rows or replace mandatory inputs. An empty object is valid. |
+| `policy` | The reviewed `rules` and `terms` digests. Include methodology, classifier and source use conditions in those records. |
+| `gaps` | Sorted list of expected monthly keys absent from the source, each in product, geography, metric, topic ID and month order. Include trailing delays and carry open gaps until accounted for. Interior holes require a declaration. Use an empty list for activity. |
+
+For example, run this from the repository root to interrupt and resume a
+synthetic delivery. The first attempt exits 2 after saving its progress.
+
+```sh
+(
+  set -eu
+  cd scripts/agent-watch
+  d=$(mktemp -d)
+  trap 'rm -rf -- "$d"' EXIT
+  python3 -B - "$d" <<'PY'
+from pathlib import Path
+import json, sys
+from test_refresh import delivery, edition
+folder = Path(sys.argv[1])
+manifest, parts = delivery(edition(1))
+(folder / "plan").write_text(json.dumps(manifest), encoding="utf-8")
+for name, body in parts.items():
+    (folder / name).write_bytes(body)
+PY
+  db="$d/local.db"
+  python3 -B watch.py "$db" init
+  python3 -B watch.py "$db" refresh "$d/plan" --part "a=$d/a" || test "$?" = 2
+  python3 -B watch.py "$db" refresh "$d/plan" --part "b=$d/b"
+  python3 -B watch.py "$db" refresh "$d/plan"
+  python3 -B watch.py "$db" receipts example
+  python3 -B watch.py "$db" verify
+)
+```
+
+- Inspect `status`. `waiting` lists the missing parts. A missing or unreadable
+  required file can be supplied later. `optional_unavailable` reports absent
+  or mismatched optional proof for this attempt. A mismatch in required bytes,
+  invalid snapshot or conflicting declaration quarantines the attempt and
+  preserves digest evidence. The previous release stays available. Correct a
+  quarantined pending batch under a fresh revision and sequence.
+- A manifest-only check can identify a `repeat` or an `identical` later commit
+  when the required hashes, artifacts and gaps match. These and a `matched`
+  legacy release produce no new comparisons. Rechecking a manifest establishes
+  only what the operator verified upstream. `unavailable SOURCE delayed` or
+  `unavailable SOURCE stopped` records a source condition without changing data.
+- Changes to rules or terms require a separate private check. Retain the old
+  contract and give the new one a distinct revision. After reviewing the
+  change, resubmit with `--reviewed-policy` and the exact `challenge` from the
+  pending receipt. This acknowledges that local check only. A token cannot
+  authorize public use. `waiting`, `policy_review` and `quarantined` exit 2.
+- An `applied` receipt groups the changed facts, new or corrected adjacent
+  comparisons and affected saved result IDs. For a gap, inspect the events.
+  The tool never compares across it. A newly filled declared gap counts as
+  late, while historical additions outside declared gaps count as expanded
+  scope. Availability of an earlier baseline determines those labels. On the
+  first snapshot counts describe the initial inventory.
+- `receipts SOURCE [--revision REVISION]` includes check times, digests,
+  attempts and new review counts. These are local review candidates.
+  `verify` returns a separate `intake_manifest` for v2 so the original evidence
+  manifest can remain stable across checks. Backups include pending parts.
+  Restore a backup to a new file and compare both digests before resuming.

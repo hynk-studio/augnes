@@ -45,7 +45,7 @@ def connect(path, *, write=False):
         db.execute("PRAGMA foreign_keys = ON")
         db.execute("PRAGMA trusted_schema = OFF")
         check(db.execute("PRAGMA application_id").fetchone()[0] == 1096230705 and
-              db.execute("PRAGMA user_version").fetchone()[0] == 1, "unknown ledger format")
+              db.execute("PRAGMA user_version").fetchone()[0] in (1, 2), "unknown ledger format")
         with db:
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
@@ -68,7 +68,7 @@ def initialize(target):
             db.executescript(SCHEMA)
 
 
-def ingest(db, packet):
+def ingest(db, packet, *, managed=False):
     snap = normalize(packet)
     check(snap["verified_at"] <= utc(datetime.now(timezone.utc).isoformat()),
           "future verification time")
@@ -79,6 +79,9 @@ def ingest(db, packet):
         check(old["id"] == release, "conflicting revision")
         snapshot(db, source, revision=rev)  # Verify stored facts even on a replay.
         return dict(id=release, inserted=0)
+    if not managed and db.execute("PRAGMA user_version").fetchone()[0] == 2:
+        check(not db.execute("SELECT 1 FROM batches WHERE source=?", (source,)).fetchone(),
+              "use refresh for this source")
     check(not db.execute("SELECT 1 FROM releases WHERE source=? AND kind<>?",
                          (source, snap["kind"])).fetchone(), "source kind changed")
     # Store original offsets and precision. Use normalized times for indexing and calculations.
@@ -207,7 +210,11 @@ def verify(db):
         manifest.append(digest(dict(row)))
     counts = {table: db.execute("SELECT count(*) FROM " + table).fetchone()[0]
               for table in ("releases", "facts", "results", "citations")}
-    return {**counts, "manifest": digest(manifest)}
+    result = {**counts, "manifest": digest(manifest)}
+    if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+        from refresh import audit
+        result["intake_manifest"] = audit(db)
+    return result
 
 
 def file_hash(path):

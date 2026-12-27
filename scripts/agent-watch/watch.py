@@ -5,18 +5,12 @@ from pathlib import Path
 import sqlite3
 
 import ledger
+import refresh
 from model import activity, adjacent, compare_revisions, encode
 
 
-def unique_object(pairs):
-    obj = dict(pairs)
-    if len(obj) != len(pairs):
-        raise ValueError("duplicate JSON field")
-    return obj
-
-
 def read_json(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+    return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=refresh.unique_object)
 
 
 def run(args):
@@ -32,7 +26,24 @@ def run(args):
         packet = read_json(args.packet)
         with ledger.connect(db, write=True) as conn:
             return ledger.ingest(conn, packet)
+    if cmd == "refresh":
+        spec = read_json(args.manifest)
+        refresh.validate(spec)
+        paths = {}
+        for selected in args.part:
+            name, sep, path = selected.partition("=")
+            if not sep or not path or name in paths or name not in (spec["required"] | spec["optional"]):
+                raise ValueError("expected a unique declared NAME=PATH")
+            paths[name] = path
+        parts = refresh.read_parts(paths)
+        with ledger.connect(db, write=True) as conn:
+            return refresh.receive(conn, spec, parts, args.reviewed_policy)
+    if cmd == "unavailable":
+        with ledger.connect(db, write=True) as conn:
+            return refresh.unavailable(conn, args.source, args.reason)
     with ledger.connect(db, write=cmd == "assess") as conn:
+        if cmd == "receipts":
+            return refresh.history(conn, args.source, args.revision)
         if cmd == "verify":
             return ledger.verify(conn)
         if cmd == "citations":
@@ -68,6 +79,16 @@ def main():
     restore.add_argument("archive")
     restore.add_argument("sha256")
     commands.add_parser("load").add_argument("packet")
+    intake = commands.add_parser("refresh")
+    intake.add_argument("manifest")
+    intake.add_argument("--part", action="append", default=[], metavar="NAME=PATH")
+    intake.add_argument("--reviewed-policy")
+    receipts = commands.add_parser("receipts")
+    receipts.add_argument("source")
+    receipts.add_argument("--revision")
+    unavailable = commands.add_parser("unavailable")
+    unavailable.add_argument("source")
+    unavailable.add_argument("reason", choices=["delayed", "stopped"])
     for cmd in ("show", "pairs", "activity"):
         p = commands.add_parser(cmd)
         p.add_argument("source")
@@ -94,7 +115,10 @@ def main():
     commands.add_parser("citations").add_argument("as_of")
     args = parser.parse_args()
     try:
-        print(encode(run(args)))
+        result = run(args)
+        print(encode(result))
+        if args.command == "refresh" and result["status"] in ("waiting", "policy_review", "quarantined"):
+            parser.exit(2)
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, OverflowError) as error:
         parser.exit(1, f"Agent Watch: {error}\n")
 
