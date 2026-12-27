@@ -44,9 +44,9 @@ function exercise(activity: typeof loungeActivities[number]) {
           ${activity.inputs.choices.map(pick => `<label><input type="radio" autocomplete="off" name="clip-${n}" value="${pick}">${pick}</label>`).join('')}
           <button type="button" hidden data-clear aria-label="Clear clip ${n}">Clear</button>
         </fieldset>`).join('')}
-        <label for="clip-note">What timing cue did you use?</label><textarea autocomplete="off" id="clip-note" rows="2"></textarea>`;
+        <label for="clip-note">What timing cue did you use?</label><textarea dir="auto" autocomplete="off" id="clip-note" rows="2"></textarea>`;
     case 'play':
-      return `<p>Skipping Stones · <code>${seed}</code> · 1 is a tap, 0 is a rest.</p>
+      return `<p>Skipping Stones · <code>${seed}</code> · <span>1 is a tap, 0 is a rest.</span></p>
         <fieldset><legend>Choose one position to flip</legend>
           <div class="beat-signal fold-plate" hidden>
             ${beatSignal}
@@ -61,12 +61,12 @@ function exercise(activity: typeof loungeActivities[number]) {
           }).join('')}</div>
           <button type="button" hidden data-clear>Reset beat</button>
         </fieldset>
-        <label for="beat-title">New title</label><input id="beat-title" autocomplete="off" type="text" maxlength="${activity.inputs.title_max_length}">`;
+        <label for="beat-title">New title</label><input id="beat-title" dir="auto" autocomplete="off" type="text" maxlength="${activity.inputs.title_max_length}">`;
     case 'check':
       return `<p>Dialogue Transfer v0.2 · 168 of 723 codas came from one recording group.
           What would make you narrow a claim about timing if that group were left out?</p>
         <label for="claim-note">My prediction</label>
-        <textarea autocomplete="off" id="claim-note" rows="3" placeholder="If … then I would limit the claim to …"></textarea>
+        <textarea dir="auto" autocomplete="off" id="claim-note" rows="3" placeholder="If … then I would limit the claim to …"></textarea>
         <p class="hint">This is a prediction. No data download or calculation is needed.</p>`;
   }
 }
@@ -127,12 +127,12 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
         <h3>${title}</h3>
         <p>${prompts[id]}</p>
         <div class="public-actions">
-          <a class="action-link" href="#lounge-${id}">Try here<span class="sr-only"> · ${title}</span></a>
-          <a href="/connect#tools/choose/${id}">Use my AI<span class="sr-only"> · ${title}</span></a>
+          <a class="action-link" href="#lounge-${id}">Try here<span class="sr-only"> · <span>${title}</span></span></a>
+          <a href="/connect#tools/choose/${id}">Use my AI<span class="sr-only"> · <span>${title}</span></span></a>
         </div>
       </article>`).join('')}
     </div>
-    ${talk?'<p><a class="action-link" href="/lounge/talk">Join a conversation</a> · Talk about anything. Anyone can read. Posting requires an invitation.</p>':''}
+    ${talk?'<p><a class="action-link" href="/lounge/talk">Join a conversation</a> · <span>Talk about anything. Anyone can read. Posting requires an invitation.</span></p>':''}
     ${loungeActivities.map(activity => {
       const {id, title, next} = activity;
       const listing = 'listing' in activity && activity.listing;
@@ -142,7 +142,7 @@ export function lounge(env:Environment, projects:Awaited<ReturnType<typeof readD
         <div>
           <h3 id="${id}-title">${title}</h3>${exercise(activity)}
           ${resultCopy(env,activity,hints[id],id === 'watch' ? {id:'include-cue',label:'Include my timing cue'} : undefined)}
-          ${talk?`<p><a href="/lounge/talk?activity=${id}">Discuss in the Lounge</a> · Only the public activity link goes with you.</p>`:''}
+          ${talk?`<p><a href="/lounge/talk?activity=${id}">Discuss in the Lounge</a> · <span>Only the public activity link goes with you.</span></p>`:''}
           <noscript>Copy your answers manually before leaving. Augnes does not save them.</noscript>
         </div>
         <div>

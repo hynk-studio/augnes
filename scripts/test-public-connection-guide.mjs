@@ -452,6 +452,19 @@ async function browser(root) {
       document.querySelector('#include-cue').checked && document.querySelector('#clip-note').value === 'local-only cue'`));
     const remaining = await readText(page,'#lounge-watch pre');
     assert(!remaining.includes('Clip 1') && remaining.includes('Clip 2 · B') && remaining.includes('Timing cue · local-only cue'));
+    // Switching languages changes the dynamic controls, never the canonical
+    // clip choice, local timing cue or preview that the visitor can copy.
+    for (const tag of ['ko','en']) {
+      if (!await page.eval('document.querySelector(".language-trigger").checkVisibility()')) await click(page,'.header-toggle');
+      await click(page,'.language-trigger');
+      await click(page,'#intro-language [data-locale="' + tag + '"]');
+      await ready(page,'document.documentElement.lang === "' + tag + '" && !document.querySelector("#intro-language:popover-open")','Explore language ' + tag);
+      assert.equal(await readText(page,'#lounge-watch output'), translate(tag,'explore.unanswered'));
+      assert.equal(await page.eval('document.querySelectorAll("#lounge-watch button[data-clear]")[1].getAttribute("aria-label")'),
+        translate(tag,'explore.clearClip',{n:2}));
+      assert.equal(await readText(page,'#lounge-watch pre'), remaining);
+    }
+    if (await page.eval('!!document.querySelector("#header-options:popover-open")')) await click(page,'.header-toggle');
     await click(page, 'button[aria-label="Clear clip 2"]');
     await click(page, '#include-cue');
     assert(await page.eval('document.querySelector("#lounge-watch .result-copy button").disabled && document.querySelector("#lounge-watch pre").hidden'));

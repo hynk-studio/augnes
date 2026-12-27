@@ -106,10 +106,10 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const digest = createHash('sha256').update(source).digest();
   const assetPath = '/assets/augnes/appearance-' + digest.toString('hex').slice(0,16) + '.js';
   const appearance = `<script src="${assetPath}"></script>`;
-  const onlyReaderScripts = (response, html, ...scripts) => {
+  const onlyReaderScripts = (response, html, surface, ...scripts) => {
     const policy = response.headers.get('content-security-policy').split(';').map(d => d.trim());
     assert(policy.includes("default-src 'none'"));
-    const surface = html.includes('data-surface="home"') ? 'home' : 'nav';
+    assert(html.includes(`id="site-copy" data-surface="${surface}"`));
     const allowed = dictionaries[surface].policy;
     const hashes = scripts.map(script => " 'sha256-" + script.digest.toString('base64') + "'").join('');
     assert.deepEqual(policy.filter(d => d.startsWith('script-src')),
@@ -123,8 +123,13 @@ export async function checkRecipientSignIn({server,root,passed}) {
     assert.doesNotMatch(rest, /<script\b/i);
   };
   const intro = await readFile(new URL('../apps/web_planning/src/public-intro.js.txt',import.meta.url),'utf8');
-  onlyReaderScripts(home, homeHtml, {inline:`<script data-intro>${intro}</script>`, digest:createHash('sha256').update(intro).digest()});
+  onlyReaderScripts(home, homeHtml, 'home', {inline:`<script data-intro>${intro}</script>`, digest:createHash('sha256').update(intro).digest()});
   assert.doesNotMatch(home.headers.get('content-security-policy'),/connect-src/);
+  for (const path of ['/projects','/account/overview','/auth/logout','/auth/callback?error=access_denied']) {
+    const prompt = await get(path);
+    assert.equal(prompt.status, path.startsWith('/auth/callback') ? 400 : 200);
+    onlyReaderScripts(prompt, await prompt.text(), 'account');
+  }
   const icon = '/favicon.ico';
   assert(homeHtml.includes(`rel="icon" href="${icon}"`));
   const mark = await get(icon);
@@ -201,16 +206,16 @@ export async function checkRecipientSignIn({server,root,passed}) {
   const exercises = await readFile(new URL('../apps/web_planning/src/public-lounge.js.txt',import.meta.url),'utf8');
   const client = `(() => {\n  'use strict';\n${copy}\n${exercises}\n})();`;
   const lounge = {inline:`<script>${client}</script>`, digest:createHash('sha256').update(client).digest()};
-  onlyReaderScripts(explore, exploreHtml, navigation, lounge);
+  onlyReaderScripts(explore, exploreHtml, 'explore', navigation, lounge);
   assert.doesNotMatch(explore.headers.get('content-security-policy'),/connect-src/);
   const filtered = await get('/explore?q=neuron');
   assert.equal(filtered.status,200);
-  onlyReaderScripts(filtered, await filtered.text(), navigation);
+  onlyReaderScripts(filtered, await filtered.text(), 'explore', navigation);
   // Empty filtered results retain search navigation without the Lounge client.
   const empty = await get('/explore?open=1');
   assert.equal(empty.status,200);
   assert.equal(empty.headers.get('content-security-policy'),filtered.headers.get('content-security-policy'));
-  onlyReaderScripts(empty, await empty.text(), navigation);
+  onlyReaderScripts(empty, await empty.text(), 'explore', navigation);
   const readingPath = '/assets/augnes/reading-' + navigation.digest.toString('hex').slice(0,16) + '.js';
   const readingScript = `<script src="${readingPath}"></script>`;
   const readingAsset = await get(readingPath);
@@ -251,7 +256,7 @@ export async function checkRecipientSignIn({server,root,passed}) {
     if (interactive) {
       assert(caseHtml.includes(reviewModule) && caseHtml.includes(appearance) && caseHtml.includes(readingScript));
       assert.match(publicCase.headers.get('content-security-policy'), /(?:^|;\s*)script-src 'self'(?:;|$)/);
-    } else onlyReaderScripts(publicCase,caseHtml,navigation);
+    } else onlyReaderScripts(publicCase,caseHtml,'nav',navigation);
     let rest = interactive ? caseHtml.replace(reviewModule, '').replace(appearance, '').replace(readingScript,'')
       : caseHtml.replace(initializer, '').replace(inline,'');
     if (interactive) {

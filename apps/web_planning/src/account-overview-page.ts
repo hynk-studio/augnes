@@ -33,25 +33,25 @@ function projectActivity(item: AccountOverviewItem): string {
   if (!activity) return '';
   const samePlan = item.ref?.work_id === activity.ref.work_id && item.ref.revision === activity.ref.revision
     && item.ref.fingerprint === activity.ref.fingerprint;
-  const work = samePlan ? 'Saved this plan' : `<a href="${escape(activity.url)}">${escape(activity.goal)}</a> · Revision ${escape(activity.ref.revision)}`;
-  const time = `<time datetime="${escape(activity.recorded_at)}">${escape(new Date(activity.recorded_at).toUTCString())}</time>`;
-  return `<dt>Latest activity</dt><dd>${work}${activity.archived ? ' · Archived' : ''} · ${time}</dd>`;
+  const work = samePlan ? '<span>Saved this plan</span>' : `<a translate="no" dir="auto" href="${escape(activity.url)}">${escape(activity.goal)}</a> · <span>Revision ${escape(activity.ref.revision)}</span>`;
+  const time = `<time dir="ltr" datetime="${escape(activity.recorded_at)}">${escape(new Date(activity.recorded_at).toUTCString())}</time>`;
+  return `<dt>Latest activity</dt><dd>${work}${activity.archived ? ' · <span>Archived</span>' : ''} · ${time}</dd>`;
 }
 
 function overviewItem(item: AccountOverviewItem): string {
   const actions = item.actions.map(action => escape(action.charAt(0).toUpperCase() + action.slice(1).replaceAll('_', ' ')));
   const step = item.role === 'owner' ? item.plan_step : undefined;
   const archived = item.archived ? ' · Project archived' : item.continuation_archived ? ' · Continuing plan archived' : '';
-  return `<li class="context-note"><h3><a href="${escape(item.url)}">${escape(item.title)}</a></h3>
+  return `<li class="context-note"><h3><a translate="no" dir="auto" href="${escape(item.url)}">${escape(item.title)}</a></h3>
     <p class="record-context">${roles[item.role]}${archived} · ${statuses[item.status]}${item.ref ? ` · Revision ${escape(item.ref.revision)}` : ''}</p>
-    <dl>${item.role === 'owner' && item.goal ? `<dt>Continuing plan goal</dt><dd>${escape(item.goal)}</dd>` : ''}
-    ${item.obligation ? `<dt>Requested work</dt><dd>${escape(item.obligation)}</dd>` : ''}
-    ${step ? `<dt>${stepLabels[step.kind]}</dt><dd>${escape(step.text)}</dd>` : ''}
-    ${item.role === 'participant' && item.next_action ? `<dt>Original request</dt><dd>${escape(item.next_action)}</dd>` : ''}
+    <dl>${item.role === 'owner' && item.goal ? `<dt>Continuing plan goal</dt><dd translate="no" dir="auto">${escape(item.goal)}</dd>` : ''}
+    ${item.obligation ? `<dt>Requested work</dt><dd translate="no" dir="auto">${escape(item.obligation)}</dd>` : ''}
+    ${step ? `<dt>${stepLabels[step.kind]}</dt><dd translate="no" dir="auto">${escape(step.text)}</dd>` : ''}
+    ${item.role === 'participant' && item.next_action ? `<dt>Original request</dt><dd translate="no" dir="auto">${escape(item.next_action)}</dd>` : ''}
     ${item.role === 'participant' && item.status === 'return_recorded' ? '<dt>After returning</dt><dd>Open the request to check for feedback shared by the owner.</dd>' : ''}
     ${projectActivity(item)}
     ${item.remaining_updates !== undefined ? `<dt>Updates left</dt><dd>${escape(item.remaining_updates)}</dd>` : ''}
-    ${item.expires !== undefined ? `<dt>Access expires</dt><dd>${escape(new Date(item.expires).toUTCString())}</dd>` : ''}
+    ${item.expires !== undefined ? `<dt>Access expires</dt><dd dir="ltr">${escape(new Date(item.expires).toUTCString())}</dd>` : ''}
     <dt>Available actions</dt><dd>${actions.join(' · ')}</dd></dl></li>`;
 }
 
@@ -65,16 +65,16 @@ function accountUsage(view: AccountOverview): string {
   function bytes(value:number) {
     const unit=value>=1048576?1048576:value>=1024?1024:1;
     const sized=unit===1?number(value):number(Math.floor(value*100/unit)/100);
-    return sized+(unit===1048576?' MiB':unit===1024?' KiB':value===1?' byte':' bytes');
+    return sized+(unit===1048576?' MiB':unit===1024?' KiB':' B');
   }
   function measure(name:string,q:BetaUsage['projects'],action:string,space=false) {
     const label=space?bytes:number;
-    const limit=q.severity==='full'?(space?'Ordinary save limit reached. ':'Limit reached. '):q.severity==='near'?'Almost full. ':q.severity==='notice'?'Running low. ':'';
+    const limit=q.severity==='full'?(space?'Ordinary save limit reached.':'Limit reached.'):q.severity==='near'?'Almost full.':q.severity==='notice'?'Running low.':'';
     const help=limit && q.severity!=='notice'?action:'';
     return `<div data-level="${escape(q.severity)}"><dt>${name}</dt><dd>
-      <strong>${label(q.used)} / ${label(q.limit)}</strong><small>${label(q.remaining)} ${space?'for new saves':'left'}</small>
+      <strong dir="ltr">${label(q.used)} / ${label(q.limit)}</strong><small>${label(q.remaining)} ${space?'for new saves':'left'}</small>
       <meter aria-hidden="true" max="${q.limit}" value="${Math.min(q.used,q.limit)}"></meter>
-      ${limit?`<p>${limit}${help}${space&&storage.reserve?` <small>${bytes(reserve)} left in the reserve for returns and decisions.</small>`:''}</p>`:''}</dd></div>`;
+      ${limit?`<p><span>${limit}</span>${help?` ${help}`:''}${space&&storage.reserve?` <small>${bytes(reserve)} left in the reserve for returns and decisions.</small>`:''}</p>`:''}</dd></div>`;
   }
   return `<section id="account-usage" tabindex="-1" aria-labelledby="usage-title">
     <div class="project-heading"><h2 id="usage-title">Usage across beta projects</h2><a href="/projects">Manage projects &amp; archives</a></div>
@@ -88,7 +88,7 @@ function accountUsage(view: AccountOverview): string {
     <details class="usage-help"${[issued,creations.projects,creations.works].some(q=>q.severity!=='normal')?' open':''}>
       <summary>Storage, sharing and recent starts</summary>
       <p>${number(storage.used)} of ${number(storage.limit)} bytes used. ${number(storage.remaining)} bytes left for ordinary saves.
-        ${storage.reserve?`The total includes a ${bytes(storage.reserve)} reserve to help finish returns and decisions.`:''}</p>
+        ${storage.reserve?`<span>The total includes a ${bytes(storage.reserve)} reserve to help finish returns and decisions.</span>`:''}</p>
       <p>Archiving frees active slots and keeps revisions, files and decisions readable. Open saved work to download it.
         Use History &amp; export before erasing. Erasure is permanent and frees only the data actually removed.</p>
       <dl class="usage-measures">
@@ -106,8 +106,8 @@ type Applications = Awaited<ReturnType<typeof emailApplicationHistory>>;
 function applicationsSection(page: Applications | null, continued: boolean) {
   const states = {pending:'Awaiting the owner’s decision',approved:'Offer approved',declined:'Offer declined',expired:'Expired',unavailable:'No longer available'};
   const items = page?.items.map(item => `<li class="context-note">
-    <h3><a href="/apply/${item.publication}">${escape(item.title ?? 'Application for an unavailable request')}</a></h3>
-    <p class="record-context">${states[item.state]} · Sent <time datetime="${escape(item.submitted)}">${escape(new Date(item.submitted).toUTCString())}</time></p></li>`).join('');
+    <h3><a${item.title != null ? ' translate="no" dir="auto"' : ''} href="/apply/${item.publication}">${escape(item.title ?? 'Application for an unavailable request')}</a></h3>
+    <p class="record-context">${states[item.state]} · Sent <time dir="ltr" datetime="${escape(item.submitted)}">${escape(new Date(item.submitted).toUTCString())}</time></p></li>`).join('');
   return `<section aria-labelledby="applications"><h2 id="applications" tabindex="-1">My applications</h2>
     ${!page ? '<p>Applications could not be loaded. Try again or open your saved application link.</p>' :
       items ? `<ul>${items}</ul>` : continued ? '<p>No more applications.</p>' : '<p>No applications to show for this email.</p>'}
@@ -135,9 +135,9 @@ export function accountOverviewPage(view: AccountOverview, signout: string, entr
   }).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Account overview · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"><link rel="alternate" type="application/json" href="${alternate}"></head>
-    <body><a class="skip" href="#project-entry">Skip to account overview</a>${workspaceHeader(signout, entry, false, 'account-overview')}
+    <body><a class="skip" href="#project-entry" data-copy="nav.skip">Skip to content</a>${workspaceHeader(signout, entry, false, 'account-overview')}
     <main id="project-entry" class="account-overview" tabindex="-1"><h1>Account overview</h1>
-    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a> · Pause, resume or disconnect a client.</p>' : ''}
+    ${connections ? '<p><a href="/account/connections">Manage assistant connections</a> · <span>Pause, resume or disconnect a client.</span></p>' : ''}
     ${view.sections.owned?.items.length ? '<p>Open a project name for its continuing plan, when available. Latest activity links to a different work item if it was saved more recently. Open the plan to see checks carried over from earlier revisions.</p>' : ''}
     ${applications === undefined ? '' : applicationsSection(applications, params.has('applications_after'))}
     ${accountUsage(view)}

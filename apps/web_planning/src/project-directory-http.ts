@@ -1,6 +1,6 @@
 import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
-import { readerPolicy, connectPolicy } from './web-appearance';
+import { readerPolicy, connectPolicy, explorePolicy } from './web-appearance';
 import { talkDiscovery } from './lounge-store';
 import { agentConversationGuide } from './agent-conversations';
 import { conversationsEnabled, emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
@@ -107,9 +107,9 @@ const headers = {
   'Content-Security-Policy': "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-function readResponse(request:Request, value:string, type:string, status=200, scripts='') {
+function readResponse(request:Request, value:string, type:string, status=200, scripts='', policy=readerPolicy) {
   return new Response(request.method==='HEAD' ? null : value, {status,headers:{...headers,'Content-Type':type,
-    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy + scripts} : {})}});
+    ...(type.startsWith('text/html') ? {'Content-Security-Policy': headers['Content-Security-Policy'] + policy + scripts} : {})}});
 }
 function readOnly() {
   return new Response(null,{status:405,headers:{...headers,Allow:'GET, HEAD'}});
@@ -145,7 +145,7 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
     const enrollment = recipient && request.method==='GET' ? await enrollmentNotice(env,recipient) : null;
     const html=publicExplorePage(catalogue,env,params,recipient?publicEntryPath:undefined,enrollment);
     const scripts = navigationPolicy + (showsLounge(catalogue,!!recipient) ? loungePolicy : '');
-    const response=readResponse(request,html,'text/html; charset=utf-8',200,scripts);
+    const response=readResponse(request,html,'text/html; charset=utf-8',200,scripts,explorePolicy);
     const query=params.toString();
     response.headers.set('Link',`</explore.json${query?'?'+query:''}>; rel="alternate"; type="application/json"`);
     if (recipient && !url.search && catalogue.directory?.status !== 'unavailable') {
@@ -157,7 +157,7 @@ async function exploreResponse(request:Request,url:URL,env:Environment,recipient
   } catch(error) {
     if(url.pathname === '/explore' && isDocumentRequest(request)) {
       const status = error instanceof Refusal ? error.status : 503;
-      return readResponse(request, publicErrorPage(status, !!recipient), 'text/html; charset=utf-8', status);
+      return readResponse(request, publicErrorPage(status, !!recipient, 'explore'), 'text/html; charset=utf-8', status, '', explorePolicy);
     }
     return readResponse(request,JSON.stringify({error:error instanceof Refusal?error.code:'storage_unavailable'}),
       'application/json; charset=utf-8',error instanceof Refusal?error.status:503);
@@ -210,8 +210,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   if (recipient && url.pathname === '/connect') {
     if (request.method !== 'GET' && request.method !== 'HEAD') return readOnly();
     if (url.search) return readResponse(request, publicErrorPage(400, true), 'text/html; charset=utf-8', 400);
-    const page = readResponse(request, connectionGuide(env), 'text/html; charset=utf-8');
-    page.headers.set('Content-Security-Policy', headers['Content-Security-Policy'] + connectPolicy + connectionGuidePolicy);
+    const page = readResponse(request, connectionGuide(env), 'text/html; charset=utf-8', 200, connectionGuidePolicy, connectPolicy);
     return searchablePage(page,env,url);
   }
   if (recipient && url.pathname === connectionCatalogPath) {
@@ -332,7 +331,7 @@ export async function directoryResponse(
       if(json)return readResponse(request,JSON.stringify(result),'application/json; charset=utf-8');
       const canStartProject=request.method==='GET' && !!recipient && !result.projects.length && !hasDirectorySelection(params)
         && !!(await enrollmentNotice(env,recipient))?.start_url;
-      const page=readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy);
+      const page=readResponse(request,directoryPage(result,params,canStartProject,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy,explorePolicy);
       page.headers.set('Link',`</public-projects.json${params.size?'?'+params.toString():''}>; rel="alternate"; type="application/json"`);
       return page;
     }
@@ -350,9 +349,10 @@ export async function directoryResponse(
   } catch(e) {
     const status=e instanceof Refusal ? e.status : 503;
     if(path==='/public-projects' && status===503)
-      return readResponse(request,directoryPage(null,publicHtmlQuery(url.searchParams),false,env,!!recipient),'text/html; charset=utf-8',status);
+      return readResponse(request,directoryPage(null,publicHtmlQuery(url.searchParams),false,env,!!recipient),'text/html; charset=utf-8',status,'',explorePolicy);
     if ((path === '/public-projects' || (project && !project[4]) || (brief && !brief[2])) && status !== 403 && isDocumentRequest(request))
-      return readResponse(request, publicErrorPage(status, !!recipient), 'text/html; charset=utf-8', status);
+      return readResponse(request, publicErrorPage(status, !!recipient, list ? 'explore' : 'nav'),
+        'text/html; charset=utf-8', status, '', list ? explorePolicy : readerPolicy);
     return new Response(request.method==='HEAD' ? null : JSON.stringify({error:e instanceof Refusal ? e.code : 'storage_unavailable'}),
       {status,headers:{...headers,'Content-Type':'application/json'}});
   }

@@ -16,13 +16,14 @@ export const newsWatchPath = '/news-watch/first-edition';
 export const publicMeta = readerHead;
 
 type Page = 'home' | 'explore' | 'explore-section' | 'connect' | 'news' | 'news-draft' | 'settings' | 'workspace';
+type PublicSurface = Exclude<import('./web-language-packs').Surface, 'home'>;
 interface Navigation {
   env?: Environment;
   active?: Page;
   recipient?: boolean;
   canExplore?: boolean;
   // Highlighting a menu item never opts records or review notes into translation.
-  surface?: 'nav' | 'connect' | 'palmer' | 'news';
+  surface?: PublicSurface;
 }
 
 // The recipient Worker alone serves News Watch and the public discovery index.
@@ -63,7 +64,7 @@ export function isDocumentRequest(request: Request) {
     request.headers.get('Accept')?.includes('text/html');
 }
 
-export function publicErrorPage(status: number, recipient: boolean) {
+export function publicErrorPage(status: number, recipient: boolean, surface: 'explore' | 'account' | 'nav' = 'nav') {
   const [title, help] = status === 400
     ? ['This search link is invalid', 'Start a new search or remove the filters. A saved page of results may no longer match your search.']
     : status === 409
@@ -76,7 +77,7 @@ export function publicErrorPage(status: number, recipient: boolean) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
     <title>${title} · Augnes</title><link rel="stylesheet" href="/auth/style.css"></head>
-    <body class="public-page">${publicHeader({recipient})}
+    <body class="public-page">${publicHeader({recipient, surface})}
     <main class="public-message" id="main" tabindex="-1">
       <p class="record-context">HTTP ${status}</p><h1>${title}</h1><p>${help}</p>
       <div class="public-actions"><a class="action-link" href="/explore">Explore public work</a>

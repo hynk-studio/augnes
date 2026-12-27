@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { translate } from '../design/i18n/catalogue.mjs';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { availablePort, startLocal } from './web-planning-local-runtime.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from './web-planning-recipient-signin-checks.mjs';
@@ -418,7 +419,28 @@ try {
       PUBLIC_RECIPIENT_ORIGIN:origin, WORKOS_CLIENT_ID:fixtureClientId, WORKOS_ISSUER:fixtureIssuer, WORKOS_COOKIE_PASSWORD:randomUUID()+randomUUID()}});
   await server.setOptions({outboundService:request => provider.fetch(request)});
   browser = await startBetaBrowser(root, origin, provider, {participantTools});
-  const owner = await browser.signIn(author, origin + '/');
+  // Choose a language before the fixture identity round trip. The same
+  // browser must return to the requested URL without enrolling on sign-in.
+  const entry = await browser.publicPage();
+  const destination = origin + '/projects';
+  await entry.send('Page.navigate', {url: destination});
+  async function chooseLanguage(tag) {
+    await ready(entry, 'document.querySelector(".language-trigger:not([hidden])")', 'language menu');
+    if (!await entry.eval('document.querySelector(".language-trigger").checkVisibility()')) await click(entry, '.header-toggle');
+    await click(entry, '.language-trigger');
+    await click(entry, '#intro-language [data-locale="' + tag + '"]');
+    await ready(entry, 'document.documentElement.lang === "' + tag + '" && !document.querySelector("#intro-language:popover-open")', 'language ' + tag);
+    if (await entry.eval('Boolean(document.querySelector("#header-options:popover-open"))')) await click(entry, '.header-toggle');
+  }
+  await chooseLanguage('ko');
+  assert.equal(await entry.eval('document.querySelector("main form").getAttribute("action")'), '/auth/login?next=%2Fprojects');
+  const owner = await browser.signIn(author, destination, entry, translate('ko','account.email'));
+  await ready(owner, 'document.documentElement.lang === "ko" && document.querySelector("#beta-join")', 'join remains optional after sign-in');
+  assert.equal(await readText(owner,'#beta-join'), translate('ko','account.join'));
+  const joinForm = 'Array.from(new FormData(document.querySelector("#beta-enroll")))';
+  const before = await owner.eval(joinForm);
+  await chooseLanguage('en');
+  assert.deepEqual(await owner.eval(joinForm), before);
   const {projectURL, link, citationURL} = await createRequest(owner);
   assert.match(link.slice(origin.length), /^\/participate\/[0-9a-f-]{36}$/);
   assert.equal(new URL(link).origin, origin);

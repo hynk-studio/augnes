@@ -18,4 +18,6 @@ export const readerHead = `${favicon}<script data-appearance>${appearance}</scri
 const initializer = `; script-src 'sha256-${digest.digest('base64')}'`;
 export const readerPolicy = initializer + dictionaries.nav.policy;
 export const homePolicy = initializer + dictionaries.home.policy;
+export const explorePolicy = initializer + dictionaries.explore.policy;
+export const accountPolicy = initializer + dictionaries.account.policy;
 export const connectPolicy = initializer + dictionaries.connect.policy;

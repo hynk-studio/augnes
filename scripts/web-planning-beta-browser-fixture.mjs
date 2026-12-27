@@ -96,7 +96,7 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
       await page.send('Security.setIgnoreCertificateErrors',{ignore:true});
       return page;
     }
-    async function signIn(email, destination, entryPage) {
+    async function signIn(email, destination, entryPage, signInLabel = 'Sign in with email') {
       assert.equal(new URL(destination).origin, origin);
       let page = entryPage;
       if (page) {
@@ -152,7 +152,7 @@ export async function startBetaBrowser(root, origin, provider, { participantTool
       await ready(page, entryAddress + ' === ' + JSON.stringify(destination) + ' && document.readyState === "complete"', 'sign-in document');
       assert(await page.eval('Boolean(document.querySelector("form button"))'),
         'missing sign-in form: ' + await page.eval('document.title || document.body.innerText.slice(0,100)'));
-      await click(page, 'form button', 'Sign in with email');
+      await click(page, 'form button', signInLabel);
       await click(page, '#verified');
       await ready(page, 'location.href === ' + JSON.stringify(destination) +
         ' && document.readyState === "complete" && !Array.from(document.forms).some(form => form.action.includes("/auth/login"))', 'verified callback');
