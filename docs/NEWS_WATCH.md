@@ -427,3 +427,6 @@ select the applicable edition, period, reference date, region, unit,
 denominator and correction. The recipient can reopen the cited evidence and
 earlier question versions. Their live grant controls which work they can read
 and how many updates they can record.
+
+For a time-limited editorial trial, see [the private editing workflow](NEWS_WATCH_DESK.md).
+It uses a local file and the existing pending link format.
