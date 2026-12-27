@@ -180,6 +180,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   display: inline-flex; align-items: center; gap: .85rem; padding: .55rem .9rem;
   border: 1px solid var(--line); border-radius: .65rem; background: var(--surface); text-decoration: none;
 }
+:dir(rtl) .explore-history span[aria-hidden] { transform: scaleX(-1); }
 .explore-history:hover { border-color: currentColor; }
 .explore-history svg { flex: none; color: var(--selected); }
 .explore-history strong { font: 600 1rem var(--heading); }
@@ -202,7 +203,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   .questions-view .search-tools {
     display: grid; grid-template-columns: minmax(0,1fr); gap: .55rem; align-items: end; margin-block: .85rem 1rem;
   }
-  .questions-view .search-tools:has(> a) { grid-template-columns: minmax(0,1fr) auto; }
+  .questions-view .search-tools:has(> a) { grid-template-columns: minmax(0,1fr) fit-content(32%); }
   .questions-view .search-tools > a { display: inline-flex; align-items: center; min-height: 44px; font-size: .9rem; }
   .questions-view .search-line button { padding-inline: .5rem; }
   .questions-view .explore-views + p { margin-block: .5rem; }
@@ -215,6 +216,11 @@ export const publicStyle = sharedStyle + projectStyle + `
   --lounge-sky-width: clamp(10.5rem, 23cqi, 15.5rem);
 }
 #lounge h2 { margin-bottom: .35rem; }
+@media screen and (forced-colors: none) {
+  @container entry (width >= 17rem) {
+    #lounge h2 { margin-inline-end: calc(var(--lounge-sky-width) + .5rem); }
+  }
+}
 #lounge > p { margin-block: 0 1rem; color: var(--muted); }
 .lounge-sky {
   position: absolute; inset-inline-end: 0; top: 0;
@@ -231,7 +237,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   }
 }
 @container entry (width < 37rem) {
-  .lounge-sky { width: min(29cqi, 6.75rem); }
+  #lounge { --lounge-sky-width: min(29cqi, 6.75rem); }
   .lounge-sky polyline { stroke-width: 1.6; }
   .lounge-stars circle { r: 2.15px; }
   .lounge-sky path { stroke: currentColor; stroke-width: .22; stroke-linejoin: round; }
@@ -271,7 +277,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 }
 .result-copy [role=status]:empty { margin: 0; }
 .result-copy [role=status]:not(:empty) { margin: .5rem 0; color: var(--selected); }
-.clip-pick label { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding-right: clamp(.35rem, 2cqi, 1.2rem); margin: 0; cursor: pointer; }
+.clip-pick label { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; padding-inline-end: clamp(.35rem, 2cqi, 1.2rem); margin: 0; cursor: pointer; }
 .clip-pick output { margin-inline-start: .55rem; }
 .beat-signal {
   max-width: 33rem; padding: .45rem .65rem; margin-top: .45rem;
@@ -289,7 +295,8 @@ export const publicStyle = sharedStyle + projectStyle + `
 .beat-signal output { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .25rem; font-size: .9rem; }
 .beat-signal code { color: inherit; background: none; padding: 0; letter-spacing: .08em; }
 .beat-pick + button { margin-top: .5rem; }
-.beat-pick { display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
+/* Keep beat positions aligned with the original code and SVG in RTL. */
+.beat-pick { direction: ltr; display: grid; grid-template-columns: repeat(8,minmax(44px,1fr)); gap: .4rem; max-width: 33rem; margin-top: .6rem; }
 .beat-pick label {
   display: grid; place-items: center; min-height: 48px; position: relative; margin: 0; cursor: pointer;
   font: 1.2rem var(--mono); border: 1px solid var(--control-line);

@@ -55,5 +55,5 @@ export function betaStartSection(status:BetaEnrollment['status'],csrf?:string):s
     <button id="beta-join" class="primary" type="submit">Join and start a project</button></form></section>`;
   const message=status==='full'?'Enrollment for project owners is full.':'Enrollment for new project owners is paused.';
   return `<section aria-labelledby="beta-heading"><h2 id="beta-heading">Project owner beta</h2><p>${message} You can read public research and open requests shared with you without joining.</p>
-    <p>${localSetup} to work independently on your computer. This does not create a web project.</p></section>`;
+    <p>Work independently on your computer. Local setup does not create a web project. ${localSetup}</p></section>`;
 }

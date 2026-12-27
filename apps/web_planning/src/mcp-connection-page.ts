@@ -1,4 +1,4 @@
-import { readerHead, readerPolicy } from './web-appearance';
+import { readerHead, accountPolicy } from './web-appearance';
 import { authorizeSharedHome, csrfCookie, csrfToken, mcpConnectionsEnabled, mcpConnectionsPath, requireCsrf } from './access';
 import { accountMcpPolicy } from './account-mcp-policy';
 import { canonical, fail, FINGERPRINT, hash, Refusal } from './contract';
@@ -16,7 +16,8 @@ function clientNames(env: RecipientEnvironment) {
       const {issuer, clients} = policy(env);
       for (const [id, name] of clients) {
         const key = mcpClientHash(issuer, id);
-        const label = name + (policy === accountMcpPolicy ? ' · Account overview' : ' · File requests');
+        const scope = policy === accountMcpPolicy ? 'Account overview' : 'File requests';
+        const label = `<bdi translate="no">${escape(name)}</bdi> · <span>${scope}</span>`;
         labels.set(key, [...(labels.get(key) ?? []), label]);
       }
     } catch (error) {
@@ -27,13 +28,13 @@ function clientNames(env: RecipientEnvironment) {
   return labels;
 }
 
-function card(row: ConnectionRow, label: string, csrf: string, action: string) {
+function card(row: ConnectionRow, labelHtml: string, csrf: string, action: string) {
   const state = {active: 'Active', paused: 'Paused', disconnected: 'Disconnected'}[row.state];
   const control = row.state === 'active' ? '<button name="action" value="pause">Pause</button>' :
     '<button name="action" value="resume">Resume access</button>';
-  return `<li class="context-note"><h2>${escape(label)}</h2>
-    <p><strong>${state}</strong> · Connection <code>${escape(row.connection_id.slice(7, 19))}</code></p>
-    <p class="record-context">First used ${escape(new Date(row.first_seen).toUTCString())}</p>
+  return `<li class="context-note"><h2>${labelHtml}</h2>
+    <p><strong>${state}</strong> · <span>Connection <code>${escape(row.connection_id.slice(7, 19))}</code></span></p>
+    <p class="record-context">First used <time dir="ltr">${escape(new Date(row.first_seen).toUTCString())}</time></p>
     ${row.state === 'disconnected' ? '<p>Reconnect with a new OAuth consent. Start sign-in again from the client you trust. This connection stays closed.</p>' :
       `<form method="post" action="${escape(action)}">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
@@ -53,11 +54,11 @@ function card(row: ConnectionRow, label: string, csrf: string, action: string) {
 export async function connectionResponse(request: Request, env: RecipientEnvironment, url: URL,
   user: {id: string; email: string; sessionId: string}, headers: Record<string, string>) {
   const htmlHeaders = {...headers, 'Content-Type': 'text/html; charset=utf-8',
-    'Content-Security-Policy': headers['Content-Security-Policy'] + readerPolicy};
+    'Content-Security-Policy': headers['Content-Security-Policy'] + accountPolicy};
   const head = `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Assistant connections · Augnes</title>${readerHead}<link rel="stylesheet" href="/style.css"></head>`;
-  const mast = workspaceHeader('/auth/logout', {accountOverview: true, explore: true, directory: false}, false, false);
+  const mast = workspaceHeader('/auth/logout', {accountOverview: true, explore: true, directory: false}, false, false, 'account');
   try {
     if (!mcpConnectionsEnabled(env)) fail('not_found', 404);
     if (request.headers.has('authorization') || !user.id || !user.sessionId) fail('access_denied', 403);
@@ -86,7 +87,7 @@ export async function connectionResponse(request: Request, env: RecipientEnviron
     const csrf = csrfToken(form, request), names = clientNames(env);
     const items = results.slice(0, 20).map(row =>
       card(row, names.get(row.client_hash)?.join(' / ') ?? 'Previously configured client', csrf, action)).join('');
-    const page = `${head}<body><a class="skip" href="#project-entry">Skip to connections</a>
+    const page = `${head}<body><a class="skip" href="#project-entry" data-copy="nav.skip">Skip to content</a>
       ${mast}
       <main id="project-entry" class="explore-catalog" tabindex="-1"><h1>Assistant connections</h1>
       <p>Changes apply to every device sharing one OAuth consent. Your work, invitations and sign-in stay in place.</p>
@@ -103,7 +104,8 @@ export async function connectionResponse(request: Request, env: RecipientEnviron
   } catch (err) {
     if (err instanceof Refusal && err.status === 409) return new Response(
       `${head}<body>${mast}<main><h1>Connection changed</h1>
-      <p>Nothing changed. <a href="/account/connections">Check current connections</a> before trying again.</p></main></body></html>`,
+      <p>Nothing changed. Check current connections before trying again.</p>
+      <p><a href="/account/connections">Check current connections</a></p></main></body></html>`,
       {status: 409, headers: htmlHeaders});
     const reason = err instanceof Refusal ? err : new Refusal('connections_unavailable', 503);
     return Response.json({error: reason.code}, {status: reason.status, headers});

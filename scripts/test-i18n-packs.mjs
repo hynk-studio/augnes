@@ -15,8 +15,20 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
     assert(!html.includes(released.ko['nav.scope']));
     assert(!packs.has('en'));
     assert.equal(packs.size, locales.length - 1);
-    const bodyKeys = Object.keys(messages).filter(key =>
-      ['palmer','connect','news'].includes(surface) && key.startsWith(surface + '.'));
+    const shared = {
+      home: ['searchWork','searchAll','searchStudies','search','filter','public','contributions','intakeOpen','none','checkFailed'],
+      account: ['cannotOpen','cannotOpenHelp','home','work','own','public','local'],
+    };
+    const bodyKeys = Object.keys(messages).filter(key => {
+      const [group, name] = key.split('.');
+      if (group === 'explore' && shared[surface]?.includes(name)) return true;
+      if (group === 'signin') return ['home','account'].includes(surface) ||
+        (surface === 'explore' && ['paused','available','join','full','unavailable'].includes(name));
+      if (group === 'entrySearch') return surface === 'home' || (surface === 'account' && !['find','view'].includes(name));
+      if (surface === 'home') return false;
+      return surface !== 'nav' && group === surface;
+    });
+    assert(!keys.some(key => /^(explore|account|signin|entrySearch)\./.test(key)));
     assert.equal(new Set(bodyKeys.map(key => messages[key])).size, bodyKeys.length);
     const allowed = [];
     for (const {tag} of locales.slice(1)) {

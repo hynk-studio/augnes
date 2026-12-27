@@ -59,7 +59,7 @@ export async function fileRequestSummaries(home:SharedHomeAccess,cursor:string,p
 }
 
 export function fileRequestSection(page:FileRequestPage):string {
-  const links=page.items.map(item=>`<li><a href="/participate/${escape(item.grant_id)}">${escape(item.brief)}</a></li>`).join('');
+  const links=page.items.map(item=>`<li><a href="/participate/${escape(item.grant_id)}" translate="no" dir="auto">${escape(item.brief)}</a></li>`).join('');
   return `<section id="file-requests" aria-labelledby="file-requests-heading"><h2 id="file-requests-heading">File requests for you</h2>
     ${links?`<ul>${links}</ul>`:'<p>No file requests on this page.</p>'}
     ${page.next?`<a href="/file-requests?cursor=${escape(page.next)}">More file requests</a>`:''}</section>`;

@@ -1,6 +1,6 @@
 import { introduction, introHeader, introPolicy, waysToWork } from './public-intro';
 import { palmerCover } from './fold-research';
-import { readerPolicy, homePolicy } from './web-appearance';
+import { accountPolicy, homePolicy } from './web-appearance';
 import { WorkOS } from '@workos-inc/node';
 import { AuthService, CookieSessionStorage, selectStalePKCEVerifierCookieNames, sessionEncryption, type AuthKitConfig, type CookieOptions,
   type HeadersBag } from '@workos/authkit-session';
@@ -114,7 +114,7 @@ const signInHelp = (enabled?:boolean)=>`<details id="sign-in-help"><summary>Sign
   <p>If a private invitation still won't open, ask the sender to check the recipient and expiry.</p>
   ${enabled?'<p><a href="/conversations/suggest">Suggest to Augnes</a> privately · <a href="/conversations">My conversations</a></p>':''}
   <p><a href="https://github.com/hynk-studio/augnes/issues" rel="noreferrer">Find or report a beta problem on GitHub</a>.
-  Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</p>
+  <span>Reports are public. Describe the step and what happened. Keep email addresses, codes, private links and files out of your report.</span></p>
 </details>`;
 
 type SignInOptions = {
@@ -155,7 +155,7 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
     <div lang="en" dir="ltr">${workbench(palmerPlot)}</div>
     <div lang="en" dir="ltr" class="public-split">
       ${otherStudies}
-      <section><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
+      <section data-entry-copy><h2>Find public work</h2>${exploreSearch(!!entry.directory)}</section>
     </div>
     <div class="public-split entry-choice">
       <section aria-labelledby="invited">
@@ -163,13 +163,13 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
         <p data-copy="home.inviteHelp">Sign in with the email on your invitation, then reopen the original link.</p>
         <a href="/connect#files" data-copy="home.fileGuide">File invitation guide for assistants</a>
       </section>
-      <section aria-labelledby="private-work"><h2 id="private-work" tabindex="-1" data-copy="home.private">Open your private work</h2>
-        <div lang="en" dir="ltr"><p>${help}</p>
+      <section aria-labelledby="private-work" data-entry-copy><h2 id="private-work" tabindex="-1" data-copy="home.private">Open your private work</h2>
+        <p>${help}</p>
         ${entry.requester_enrollment ? '<p class="hint">'+entry.requester_enrollment.message+'</p>' : ''}
-        </div>${loginForm}<div lang="en" dir="ltr">${signInHelp(options.conversations)}</div>
+        ${loginForm}${signInHelp(options.conversations)}
       </section>
     </div>
-    ${entry.directory ? `<div lang="en" dir="ltr" class="public-split">
+    ${entry.directory ? `<div class="public-split" data-entry-copy>
       ${browseDirectoryLink}
       ${entry.open_requests ? `<section><h2>Contribution requests</h2><p id="request-status">${entry.open_requests.message}</p>
         <a href="${entry.open_requests.html}" aria-describedby="request-status">View contribution requests</a></section>` : ''}
@@ -179,14 +179,14 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
       ${failureStatus ? '<p>Try again with the same email. If you followed a private link, reopen it after signing in.</p>'
         : help ? `<p>${help}</p>` : ''}
       ${homeLink}${loginForm}${signInHelp(options.conversations)}`;
-  const mast = entry ? introHeader() : publicHeader({recipient:true, active:'workspace'});
+  const mast = entry ? introHeader() : publicHeader({recipient:true, active:'workspace', surface:'account'});
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">${publicMeta}<title>${entry ? 'Augnes · Resume work across people and AI agents' : title + ' · Augnes'}</title>
     ${metadata}${alternate}<link rel="stylesheet" href="/auth/style.css"></head><body class="public-page">
     ${mast}<main id="main" tabindex="-1" class="${entry ? 'public-entry' : 'public-message'}">${body}</main>
     ${publicFooter()}</body></html>`,
     {status:failureStatus??200,headers:{...headers,'Referrer-Policy':referrerPolicy,'Content-Type':'text/html; charset=utf-8',
-      'Content-Security-Policy':headers['Content-Security-Policy']+(entry ? homePolicy + introPolicy : readerPolicy)+(nonce ? ` 'nonce-${nonce}'` : ''),
+      'Content-Security-Policy':headers['Content-Security-Policy']+(entry ? homePolicy + introPolicy : accountPolicy)+(nonce ? ` 'nonce-${nonce}'` : ''),
       ...(entry ? {Link:`<${publicEntryPath}>; rel="alternate"; type="application/json"`} : {})}});
 }
 // Reuse the current public disclosure on the email applicant host. An
@@ -197,9 +197,9 @@ async function applicationContext(path:string,env:RecipientEnvironment) {
   if (!view?.available || view.issuer.authentication === 'registered_agent') return '';
   const {project,title,need} = view.summary;
   return `<section class="application-context" aria-label="Public request details">
-    <strong>${escape(shortText(project))}</strong>
-    ${title === project ? '' : `<p>${escape(shortText(title))}</p>`}
-    ${need === title ? '' : `<p>${escape(shortText(need,240))}</p>`}
+    <strong translate="no" dir="auto">${escape(shortText(project))}</strong>
+    ${title === project ? '' : `<p translate="no" dir="auto">${escape(shortText(title))}</p>`}
+    ${need === title ? '' : `<p translate="no" dir="auto">${escape(shortText(need,240))}</p>`}
     <a href="/public-requests/${escape(view.id)}">Back to request</a>
   </section>`;
 }
@@ -345,8 +345,8 @@ async function fetchRecipient(request:Request,bindings:RecipientEnvironment):Pro
     // Keep the same refusal and avoid suggesting whether a private resource exists.
     if (isDocumentRequest(request) && !path.endsWith('.json') &&
         !/^\/(api|mcp|auth|\.well-known|assets)(\/|$)/.test(path))
-      return new Response(publicErrorPage(401, true), {status:401, headers:{...headers,'Content-Type':'text/html; charset=utf-8',
-        'Content-Security-Policy':headers['Content-Security-Policy']+readerPolicy}});
+      return new Response(publicErrorPage(401, true, 'account'), {status:401, headers:{...headers,'Content-Type':'text/html; charset=utf-8',
+        'Content-Security-Policy':headers['Content-Security-Policy']+accountPolicy}});
     return denied(401);
   }
   const result=path===mcpConnectionsPath

@@ -135,7 +135,7 @@ export const messages = {
   "home.private": "Open your private work",
   "home.email": "Sign in with email",
   "nav.language": "Language",
-  "nav.scope": "The introduction, menus, Connect, Palmer and News Watch controls follow your choice. Original sources and agent instructions keep their language.",
+  "nav.scope": "Your choice applies to menus, the introduction, Explore, sign-in and account guidance, Connect, Palmer and News Watch. Sources and agent instructions keep their original language.",
   "nav.unavailable": "Could not load this language. Try again.",
   "nav.temporary": "This page only. Your browser could not save this setting.",
   "nav.skip": "Skip to content",

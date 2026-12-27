@@ -1,18 +1,21 @@
 # Augnes UI localization
 
 The web introduction, three task panels, Ways to work, shared web header,
-appearance chooser, public footer and the public controls on Connect, Palmer,
-News Watch AI history and its first-edition editor support English plus the eleven targets
-in `catalogue.mjs`. Select **Language** on the introduction or in the shared
+appearance chooser, public footer, Connect, Palmer, News Watch AI history
+and its first-edition editor support English plus the eleven targets in
+`catalogue.mjs`. The same languages cover Explore and public search, Augnes
+sign-in and retry prompts, first enrollment, the account overview and
+connection controls. Select **Language** on the introduction or in the shared
 header (under settings on narrow screens). A manual choice is local to this
 browser and origin. When storage fails the choice lasts for this page only.
 Browsers without scripts or popovers get usable English links by default.
 
 The HTML and discovery responses remain English. The browser changes marked
 text and accessibility labels using a page-specific dictionary of reviewed
-strings. Arabic sets RTL on translated regions. English articles, evidence,
-account and enrollment details, downstream editors and the local app keep
-their own language. User input is never passed to the translator. Locale
+strings. Arabic sets RTL on translated regions. Articles, evidence, project
+titles, application names, account identifiers, downstream editors and the local
+app keep their own language. External sign-in screens use the provider's
+language settings. User input is never passed to the translator. Locale
 changes do not affect routes, account state, tool identifiers, APIs, exported
 files or the language of an existing draft. Plural rules are out of scope.
 
@@ -20,8 +23,10 @@ files or the language of an existing draft. Plural rules are out of scope.
 
 English is in the page. For another language, the browser requests one same-origin
 script per selected locale and page family (header, introduction, Connect,
-Palmer or News Watch). History and the draft editor share a family. The Worker
-still bundles the full reviewed catalogue. It builds 55 content-addressed
+Palmer, News Watch, Explore or account). History and the draft editor share
+a family. Sign-in and enrollment use the account family. The introduction
+includes just the shared search and sign-in messages its sections use. The Worker
+still bundles the full reviewed catalogue. It builds 77 content-addressed
 responses from it and serves only registered paths. A locale switch does not
 submit the current page, prompt, form contents or query string. Each script
 assigns its data to its own script element. The picker binds its URL and SHA-256
@@ -30,7 +35,8 @@ policy. A page reuses a successful load. A stale response cannot override a
 later choice. On failure, keep the previous display and preference and allow
 a retry. A new page starts in English while restoring a saved choice.
 
-Public workflow templates opt in explicitly via the header's surface. Their
+Workflow templates opt in explicitly via the header's surface. The introduction
+marks its extra regions with `data-entry-copy`. Other workflows and their
 client scripts can add controls after navigation. The observer in
 `web-workflow-copy.ts` translates known whole text nodes and selected display
 attributes, keeping the original values for language switches. Never decide

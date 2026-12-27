@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { locales, messages, released } from '../../../design/i18n/catalogue.mjs';
 
-export type Surface = 'nav' | 'home' | 'connect' | 'palmer' | 'news';
+export type Surface = 'nav' | 'home' | 'connect' | 'palmer' | 'news' | 'explore' | 'account';
 type Key = keyof typeof messages;
 type Pack = { source: string; integrity: string };
 
@@ -12,9 +12,24 @@ export const languageAssets = new Map<string, string>();
 function build(surface: Surface) {
   const nav = (key: Key) => key.startsWith('nav.') || key === 'home.explore' || key === 'ways.setup';
   const all = Object.keys(messages) as Key[];
-  const workflow = (key: Key) => /^(connect|palmer|news)\./.test(key);
+  // The home page embeds a search form and sign-in help. Ship just those
+  // shared messages, without pulling in the whole directory or account UI.
+  const workflow = (key: Key) => /^(connect|palmer|news|explore|account|signin|entrySearch)\./.test(key);
   const common = all.filter(key => surface === 'home' ? !workflow(key) : nav(key));
-  const body = all.filter(key => workflow(key) && key.startsWith(surface + '.'));
+  const body = all.filter(key => {
+    if (!workflow(key)) return false;
+    if (key.startsWith(surface + '.')) return true;
+    if (key.startsWith('signin.')) return surface === 'home' || surface === 'account' ||
+      (surface === 'explore' && ['signin.paused','signin.available','signin.join','signin.full','signin.unavailable'].includes(key));
+    if (surface === 'home') return key.startsWith('entrySearch.') || [
+      'explore.searchWork','explore.searchAll','explore.searchStudies','explore.search','explore.filter',
+      'explore.public','explore.contributions','explore.intakeOpen','explore.none','explore.checkFailed',
+    ].includes(key);
+    return surface === 'account' && ((key.startsWith('entrySearch.') && !['entrySearch.find','entrySearch.view'].includes(key)) || [
+      'explore.cannotOpen','explore.cannotOpenHelp','explore.home','explore.work',
+      'explore.own','explore.public','explore.local',
+    ].includes(key));
+  });
   const packs = new Map<string, Pack>();
   for (const {tag} of locales) {
     if (tag === 'en') continue;
@@ -41,5 +56,5 @@ function build(surface: Surface) {
 
 export const dictionaries = {
   nav: build('nav'), home: build('home'), connect: build('connect'),
-  palmer: build('palmer'), news: build('news'),
+  palmer: build('palmer'), news: build('news'), explore: build('explore'), account: build('account'),
 };

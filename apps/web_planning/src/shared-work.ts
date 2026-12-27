@@ -50,8 +50,8 @@ export function sharedWorkSummaries(home:SharedHomeAccess,cursor:string) {
 }
 
 export function sharedSection(page:SharedPage,continued:boolean) {
-  const items=page.items.map(item=>`<li><a href="/continue/${escape(item.grant_id)}">${escape(item.goal)}</a>
-    <p>${escape(item.obligation)}</p><small>Work <code>${escape(item.work_id)}</code></small></li>`).join('');
+  const items=page.items.map(item=>`<li><a href="/continue/${escape(item.grant_id)}" translate="no" dir="auto">${escape(item.goal)}</a>
+    <p translate="no" dir="auto">${escape(item.obligation)}</p><small>Work <code>${escape(item.work_id)}</code></small></li>`).join('');
   const empty=continued?'No more shared work on this page.':'No work has been shared with this email yet.';
   return `<section id="shared-work" aria-labelledby="shared-heading"><h2 id="shared-heading">Shared with you</h2>
     ${items?`<ul>${items}</ul>`:`<p>${empty}</p>`}
@@ -62,6 +62,6 @@ export function sharedSection(page:SharedPage,continued:boolean) {
 export function sharedHomePage(section:string,signout:string,entry:WorkspaceEntry) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Your workspace · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"></head><body>
-    ${workspaceHeader(signout,entry)}
+    ${workspaceHeader(signout,entry,false,true,'account')}
     <main id="project-entry">${workspaceHeading(entry)}${section}</main></body></html>`;
 }

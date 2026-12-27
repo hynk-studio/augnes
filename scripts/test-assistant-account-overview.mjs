@@ -176,7 +176,7 @@ test('the signed-in overview and a fresh CLI show the same account roles, curren
       assert.deepEqual(resume.next_steps, [plan.plan_step]);
     }
     const ownerPage = await ok(issuerAccount, page + '?section=owned');
-    assert(ownerPage.includes('Recipient’s proposed next step</dt><dd>Publish &lt;immediately&gt; &amp; notify.'));
+    assert(ownerPage.includes('Recipient’s proposed next step</dt><dd translate="no" dir="auto">Publish &lt;immediately&gt; &amp; notify.'));
     assert(!ownerPage.includes('Continuing plan next step'));
     const participant = await participantClient(server, invitation.id);
     const committed = await ok(participant, '/save', { project_id: issued.project.project_id, request_key: randomUUID(), expected: event.head,

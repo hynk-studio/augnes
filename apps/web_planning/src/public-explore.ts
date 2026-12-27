@@ -81,9 +81,9 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${escape(enrollment.message)}</p>`:'';
   const resultsLink=`<a href="${machine}" type="application/json">Read these results as JSON</a>`;
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
-    <span class="record-context">${foldMark('source')}${study.subject}</span>
-    <a href="${study.url}">${study.question}</a>
-    <p>${study.finding}</p>
+    <span class="record-context" translate="no" lang="en" dir="ltr">${foldMark('source')}${study.subject}</span>
+    <a href="${study.url}" translate="no" lang="en" dir="ltr">${study.question}</a>
+    <p translate="no" lang="en" dir="ltr">${study.finding}</p>
     ${study.url===studyPath?`<p class="study-options"><a href="${study.url}#review-study">Review the claims</a>
       <a href="${study.url}#resume-review">Saved review and files</a></p>`:''}</li>`).join('')}</ul>`
     :'<p>No published studies match this search.</p>';
@@ -108,7 +108,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   ${sharedPageMeta(env,open?'/explore?open=1':'/explore',open?'Open questions':'Explore public work',
     open?'Find public questions accepting contributions.':'Explore published studies and public projects on Augnes.')}
   <link rel="alternate" type="application/json" href="${machine}"></head>
-  <body class="public-page explore-page">${publicHeader({env, active:'explore', recipient:!!entryPath})}
+  <body class="public-page explore-page">${publicHeader({env, active:'explore', surface:'explore', recipient:!!entryPath})}
   <main class="public-entry${open?' questions-view':''}" id="main" tabindex="-1">
   <div class="public-title"><h1>${open?'Open questions':'Explore public work'}</h1>
     ${history?`<a class="explore-history" href="${history.html}">
@@ -159,12 +159,11 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   </div>`}${unfiltered(data) ? collaborationView : ''}
   ${entryPath?`<section class="entry-choice" aria-labelledby="own-work"><h2 id="own-work">Start your own work</h2>
     ${open?startProject:''}
-    ${empty ? `<div class="public-actions">
+    ${empty ? '' : '<p>Sign in to save revisions online.</p>'}
+    <div class="public-actions">
       <a href="${newsWatchPath}">Draft in News Watch without signing in</a>
-      <a href="/connect#projects">Web and agent project options</a>
-      ${localSetup}</div>` : `
-    <p>Draft a <a href="${newsWatchPath}">question in News Watch</a> without signing in.
-      <a href="/#private-work">Check project access</a> to save revisions online. ${localSetup} to work on your computer.</p>`}
+      ${empty ? '<a href="/connect#projects">Web and agent project options</a>' : '<a href="/#private-work">Check project access</a>'}
+      ${localSetup}</div>
     ${enrollment && !enrollment.start_url ? `<p class="hint">${escape(enrollment.message)}</p>` : ''}
     <p><a href="${entryPath}" type="application/json">Public entry (JSON)</a></p></section>`:''}
   <p>${resultsLink}</p>

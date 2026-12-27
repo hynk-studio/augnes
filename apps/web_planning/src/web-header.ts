@@ -35,7 +35,7 @@ export type WorkspaceLinks = {
 };
 
 export function workspaceMasthead(entry: WorkspaceLinks, signoutLink: string,
-    current: boolean | 'account-overview', extra = '') {
+    current: boolean | 'account-overview', extra = '', surface: 'nav' | 'account' = 'nav') {
   const more = `${entry.conversations?'<a href="/conversations" data-copy="nav.chats">My conversations</a>':''}
     ${entry.operator?'<a href="/operator-inbox" data-copy="nav.inbox">Operator inbox</a>':''}${extra}`.trim();
   return `<header class="site-header">
@@ -46,6 +46,6 @@ export function workspaceMasthead(entry: WorkspaceLinks, signoutLink: string,
       ${signoutLink}
     </nav>
     ${headerTools(`<a href="/"${current===true?' aria-current="page"':''}>Workspace</a>`,
-      entry.modelSettings === false ? 'hidden' : 'link', more)}
+      entry.modelSettings === false ? 'hidden' : 'link', more, surface)}
   </header>`;
 }
