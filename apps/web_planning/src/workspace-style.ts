@@ -23,6 +23,8 @@ ${skinStyle}
 ${foldStyle}
 :root { --accent: var(--rose); --green: var(--link); }
 *, *::before, *::after { box-sizing: border-box; }
+/* The English fallback remains visible without the head initializer or a picker. */
+html[data-language-pending]:has(#site-copy) body { visibility: hidden; }
 body { margin: 0; min-height: 100vh; background: var(--canvas) fixed; color: var(--ink); font: 1rem/1.55 var(--body); }
 a { color: var(--link); text-underline-offset: .2em; }
 header { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1.25rem; padding: .7rem clamp(1rem,4vw,3rem); border-bottom: 1px solid var(--line); }

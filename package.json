@@ -178,6 +178,8 @@
     "web:test:participation": "node scripts/run-web-planning.mjs participation",
     "web:test": "node scripts/run-web-planning.mjs test",
     "web:test:browser": "node scripts/run-web-planning.mjs browser",
+    "web:i18n": "node scripts/i18n-check.mjs",
+    "preweb:typecheck": "node scripts/i18n-check.mjs",
     "web:typecheck": "tsc -p apps/web_planning/tsconfig.json --noEmit",
     "verify:local:export": "node scripts/export-local-canonical-review.mjs"
   }
