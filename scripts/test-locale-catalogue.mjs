@@ -1,20 +1,23 @@
 import assert from 'node:assert/strict';
 import {
-  formatMessage, locales, messages, placeholders, resolveLocale, translate,
+  formatMessage, locales, messages, placeholders, released, resolveLocale, translate,
 } from '../design/i18n/catalogue.mjs';
-import { preview, translations } from './i18n-review.mjs';
+import reviews from '../design/i18n/reviews.json' with { type: 'json' };
+import { preview, reviewQueue, translations } from './i18n-review.mjs';
 
 const tags = ['en', 'ko', 'ja', 'zh-Hans', 'zh-Hant', 'es', 'pt-BR', 'fr', 'de', 'ru', 'id', 'ar'];
 assert.deepEqual(locales.map(locale => locale.tag), tags);
 assert.deepEqual(Object.keys(translations).sort(), tags.slice(1).sort());
-assert.deepEqual(messages, {
+assert.deepEqual(reviewQueue(messages, released, reviews), []);
+const original = {
   'home.explore': 'Explore',
   'home.startProject': 'Start a project',
   'home.startQuestion': 'Start a question',
   'home.resume': 'Resume',
   'home.agentGuide': 'Agent guide',
   'home.ways': 'Ways to work',
-});
+};
+for (const [key, value] of Object.entries(original)) assert.equal(messages[key], value);
 
 for (const { tag, name, dir } of locales) {
   assert.ok(name.trim());
@@ -26,7 +29,7 @@ for (const { tag, name, dir } of locales) {
     assert.ok(draft[key].trim());
     assert.deepEqual(placeholders(draft[key]), placeholders(source));
     assert.equal(preview(tag, key), draft[key]);
-    assert.equal(translate(tag, key), source, `unexpected publication of ${tag} ${key}`);
+    assert.equal(translate(tag, key), tag === 'en' ? source : released[tag][key]);
   }
 }
 
@@ -58,4 +61,9 @@ for (const value of [null, false, NaN, Infinity, {}]) {
   assert.throws(() => formatMessage('{value}', { value }), /invalid_parameter/);
 }
 
-console.log('Locale catalogue passed. Draft previews remain separate from English UI output.');
+const active = translate('ko', 'home.resume');
+translations.ko['home.resume'] = 'Preview only';
+assert.equal(preview('ko', 'home.resume'), 'Preview only');
+assert.equal(translate('ko', 'home.resume'), active);
+assert.equal(translate('it', 'home.resume'), 'Resume');
+console.log('All published translations have current reviews. Draft previews remain separate.');

@@ -1,16 +1,24 @@
 // Offline only. Keep review metadata and draft import out of the UI bundle.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { locales, lookup, messages, placeholders } from '../design/i18n/catalogue.mjs';
+import { locales, lookup, messages, placeholders, released } from '../design/i18n/catalogue.mjs';
 
-export const translations = JSON.parse(readFileSync(new URL('../design/i18n/drafts.json', import.meta.url), 'utf8'));
+const drafts = JSON.parse(readFileSync(new URL('../design/i18n/drafts.json', import.meta.url), 'utf8'));
+
+// Keep the reviewed baseline separate so pending changes cannot reach browsers.
+if (!isObject(drafts)) throw new Error('Invalid drafts');
+export const translations = structuredClone(released);
+for (const [tag, entries] of Object.entries(drafts)) {
+  if (!locales.some(l => l.tag === tag && tag !== 'en') || !isObject(entries)) throw new Error('Invalid draft locale');
+  translations[tag] = { ...translations[tag], ...entries };
+}
 
 export function preview(tag, key, params = {}) {
   return lookup(translations, tag, key, params);
 }
 
 const targets = locales.map(({ tag }) => tag).filter(tag => tag !== 'en');
-const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+function isObject(value) { return value !== null && typeof value === 'object' && !Array.isArray(value); }
 
 function requireShape(value, fields, label) {
   if (!isObject(value) || Object.keys(value).length !== fields.length ||

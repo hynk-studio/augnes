@@ -4,8 +4,10 @@ import { headerTools } from './web-header';
 import { brandLogo } from './workspace-brand';
 
 const repository = 'https://github.com/hynk-studio/augnes';
-export const localSetup = `<a href="${repository}#local-source-setup" rel="noreferrer">Set up Augnes locally</a>`;
-export const localTransfer = `<a href="${repository}/blob/main/docs/WEB_EXPORT_NATIVE_HANDOFF.md" rel="noreferrer">How to bring selected files into a local project</a>`;
+export const setupLink = (localized = false) => `<a href="${repository}#local-source-setup" rel="noreferrer"${localized?' data-copy="ways.setup"':''}>Set up Augnes locally</a>`;
+export const localSetup = setupLink();
+export const transferLink = (localized = false) => `<a href="${repository}/blob/main/docs/WEB_EXPORT_NATIVE_HANDOFF.md" rel="noreferrer"${localized?' data-copy="ways.transfer"':''}>How to bring selected files into a local project</a>`;
+export const localTransfer = transferLink();
 
 export const publicEntryPath = '/public-entry.json';
 export const newsWatchStartPath = '/news-watch/ai-history';
@@ -29,13 +31,13 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
     if (page === 'news' && active === 'news-draft') return ' aria-current="true"';
     return active === page ? ' aria-current="page"' : '';
   };
-  return `<a class="skip" href="#main">Skip to content</a>
+  return `<a class="skip" href="#main" data-copy="nav.skip">Skip to content</a>
     <header class="public-header site-header" id="top">
       <a class="wordmark" href="/"${current('home')}>${brandLogo}</a>
-      ${canExplore || recipient ? `<nav class="header-main" aria-label="Public work">
+      ${canExplore || recipient ? `<nav class="header-main" data-label="nav.public" aria-label="Public work">
         ${canExplore ? `<a href="/explore"${current('explore')}>Explore</a>` : ''}
         ${recipient ? `<a href="${newsWatchStartPath}"${current('news')}>News Watch</a>
-          <a href="/connect"${current('connect')}>Connect</a>` : ''}
+          <a href="/connect"${current('connect')} data-copy="nav.connect">Connect</a>` : ''}
       </nav>` : ''}
       ${headerTools(`<a href="${workspace}"${current('workspace')}>Workspace</a>`, active === 'settings' ? 'current' : 'link')}
     </header>`;
@@ -43,12 +45,12 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
 
 export function publicFooter() {
   return `<footer class="public-footer">
-    <nav aria-label="Resources">
-      <a href="https://github.com/hynk-studio/augnes#readme" rel="noreferrer">About Augnes</a>
-      <a href="https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md" rel="noreferrer">Documentation</a>
-      <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#beta-sign-in-help-and-feedback" rel="noreferrer">Sign-in help</a>
-      ${localSetup}
-      <a href="#top">Back to top ↑</a>
+    <nav data-label="nav.resources" aria-label="Resources">
+      <a href="https://github.com/hynk-studio/augnes#readme" rel="noreferrer" data-copy="nav.about">About Augnes</a>
+      <a href="https://github.com/hynk-studio/augnes/blob/main/apps/web_planning/README.md" rel="noreferrer" data-copy="nav.docs">Documentation</a>
+      <a href="https://github.com/hynk-studio/augnes/blob/main/docs/PUBLIC_PARTICIPATION_DESIGN.md#beta-sign-in-help-and-feedback" rel="noreferrer" data-copy="nav.help">Sign-in help</a>
+      ${setupLink(true)}
+      <a href="#top" data-copy="nav.top">Back to top ↑</a>
     </nav>
   </footer>`;
 }

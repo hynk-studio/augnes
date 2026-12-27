@@ -5,7 +5,7 @@ import { escape } from './page';
 import { brandLogo } from './workspace-brand';
 export function participantPage(csrf:string,id:string,a:Access,toolSession:string|null) {
   const root='/api/participation/'+id;
-  const signout = `<a id="signout" href="${escape(a.signout)}">Sign out</a>`;
+  const signout = `<a id="signout" href="${escape(a.signout)}" data-copy="nav.signout">Sign out</a>`;
   const header = a.publicParticipant
     ? workspaceMasthead({explore:true, modelSettings:false}, signout, false)
     : `<header><span class="wordmark">${brandLogo}</span>${appearanceButton}${signout}</header>`;

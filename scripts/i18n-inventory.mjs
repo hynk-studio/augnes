@@ -219,7 +219,7 @@ if (import.meta.main) {
   if (tracked.includes(catalogue)) {
     const lines = readFileSync(catalogue, 'utf8').split('\n');
     for (const [key, text] of Object.entries(messages)) {
-      rows.push({ surface: 'shared', path: catalogue, line: lines.findIndex(l => l.includes("'" + key + "'")) + 1, group: 'ui', kind: key, text });
+      rows.push({ surface: 'shared', path: catalogue, line: lines.findIndex(l => l.includes(JSON.stringify(key)) || l.includes("'" + key + "'")) + 1, group: 'ui', kind: key, text });
     }
     files.push(catalogue);
   }

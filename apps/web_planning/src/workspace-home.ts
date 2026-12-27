@@ -27,9 +27,9 @@ export function rememberWorkspaceVisit(response:Response,cookie?:string):Respons
 }
 
 export function workspaceHeader(signout:string,entry:WorkspaceEntry,projects=false,workspaceCurrent:boolean|'account-overview'=true):string {
-  const extra = `${signout==='/auth/logout'?'<a href="/connect#resume">Assistant guide</a>':''}
-    ${projects?'<a href="#workspace-projects">Your projects</a>':''}`;
-  return workspaceMasthead(entry, `<a href="${escape(signout)}">Sign out</a>`, workspaceCurrent, extra);
+  const extra = `${signout==='/auth/logout'?'<a href="/connect#resume" data-copy="nav.assistant">Assistant guide</a>':''}
+    ${projects?'<a href="#workspace-projects" data-copy="nav.projects">Your projects</a>':''}`;
+  return workspaceMasthead(entry, `<a href="${escape(signout)}" data-copy="nav.signout">Sign out</a>`, workspaceCurrent, extra);
 }
 
 export function workspaceHeading(entry:WorkspaceEntry):string {

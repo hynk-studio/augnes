@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { appearanceScript } from '../design/appearance.ts';
+import { appearance } from '../apps/web_planning/src/web-appearance.ts';
 import { canonical, hash } from '../apps/web_planning/src/contract.ts';
 import { browserApplications } from './browser-web-planning-applications.mjs';
 
@@ -65,7 +65,7 @@ export async function browserPublicRequest({publisher,visitor,newContext,local,r
   // The shared picker is the only executable content on either public view.
   // Published text stays inert and the application form requires a separate page.
   async function assertPublicReader() {
-    const script = appearanceScript('web');
+    const script = appearance;
     const digest = createHash('sha256').update(script).digest('base64');
     const page = await local.mf.dispatchFetch(link);
     const policy = page.headers.get('content-security-policy').split(';').map(value => value.trim());

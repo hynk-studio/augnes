@@ -37,6 +37,17 @@
   const status = document.getElementById('intro-status');
   const manual = document.getElementById('intro-manual');
   const project = document.querySelector('.intro-project a[href="/projects"]');
+  let labels, state;
+  function render() {
+    if (!labels) return;
+    if (project) project.textContent = labels[draft.hidden ? 'start.newTab' : 'start.private'];
+    status.textContent = state ? labels[state] : '';
+  }
+  document.addEventListener('augnes-language', event => {
+    labels = event.detail;
+    question.placeholder = labels['start.example'];
+    render();
+  });
   const refresh = () => {
     manual.hidden = true;
     example.disabled = !!question.value;
@@ -44,13 +55,15 @@
     send.hidden = !draft.hidden;
     if (project) {
       project.target = draft.hidden ? '_blank' : '_self';
-      project.textContent = draft.hidden ? 'Start a private project (new tab)' : 'Start a private project';
     }
-    status.textContent = '';
+    state = null;
+    render();
   };
   example.onclick = () => {
     if (question.value) return;
-    question.value = question.placeholder;
+    // Only an explicit example action can insert text. Switching languages
+    // never rewrites an example or question already in the editor.
+    question.value = labels?.['start.example'] ?? question.placeholder;
     refresh();
     question.focus();
   };
@@ -62,14 +75,15 @@
   send.onclick = () => {
     const value = question.value;
     if (!value.trim() || send.disabled) return;
-    const fallback = 'Could not confirm transfer. Check the new tab or copy your question into News Watch.';
+    const fallback = 'start.fail';
     let channel, timer;
     const finish = message => {
       clearTimeout(timer);
       channel?.close();
       send.disabled = false;
       if (question.value === value) {
-        status.textContent = message;
+        state = message;
+        render();
         manual.hidden = message !== fallback;
       }
     };
@@ -77,12 +91,13 @@
       const id = crypto.randomUUID();
       channel = new BroadcastChannel('augnes.news-watch.home.' + id);
       send.disabled = true;
-      status.textContent = 'Opening News Watch…';
+      state = 'start.opening';
+      render();
       timer = setTimeout(() => finish(fallback), 12000);
       channel.onmessage = ({data}) => {
         if (data === 'ready') channel.postMessage({question:value});
-        if (data === 'received') finish('Question copied. Download the draft in News Watch to keep it.');
-        if (data === 'occupied') finish('The other tab already has a draft. It was left unchanged.');
+        if (data === 'received') finish('start.copied');
+        if (data === 'occupied') finish('start.occupied');
       };
       window.open(draft.href + '#from-home-' + id, '_blank', 'noopener');
     } catch {

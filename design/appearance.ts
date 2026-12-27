@@ -7,7 +7,7 @@ export const skins = [
 ] as const;
 
 export const appearanceButton = `<button class="appearance-button" type="button" aria-haspopup="dialog">
-  <span aria-hidden="true" class="appearance-swatch"></span>Appearance${skins.map(([value, name]) =>
+  <span aria-hidden="true" class="appearance-swatch"></span><span data-copy="nav.appearance">Appearance</span>${skins.map(([value, name]) =>
     `<span class="appearance-current" data-current="${value}"> ${name}</span>`).join('')}
 </button>`;
 
@@ -59,6 +59,8 @@ export function appearanceScript(surface: 'web' | 'local') {
       for (const input of panel.querySelectorAll('input')) input.checked = input.value === skin;
       panel.querySelector('[role=status]').textContent = temporary
         ? 'This page only. Your browser could not save this setting.' : help;
+      ${surface === 'web' ? `panel.querySelector('[role=status]').toggleAttribute('data-temporary', temporary);
+      document.dispatchEvent(new Event('augnes-appearance'));` : ''}
     }
     function read() {
       try { apply(localStorage.getItem(key)); }
