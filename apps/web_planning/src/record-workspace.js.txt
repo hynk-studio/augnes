@@ -54,8 +54,9 @@ function recordTime(instant) {
   time.dateTime=instant;time.title=instant;
   return time;
 }
-function recordPair(label,value,instant) {
+function recordPair(label,value,instant,displayLabel=false) {
   const pair=recordElement('div'), body=recordElement('dd',value);
+  if(displayLabel||label==='Provenance'||label==='Currentness'||label==='Previous save')body.setAttribute('data-display-label','');
   if(instant)body.append(recordTime(instant));
   pair.append(recordElement('dt',label),body);
   return pair;
@@ -243,12 +244,14 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       const details=recordElement('dl');
       const statement=chronicleDeclaration(note),attribution=chronicleProvenance(note);
       if(statement?.occurred_on)details.append(recordPair('Reported occurrence',statement.occurred_on));
-      if(attribution)details.append(recordPair(statement?'Declared source':'Attributed source',
-        !statement&&attribution===revision.author_ref?'Project author':attribution));
+      if(attribution){
+        const owner=!statement&&attribution===revision.author_ref;
+        details.append(recordPair(statement?'Declared source':'Attributed source',owner?'Project author':attribution,null,owner));
+      }
       if(note.trust_class)details.append(recordPair('Provenance',note.trust_class.replaceAll('_',' ')));
       if(material)details.append(recordPair('Saved selection',material.kind));
       if(note.external_ref?.observed_at)details.append(recordPair('Observed',null,note.external_ref.observed_at));
-      details.append(recordPair('Currentness',note.currentness?.status??'unknown'));
+      details.append(recordPair('Currentness',(!note.currentness?.status||note.currentness.status==='unknown')?'Unknown':note.currentness.status));
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
       if(statement?.basis){

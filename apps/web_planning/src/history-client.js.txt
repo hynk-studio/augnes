@@ -73,6 +73,7 @@ $('other-history').onclick=()=>run(async()=>{
     if(accessLost || saved!==base || !choices.isConnected)return;
     for(const item of page.items.filter(w=>w.work_id!==base.work_id)){
       const button=historyElement('button',item.goal+' · revision '+item.revision);
+      button.translate=false;
       button.type='button';button.onclick=()=>run(()=>inspectNoteHistory(item.work_id,item));choices.append(button);
     }
     if(page.next){

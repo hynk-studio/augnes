@@ -59,7 +59,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
   function refresh(pick){
     const active=chosen.has(pick.dataset.pick);
     pick.setAttribute('aria-pressed',String(active));
-    pick.textContent=(active?'✓ Chosen · ':'Choose · ')+pick.dataset.label;
+    pick.replaceChildren(active?'✓ ':'',active?'Selected':'Choose',' · ',pick.dataset.label);
   }
   function update(error=''){
     const n=chosen.size;

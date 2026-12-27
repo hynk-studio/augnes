@@ -17,18 +17,27 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
     assert.equal(packs.size, locales.length - 1);
     const shared = {
       home: ['searchWork','searchAll','searchStudies','search','filter','public','contributions','intakeOpen','none','checkFailed'],
+      workspace: ['public'],
+      editor: ['reset'],
       account: ['cannotOpen','cannotOpenHelp','home','work','own','public','local'],
     };
     const bodyKeys = Object.keys(messages).filter(key => {
       const [group, name] = key.split('.');
       if (group === 'explore' && shared[surface]?.includes(name)) return true;
+      if (surface === 'editor' && key === 'news.choose') return true;
+      if (group === 'workShared') return ['workspace','editor'].includes(surface);
+      if (surface === 'workspace' && group === 'account') return [
+        'sharedWork','moreShared','requests','noRequests','moreRequests','discover','workLabel',
+        'endShared','nothingShared','refresh','backHome',
+      ].includes(name);
+      if (surface === 'workspace' && group === 'entrySearch') return !['find','view'].includes(name);
       if (group === 'signin') return ['home','account'].includes(surface) ||
         (surface === 'explore' && ['paused','available','join','full','unavailable'].includes(name));
       if (group === 'entrySearch') return surface === 'home' || (surface === 'account' && !['find','view'].includes(name));
       if (surface === 'home') return false;
       return surface !== 'nav' && group === surface;
     });
-    assert(!keys.some(key => /^(explore|account|signin|entrySearch)\./.test(key)));
+    assert(!keys.some(key => /^(explore|account|signin|entrySearch|workShared|workspace|editor)\./.test(key)));
     assert.equal(new Set(bodyKeys.map(key => messages[key])).size, bodyKeys.length);
     const allowed = [];
     for (const {tag} of locales.slice(1)) {
@@ -50,5 +59,6 @@ test('each surface advertises integrity metadata only and loads one reviewed loc
     }
     assert.equal(policy, allowed.join(''));
   }
+  assert.equal(files.size, 9 * (locales.length - 1));
   assert.deepEqual(files, new Set(languageAssets.keys()));
 });

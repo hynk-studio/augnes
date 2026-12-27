@@ -65,14 +65,22 @@ function savedPlanPreview(project){
         !Array.isArray(saved.sources) || resume?.head?.work_id!==saved.work_id || resume.head.revision!==saved.revision ||
         resume.head.fingerprint!==saved.fingerprint || !Array.isArray(resume.next_steps))throw Error('project_plan_mismatch');
       const fields=document.createElement('dl');
-      function addField(label,value,source){
+      function addField(label,value,source,empty=false){
         const term=document.createElement('dt'),description=document.createElement('dd');
         term.textContent=label;
-        description.textContent=value;
+        if(empty)description.textContent=value;
+        else {
+          const original=document.createElement('bdi');
+          original.translate=false;original.textContent=value;description.append(original);
+        }
         description.className='note-text';
         if(source){
           const attribution=document.createElement('small');
-          attribution.textContent='Recorded source · '+(source===saved.author_ref?'Project author':source);
+          const ref=document.createElement('bdi');
+          ref.translate=source===saved.author_ref;
+          ref.textContent=source===saved.author_ref?'Project author':source;
+          attribution.textContent='Recorded source · ';
+          attribution.append(ref);
           description.append(attribution);
         }
         fields.append(term,description);
@@ -91,7 +99,7 @@ function savedPlanPreview(project){
         const note=step.source_ref && saved.sources.find(n=>n.source_ref===step.source_ref);
         addField(labels[step.kind]+' · revision '+basis.revision,step.text,note?.compatibility_source_ref?.external_id);
       }
-      if(!resume.next_steps.length)addField('Open questions and next checks','None labeled in this revision.');
+      if(!resume.next_steps.length)addField('Open questions and next checks','None labeled in this revision.',null,true);
       const record=document.createElement('details'),label=document.createElement('summary'),ref=document.createElement('code');
       label.textContent='Exact saved record';
       ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint+' · Project author '+saved.author_ref;
@@ -186,7 +194,7 @@ async function projects(more=false){
   for(const project of data.projects){
     const projectUrl='/?project='+project.project_id;
     const li=document.createElement('li'),a=document.createElement('a');
-    a.href=projectUrl;a.textContent=project.name;li.append(a);
+    a.href=projectUrl;a.translate=false;a.dir='auto';a.textContent=project.name;li.append(a);
     if(mixed||project.archived||project.continuation_archived||Number.isSafeInteger(project.stored_bytes)){
       const label=document.createElement('span');
       label.className=project.archived?'archive-label':'project-size';

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { locales, messages, released } from '../../../design/i18n/catalogue.mjs';
 
-export type Surface = 'nav' | 'home' | 'connect' | 'palmer' | 'news' | 'explore' | 'account';
+export type Surface = 'nav' | 'home' | 'connect' | 'palmer' | 'news' | 'explore' | 'account' | 'workspace' | 'editor';
 type Key = keyof typeof messages;
 type Pack = { source: string; integrity: string };
 
@@ -14,11 +14,18 @@ function build(surface: Surface) {
   const all = Object.keys(messages) as Key[];
   // The home page embeds a search form and sign-in help. Ship just those
   // shared messages, without pulling in the whole directory or account UI.
-  const workflow = (key: Key) => /^(connect|palmer|news|explore|account|signin|entrySearch)\./.test(key);
+  const workflow = (key: Key) => /^(connect|palmer|news|explore|account|signin|entrySearch|workShared|workspace|editor)\./.test(key);
   const common = all.filter(key => surface === 'home' ? !workflow(key) : nav(key));
   const body = all.filter(key => {
     if (!workflow(key)) return false;
     if (key.startsWith(surface + '.')) return true;
+    if (key.startsWith('workShared.')) return surface === 'workspace' || surface === 'editor';
+    if (surface === 'editor') return key === 'news.choose' || key === 'explore.reset';
+    if (surface === 'workspace') return [
+      'account.sharedWork','account.moreShared','account.requests','account.noRequests','account.moreRequests',
+      'account.discover','account.workLabel','account.endShared','account.nothingShared','account.refresh','account.backHome',
+      'entrySearch.contribute','entrySearch.browse','entrySearch.json','entrySearch.participate','entrySearch.guide','explore.public',
+    ].includes(key);
     if (key.startsWith('signin.')) return surface === 'home' || surface === 'account' ||
       (surface === 'explore' && ['signin.paused','signin.available','signin.join','signin.full','signin.unavailable'].includes(key));
     if (surface === 'home') return key.startsWith('entrySearch.') || [
@@ -55,6 +62,7 @@ function build(surface: Surface) {
 }
 
 export const dictionaries = {
+  workspace: build('workspace'), editor: build('editor'),
   nav: build('nav'), home: build('home'), connect: build('connect'),
   palmer: build('palmer'), news: build('news'), explore: build('explore'), account: build('account'),
 };

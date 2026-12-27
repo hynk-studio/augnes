@@ -1,14 +1,20 @@
+import { workspaceCopy } from './web-workspace-copy';
+
 // Only explicit surfaces opt in. Their scripts update controls
 // independently of the language picker (a receipt can arrive after a switch).
 // Translate known UI leaves in place, without re-rendering a form or reading
 // editor values. Keep the English source per node, never reverse a translation.
 export const workflowCopy = String.raw`
-  const main = surface === 'account' ? document.querySelector('main') : document.getElementById('main');
-  const workflow = ['connect','palmer','news','explore','account'].includes(surface) && main;
+  const main = surface === 'editor' ? document.getElementById('private-view') :
+    ['workspace','account'].includes(surface) ? document.querySelector('main') : document.getElementById('main');
+  ${workspaceCopy}
+  const workflow = (privateView || ['connect','palmer','news','explore','account'].includes(surface)) && main;
   const regions = home ? [...document.querySelectorAll('[data-entry-copy]')] : workflow ? [main] : [];
+  if (workflow && privateView) regions.push(...document.querySelectorAll('#work-chronicle,.skip:not([data-copy]),#private-view + footer'));
   const originals = new WeakMap();
   const attributes = ['title','aria-label','placeholder','data-column'];
   const excluded = [
+    ...(privateView ? [originalContent] : []),
     'script,style,template,noscript,pre,code,kbd,samp,[translate=no],[contenteditable]',
     '[data-copy],.explore-catalog .public-specimen :is(table,figcaption),.public-directory .study-list li,.project-card :is(h2,h3)',
     '.connection-questions,.connection-question > :is(h3,p,span),.connection-question details p',
@@ -23,11 +29,13 @@ export const workflowCopy = String.raw`
     if (exact) return exact;
     for (const [pattern, target] of patterns) {
       const match = pattern.exec(source);
-      if (match) return target.replace(/\{(\w+)\}/g, (_, name) => match.groups[name]);
+      if (match) return target.replace(/\{(\w+)\}/g, (_, name) => privateView ? workspaceValue(name, match.groups[name]) : match.groups[name]);
     }
     return source;
   }
   function project(node, attribute) {
+    if (privateView && attribute === 'title' && node.matches('.ch-pick')) return;
+    if (privateView && !attribute && authoredLeaf(node.parentElement)) return;
     // A saved claim/question or relationship rationale can equal a UI label.
     // In mixed containers the labels live inside strong/b tags.
     if (!attribute && node.parentElement.matches(
@@ -39,8 +47,8 @@ export const workflowCopy = String.raw`
     const map = originals.get(node) || new Map();
     const last = map.get(attribute);
     const source = last?.rendered === value ? last.source : value;
-    const clean = source.trim().replace(/\s+/g, ' ');
-    let translation = message(clean);
+    const clean = privateView ? source.trim() : source.trim().replace(/\s+/g, ' ');
+    let translation = privateView ? workspaceMessage(clean, !attribute && node.parentElement.matches('.dependencies option')) : message(clean);
     // Counters, account actions and revision labels can share a status line.
     if (translation === clean && ['news','account','explore'].includes(surface) && clean.includes('·')) {
       translation = clean.split(/(\s*·\s*)/).map(message).join('');
@@ -89,13 +97,14 @@ export const workflowCopy = String.raw`
     }
     patterns = [];
     for (const [key, target] of entries) {
-      if (!key.includes('{')) continue;
+      // The free-form note title is scoped to dependency options below.
+      if (!key.includes('{') || key === 'Note {n}: {name}') continue;
       // Only named slots from the reviewed catalogue become captures. Escape
       // every literal. The rendered values are substituted once as plain text.
-      const parts = key.split(/\{(n|count|file|origin|claim|from|to|used|limit|remaining|amount)\}/);
+      const parts = key.split(/\{(\w+)\}/);
       const source = parts.map((part, index) => {
         if (index % 2 === 0) return part.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&');
-        const value = ['n','count','from','to'].includes(part) ? '\\d+'
+        const value = privateView ? workspaceSlot(part) : ['n','count','from','to'].includes(part) ? '\\d+'
           : ['used','limit','remaining'].includes(part) ? '[0-9,]+'
           : part === 'amount' ? '[0-9,.]+(?: (?:[KM]iB|B))?' : '.+?';
         return '(?<' + part + '>' + value + ')';
@@ -114,7 +123,9 @@ export const workflowCopy = String.raw`
     const title = document.querySelector('title');
     if (title) visit(title);
     if (current === 'en') return;
-    observer.observe(main, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:attributes});
+    for (const region of regions) {
+      observer.observe(region, {subtree:true, childList:true, characterData:true, attributes:true, attributeFilter:attributes});
+    }
     if (title) observer.observe(title, {subtree:true, childList:true, characterData:true});
   }
 `;
