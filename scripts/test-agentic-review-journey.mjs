@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import test from 'node:test';
+import { translate } from '../design/i18n/catalogue.mjs';
 import { buildCloudflarePlanning } from './build-web-planning.mjs';
 import { click, fill, ready, readText, startBetaBrowser } from './web-planning-beta-browser-fixture.mjs';
 import { CDP, downloadBrowserFiles } from './web-planning-cdp.mjs';
@@ -370,6 +371,22 @@ async function checkEvidenceLinks(page) {
 
 async function checkSavedSelection(page, other, root, filename, originalReview) {
   const checked=tab=>tab.eval('Array.from(document.querySelectorAll("#review-proposals input:checked"),i=>i.value)');
+  // The public UI appends a different sentence for saved and history recovery.
+  // Exercise the finished message, including its revision, against the real picker.
+  const checkRestoreCopy=async (key,params={})=>{
+    const before=await checked(page);
+    for (const tag of ['ko','en']) {
+      if (!await page.eval('document.querySelector(".language-trigger").checkVisibility()')) {
+        await click(page,'.header-toggle');
+      }
+      await click(page,'.language-trigger');
+      await click(page,'#intro-language [data-locale="'+tag+'"]');
+      await ready(page,'document.documentElement.lang==="'+tag+'" && !document.querySelector("#intro-language:popover-open")','Palmer language '+tag);
+      assert.equal(await readText(page,'#review-status'),translate(tag,key,params));
+      assert.deepEqual(await checked(page),before);
+    }
+    if (await page.eval('document.querySelector("#header-options:popover-open") !== null')) await click(page,'.header-toggle');
+  };
   const run=async (tab,action)=>{
     await click(tab,action);
     await ready(tab,'document.querySelector("#review-results").checkVisibility() && !document.querySelector("#review-check").disabled','local comparison');
@@ -390,6 +407,7 @@ async function checkSavedSelection(page, other, root, filename, originalReview) 
   await page.send('Page.bringToFront');
   await ready(page,'document.hasFocus()', 'review tab receives focus and animation frames');
   await run(page,'#review-resume');
+  await checkRestoreCopy('palmer.verifiedResume',{n:1});
   assert.equal(await reviewState(page),'unsaved','matching the peer selection does not restore its attribution');
   await click(page,'#review-proposals input[value="pooled-trend"]');
   assert.match(await readText(page,'#review-counts'),/1 of 2 claims selected/);
@@ -435,6 +453,7 @@ async function checkSavedSelection(page, other, root, filename, originalReview) 
   if (await page.eval('document.querySelector("#review-recover").checkVisibility()')) {
     assert.deepEqual(await checked(page),[]);
     await run(page,'#review-recover');
+    await checkRestoreCopy('palmer.verifiedRecover');
   } else {
     assert.deepEqual(await checked(page),['pooled-trend']);
     await click(page,'#choose-pooled-trend');
@@ -590,7 +609,7 @@ test('public evidence and peer review travel into an authorized project revision
     await page.send('Network.setCookie',{url:b,name:canary,value:canary,path:'/agentic/methods/',secure:true,httpOnly:true});
     const peerCookies=await page.send('Network.getCookies',{urls:[b+'/agentic/methods/agent-manifest.json']});
     assert(peerCookies.cookies.some(cookie=>cookie.name===canary));
-    const peerRequests=[], wireHeaders=new Map();
+    const peerRequests=[], wireHeaders=new Map(), graphBodies=new Map();
     let homeGraph;
     page.handlers.push(({method,params})=>{
       if(method==='Network.requestWillBeSent') {
@@ -599,6 +618,13 @@ test('public evidence and peer review travel into an authorized project revision
         if(url.href===a+'/agentic/augnes_review.network.json')homeGraph=params.requestId;
       }
       if(method==='Network.requestWillBeSentExtraInfo')wireHeaders.set(params.requestId,new Headers(params.headers));
+      // Chromium can release a completed cross-origin body before the final
+      // model turn. Capture the original response as soon as the load ends.
+      if(method==='Network.loadingFinished' && (params.requestId===homeGraph ||
+          peerRequests.some(r=>r.id===params.requestId && r.path===peerPath+'.network.json'))) {
+        graphBodies.set(params.requestId,graphDigest(page,params.requestId).then(
+          digest=>({digest}), error=>({error})));
+      }
     });
     await page.send('Page.navigate',{url:a+study});
     await ready(page, 'document.querySelector(".group-fits")?.checkVisibility()', 'published group fits');
@@ -697,8 +723,14 @@ test('public evidence and peer review travel into an authorized project revision
       assert.equal(h.get('origin'),a);
       assert(!h.has('cookie') && !h.has('authorization') && !h.has('referer'));
     }
-    const methodDigest=await graphDigest(page,homeGraph);
-    const peerDigest=await graphDigest(page,peerRequests[1].id);
+    const capturedDigest=async id=>{
+      await waitFor(()=>graphBodies.has(id),'completed network definition');
+      const result=await graphBodies.get(id);
+      if(result.error)throw result.error;
+      return result.digest;
+    };
+    const methodDigest=await capturedDigest(homeGraph);
+    const peerDigest=await capturedDigest(peerRequests[1].id);
     stale=await publicTab(owner);
     await stale.send('Page.navigate',{url:a+study+'#review-file'});
     await ready(stale,'document.querySelector("#review-file-input")?.checkVisibility()', 'direct link opens the review file controls');

@@ -765,5 +765,9 @@
   "palmer.evidenceInFile": "Evidence in file:",
   "palmer.previousWording": "Previous wording",
   "palmer.versionNInThisBrowserIncludesCountOf": "Version {n} in this browser includes {count} of 2 claims. Resume to recheck the data and restore that selection. A new review starts with both claims selected.",
-  "palmer.downloadRequestedForVersionNLookForFile": "Download requested for version {n}. Look for {file} in your downloads."
+  "palmer.downloadRequestedForVersionNLookForFile": "Download requested for version {n}. Look for {file} in your downloads.",
+  "palmer.verifiedResume": "CSV verified · Eight fits calculated in this browser. Restored the selection from version {n}.",
+  "palmer.verifiedRecover": "CSV verified · Eight fits calculated in this browser. Recovered your unsaved choices.",
+  "palmer.recoverAvailable": "This tab has unsaved choices. Recover them with a fresh local check. No reviewer is carried over.",
+  "palmer.recoverChanged": "The data or saved review changed while you were away. Check the current version before choosing again."
 }

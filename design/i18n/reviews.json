@@ -895,7 +895,11 @@
     "palmer.previousWording": {"digest":"d27da7e297026f3ea6c597bc7d16b8a7c3dd5f5c286e67e062a9cf20de800c85","reviewer":"AI / east_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"135bba007aaba9d6a4217f0464207218d317971f2fe0036e8a085678842106ef","reviewer":"AI / east_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"87c93134d7e55bdd3e9f1846c8f37a48603a612cfea88f837de0d0cc8228cd37","reviewer":"AI / east_audit"},
-    "nav.unavailable": {"digest":"cc72dd8808f5d2bc139be4fe6378a5166db5fc5fa084b4128ef8646deff0ed27","reviewer":"AI / east_audit"}
+    "nav.unavailable": {"digest":"cc72dd8808f5d2bc139be4fe6378a5166db5fc5fa084b4128ef8646deff0ed27","reviewer":"AI / east_audit"},
+    "palmer.verifiedResume": {"digest":"a26758a57cae41d73bbd3ce895edcb6c686e049e860f7cdd7cdae75b34d74152","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"1e77b01077efd58cca72a1ba9ac20823cb5b4d0e721594837a6a86dc8040fc33","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"ba264f44a5c6f8962273b524cc853aa53ba501c677337e3a8644ef2de8fa6a58","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"6e291292317e5c9efde6b8f9efbd87425968f77e0351e0cc831c7b2af53a6dda","reviewer":"AI / restore_audit"}
   },
   "ja": {
     "home.explore": {"digest":"a2ac818252c61699e03307f239f5d9d95a8c6154112e2af052db0c306a5089cd","reviewer":"AI / east_review"},
@@ -1793,7 +1797,11 @@
     "palmer.previousWording": {"digest":"30d99c1602267e5674295b50771cdfbd4acfafcc6b7cc950e15521bde7504f35","reviewer":"AI / east_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"9f6cf9e649c382df91a69c1616710fa2a5c4f8140b37051ee93d4512373ee28b","reviewer":"AI / east_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"fd3bea48c8e0e058142117498c9a2c20f52e02cd8ef170f484c15710ca884a08","reviewer":"AI / east_audit"},
-    "nav.unavailable": {"digest":"96424c5bb22bf0e87daeb278587957097617a2a53f1303fb688e368af2cc1bcc","reviewer":"AI / east_audit"}
+    "nav.unavailable": {"digest":"96424c5bb22bf0e87daeb278587957097617a2a53f1303fb688e368af2cc1bcc","reviewer":"AI / east_audit"},
+    "palmer.verifiedResume": {"digest":"07f6849671d5c6e8cb8e377119860487aa97d7e3852c3e4f211685da6a302e3e","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"4da9c31c952e4ee11db3313a9da30e06c0415a7d9c1a2df42668be00f5b9139c","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"ef1d3ba728b927f25dfd01396801adb966ed9a6c15dde5f91d432af2e8a4f664","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"7969bb7f9cf88b021ebe08090b193b89027ce6a6852577c9144665687ce3e05a","reviewer":"AI / restore_audit"}
   },
   "zh-Hans": {
     "home.explore": {"digest":"127baff627a82f03b4a6828e76e6fe32faf3a6d3e84baaef10875778f8ea6eec","reviewer":"AI / east_review"},
@@ -2691,7 +2699,11 @@
     "palmer.previousWording": {"digest":"b1c6b259cb132de25919681e19a871708ba86f57c548bacc45db8e7192c8a9b6","reviewer":"AI / east_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"4ae74edf87bd5e00eae8e132c73393a69c5564406719d977030a75a8c66b51ed","reviewer":"AI / east_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"8322c48ced6a30c082869bdeefc2a2f37771302686db35f7b917618e3227d57e","reviewer":"AI / east_audit"},
-    "nav.unavailable": {"digest":"2341ff42bb03abe14b645429759804dede781318efef9bd3e1d5f2046f4deb66","reviewer":"AI / east_audit"}
+    "nav.unavailable": {"digest":"2341ff42bb03abe14b645429759804dede781318efef9bd3e1d5f2046f4deb66","reviewer":"AI / east_audit"},
+    "palmer.verifiedResume": {"digest":"9ec98e2dd176293ef5e7f5707889d2359803645329e50e135bf76e15cdbbbbc7","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"6b52db7a638bf3df83b8fee014629ff6f0941fbad1abc5872c769a3ac7dde013","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"4bc0ff6e3097640479b3ccaa482e7ef613ba1214e048cc1056204062d5ac8eca","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"def0599385c64343c567061b88cd1dc434b0c149bb433a16d988fc53b72a6d8b","reviewer":"AI / restore_audit"}
   },
   "zh-Hant": {
     "home.explore": {"digest":"78a620609e4198de33be17d23c7b2d48a21fc3cd6f77785f556711d94498c37e","reviewer":"AI / east_review"},
@@ -3589,7 +3601,11 @@
     "palmer.previousWording": {"digest":"e078e335dba13f71237e4326ff5b1bd32be5d2bdcb9d4af775f7a65d972b32a6","reviewer":"AI / east_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"ae9e1e0eb6cc0097a1a4bed9033564fa489ebbec1c143a26d08f176a3e9a1512","reviewer":"AI / east_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"bd59c8ff5ad89e6e5e380cbf12aec4b587bbc68912deeb17ae4afae992a82944","reviewer":"AI / east_audit"},
-    "nav.unavailable": {"digest":"f30b7d8ba6fc0636afb77f86ec1a7a9740789efaff6628e5c3f8d9b129221c2a","reviewer":"AI / east_audit"}
+    "nav.unavailable": {"digest":"f30b7d8ba6fc0636afb77f86ec1a7a9740789efaff6628e5c3f8d9b129221c2a","reviewer":"AI / east_audit"},
+    "palmer.verifiedResume": {"digest":"586cb33a208290259bd302a787ef0313fe63fd60a35790cd4d4d895e09718bdc","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"4873ebda5aea50138a2f377a79bf0557916d0ce539b2152a7d60677c5d6f56e9","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"4fbbcd0c0033faa449f98912c50a1f17bd9fae091b820d49647276fd509bff5c","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"51021e151e09990ca806e5586d7beeaa3d8c5cb61ba549987e4bb7ada61f269c","reviewer":"AI / restore_audit"}
   },
   "es": {
     "home.explore": {"digest":"2db6f794b9a994c9fde121c6123e6a35acd3a753ce05834c142713983d721745","reviewer":"AI / west_review"},
@@ -4487,7 +4503,11 @@
     "palmer.previousWording": {"digest":"3a01f8a86a9ab8a177dac4005a969ca863880b6d46ae98ddeb1f622041c08c3d","reviewer":"AI / west_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"f84d607049d3a4a64e36a5a6c84b35093116b6a9d0f9b0d2de4ff5d2444bbcfd","reviewer":"AI / west_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"89e504cbc50718e4d491bf4ea93e0d31532a926fea19bf7e9b0b142bb7913e58","reviewer":"AI / west_audit"},
-    "nav.unavailable": {"digest":"aca815fb6647722e7816c48816c278bf8e3fc58638536f039f75cd754432ea21","reviewer":"AI / west_audit"}
+    "nav.unavailable": {"digest":"aca815fb6647722e7816c48816c278bf8e3fc58638536f039f75cd754432ea21","reviewer":"AI / west_audit"},
+    "palmer.verifiedResume": {"digest":"568c093350875f965289c1040c5320785ea16a253b84e97cac403f5c1efd72f0","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"0463737d6ccb45ebcb11bbe838ee6d3e1f21835b836bdbd14b3d1dedde1bd2a1","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"c973cbf680678849eb104e4fb7e704f5778d84b4e884fa01aa89fa093580a7b2","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"3c324be349ab4d746bc69e2281227087d6c2ac5af127feb067a83d7999e2f22f","reviewer":"AI / restore_audit"}
   },
   "pt-BR": {
     "home.explore": {"digest":"e961dcdf6675ab61e77cb3876dcb5d08eb93c1ea661a45712ab9f336a550edb6","reviewer":"AI / west_review"},
@@ -5385,7 +5405,11 @@
     "palmer.previousWording": {"digest":"b70ca49bd942e35b23664fb3a2aec9ce9a7672372f0bf7f2b6749efc29a398ee","reviewer":"AI / west_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"22324fa4f06202f7943c62b30bb133a115e80d2f86ace8417cb0411912bd9258","reviewer":"AI / west_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"dcd651533d171eaa6fc6217b09570883dcecb11c2f1cfd25a5a0a8de0afb44c1","reviewer":"AI / west_audit"},
-    "nav.unavailable": {"digest":"4fdcb8011b4410797805bacf53a758e946461d90970503f3904d3a9bf0fa87fb","reviewer":"AI / west_audit"}
+    "nav.unavailable": {"digest":"4fdcb8011b4410797805bacf53a758e946461d90970503f3904d3a9bf0fa87fb","reviewer":"AI / west_audit"},
+    "palmer.verifiedResume": {"digest":"bfebffbd164d8380278bca48ecabb1b8c33f6e8f71114f566b4ac8fe8cec61dc","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"69e2a68ffa5e9b9abec672fc92753fb2bcf5e16b40289221dbf619708e92a023","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"bdab3057e42ad9961a0d00e73bb4522c57ae8e63b4062c1fbbdf8f494e250da4","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"031fb29bdca4a43316a0687a748914abbbf6571da056f7b70eafb3334a9a7262","reviewer":"AI / restore_audit"}
   },
   "fr": {
     "home.explore": {"digest":"c419cca089bd6663fb22e4aaf53baab3882a10e9ea4c80198998b11fadf958af","reviewer":"AI / west_review"},
@@ -6283,7 +6307,11 @@
     "palmer.previousWording": {"digest":"a4bbd42253ec65e073858d54c4d42dab4bfb6fdea23df7bda626355338568674","reviewer":"AI / west_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"93002259e358302a410a522f9f8cbd82b3be91cb1cc3c78a380ea8c56730b5cb","reviewer":"AI / west_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"0b6cc1c47a027f13d7ccd8a4253b13a4e500ee45b8305d5cb38493815b59547c","reviewer":"AI / west_audit"},
-    "nav.unavailable": {"digest":"c088f01457f53b882f8eea6b74ff9510c9ed61190fb7aae4783e9738bde4efb7","reviewer":"AI / west_audit"}
+    "nav.unavailable": {"digest":"c088f01457f53b882f8eea6b74ff9510c9ed61190fb7aae4783e9738bde4efb7","reviewer":"AI / west_audit"},
+    "palmer.verifiedResume": {"digest":"80705c9ef1798a64eeb3ab1b66903f093f786a4e83bccb98868b10b10758284d","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"1c27df146b0308b823b1eb619e857cad114ea5a6495b8abdab2a808c1ec5a50b","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"221e814dbfbad963b18f875c4810f50b1b3985eca4995b8a3f2017250f633282","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"9721fff2309e765b8b5020c16f6998427e241bf8231bd89f5076e7ec17b321f2","reviewer":"AI / restore_audit"}
   },
   "de": {
     "home.explore": {"digest":"6403ad84882f7d73f0a2b376b776693860fabfbf7917dcd98cf48202b17271bc","reviewer":"AI / west_review"},
@@ -7181,7 +7209,11 @@
     "palmer.previousWording": {"digest":"abff016c0e9ccb4a8854ee04b64ee9ac2d38f67e384b1ac8c64ac9a1ad5cd5e6","reviewer":"AI / west_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"7e3b47dd7d4ecce20d32b15e40721340ffc248a7518b3047647240b39dfa4371","reviewer":"AI / west_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"eb8af7b7dc067e105cafbb1f6527a319645c3146fbf68e982bbdc9f7ef0c38e6","reviewer":"AI / west_audit"},
-    "nav.unavailable": {"digest":"a27b2ced234ef3d39e2b629567d49b137730203ea69a9746cb236170bc5ea7b1","reviewer":"AI / west_audit"}
+    "nav.unavailable": {"digest":"a27b2ced234ef3d39e2b629567d49b137730203ea69a9746cb236170bc5ea7b1","reviewer":"AI / west_audit"},
+    "palmer.verifiedResume": {"digest":"86232fe6e00d3ad0bae051f3eba38f6b023f13d0a5fb332705aab976d6ab8bc7","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"ca0d32f4e64edd3784fe165477d687d015b82336044350bedc9e4ee23c2d0826","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"b945ed16f267341c05943e01d2c0f0b2301858814fb2ef6f7a08f334c27de5bc","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"1e5b83666e5f1b238a68ab52a88aa0f2b64825b399f4e5bd3366d4d9804a22e5","reviewer":"AI / restore_audit"}
   },
   "ru": {
     "home.explore": {"digest":"7a94ae02c5375c2acd726561cf3f511a434de9709a1185147afa7c7ae0808526","reviewer":"AI / world_review"},
@@ -8079,7 +8111,11 @@
     "palmer.previousWording": {"digest":"3f7f35867307fd84ea1c29dc02d84fd8719537e58cf622da1f3c13739d8291ad","reviewer":"AI / world_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"2094fb1009997569b8c78e7d5b48810dcc6dd04121ae3fcdbb6192e341e0ac1f","reviewer":"AI / world_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"891b6756adaa2ce20cb84c0cf7a423b761c7d13d8bef071cf461cde0107d0964","reviewer":"AI / world_audit"},
-    "nav.unavailable": {"digest":"6205aac3ca1684be8333ec3f85cbe274c676e71d25c82a357ae5acf34eb95c28","reviewer":"AI / world_audit"}
+    "nav.unavailable": {"digest":"6205aac3ca1684be8333ec3f85cbe274c676e71d25c82a357ae5acf34eb95c28","reviewer":"AI / world_audit"},
+    "palmer.verifiedResume": {"digest":"484a2e4505242db89fe78209c1650c861378a9d64e46de75fc94e30fed9f9bc9","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"967af345aba062dc77ba040550c407a675106c3226e942686ce2b90f058340f3","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"fcc17c6ee1fbc3384b835ea83141e6bc725760462e50389268bfa049e4160e55","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"055b4265e4688cd6b388d4f57c207a47a6281831069c7aa91955c71d02acbb58","reviewer":"AI / restore_audit"}
   },
   "id": {
     "home.explore": {"digest":"786eb101e0c5a7c09d34fe72b498f0704b4b72f4cf5fd46c7aa83008b6e79002","reviewer":"AI / world_review"},
@@ -8977,7 +9013,11 @@
     "palmer.previousWording": {"digest":"2bded883e783e65eb5383b04bbb0e4dcee375a5ce2c1db61bb456e9b2b743ad1","reviewer":"AI / world_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"44174da7f17a2b1e81c6273066cb8dfc9c8d38c840dac01cb7957e4ae3b81de1","reviewer":"AI / world_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"ce29e7de7891e5408c0774fb4ee4b7164143f0790a3a09340e0f03928db3d955","reviewer":"AI / world_audit"},
-    "nav.unavailable": {"digest":"7b79534fa3404402def7791fa6a8162370c337c35ab706d85655c3c787f6448b","reviewer":"AI / world_audit"}
+    "nav.unavailable": {"digest":"7b79534fa3404402def7791fa6a8162370c337c35ab706d85655c3c787f6448b","reviewer":"AI / world_audit"},
+    "palmer.verifiedResume": {"digest":"c9ed346abec467b68707542e7900b0fbb1ec500756589ec6f208b39bfb7fb22c","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"65c8965800d228290ab1db4db7d5223e2c91fe6b75f11ac85846cea0015898dc","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"b453d46573b31567c6a0f592684efe58a640422471b0a90937017dab3997bbce","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"ac8af492317013914b535c8f0220049836a761709bc302b49e17e9502afea760","reviewer":"AI / restore_audit"}
   },
   "ar": {
     "home.explore": {"digest":"c975d91a2210661f46abc079b95fe6a87e2ef3e52604dc9495301144f7c74d22","reviewer":"AI / world_review"},
@@ -9875,6 +9915,10 @@
     "palmer.previousWording": {"digest":"3aa411a91c4531719eca5cd1a924dfb41f6ce3426b28beed2070b3c10614f245","reviewer":"AI / world_audit"},
     "palmer.versionNInThisBrowserIncludesCountOf": {"digest":"1e48a69f5f9c62a1e6333365a2ccb0ee25fef960447a55bbb3971d525738e2e7","reviewer":"AI / world_audit"},
     "palmer.downloadRequestedForVersionNLookForFile": {"digest":"8cc05c176f8ee8f293492e7d85ec75b96a1a2a7a174b27c58b5cb61b5b672ad7","reviewer":"AI / world_audit"},
-    "nav.unavailable": {"digest":"9b0b3b17b93c1f46c31e0d9a07687e9aef004e24989956f890e4962582a5cf12","reviewer":"AI / world_audit"}
+    "nav.unavailable": {"digest":"9b0b3b17b93c1f46c31e0d9a07687e9aef004e24989956f890e4962582a5cf12","reviewer":"AI / world_audit"},
+    "palmer.verifiedResume": {"digest":"5be107154c7db3a79e0e1d63a68ca6f985b9418ab4be6dab900968deb4508e6b","reviewer":"AI / restore_audit"},
+    "palmer.verifiedRecover": {"digest":"92a185501950d0b77da2ee1ce5891d8859b5698a52c1368d0960d69bc9cf0457","reviewer":"AI / restore_audit"},
+    "palmer.recoverAvailable": {"digest":"d69c8afb3b662adabdb56bb719ad399ea7778b7db0c23df73a35df0727db78d5","reviewer":"AI / restore_audit"},
+    "palmer.recoverChanged": {"digest":"6816c1496c243cc59ea26633563a2d5b36e634c0937f05d6e564b0ddc52b130e","reviewer":"AI / restore_audit"}
   }
 }
