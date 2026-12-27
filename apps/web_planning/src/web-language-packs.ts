@@ -1,0 +1,45 @@
+import { createHash } from 'node:crypto';
+import { locales, messages, released } from '../../../design/i18n/catalogue.mjs';
+
+export type Surface = 'nav' | 'home' | 'connect' | 'palmer' | 'news';
+type Key = keyof typeof messages;
+type Pack = { source: string; integrity: string };
+
+// Same-origin, immutable scripts containing only reviewed data. Each sets a
+// property on itself so two simultaneous language loads share no global state.
+// The reader CSP permits only the exact digests for its surface (no connect-src).
+export const languageAssets = new Map<string, string>();
+function build(surface: Surface) {
+  const nav = (key: Key) => key.startsWith('nav.') || key === 'home.explore' || key === 'ways.setup';
+  const all = Object.keys(messages) as Key[];
+  const workflow = (key: Key) => /^(connect|palmer|news)\./.test(key);
+  const common = all.filter(key => surface === 'home' ? !workflow(key) : nav(key));
+  const body = all.filter(key => workflow(key) && key.startsWith(surface + '.'));
+  const packs = new Map<string, Pack>();
+  for (const {tag} of locales) {
+    if (tag === 'en') continue;
+    const table = released[tag];
+    const value = (key: Key) => {
+      if (!table?.[key]) throw new Error('Missing reviewed translation ' + tag + ' ' + key);
+      return table[key];
+    };
+    const data = {
+      tag, common: common.map(value),
+      body: body.map(key => [messages[key], value(key)]),
+    };
+    const source = 'document.currentScript.augnesCopy=' + JSON.stringify(data) + ';';
+    const hash = createHash('sha256').update(source).digest();
+    const name = 'languages/' + surface + '-' + tag + '-' + hash.toString('hex').slice(0,16) + '.js';
+    languageAssets.set(name, source);
+    packs.set(tag, { source: name, integrity: 'sha256-' + hash.toString('base64') });
+  }
+  const policy = Array.from(packs.values(), pack => " '" + pack.integrity + "'").join('');
+  const english = JSON.stringify({keys:common, values:common.map(key => messages[key])})
+    .replaceAll('&','&amp;').replaceAll('<','&lt;');
+  return { packs, policy, english };
+}
+
+export const dictionaries = {
+  nav: build('nav'), home: build('home'), connect: build('connect'),
+  palmer: build('palmer'), news: build('news'),
+};

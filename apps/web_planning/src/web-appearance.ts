@@ -1,3 +1,4 @@
+import { dictionaries } from './web-language-packs';
 import { language } from './web-language-client';
 import { createHash } from 'node:crypto';
 import { appearanceScript } from '../../../design/appearance';
@@ -14,4 +15,7 @@ export const appearanceFile = 'appearance-' + digest.copy().digest('hex').slice(
 const favicon = '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 64x64">';
 export const appearanceHead = `${favicon}<script src="${workspaceAssetRoot}${appearanceFile}"></script>`;
 export const readerHead = `${favicon}<script data-appearance>${appearance}</script>`;
-export const readerPolicy = `; script-src 'sha256-${digest.digest('base64')}'`;
+const initializer = `; script-src 'sha256-${digest.digest('base64')}'`;
+export const readerPolicy = initializer + dictionaries.nav.policy;
+export const homePolicy = initializer + dictionaries.home.policy;
+export const connectPolicy = initializer + dictionaries.connect.policy;

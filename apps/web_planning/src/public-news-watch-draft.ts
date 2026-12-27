@@ -60,7 +60,7 @@ const scriptPath = path + '.js';
 const draftPage = (enrollment?:string, source?:ReturnType<typeof historyDraftSource>) => `<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>News Watch · Augnes</title>
   ${appearanceHead}<link rel="stylesheet" href="/auth/style.css"><link rel="alternate" type="text/markdown" href="${newsWatchDraft.template_url}">
-  <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news-draft'})}
+  <script defer src="${scriptPath}"></script></head><body class="public-page">${publicHeader({recipient:true,active:'news-draft',surface:'news'})}
   <main id="main" tabindex="-1" class="news-watch-draft">
   <div class="public-title"><p class="record-context">Edition 1</p>
     <a href="${newsWatchDraft.template_url}" download="${newsWatchDraft.filename}">Download blank template</a></div>
@@ -78,7 +78,7 @@ const draftPage = (enrollment?:string, source?:ReturnType<typeof historyDraftSou
     <fieldset disabled aria-label="Edition draft">
     ${fields.map(({name, label, prompt}) => `<label for="${name}">${foldMark(fieldMarks[name])}${name==='trigger'?'Recheck when':label}</label>
       <p class="hint" id="${name}-hint">${escape(prompt)}</p>
-      <textarea id="${name}" name="${name}" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
+      <textarea id="${name}" name="${name}" dir="auto" aria-describedby="${name}-hint" rows="4" required></textarea>`).join('\n')}
     <p id="draft-state" role="status">Fill in all three fields. This page does not autosave.</p>
     <div class="public-actions"><button class="primary" type="submit" aria-describedby="draft-state">Download my draft</button>
       <code id="draft-name"></code></div>

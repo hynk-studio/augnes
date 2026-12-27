@@ -59,6 +59,7 @@ test('recipient discovery, dormant mode, missing migration and private access',a
   assert(initial.csrf && initial.can_submit && !initial.items.length);
   await data(user(send(f),'',{origin:'https://other.example.test'}),403);
   await data(user(send(f),'',{token:'incorrect'}),403);
+  assert.match(await (await user(null,'',{path:index.inbox.html})).text(), /data-surface="nav"/);
   for (const suffix of ['', '.css','.js']) assert.equal((await user(null,'',{path:index.inbox.html+suffix})).status,200);
   await data(f.visit(agentApi),401);
   assert.equal((await data(f.agent('editor',null,'',{scope:'augnes:news-watch'}))).role,'contributor');
@@ -136,6 +137,7 @@ test('reserve the publisher identity and keep rejected pairs closed to old comma
   await data(publisher(send(f)),403);
   const page=await (await publisher(null,'',{path:'/news-watch/inbox'})).text();
   assert(!page.includes('href="/explore"'));
+  assert.match(page, /data-surface="nav"/);
   const css=await (await publisher(null,'',{path:'/news-watch/inbox.css'})).text();
   assert(css.includes('.nw-inbox') && css.includes('.public-header'));
   await data(person());

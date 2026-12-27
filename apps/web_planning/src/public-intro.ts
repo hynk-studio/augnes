@@ -23,9 +23,9 @@ export function introHeader() {
       <a class="wordmark" href="/" aria-current="page">${brandLogo}</a>
       <nav class="intro-controls" ${aria('nav.start')}>
         <a class="intro-agent" href="#agents">${copy('home.agentGuide')}</a>
-        ${languagePicker(true)}
+        ${languagePicker('home')}
       </nav>
-      ${headerTools('', 'link', shortcuts, true)}
+      ${headerTools('', 'link', shortcuts, 'home')}
     </header>`;
 }
 

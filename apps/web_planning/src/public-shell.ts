@@ -21,10 +21,12 @@ interface Navigation {
   active?: Page;
   recipient?: boolean;
   canExplore?: boolean;
+  // Highlighting a menu item never opts records or review notes into translation.
+  surface?: 'nav' | 'connect' | 'palmer' | 'news';
 }
 
 // The recipient Worker alone serves News Watch and the public discovery index.
-export function publicHeader({env, active, recipient, canExplore = true}: Navigation) {
+export function publicHeader({env, active, recipient, surface = 'nav', canExplore = true}: Navigation) {
   const workspace = env && !projectEntryEnabled(env) ? '/' : '/projects';
   const current = (page: Page) => {
     if (page === 'explore' && active === 'explore-section') return ' aria-current="true"';
@@ -39,7 +41,7 @@ export function publicHeader({env, active, recipient, canExplore = true}: Naviga
         ${recipient ? `<a href="${newsWatchStartPath}"${current('news')}>News Watch</a>
           <a href="/connect"${current('connect')} data-copy="nav.connect">Connect</a>` : ''}
       </nav>` : ''}
-      ${headerTools(`<a href="${workspace}"${current('workspace')}>Workspace</a>`, active === 'settings' ? 'current' : 'link')}
+      ${headerTools(`<a href="${workspace}"${current('workspace')}>Workspace</a>`, active === 'settings' ? 'current' : 'link', '', surface)}
     </header>`;
 }
 

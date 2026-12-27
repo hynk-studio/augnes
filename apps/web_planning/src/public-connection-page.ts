@@ -27,7 +27,7 @@ export function connectionGuide(env: Environment) {
     <title>Connect an assistant · Augnes</title><link rel="stylesheet" href="/auth/style.css">
     ${sharedPageMeta(env,'/connect','Connect an assistant to Augnes','Find public work and check which actions your assistant can take on Augnes.')}
     <link rel="alternate" type="application/json" href="/assistant-connections.json"></head>
-    <body class="public-page">${publicHeader({env, active:'connect', recipient:true})}
+    <body class="public-page">${publicHeader({env, active:'connect', surface:'connect', recipient:true})}
     <main class="connection-guide" id="main" tabindex="-1">
       <div class="public-title"><h1 id="guide-title">Connect an assistant</h1>
         <a href="/explore?open=1">Find open questions</a></div>

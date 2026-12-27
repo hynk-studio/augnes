@@ -277,6 +277,8 @@ async function browser(root) {
       for (const {tag, dir} of [...locales.slice(1), locales[0]]) {
         await click(page, language);
         await click(page, '#intro-language [data-locale="' + tag + '"]');
+        await ready(page, 'document.documentElement.lang === ' + JSON.stringify(tag) +
+          ' && !document.querySelector("#intro-language:popover-open")', 'locale loaded ' + tag);
         assert.deepEqual(await page.eval('[document.documentElement.lang, document.documentElement.dir]'), [tag, dir]);
         assert.equal(await readText(page, agentGuide), translate(tag, 'home.agentGuide'));
         assert.equal(await readText(page, '#agents'), translate(tag, 'ways.agents'));
