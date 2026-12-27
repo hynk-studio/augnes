@@ -750,23 +750,22 @@ section anchors below remain historical/reference material where applicable.
 
 ## P3/P4/P5 direction: experience that improves later work
 
-Under the existing [product doctrine](./01_AUGNES_VNEXT_MASTERPLAN.md) and
-[coordination plan #1209](https://github.com/hynk-studio/augnes/issues/1209), the
-north star is user-owned, persistent problem-solving capability for projects and
-ongoing undertakings, built from the experience, corrections and reusable methods
-of users, contributors and replaceable executors. Users include agents acting
-directly or under delegation. The product compass is
+Under the [product doctrine](./01_AUGNES_VNEXT_MASTERPLAN.md) and
+[coordination plan #1209](https://github.com/hynk-studio/augnes/issues/1209),
+this work develops user-owned problem-solving capability through experience,
+corrections and reusable methods. Users include agents acting directly or
+under delegation. The product compass is
 **Resume -> Verify -> Anticipate -> Decide**. This adds
 no learning mode, dashboard, approval ritual or new phase. The prospective
 candidate below gives that direction a bounded next implementation outcome;
 documentation does not authorize its runtime or research execution.
 
-In Augnes's own research, start with a technical obstacle that blocks
-important work. As verified methods, counterexamples and corrections
+For research on progress under fixed resources, start with a technical
+obstacle that blocks important work. As verified methods, counterexamples and corrections
 accumulate, [what can a successor reliably solve](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#growth-in-the-range-of-solvable-problems)
 that was previously beyond reach under the same resource limits?
 
-The product question is whether valid project understanding and corrections
+For this work, ask whether valid project understanding and corrections
 help later work more than strong practical alternatives, without unjustified
 burden or historical rigidity. Assume those alternatives can offer frontier
 models, adaptive memory, project context, agents, governance and automation;
@@ -776,6 +775,23 @@ all web-active agents as well as people, teams and organizations, as defined in
 Recurring research/development operators and contributors are initial example
 cases, not an admission list or established product-market fit. Read-only,
 fixed-function and one-time participants remain within the product scope.
+
+### Research proposal for new activities and lasting capabilities
+
+One candidate starts with a self-contained activity. Let a participant
+change one condition to find where two rules first disagree, keep a variant
+and reopen it. Distinguish a suggested variation from a question the
+participant invented. A separate project could try the same operation on
+a revised source. For example, a correction could affect a threshold claim
+while leaving the direction of change intact. Look for a case where the
+operation fails and a resulting change to the original work.
+
+Use the existing method disclosure and trial paths where they fit.
+To assess transfer, check what the operation enabled in the second project.
+For ongoing collaboration, look at what each party accomplished and the
+support they used. Continuing support can be part of a successful arrangement.
+This is a research option. Current and Next assignments, release decisions,
+permissions and budgets stay unchanged.
 
 ### Research pilot for experiment review
 
