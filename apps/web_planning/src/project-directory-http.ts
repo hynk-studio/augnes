@@ -14,6 +14,9 @@ import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirecto
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { collaborationGuide, collaborationLinks } from './collaboration-guide';
+import { agentWatchDiscovery, lookup } from './agent-watch';
+import { agentWatchPage, watchPolicy } from './agent-watch-page';
+import { publicOrigin } from './recipient-origins';
 import { publicExplore, publicExplorePage, showsLounge } from './public-explore';
 import { publicLoungeActivities } from './public-activities';
 import { loungePolicy } from './public-lounge';
@@ -88,6 +91,7 @@ export async function publicEntry(env: Environment, recipient:Recipient) {
       mine_url:'/conversations',project:'Check private_note in project JSON.',agent:await agentConversationGuide(env)}}:{}),
     title: 'Trace decisions to their evidence.',
     description: 'Check a claim against its source, record your judgment and leave a question for the next person or agent to follow.',
+    agent_watch:agentWatchDiscovery(env),
     news_watch: newsEnabled(env) ? {...newsWatchDraft, inbox:{
       html:inboxPath,snapshot:edition,accepting:newsWritable(env),
       agent:agentOfferPolicy(env)?{url:agentPath,metadata_url:metadataPath}:null,
@@ -205,6 +209,18 @@ export async function researchResponse(request:Request, url:URL, env:Environment
     } catch {
       return readResponse(request,'',type,503);
     }
+  }
+  if (recipient && (url.pathname==='/agent-watch' || url.pathname.startsWith('/agent-watch/'))) {
+    if (request.method!=='GET' && request.method!=='HEAD') return readOnly();
+    const result=lookup(env,url,publicOrigin(env));
+    if (!result || ('state' in result.body && result.body.state==='off'))
+      return readResponse(request,'{"error":"not_found"}','application/json; charset=utf-8',404);
+    const {body,status,page,ko,json}=result;
+    if (json) return readResponse(request,JSON.stringify(body),'application/json; charset=utf-8',status);
+    const html=agentWatchPage(env,body,page,ko);
+    const response=readResponse(request,html,'text/html; charset=utf-8',status,watchPolicy);
+    response.headers.set('Link','<'+page+'.json>; rel="alternate"; type="application/json"');
+    return response;
   }
   if(recipient && explorePath(url.pathname))return exploreResponse(request,url,env,recipient);
   if (recipient && url.pathname === '/connect') {

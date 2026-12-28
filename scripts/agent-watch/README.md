@@ -1007,3 +1007,45 @@ The separate journal-backed desk can revalidate a saved address. After an
 approved correction, an unavailable fixed HTML address returns 404 with a
 link to open the current observation separately. The fixed JSON response
 remains an empty 404. A review hold returns 503 and withdrawal returns 410.
+
+## Separate recipient reader for customer support
+
+The recipient Worker has one optional public reading for global first-party
+API customer support in September and October 2026. It has no connection to
+the private archive or database. Both host bindings are absent by default.
+No deployment configuration is supplied. A local fixture can exercise the
+reader with `node --test scripts/test-agent-watch-public.mjs` from the root.
+
+For source review run `python3 -B scripts/agent-watch/public_support.py PATH`
+on the preserved stage 04 `economic_selected.csv`. The compiler checks those
+exact bytes and the two complete 20-topic groups. It emits only the original
+revision and SHA-256, two pairs of integer basis points and a list of earlier
+public editions. The original file digest comes from the reviewed upstream
+manifest. The compiler does not fetch the original file or authorize release.
+
+The host may supply the single compact line without its trailing newline as
+`AGENT_WATCH_SUPPORT`. An independent release decision must bind the reviewed
+line in `AGENT_WATCH_REVIEW`. The format is `sha256:` followed by the lower-case
+hex digest of UTF-8 `augnes.agent-watch.support.v1`, one LF and the exact line.
+The digest identifies the release. It does not grant publication authority.
+A mismatch or partial configuration withholds figures. Use `hold` during
+review and retain `withdrawn` for a final withdrawal even after removing the
+data. Keep withdrawal and approval decisions in the host's durable record.
+Never restore earlier bindings over a withdrawal.
+
+For a reviewed correction to the same comparison, preserve all earlier
+public edition hex digests in `supersedes` and review the new descriptor
+together with that history. The initial compiler emits an empty list.
+A new input, source release, population or formula requires a fresh source
+review and corresponding code changes. A later reporting period is a
+different comparison. This reader has no scheduler or provider history.
+
+Start at Explore or follow `agent_watch.json` from `/public-entry.json`.
+Choose `bases.sample` or `bases.topics`, then keep the returned citation.
+Before reuse read `citation.check_json` and require HTTP 200, state
+`current`, `reusable: true`, the saved edition and the selected basis.
+Confirm the fixed JSON still matches. A corrected check explicitly directs
+readers to a separate reading. Its old fixed URL returns 404 without
+figures. An unknown edition also returns 404 but makes no correction claim.
+Review returns 503 and withdrawal returns 410. A failed check cannot
+authorize reuse. The check covers only the host's reviewed editions.

@@ -1,3 +1,4 @@
+import { agentWatchDiscovery } from './agent-watch';
 import { foldMark } from './fold-graphics';
 import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
@@ -46,6 +47,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
     'ai history news watch timeline graph artificial intelligence'.includes(term));
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    agent_watch:recipient && !open ? agentWatchDiscovery(env,query) : undefined,
     ai_history:history?{title:'AI history',html:newsWatchStartPath,json:newsWatchStartPath+'.json'}:undefined,
     project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
@@ -98,6 +100,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
     projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open}):'<p>'+emptyProjects+'</p>';
   const history = entryPath && data.ai_history;
+  const watch = entryPath && data.agent_watch;
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
@@ -137,8 +140,10 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>` : ''}
     ${open?'':startProject}
   </div>
+  ${watch?`<a class="entry-lounge" href="${watch.html}" lang="en" translate="no">
+    <strong>${watch.title}</strong><span>Compare September and October 2026 and check a citation →</span></a>`:''}
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
-  ${empty && history && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
+  ${empty && (history || watch) && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${emptyHelp}</p>
     <div class="public-actions">

@@ -67,6 +67,32 @@ export const publicStyle = sharedStyle + projectStyle + `
   font-size: .95rem; font-weight: 500; padding: .68rem 1rem; line-height: 1.35;
 }
 .public-page :is(.primary,.action-link) { font-weight: 600; }
+.public-page main.aw-reading { max-width: 62rem; line-height: 1.55; }
+.aw-reading > nav:first-child { margin: 0 0 1.25rem; border-bottom: 1px solid var(--line); }
+.aw-reading > nav:first-child strong { margin-inline-end: auto; }
+.aw-reading section { margin-block-start: 1.7rem; padding-block-start: 1.4rem; border-top: 1px solid var(--line); }
+.aw-reading .public-actions .action-link:not([aria-current]) { background: var(--sheet); color: var(--title); }
+.aw-reading .public-actions .action-link[aria-current], .aw-reading tr[aria-current] {
+  background: var(--chosen); color: var(--selected); box-shadow: inset 3px 0 var(--selected);
+}
+.aw-reading .public-actions .action-link[aria-current] { border-color: var(--selected); }
+.aw-reading .public-actions .action-link:hover { text-decoration: underline; }
+.aw-reading .aw-figures { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem;
+  padding: var(--inset); background: var(--soft); border: 0; }
+.aw-figures div { flex: 1 1 7rem; }
+.aw-figures strong { display: block; color: var(--title); font: 600 clamp(1.5rem, 3vw, 2.1rem)/1.3 var(--heading); }
+.aw-figures, .aw-table { font-variant-numeric: tabular-nums; }
+.aw-table { overflow-x: auto; }
+.aw-table table { width: 100%; border-collapse: collapse; }
+.aw-table :is(th, td) { text-align: end; padding: .65rem; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.public-page .aw-reading .aw-table th:first-child { padding-inline-start: .55rem; text-align: start; white-space: normal; }
+@media (max-width: 30rem) {
+  .aw-reading .aw-table :is(th, td) { padding: .55rem .2rem; font-size: .84rem; }
+  .aw-reading .aw-table th:first-child { width: 100%; }
+  .aw-reading > nav:first-child { column-gap: .7rem; }
+  .aw-reading .aw-figures { gap: .7rem; }
+}
+.aw-reading textarea { display: block; margin: 1rem 0 .6rem; width: 100%; padding: .65rem; overflow-wrap: anywhere; }
 .public-page .hint, .public-page .record-context { font-size: .9rem; }
 .public-page :is(input,textarea,select) { min-width: 0; }
 .public-page input[type=checkbox] { flex-shrink: 0; width: 1.1rem; height: 1.1rem; margin: 0 .6rem 0 0; accent-color: var(--selected); }
