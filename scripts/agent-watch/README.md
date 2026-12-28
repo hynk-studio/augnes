@@ -1314,3 +1314,50 @@ and host approval must all agree. A new release or corrected API series
 requires a new review and updated identity checks. `hold` and
 `withdrawn` suppress a projection. API withdrawal takes precedence.
 This integration neither fetches upstream data nor authorizes publication.
+
+## Monthly highlights
+
+Follow `agent_watch.highlights` from public entry, or search Explore for
+`highlights` or `주목할 변화`. The dated route is
+`/agent-watch/highlights/m/YYYY-MM[/topics][/reversed]`. Use the default
+English page, append `.ko` for Korean or `.json` for structured results.
+Without the dated portion, the root opens the latest reviewed release.
+A month here is the end of two adjacent one-month comparisons. With the
+April–October 2026 projections, June through October are eligible.
+
+Both adjacent API comparisons and both global peer approvals are required.
+An unavailable input closes the highlights and removes discovery links.
+The existing comparison still handles missing peers individually. Korean
+activity measures have no effect on this view. There are no new grants,
+subscriptions or upstream requests.
+
+For each global topic, evaluate both denominators before rounding. The
+default list includes each topic matching at least one rule once. The
+filters overlap.
+
+- `/aligned` selects three strict rises or three strict falls in the last step.
+- `/reversed` selects at least one product with opposite signs in successive
+  steps. A flat step never qualifies.
+- `/widening` selects an increase in the number of opposite-sign pairs.
+  This count is the number of rising products times the number falling.
+  The calculation never subtracts one product's level from another's.
+- `/sensitive` shows when the other denominator changes alignment, including
+  polarity, the reversing products or the widening decision. This may
+  include topics picked only on the other basis. `changed` separately
+  identifies all products whose direction changes in either step.
+
+Named topics appear first. Sort by matching rule count, then prefer rows
+without sampling flags and then those without denominator sensitivity.
+Use absolute current API change and topic ID for remaining ties.
+`examples` offers distinct named shortcuts in rule order, preferring
+uninterrupted evidence for that rule and lower denominator sensitivity.
+For reversals prefer more reversing products before breaking ties by list
+position. These are discovery aids, with no tests of statistical significance.
+
+`breaks` identifies affected monthly steps. `sampling_flags` marks alignment
+when the current step crosses a break, reversal when a reversing product
+crosses a break, and widening when either step does. The month links
+`previous` and `current` resolve to the corresponding product details.
+Follow those links for provenance and API citation checks. Only expanded
+topic IDs are retained for this view in browser history. On return, the
+recipient reads the observations and review state again.

@@ -140,8 +140,11 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>` : ''}
     ${open?'':startProject}
   </div>
+  ${watch && 'highlights' in watch && watch.highlights?`<a class="entry-lounge" href="${watch.highlights.html}" lang="en" translate="no">
+    <strong>Agent Watch · Monthly highlights</strong><span>Find shared moves, reversals and widening splits →</span></a>`:''}
   ${watch?`<a class="entry-lounge" href="${watch.html}" lang="en" translate="no">
-    <strong>${watch.title}</strong><span>Compare monthly shares and check a citation →</span></a>`:''}
+    <strong>${watch.title}</strong><span>${watch.html.startsWith('/agent-watch/highlights')?
+      'See which topics moved together or changed direction':'Compare monthly shares and check a citation'} →</span></a>`:''}
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
   ${empty && (history || watch) && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>

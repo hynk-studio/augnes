@@ -31,8 +31,12 @@ function projection(env:Environment,key:keyof typeof pins) {
   return {state:'current' as const,edition:pins[key],values:JSON.parse(raw).values as number[][]};
 }
 
+export function globalGrants(env:Environment) {
+  return {code:projection(env,'code'),chat:projection(env,'chat'),korea:{state:'off' as const}};
+}
+
 export function sourceGrants(env:Environment) {
-  const code=projection(env,'code'),chat=projection(env,'chat'),korea=projection(env,'korea');
+  const {code,chat}=globalGrants(env),korea=projection(env,'korea');
   const states=[code.state,chat.state,korea.state];
   if (states.includes('current')) return {code,chat,korea};
   return states.includes('hold')?'hold':states.includes('withdrawn')?'withdrawn':'off';

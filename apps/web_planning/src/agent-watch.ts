@@ -1,6 +1,7 @@
+import { highlightEntry, highlightRequest, highlights, type Highlights } from './agent-watch-highlights';
 import { createHash } from 'node:crypto';
 import { roundedShare, subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
-import { compareSources, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
+import { compareSources, globalGrants, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
 import { trendEntry, trendRequest, trends } from './agent-watch-trends';
 import type { Environment } from './access';
 
@@ -132,19 +133,26 @@ export function agentWatchDiscovery(env:Environment,query='') {
   let ending='';
   let wantsTrends=false, wantsSources=false;
   let byRank=false;
+  let feature:Highlights['filter']|undefined;
   if (query) {
     const termsQuery=result.matrix?query.replace(/\b20 (?=(?:api )?topics\b)/gi,''):query;
     const words=tokenise(termsQuery.replace(/([0-9]{4}년)(?=[0-9])/gu,'$1 '));
     if (!words.length) return;
     const dates=words.filter(term=>/^[0-9]+[년월]?$/.test(term) ||
       monthNames.some(name=>[name.toLowerCase(),name.slice(0,3).toLowerCase()].includes(term)));
+    const termsOnly=words.filter(w=>!dates.includes(w) && !common.has(w)).join(' ');
+    if (['highlights','monthly highlights','주목할 변화'].includes(termsOnly)) feature='all';
+    if (['aligned','같은 방향','동반 변화'].includes(termsOnly)) feature='aligned';
+    if (['reversed','reversals','방향 반전'].includes(termsOnly)) feature='reversed';
+    if (['widening','엇갈림 확대'].includes(termsOnly)) feature='widening';
+    if (['sensitive','분모 민감'].includes(termsOnly)) feature='sensitive';
     wantsTrends=!!result.matrix && words.some(term=>trendTerms.has(term));
     byRank=wantsTrends && words.some(term=>term.startsWith('rank') || term==='순위');
     wantsSources=words.some(term=>sourceTerms.has(term));
     const terms=words.filter(term=>!dates.includes(term) && !common.has(term) && !sourceTerms.has(term)
       && !(wantsSources && ['comparison','across','samples','변화'].includes(term))
       && !(wantsTrends && trendTerms.has(term)));
-    if (terms.length) {
+    if (!feature && terms.length) {
       const matches=searchable.filter(item=>(result.matrix || item.subject===customer) &&
         terms.every(term=>item.words.has(term)));
       if (!matches.length) return;
@@ -164,12 +172,16 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const title=subject?'Agent Watch · '+subject.en+' in API requests':'Agent Watch · Compare 20 API topics';
   const end=ending.slice(3) || result.current.at(-1)!.months[1];
   const history=result.matrix && trendEntry(result.rows,result.matrix,end,'sample',subject,byRank?'rank':'change');
-  const extra=history && typeof sourceGrants(env)!=='string'?sourceLinks(history):undefined;
+  const grants=sourceGrants(env);
+  const featureLinks=result.matrix && highlightEntry(result.rows,result.matrix,grants,end,'sample',feature);
+  if (feature) return featureLinks?{title:'Agent Watch · Monthly highlights',...featureLinks}:undefined;
+  const extra=history && typeof grants!=='string'?sourceLinks(history):undefined;
   const links=extra?{source_comparison:extra}:{};
   if (wantsSources) return extra?{title:'Agent Watch · '+(subject?subject.en+' across products':'Compare product samples'),...extra}:undefined;
   if (wantsTrends && history)
     return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...links};
-  return {title,html,json:html+'.json',...(history?{trends:history}:{}),...links};
+  return {title,html,json:html+'.json',...(history?{trends:history}:{}),...links,
+    ...(!query && featureLinks?{highlights:featureLinks}:{})};
 }
 
 function links(path:string,basis:Basis) {
@@ -303,7 +315,7 @@ function compareLinks(end:string,basis:Basis,filter:Filter='all') {
   return links(path,'sample');
 }
 
-function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:Filter) {
+function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:Filter,env:Environment) {
   const end=row.months[1], pair=matrix[entries.indexOf(row)]!;
   const other=basis==='sample'?'topics':'sample';
   const all=subjects.map((subject,index)=>{
@@ -324,7 +336,7 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
   const rows=selected(filter).sort((a,b)=>Math.abs(b.values.change_pp)-Math.abs(a.values.change_pp));
   return {schema:'augnes.agent-watch.comparison.v1' as const,access:'public_read',months:row.months,
     basis,filter,filters,rows,published_total_bp:row.pool,
-    trends:trendEntry(entries,matrix,end,basis),
+    trends:trendEntry(entries,matrix,end,basis),highlights:highlightEntry(entries,matrix,globalGrants(env),end,basis),
     scope:'Global first-party API sample excluding Claude Code. Directions before rounding. Changes rounded to 0.001 percentage points.',
     source:{title:'Anthropic Economic Index data',revision:row.revision,sha256:row.sha256,license:'CC BY'},
     max_abs_pp:Math.max(...all.map(r=>Math.abs(r.values.change_pp))),
@@ -335,6 +347,19 @@ export type Overview=ReturnType<typeof overview>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
+  const feature=highlightRequest(url.pathname);
+  if (feature) {
+    const result=reviewed(env);
+    const {suffix,basis}=feature;
+    const page=url.pathname.slice(0,url.pathname.length-suffix.length);
+    const view=typeof result==='string'?result:result.matrix?
+      highlights(result.rows,result.matrix,globalGrants(env),feature):
+      (env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off');
+    if (!view) return;
+    const body=typeof view==='string'?notice('/agent-watch/highlights',view,basis):view;
+    const status=view==='withdrawn'?410:view==='off'?404:view==='hold'?503:200;
+    return {body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined};
+  }
   const source=sourceRequest(url.pathname);
   const request=source?.req??trendRequest(url.pathname);
   if (request) {
@@ -346,8 +371,10 @@ export function lookup(env:Environment,url:URL,origin:string) {
     const {suffix,basis,subject}=request;
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
     const grants=sourceGrants(env);
+    const featureLinks=source && typeof view!=='string' && typeof result!=='string' && result.matrix?
+      highlightEntry(result.rows,result.matrix,grants,view.months[view.span],basis):undefined;
     const stateOrBody=typeof view==='string'?view:
-      source?(typeof grants==='string'?grants:compareSources(view,grants,source.filter)):
+      source?(typeof grants==='string'?grants:{...compareSources(view,grants,source.filter),highlights:featureLinks}):
       typeof grants==='string'?view:{...view,source_comparison:sourceLinks(subject?view.rows[0].links:view.board)};
     const body=typeof stateOrBody==='string'?notice(source?'/agent-watch/sources':'/agent-watch/trends',stateOrBody,basis):stateOrBody;
     const status=stateOrBody==='withdrawn'?410:stateOrBody==='off'?404:stateOrBody==='hold'?503:200;
@@ -386,7 +413,7 @@ export function lookup(env:Environment,url:URL,origin:string) {
   const matrix=typeof result==='string'?undefined:result.matrix;
   const body=row && 'edition' in row && state==='current' && kind!=='check'
     ? subject?reading(subject,row,basis,origin,navigation)
-      : overview(series!,matrix!,row,basis,(filter??'all') as Filter)
+      : overview(series!,matrix!,row,basis,(filter??'all') as Filter,env)
     : notice(root,state,basis,pin,series?row?.months:undefined);
   const back=matrix && subject && row && 'edition' in row?compareLinks(row.months[1],basis):undefined;
   return {status,body,page,ko:suffix==='.ko',json:suffix==='.json',subject,back};

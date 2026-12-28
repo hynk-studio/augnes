@@ -1,3 +1,5 @@
+import { highlightPage } from './agent-watch-highlight-page';
+import type { Highlights } from './agent-watch-highlights';
 import { sourcePage } from './agent-watch-source-page';
 import type { SourceView } from './agent-watch-sources';
 import type { Trends } from './agent-watch-trends';
@@ -21,6 +23,15 @@ if(events){
   if(history.state?.watchEvents===true) events.open=true;
   events.addEventListener('toggle',()=>{
     history.replaceState({...history.state,watchEvents:events.open},'');
+  });
+}
+const evidence=Array.from(document.querySelectorAll('article.ah-row details.ah-more'));
+for(const item of evidence){
+  const saved=history.state?.watchTopics;
+  if(Array.isArray(saved) && saved.includes(item.closest('article').id)) item.open=true;
+  item.addEventListener('toggle',()=>{
+    const watchTopics=evidence.filter(e=>e.open).map(e=>e.closest('article').id);
+    history.replaceState({...history.state,watchTopics},'');
   });
 }
 const copy=document.getElementById('copy-citation');
@@ -144,14 +155,15 @@ function article(r:Reading,ko:boolean,subject:Subject) {
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView,page:string,ko:boolean,
+export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights,page:string,ko:boolean,
   subject?:Subject,back?:{html:string;ko:string}) {
   const history='span' in body && 'monthly' in body?body:undefined;
-  const multi='sources' in body?body:undefined;
+  const feature='sources' in body && !('span' in body)?body:undefined;
+  const multi='sources' in body && 'span' in body?body:undefined;
   const lang=ko?'ko':'html';
-  const label=subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
+  const label=feature || page.startsWith('/agent-watch/highlights')?(ko?'주목할 변화':'Monthly highlights'):subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
     multi?(ko?'제품별 비교':'Product comparison'):history?(ko?'추세와 순위':'Trends and ranks'):(ko?'주제 비교':'Topic comparison');
-  const home=multi?(subject?
+  const home=feature?`<a href="${feature.comparison[lang]}">← ${ko?'제품 비교':'Products'}</a>`:multi?(subject?
     `<a href="${multi.board[lang]}#${subject.slug}">← ${ko?'비교 목록':'Products'}</a>`:
     `<a href="${multi.trends[lang]}">← ${ko?'API 추세':'API trends'}</a>`):
     history && subject?
@@ -166,11 +178,11 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
     <link rel="alternate" type="application/json" href="${page}.json">
     <link rel="stylesheet" href="/auth/style.css"></head>
     <body class="public-page">${publicHeader({env,recipient:true,active:'explore-section'})}
-    <main id="main" tabindex="-1" class="aw-reading${multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
+    <main id="main" tabindex="-1" class="aw-reading${feature?' aw-compare aw-trends aw-sources aw-highlights':multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
       <nav class="public-actions" aria-label="Agent Watch">${home}<strong>Agent Watch</strong>
         <a href="${page}${ko?'':'.ko'}" lang="${ko?'en':'ko'}">${ko?'English':'한국어'}</a>
         <a href="${page}.json" type="application/json">JSON</a></nav>
-      ${'state' in body?statusPage(body,ko,label):'sources' in body?sourcePage(body,ko):'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
+      ${'state' in body?statusPage(body,ko,label):'sources' in body?('span' in body?sourcePage(body,ko):highlightPage(body,ko)):'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
       <p class="hint">${ko?'정정 확인은 Augnes에서 검수한 판본만 비교합니다. 공급자의 전체 변경 이력은 알 수 없습니다.':
         'Checks cover editions reviewed by Augnes. Provider revision history is unknown.'}</p>
     </main>${publicFooter()}<script>${script}</script></body></html>`;

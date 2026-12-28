@@ -1,3 +1,4 @@
+import { highlightStyle } from './agent-watch-highlight-style';
 import { sourceStyle } from './agent-watch-source-style';
 import { trendStyle } from './agent-watch-trend-style';
 import { comparisonStyle } from './agent-watch-compare-style';
@@ -178,6 +179,7 @@ export const publicStyle = sharedStyle + projectStyle + `
 ${comparisonStyle}
 ${trendStyle}
 ${sourceStyle}
+${highlightStyle}
 .public-page .hint, .public-page .record-context { font-size: .9rem; }
 .public-page :is(input,textarea,select) { min-width: 0; }
 .public-page input[type=checkbox] { flex-shrink: 0; width: 1.1rem; height: 1.1rem; margin: 0 .6rem 0 0; accent-color: var(--selected); }

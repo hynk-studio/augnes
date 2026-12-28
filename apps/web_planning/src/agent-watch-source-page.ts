@@ -117,7 +117,7 @@ function korea(d:SourceView,ko:boolean) {
     </details></section>`;
 }
 
-export function sourcePage(d:SourceView,ko:boolean) {
+export function sourcePage(d:SourceView & {highlights?:SourceView['board']},ko:boolean) {
   const t=(a:string,b:string)=>ko?b:a;
   const title=d.focus?escape(ko?d.rows[0].ko:d.rows[0].en):t('Product comparison','제품별 변화 비교');
   const reasons={
@@ -143,8 +143,9 @@ export function sourcePage(d:SourceView,ko:boolean) {
         <p>${t('API counts sampled request and response pairs excluding Claude Code. Claude Code samples 24-hour windows of user-started sessions on individual plans. Claude.ai samples conversations.',
           'API는 Claude Code를 제외한 요청·응답 쌍, Claude Code는 개인 요금제 사용자가 시작한 세션의 24시간 구간, Claude.ai는 대화를 표집합니다.')}</p>
       </details>
-      ${d.korea?`<a href="#korea">${t('Korea','한국 고객 응대')} ↓</a>`:''}
-      <a href="#methods">${t('Sources','출처·기준')} ↓</a>
+      ${d.highlights?`<a class="ah-link" href="${d.highlights[ko?'ko':'html']}">${t('Highlights','주목할 변화')}<span class="as-long">&#160;→</span></a>`:''}
+      ${d.korea?`<a href="#korea">${t('Korea','한국')}<span class="as-long">${t('','&#160;고객 응대')}&#160;↓</span></a>`:''}
+      <a href="#methods">${t('Sources','출처')}<span class="as-long">${t('','·기준')}&#160;↓</span></a>
     </div>
     ${blocked.length?`<p class="hint">${blocked.join(', ')} · ${t('Unavailable. Three-way classification paused.','자료를 이용할 수 없어 세 제품의 방향 판정을 보류합니다.')}</p>`:''}
     ${d.focus?detail(d,ko):`<p class="as-caption">${order} · ${t('percentage points','시작 대비 증감(%p)')}</p>${list(d,ko)}`}

@@ -624,3 +624,82 @@ test('product classification uses exact separate denominators, sign conflicts ou
   assert.equal(partial.rows[0].code,undefined);
   assert.deepEqual(partial.rows[0].api,split.rows[0].api);
 });
+
+const highlightPath='/agent-watch/highlights';
+test('highlights require reviewed products and only accept complete monthly routes', async () => {
+  const env=topics(pairs.slice(0,6));
+  const path=highlightPath+'/m/2026-10/topics/reversed.json';
+  const blocked={...env,AGENT_WATCH_CODE_REVIEW:'hold'};
+  for (const query of ['highlights','주목할 변화']) {
+    const search=await json('/explore.json?q='+encodeURIComponent(query),blocked);
+    assert.equal(search.agent_watch,undefined);
+  }
+  await read(path,env,404);
+  await read(path,{...env,AGENT_WATCH_KOREA_REVIEW:'hold'},404);
+  for (const [input,status] of [[blocked,503],[{...blocked,AGENT_WATCH_CHAT_REVIEW:'withdrawn'},503],
+    [{...env,AGENT_WATCH_CODE_REVIEW:'withdrawn'},410],[{...blocked,AGENT_WATCH_REVIEW:'withdrawn'},410]]) {
+    const body=await json(path,input,status);
+    assert.equal(body.rows,undefined);
+    assert.equal(body.sources,undefined);
+    assert.equal(body.reusable,false);
+  }
+  assert.equal((await json(trends+'.json',blocked)).rows.length,20);
+  for (const suffix of ['/reversed','/topics','/m/2026-05','/m/2026-11','/m/2026-10/1m','/m/2026-10/aligned/topics',
+    '/m/2026-10/reversed/widening','/m/2026-10/other','/m/2026-10?basis=topics'])
+    await read(highlightPath+suffix,blocked,404);
+});
+
+test('monthly highlights count opposition pairs and compare both bases before rounding', async () => {
+  // Isolate the projection. Synthetic product vectors never enter the recipient as grants.
+  const {code}=await bundleWebPlanning(path.join(webRoot,'src/agent-watch-highlights.ts'),['workerd']);
+  const {highlights,highlightRequest}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const seriesRows=pairs.slice(0,6).map(r=>({...r,pool:[8300,8300]}));
+  const entries=seriesRows.map((r,i)=>({...r,months:monthList.slice(i,i+2),edition:pinOf(r)}));
+  const env=topics(seriesRows,data=>{
+    for (const pair of data.pairs) for (const v of pair) for (const col of [18,19]) {
+      v[0]+=v[col]-v[17];
+      v[col]=v[17]; // strictly declining in both bases
+    }
+  });
+  const matrix=JSON.parse(env.AGENT_WATCH_TOPICS).pairs;
+  const product=(columns,codeSample=false)=>({
+    state:'current',edition,values:monthList.slice(0,7).map((_,i)=>{
+      const v=Array(20).fill(0);
+      columns.forEach((col,k)=>{v[17+k]=col[Math.max(0,i-4)]});
+      v[0]=(codeSample && i!==5?9999:10000)-v.reduce((a,b)=>a+b);
+      return v;
+    }),
+  });
+  const grants={code:product([[10,10,11],[11,11,10],[1,1,1]],true),
+    chat:product([[5,6,5],[5,6,5],[20,19,18]]),korea:{state:'off'}};
+  const view=path=>highlights(entries,matrix,grants,highlightRequest(path));
+  const base=highlightPath+'/m/2026-10';
+  const row=(d,i)=>d.rows.find(r=>r.id===ids[i]);
+  const full=view(base);
+  assert.equal(highlights(entries,matrix.with(4,null),grants,highlightRequest(base)),'hold');
+  assert.deepEqual(full.months,['2026-08','2026-09','2026-10']);
+  assert.deepEqual(full.breaks,{api:[],code:['2026-09'],chat:[]});
+  assert.deepEqual(view(highlightPath+'/m/2026-09').breaks,{api:['2026-08'],code:['2026-09'],chat:[]});
+  assert.deepEqual(view(highlightPath+'/m/2026-06').breaks,{api:[],code:['2026-05'],chat:[]});
+  assert.deepEqual(row(full,17).opposed,[1,2]);
+  assert.equal(row(full,17).widening,true);
+  assert.deepEqual(row(full,17).reversed,['chat']); // flat to up is not a reversal
+  assert.deepEqual(row(full,17).sampling_flags,['widening']); // only Code crosses the previous break
+  assert.equal(row(full,18).aligned,'down');
+  assert.deepEqual(row(full,18).sampling_flags,[]);
+  assert.deepEqual(row(full,18).changed,['code']);
+  assert.equal(row(full,18).sensitive,false); // previous tie changes, flags stay the same
+  assert.equal(row(full,19),undefined);
+  assert.deepEqual(row(view(base+'/sensitive'),19).flags,[]);
+  const adjusted=view(base+'/topics/widening.json');
+  assert.equal(row(adjusted,17),undefined); // two opposed pairs in both steps
+  const tiny=row(adjusted,19);
+  assert.deepEqual(tiny.code.change_pp.map(Math.abs),[0,0]);
+  assert.deepEqual(tiny.code.direction,['down','up']);
+  assert.deepEqual(tiny.reversed,['code']);
+  assert.deepEqual(tiny.opposed,[0,2]);
+  assert.deepEqual(tiny.sampling_flags,['reversed','widening']);
+  assert.equal(tiny.sensitive,true);
+  assert.equal(adjusted.bases.sample.json,base+'/widening.json');
+  for (const f of full.filters) assert.equal(view(f.links.json).rows.length,f.count);
+});

@@ -64,6 +64,7 @@ export function comparisonPage(data:Overview,ko:boolean) {
       <nav class="ax-date" aria-label="${t('Comparison period','비교 기간')}">
         ${step(true)}<details><summary>${interval(months,ko)}</summary><ul>${options}</ul></details>${step(false)}
       </nav>
+      ${data.highlights?`<a class="ah-link" href="${data.highlights[lang]}">${t('Highlights','주목할 변화')} →</a>`:''}
       ${data.trends?`<a class="at-enter" href="${data.trends[lang]}">${t('Trends','추세·순위')} →</a>`:''}
       <div class="aw-toolbar"><nav class="public-actions" aria-label="${t('Choose a denominator','분모 선택')}">
         ${basisLink('sample',t('Full sample','전체 표본'))}${basisLink('topics',other)}
