@@ -54,6 +54,8 @@ export const followStyle=`
 .af-pair li { display: flex; justify-content: space-between; gap: 0 .5rem; padding-block: .2rem; }
 .af-pair b { text-align: end; color: var(--title); }
 .af-proof table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+.af-proof thead th { white-space: nowrap; }
+.af-proof tbody th { overflow-wrap: normal; }
 .af-proof :is(td,th) { padding: .4rem; border-bottom: 1px solid var(--line); text-align: end; }
 .af-proof :is(td,th):first-child { text-align: start; padding-left: 0; }
 .af-proof p { font-size: .85rem; margin: .45rem 0; color: var(--muted); }

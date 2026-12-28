@@ -48,7 +48,7 @@ function product(d:Followups,r:Row,k:Product,ko:boolean) {
     v.run===1?(ko?'1구간':'1 step'):(v.run+(ko?'구간 연속':' in a row'));
   return `<div class="af-product" data-key="${k}" data-run="${v.run}" data-direction="${dir}" data-unusual="${v.unusual}">
     <span>${names[k]}</span>${shareChart({months:d.months,span:d.months.length-1,breaks:d.breaks},r,k)}
-    <b class="af-delta" data-dir="${dir}">${arrow} ${number}</b>
+    <b class="af-delta" data-dir="${dir}">${arrow} ${number}<span class="sr-only"> ${ko?'%p':'pp'}</span></b>
     <small>${run}${v.unusual?` <strong>${ko?'최대':'High'}</strong>`:''}</small></div>`;
 }
 
