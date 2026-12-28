@@ -42,6 +42,9 @@ def run(args):
         with ledger.connect(db, write=True) as conn:
             return refresh.unavailable(conn, args.source, args.reason)
     with ledger.connect(db, write=cmd == "assess") as conn:
+        if cmd == "compare":
+            import contrast
+            return contrast.run(conn, read_json(args.request))
         if cmd in ("handoff", "resume"):
             import handoff
             if cmd == "handoff":
@@ -84,6 +87,7 @@ def main():
     restore.add_argument("archive")
     restore.add_argument("sha256")
     commands.add_parser("load").add_argument("packet")
+    commands.add_parser("compare").add_argument("request")
     handoff = commands.add_parser("handoff")
     handoff.add_argument("request")
     handoff.add_argument("directory")

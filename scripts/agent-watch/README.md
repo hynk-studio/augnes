@@ -250,3 +250,115 @@ run `node --import tsx scripts/agent-watch/test-project.mjs DIRECTORY` from
 the repository root, where `DIRECTORY` is an exported folder. It exercises
 the normal browser import, save and fresh sign-in flow on loopback. Test
 projects are removed on exit. Keep the test output private.
+
+## Check how a conclusion depends on the comparison
+
+`watch.py DB compare REQUEST` reads a single frozen question and writes JSON
+to stdout. The database is read-only. Run one request per source and definition.
+The output includes separate topic, action, actor and goal-setting fields.
+A null field means the observation cannot answer that question. All results
+are exploratory. Screening candidates have no publication or verification
+authority. This command does not update saved judgments.
+
+Here is a synthetic example with a change of denominator. Run from the
+repository root. The share of topic A rises among all requests. It falls
+among the two retained topics.
+
+```sh
+(
+  set -eu
+  cd scripts/agent-watch
+  d=$(mktemp -d)
+  trap 'rm -rf -- "$d"' EXIT
+  python3 -B - "$d" <<'PY'
+import sys
+from pathlib import Path
+from test_contrast import basket
+from model import encode
+
+packet, request = basket()
+for name, obj in (("batch", packet), ("query", request)):
+    (Path(sys.argv[1]) / name).write_text(encode(obj), encoding="utf-8")
+PY
+  python3 -B watch.py "$d/db" init
+  python3 -B watch.py "$d/db" load "$d/batch"
+  python3 -B watch.py "$d/db" compare "$d/query"
+)
+```
+
+### Inputs and replay
+
+Use the [synthetic request builders](test_contrast.py). Each request has
+`kind`, `source`, `revision`, `question`, `data`, `data_id` and `artifacts`.
+Use `model.digest(data)` for the normalized data ID, including for null data.
+Record the SHA-256 of every external input in the artifacts map. Store the
+request, original inputs, code revision and trusted digest separately.
+An operator checks the original files, completeness, classifications, rights,
+units and measurement breaks before supplying a slice. The tool cannot
+authenticate an external source or detect an omitted row from a self-consistent
+declaration. A new method, marker rule or series definition needs a new
+question. Each output binds the question, evidence revision and result.
+Compare a preselected follow-up only on new observations.
+
+### Methods
+
+- `topics` uses a pinned monthly ledger release and null data. Select a
+  geography, metric, products, three consecutive months, the full list of
+  topic IDs and a strict subset to exclude. Check published shares, shares
+  normalized to the sum of all listed categories and shares normalized to the
+  retained categories. The selected categories must be mutually exclusive.
+  A break or unknown cell holds that series and dependent sums and ranks.
+  The half-basis-point stress range assumes rounding to two decimal places
+  in percent. It does not measure sampling error. Ranks use exact ratios.
+- `research` uses a pinned activity release. Data maps every project to the
+  overlapping labels from its first title, latest title and first title or
+  abstract. Reconcile the primary marker with the ledger. Supply a start
+  date, number of days per half, marker names, primary key and ledger rule.
+  UTC windows exclude the end date. Count only first releases. The alternate
+  text definitions reclassify the same first-release cohort retrospectively.
+  Different versions and overlapping windows are not independent samples.
+- `regions` takes an activity code, unit and reference year. Each geography
+  supplies four integer thousandths of a percentage point in Q2, Q3 order
+  for the previous and reference years. A missing quarter is null. Each
+  complete geography has one vote. The 0.1 point tolerance is descriptive.
+- `series` reports a provider-defined unit and geography over three comparable
+  months. Data maps the declared labels to three shares in basis points,
+  with null for missing cells. Keep classifications and provider denominators
+  separate. Never pass through a known break as a complete series.
+- `paths` takes one assigned task pool, original size and disjoint exclusion
+  counts. The [input layout](routes.py) uses one row per unique start and
+  target after eligibility checks. Preserve the full comparison pool. For
+  each row, supply the number of other targets at the same start, and how
+  often their first human move matched this model move. The distance variant
+  also fixes shortest distance. Compute the mean of task-level rates on the
+  eligible subset. HTML and list positions are zero-based archived order.
+  Repeated attempts use ordered pairs of distinct paths per task. The second
+  sensitivity uses the first valid path per anonymized key. No identity
+  data is needed. Repeats cannot establish a later chance to choose again
+  after a goal change.
+- `traffic` takes a project, month and task pool. Each row describes the
+  published transitions among that start's candidate links, ties at the
+  maximum and presence and top-match flags for the two earlier moves.
+  `views` takes a project, article, access and agent classes and a half-open
+  date window. Supply a date to daily integer count map. A missing requested
+  day withholds that month's total and daily mean. These aggregates provide
+  neither impressions nor a way to identify who initiated a visit.
+
+### Reading the research panels
+
+The original screen requires a positive share change in four samples
+(all groups, common groups, excluding the largest, common excluding the
+largest). In the last sample it also requires positive equal-group change,
+more active groups, an increase after matching publication counts within
+group and at least two newly active groups. Matched activity sums the
+probabilities of at least one hit in a sample without replacement of the
+smaller count in each pair. Ties for largest block that exclusion.
+`candidates_across_specs` requires the original screen in all five title
+windows and the two alternate text definitions at the main dates.
+
+Additional diagnostics hold membership fixed across all windows, with
+and without the largest group from the main window. For matched groups
+the pooled change equals the sum of within-group changes weighted by mean
+volume shares and volume-share changes weighted by mean within-group rates.
+A reversal across samples or weights is reported independently of screening.
+A screen cannot establish diffusion or a cause.
