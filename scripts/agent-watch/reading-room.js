@@ -39,6 +39,7 @@
         const matches = root.dataset.record
           ? body.record_sha256 === root.dataset.record
           : body.citation?.edition_sha256 === root.dataset.seal &&
+            Boolean(body.links?.news) === Boolean(root.querySelector('a[data-view="news"]')) &&
             (body.citation?.next_comparison || '') === root.dataset.outlook;
         if (!response.ok || !matches) {
           location.reload();

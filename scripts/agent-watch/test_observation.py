@@ -4,6 +4,7 @@ from html.parser import HTMLParser
 import json
 import unittest
 
+import catalog
 import channel
 import coordinator
 from model import digest
@@ -71,6 +72,55 @@ class ObservationTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.host.advance()
         self.assertEqual(self.get()["status"], 503)
+
+    def test_context_drift_suspends_only_the_related_view(self):
+        from reading_room import render
+        head = self.host.begin()
+        record = self.record()
+        pinned = observation.path(record)
+        original = self.get(pinned)
+        node, = self.case.graph["nodes"]
+        url = catalog.PATHS["news"]
+        self.assertIn("Different method", self.get(url)["body"])
+        for nodes in ([dict(node, title="New title")], [], [node, node]):
+            self.case.graph["nodes"] = nodes
+            self.assertEqual(self.get(pinned), original)
+            self.assertEqual(self.record(), record)
+            for suffix in ("", ".json"):
+                closed = self.get(url + suffix)
+                self.assertEqual(closed["status"], 503)
+                self.assertNotIn(node["url"], closed["body"])
+                self.assertNotIn("Different method", closed["body"])
+                self.assertEqual(self.get(url + suffix, "HEAD"), dict(closed, body=""))
+            self.assertEqual(json.loads(closed["body"])["status"], "context_hold")
+            state, pages = channel.read(*self.host.args)
+            self.assertEqual(state, "available")
+            self.assertNotIn("news", pages)
+            self.assertNotIn('href="#news"', render(pages))
+            for name in ("overview", "article", "evidence"):
+                self.assertNotIn("news", pages[name]["links"])
+                html = self.get(catalog.PATHS[name])
+                self.assertEqual(html["status"], 200)
+                self.assertNotIn(f'href="{url}"', html["body"])
+        self.case.graph["nodes"] = [node, dict(node, id="other")]
+        self.assertIn("Different method", self.get(url)["body"])
+        self.case.graph["nodes"] = []
+        self.case.issue("withdraw", [])
+        self.host.advance(head)
+        self.closed(pinned, 410)
+        self.assertEqual(self.get(url)["status"], 410)
+
+    def test_context_hold_does_not_relax_admission_or_legacy_reads(self):
+        node, = self.case.graph["nodes"]
+        self.case.graph["nodes"] = []
+        with self.assertRaisesRegex(ValueError, "changed context record"):
+            self.host.begin()
+        self.assertEqual(self.get()["status"], 503)
+        self.case.graph["nodes"] = [node]
+        del self.case.bundle["context"]["observation"]
+        self.host.advance()
+        self.case.graph["nodes"] = []
+        self.assertEqual(self.get("/agent-watch")["status"], 503)
 
     def test_display_rounds_once(self):
         values = observation._values(dict(published_bp=[202, 202], delta_bp=0),
@@ -142,6 +192,7 @@ class ObservationTest(unittest.TestCase):
         path = observation.path(saved)
         packet = dict(deepcopy(self.case.bundle["packet"]), revision="green", sequence=2,
                       verified_at="2023-04-05T00:00:00Z")
+        self.case.graph["nodes"] = []
         result = channel.compare(self.host.db, test_channel.ISSUE, head, packet, digest(packet), "2023-03")
         self.assertEqual(result["next"]["status"], "hold")
         self.assertEqual(json.loads(self.get(path + ".json")["body"]), saved)

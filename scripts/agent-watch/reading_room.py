@@ -123,14 +123,16 @@ def article(data, urls):
         h = "h1" if not i else "h2"
         parts.append(f"""<{h}>{title}</{h}><p class="aw-copy">{escape(claim["statement"])}</p>
             <p>{escape(claim["unit"])}</p><aside>{escape(claim["limit"])}</aside>""")
+    news_link = f'<a href="{urls["news"]}">Related records in News Watch →</a>' if "news" in urls else ""
     return f"""<article class="aw-sheet">{''.join(parts)}<h2>Next check</h2>
       <p>{escape(data["claims"][0]["next"])}</p>
       <div class="aw-related"><a href="{urls['evidence']}">Trace the figures →</a>
-      <a href="{urls['news']}">Related records in News Watch →</a></div></article>"""
+      {news_link}</div></article>"""
 
 
 def evidence(data, urls):
     docs = data["sources"]
+    news_link = f'<a href="{urls["news"]}">Check the related news →</a>' if "news" in urls else ""
     a, b = data["published_bp"]
     x, y = data["displayed_total_bp"]
     more = "".join(f'<p><b>{escape(row["label"])}</b> · {escape(row["denominator"])}<br>'
@@ -155,7 +157,7 @@ def evidence(data, urls):
       <p>Topic <code>{escape(data["topic"])}</code></p>
       <p>Revision <code>{escape(docs["revision"])}</code></p>
       <p>SHA-256 <code>{docs["sha256"]}</code></p></details>
-    <a href="{urls['news']}">Check the related news →</a></div>"""
+    {news_link}</div>"""
 
 
 def news(data, urls, single):
@@ -275,6 +277,7 @@ def unavailable(state, url, shell=None):
     heading, copy = {
         "withdrawn": ("This issue was withdrawn", "Stop using earlier copies and figures from this issue."),
         "hold": ("This issue is under review", "Figures and related records are paused. Check again after review."),
+        "context_hold": ("The related research needs review", "The original observation is still available."),
         "unavailable": ("We couldn’t verify this issue", "Try again before relying on an earlier copy."),
     }[state]
     css = (HERE / "reading-room.css").read_text(encoding="utf-8")
@@ -290,11 +293,11 @@ def unavailable(state, url, shell=None):
 def render(pages, key=None, shell=None, current=False):
     """Passing no key produces a portable snapshot of all four views."""
     single = key is None
-    urls = {k: "#" + k if single else v for k, v in PATHS.items()}
-    views = list(PATHS) if single else [key]
+    urls = {k: "#" + k if single else v for k, v in PATHS.items() if k in pages}
+    views = list(urls) if single else [key]
     css = (HERE / "reading-room.css").read_text(encoding="utf-8")
     script = (HERE / "reading-room.js").read_text(encoding="utf-8")
-    menu = "".join(f'<a href="{urls[k]}" data-view="{k}">{name}</a>' for k, name in NAMES.items())
+    menu = "".join(f'<a href="{urls[k]}" data-view="{k}">{NAMES[k]}</a>' for k in urls)
     if current and not single and "observation" in pages:
         menu += f'<a href="{observation.path(pages["observation"])}">Compare denominators</a>'
     c = pages["overview"]["citation"]

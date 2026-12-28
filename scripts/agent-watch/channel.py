@@ -36,7 +36,7 @@ def _extends(before, after):
         check(dict(later, releases=later["releases"][:len(prior)]) == source, "source history changed")
 
 
-def _pages(db, issue, spec, graph):
+def _pages(db, issue, spec, graph, *, current_read=False):
     bundle, journal = spec["bundle"], spec["journal"]
     pin = digest(bundle["bulletin"])
     current = coordinator._latest(db, issue)
@@ -46,8 +46,12 @@ def _pages(db, issue, spec, graph):
     if not offices:
         return None
     inbox = db.execute("SELECT inbox FROM offices WHERE name=?", (min(offices),)).fetchone()[0]
-    pages = catalog.project(inbox, bundle, digest(bundle), journal, digest(journal), graph)
-    if pages and "observation" in bundle["context"]:
+    opted_in = "observation" in bundle["context"]
+    # Only an already admitted observation can outlive its method reference.
+    # Admission and replacement still require a matching, unique context node.
+    pages = catalog.project(inbox, bundle, digest(bundle), journal, digest(journal), graph,
+                            allow_context_hold=current_read and opted_in)
+    if pages and opted_in:
         pages["observation"] = observation.project(bundle, pages)
     return pages
 
@@ -122,12 +126,12 @@ def read(path, issue, graph):
         spec = coordinator.reading_spec(row)
         if row["state"] != "available":
             return row["state"], None
-        pages = _pages(db, issue, spec, graph)
+        pages = _pages(db, issue, spec, graph, current_read=True)
         if pages is None:
             return "hold", None
         if row["outlook"]:
             status = json.loads(row["outlook"])["status"]
-            for name in catalog.PATHS:
+            for name in catalog.PATHS.keys() & pages.keys():
                 pages[name]["citation"]["next_comparison"] = status
         return "available", pages
 
@@ -150,6 +154,8 @@ def response(path, issue, graph, url, method="GET", shell=None):
         state, pages = read(path, issue, graph)
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError, IndexError):
         state, pages = "unavailable", None
+    if pages is not None and name == "news" and "news" not in pages:
+        state, pages = "context_hold", None
     if pages is None:
         code = 410 if state == "withdrawn" else 503
         if url.endswith(".json"):

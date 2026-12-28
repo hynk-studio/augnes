@@ -806,3 +806,57 @@ Run `node --test scripts/agent-watch/test-view-links.cjs` for synthetic
 round trips and invalid links. The private QA package carries the browser
 checks for the actual edition. The News Watch navigation link opens its
 existing index. This reader creates no news relationship or service route.
+
+## Follow one reviewed method reference
+
+This private workflow connects the customer support reading to research
+record `c8` in a read-only copy of News Watch. The direct API sample counts
+request and response pairs and excludes Claude Code. The study measures
+elapsed time per Claude Code turn. This helps explain what the share cannot
+measure. Both denominators use one file. Visiting the study adds one method
+reference and zero independent confirmations. Graph nodes and edges retain
+their original identifiers and counts.
+
+Run the following from the repository root with a private working directory
+outside the checkout. INPUT is the extracted stage 22 QA folder. OUTPUT is
+a new directory. Keep the review file and output private.
+
+```sh
+python3 -B scripts/agent-watch/build_context.py INPUT REVIEW EXPECTED OUTPUT
+```
+
+REVIEW is one host-supplied JSON decision. EXPECTED is the separately
+reviewed `model.digest` of that object. A caller with control of both can
+replace the decision. These checks provide no authentication or authority
+to publish. The test in `test_relations.py` gives the field structure.
+
+- Use schema `augnes.agent-watch.method-review.v1`, status `reviewed`,
+  kind `method_context`, the review date and a short explanation in Korean
+  and English. The two descriptions must explain the difference in units.
+- Bind the reading ID, analysis, edition, record, original file and CSV
+  record numbers with `relations.reading_pin`. The news end names the exact
+  node ID, its `model.digest`, the publisher URL and passage locator. Check
+  the passage separately. The builder does not fetch the publisher's page.
+- The builder checks the stage 22 input set, archive and graph templates.
+  A different input set requires a reviewed build. On recognized inputs a
+  missing match, unreviewed decision or different relation type yields
+  readers without the cross-link. No proposal or draft is submitted.
+
+In `Augnes-Agent-Watch-23.html` open customer support from the API table
+or the analysis note. Follow the method reference from the detail or the
+evidence page. In `Augnes-News-Watch-23.html#c8` the link returns to the
+same edition, language, basis, sort and detail. Opening the bare news
+record starts in English with the full sample. The archive itself uses
+its original English interface. Return addresses accept only local view
+fields. The reader omits search text. Keep the HTML files and observation
+JSON together. Copies do not receive corrections, holds or withdrawals.
+
+For a coordinator reading already admitted with `context.observation`,
+a changed, missing or duplicated method node hides news links and returns
+503 with `context_hold` on the two news paths. The original observation
+and its analysis stay available under their existing pins. A corrected
+measurement or a changed denominator still pauses the affected reading.
+Withdrawal takes precedence. Initial admission, replacement and legacy
+previews retain their existing checks. A changed node needs its own review.
+A newly reviewed relation can be evaluated against the same reading with
+`relations.resolve`. It does not rewrite the coordinator's sealed metadata.

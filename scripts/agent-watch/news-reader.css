@@ -1,0 +1,32 @@
+/* Minimal site tokens for the private copy. The archive supplies the graph layout. */
+:root {
+  --ink: #182338; --muted: #53617a; --surface: #fff; --paper: #f8f9ff;
+  --soft: #edf0fa; --chosen: #e6ebfc; --sheet: #fcfdff; --line: #d6dce9;
+  --link: #3646a0; --control-line: #aeb9cd; --focus: #5265e8; --trace: #633899;
+  --action: #404b8b; --action-ink: #fff; --selected: #264987;
+  --body: system-ui, sans-serif; --mono: ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 1rem/1.45 var(--body); color: var(--ink); background: var(--paper); }
+header {
+  display: flex; align-items: center; justify-content: space-between; gap: .5rem;
+  padding: .72rem clamp(.7rem,2.3vw,2.1rem); border-bottom: 1px solid var(--line);
+  background: var(--surface); font-size: clamp(.82rem,2.9vw,1rem);
+}
+header span { color: #8c3446; font-size: .8em; }
+h1, h2, h3 { line-height: 1.23; margin: 0; letter-spacing: -.02em; }
+h3 { font-size: 1rem; margin-top: 1rem; }
+p { margin-block: .55rem; }
+a { color: var(--link); text-underline-offset: 3px; }
+input, button, select { color: inherit; background: var(--surface); font: inherit; }
+input, select { width: 100%; }
+button, select { border: 1px solid var(--control-line); padding: .4rem; cursor: pointer; }
+button:disabled { cursor: default; }
+button:hover:enabled { border-color: var(--action); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.nw-scroll { overflow-wrap: anywhere; }
+.nw-question .nw-actions:not(:has(button)), #nw-watch-relation:empty { display: none; }
+@media (max-width: 900px) and (orientation: portrait), (max-width: 650px) {
+  .nw-history #nw-finder { flex-basis: calc(100% - 6.5rem); }
+  .nw-body #nw-panel:not(.expanded) { height: 71%; }
+}

@@ -58,11 +58,16 @@ def measures(packet, question, count):
                 topics=sorted(out, key=lambda r: (-r["published_bp"][1], r["topic"])))
 
 
-def context_record(meta, graph):
+def context_record(meta, graph, *, allow_hold=False):
     node_id = token(meta["record_id"])
-    rows = [x for x in graph["nodes"] if x["id"] == node_id]
-    check(len(rows) == 1 and digest(rows[0]) == fingerprint(meta["record_digest"]),
-          "changed context record")
+    expected = fingerprint(meta["record_digest"])
+    nodes = graph.get("nodes") if isinstance(graph, dict) else None
+    rows = []
+    if isinstance(nodes, list) and all(isinstance(x, dict) and "id" in x for x in nodes):
+        rows = [x for x in nodes if x["id"] == node_id]
+    if len(rows) != 1 or digest(rows[0]) != expected:
+        check(allow_hold, "changed context record")
+        return None
     node = rows[0]
     return dict(id=node_id, date=date.fromisoformat(node["date"]).isoformat(),
                 title=string(node["title"]), source=string(node["source"]), url=link(node["url"]),
@@ -71,7 +76,7 @@ def context_record(meta, graph):
                 json="/news-watch/ai-history.json")
 
 
-def project(inbox, bundle, pin, journal, journal_pin, graph):
+def project(inbox, bundle, pin, journal, journal_pin, graph, *, allow_context_hold=False):
     """Pins are host-supplied. Check both independent decisions on every read."""
     check(digest(bundle) == fingerprint(pin), "unrecognized reading bundle")
     item = bundle["bulletin"]
@@ -141,6 +146,7 @@ def project(inbox, bundle, pin, journal, journal_pin, graph):
     data.update(units="bp = 0.01 percentage point, pct = percent, pp = percentage points",
                 rounding="Vary each published input independently by ±0.005 pp.",
                 basis="Within percentages use the sum of all displayed topics before filtering.")
+    context = context_record(meta, graph, allow_hold=allow_context_hold)
     parts = dict(overview=data, article=dict(claims=edition["claims"]),
                  evidence=dict(months=data["months"], sources=docs, label=primary["label"], metric=q["metric"], topic=q["topic_id"],
                                unit=primary["unit"], denominator=primary["denominator"], supporting=supporting,
@@ -151,7 +157,9 @@ def project(inbox, bundle, pin, journal, journal_pin, graph):
                                         "This does not measure sampling or classification error."),
                  news=dict(observation=dict(id=observation, kind="private_baseline",
                                             fact=string(item["document"]["fact"]), url=docs["release"]),
-                           context=context_record(meta, graph)))
+                           context=context))
+    if context is None:
+        del parts["news"], links["news"]
     return {page: dict(schema="augnes.agent-watch.preview.v1", page=page, simulation=True,
                        publication=False, citation=citation, links=links, data=payload)
             for page, payload in parts.items()}
