@@ -1,4 +1,5 @@
-import type { Reading } from './agent-watch';
+import { escape } from './page';
+import { deltaLabel, type Reading } from './agent-watch';
 
 const names='Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
 
@@ -84,7 +85,7 @@ export function timeline(r:Reading,ko:boolean) {
     if (!i) return '';
     if (!p.links || p.change_pp===undefined) return `<li><span>${name(i)}</span>${paused}</li>`;
     return `<li><a href="${p.links[lang]}"${i===index?' aria-current="true"':''}>${name(i)}</a>
-      <span>${amount(p)}</span><span>${p.change_pp>0?'+':''}${p.change_pp.toFixed(3)} pp</span></li>`;
+      <span>${amount(p)}</span><span>${escape(deltaLabel(p.change_pp,p.direction??'flat'))} pp</span></li>`;
   }).reverse().join('');
   const label=t('Monthly share','월별 비중');
   const years=Array.from(new Set(visible.map(p=>p.month.slice(0,4)))).join('–');

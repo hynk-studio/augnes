@@ -346,3 +346,130 @@ test('rendered history follows the chosen basis and never draws through an unrev
   for (const i of [3,4]) assert.ok(!heldPage.includes(pinOf(pairs[i])));
   assert.ok(!(await html(watch.html)).includes('aw-chart'));
 });
+
+// Fixed supplier roster in wire order. Shares below are synthetic.
+const ids=[
+  '1435fa0e-a9fb-52e5-ba5c-ca24b76d4591','39405e0b-b8e2-5b7c-ace5-729b55cc1dee',
+  '3a3ba6de-0edb-5c86-9d03-d5180269b1ca','3ffc4c09-9334-5bdf-91f6-a6e5f61cecfa',
+  '42073483-01f2-5296-8b40-d9bc35102076','42156d02-d3e5-5a57-a309-e531a2a810d3',
+  '4bba0afb-b918-5e01-b26e-fa2da661c5f9','61600610-d9a1-5a50-bb9d-a036200a56d4',
+  '88e1ef49-95e9-5582-bfd4-62db852237e3','8c2a5143-11f9-5ac1-92e4-3d795f3b152e',
+  'a37f732a-33c0-5535-8a42-f9a0b1e19163','a9a21c7d-9a10-5f45-80a3-b44b44cd0881',
+  'd30ef852-913f-5031-a515-5adb24883390','d79c36ee-368d-5a09-a147-9d2b124cfa2a',
+  'dba267ab-ee0b-52a8-b0e7-e49c39877dee','dd6275e8-d4ce-5c2a-b6da-4f55ba1f94a4',
+  'e509219a-676b-5523-a84f-1479ccedb49c','f1286a7a-ec7b-55b6-b252-9606092d40cd',
+  'f2dcbf38-4da5-597d-b555-82b061fa4347','facea3c8-6af6-5018-ab06-06ee2347f0d2',
+];
+const board='/agent-watch/compare', software='/agent-watch/software-development';
+function topics(rows=pairs,edit=()=>{}) {
+  const env=series(rows);
+  const data={series:env.AGENT_WATCH_REVIEW.slice(7),ids:[...ids],pairs:rows.map((row,i)=>
+    row.hold?null:row.support.map((n,j)=>{
+      const group=ids.map((_,k)=>k===0?0:300+k);
+      group[7]=n;
+      group[17]=780-10*(i+j);
+      group[0]=row.pool[j]-group.reduce((a,b)=>a+b);
+      return group;
+    }))};
+  edit(data);
+  const raw=JSON.stringify(data);
+  const hash=createHash('sha256').update('augnes.agent-watch.topics.v1\n'+raw).digest('hex');
+  return {...env,AGENT_WATCH_TOPICS:raw,AGENT_WATCH_TOPICS_REVIEW:'sha256:'+hash};
+}
+
+test('topic comparison and fixed readings agree across denominators, including a reversal', async () => {
+  const env=topics();
+  for (const route of ['/public-entry.json','/explore.json'])
+    assert.equal((await json(route,env)).agent_watch.html,board);
+  const support=await json((await discovery()).json);
+  assert.equal(await html(support.citation.json,env),await html(support.citation.json));
+  for (const [suffix,basis,delta] of [['','sample',-0.1],['/topics','topics',0.472]]) {
+    const route=board+'/m/2026-10'+suffix;
+    const view=await json(route+'.json',env);
+    assert.equal(view.schema,'augnes.agent-watch.comparison.v1');
+    assert.deepEqual(view.months,['2026-09','2026-10']);
+    assert.equal(view.basis,basis);
+    assert.deepEqual(view.rows.map(r=>r.id).sort(),ids);
+    const page=await html(route+'.ko',env);
+    for (const {id,topic,values,direction,links} of view.rows) {
+      assert.ok(page.includes('href="'+links.ko+'"'));
+      const row=await json(links.json,env);
+      assert.equal(row.citation.json,links.json);
+      assert.equal(row.source.selector.node_external_id,id);
+      assert.equal(row.topic,topic);
+      assert.equal(row.basis,basis);
+      assert.deepEqual(row.months,view.months);
+      assert.deepEqual(row.values,values);
+      assert.equal(direction,values.change_pp>0?'up':values.change_pp<0?'down':'flat');
+      if (id===ids[17]) assert.equal(values.change_pp,delta); // 0.473 if rounded before subtraction
+    }
+  }
+});
+
+test('absent or inconsistent topic authorization never replaces the reviewed support view', async () => {
+  const watch=await discovery();
+  await read(board+'.json',series(pairs),404);
+  for (const env of [
+    {...topics(),AGENT_WATCH_TOPICS_REVIEW:undefined},
+    topics(pairs,d=>{d.ids.reverse()}),
+    topics(pairs,d=>{d.pairs[0][0][0]++}),
+    topics(pairs,d=>{d.pairs[0][0][7]++;d.pairs[0][0][0]--}),
+    topics(pairs,d=>{d.pairs[0][1][2]++;d.pairs[0][1][0]--}),
+    topics(pairs,d=>{d.pairs[0]=null}),
+    topics(pairs,d=>{d.private_note='never-export'}),
+  ]) {
+    assert.equal((await json('/public-entry.json',env)).agent_watch.html,watch.html);
+    for (const path of [board,software])
+      assert.doesNotMatch(await html(path+'.json',env,503),/"percent":|"rows":|never-export/);
+  }
+});
+
+test('topic corrections hold both neighbors, reject a stale matrix and retain unaffected citations', async () => {
+  const base=topics();
+  const paused=topics(pairs.map((r,i)=>i===5 || i===6?held(r,i):r));
+  const updated=pairs.map((r,i)=>i===5 || i===6?{...r,revision:'d'.repeat(40),sha256:'e'.repeat(64),
+    supersedes:[pinOf(r)],source:{release:'2027-01',version:'1.1'}}:r);
+  const fresh=topics(updated,d=>{
+    for (const group of [d.pairs[5][1],d.pairs[6][0]]) { group[17]++; group[0]--; }
+  });
+  await read(board+'.json',{...base,...series(updated)},503);
+  await read(board+'.json',{...base,AGENT_WATCH_REVIEW:'withdrawn'},410);
+  const stable=(await json(software+'.json',base)).citation.json;
+  for (const env of [paused,fresh]) assert.equal(await html(stable,env),await html(stable,base));
+  for (const month of ['2026-10','2026-11']) {
+    const path='/m/'+month+'/topics.json';
+    const {citation}=await json(software+path,base);
+    assert.equal((await json(board+path,paused,503)).rows,undefined);
+    assert.equal((await json(citation.check_json,paused,503)).reusable,false);
+    assert.equal((await json(citation.json,fresh,404)).values,undefined);
+    const check=await json(citation.check_json,fresh);
+    assert.equal(check.state,'corrected');
+    assert.equal(check.current.json,software+path);
+    assert.equal((await json(check.current.json,fresh)).source.selector.node_external_id,ids[17]);
+  }
+});
+
+test('topic directions precede rounding and discovery respects month boundaries', async () => {
+  const rows=pairs.map((row,i)=>({...row,pool:[i===0?9000:9091,9091]}));
+  const env=topics(rows,d=>{
+    for (const [i,pair] of d.pairs.entries()) for (const [j,v] of pair.entries()) {
+      const n=i+j?101:100;
+      v[0]+=v[17]-n;
+      v[17]=n;
+    }
+  });
+  const path=board+'/m/2026-05/topics/reversals';
+  const view=await json(path+'.json',env);
+  const item=view.rows.find(r=>r.id===ids[17]);
+  assert.equal(item.values.change_pp,0);
+  assert.equal(item.direction,'down');
+  assert.equal(item.other_direction,'up');
+  const fixed=await json(item.links.json,env);
+  assert.ok(fixed.citation.text.includes('↓ <0.001'));
+  assert.ok((await html(path,env)).includes('↓ &lt;0.001'));
+  assert.equal((await json('/explore.json?q=2026-20',env)).agent_watch,undefined);
+  assert.equal((await json('/explore.json?q=software+development+june',env)).agent_watch.html,software+'/m/2026-06');
+  const old=await json(software+'/m/2026-10.json',env);
+  assert.ok(old.source.guide.includes('/blob/'+old.source.revision+'/'));
+  assert.equal((await json(old.citation.check_json,{...series(rows),AGENT_WATCH_TOPICS_REVIEW:'hold'},503)).state,'hold');
+});

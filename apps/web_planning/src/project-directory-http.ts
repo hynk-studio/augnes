@@ -217,7 +217,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
       return readResponse(request,'{"error":"not_found"}','application/json; charset=utf-8',404);
     const {body,status,page,ko,json}=result;
     if (json) return readResponse(request,JSON.stringify(body),'application/json; charset=utf-8',status);
-    const html=agentWatchPage(env,body,page,ko);
+    const html=agentWatchPage(env,body,page,ko,result.subject,result.back);
     const response=readResponse(request,html,'text/html; charset=utf-8',status,watchPolicy);
     response.headers.set('Link','<'+page+'.json>; rel="alternate"; type="application/json"');
     return response;

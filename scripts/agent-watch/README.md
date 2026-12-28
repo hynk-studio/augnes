@@ -1171,3 +1171,61 @@ Each reading retains the original support digest domain. Never shorten a
 predecessor list. Limits are 120 months, 4096 bytes per entry and 65536
 bytes per envelope. These are local validation limits. Deployment capacity
 and authorization must be established separately.
+
+## Comparing the 20 published topics
+
+The optional comparison view uses the same reviewed first-party API
+sample, period and denominator for all topics. Changes describe shares.
+Request counts, the identity of requesters and successful outcomes remain
+unknown. The labels for navigation are abbreviated. The detail and source
+selector carry the original supplier label and UUID.
+
+- With topic access enabled, follow `agent_watch` on the public entry or
+  Explore to `/agent-watch/compare`. Search for a topic and an optional
+  month in English or Korean. Open a row to read its history, cite the
+  selected pair and check for corrections. The return link selects the
+  corresponding topic on the comparison page. Browser back also restores
+  the filter URL.
+- Use `/agent-watch/compare/m/2026-10/topics/reversals.ko` for September
+  to October with the published-topic denominator and a Korean display.
+  Omit `/topics` for the full sample. Optional filters are `/up`, `/down`,
+  `/flat` and `/reversals`. They survive month and denominator changes.
+  A reversal requires two opposing nonzero directions. Counts and bar
+  scale refer to the full period even on a filtered page.
+- Request `.json` for live comparisons. The response lists available
+  periods, denominator and filter links, counts, and the selected rows
+  ordered by absolute percentage-point change. Use `direction` and
+  `other_direction` for signs before rounding. A displayed change can
+  round to zero. Follow each row's `links.json` for its fixed reading.
+  The comparison page is live and is not itself a fixed citation.
+- The original customer support URLs, schema and identifiers stay in use.
+  Other topics follow the same URL structure under their respective slugs.
+  They use `augnes.agent-watch.topic-reading.v1` and `sample.topic_bp`.
+  Their identifiers hash the UTF-8 domain `augnes.agent-watch.topic.v1`,
+  UUID and source pair digest, joined by LF. A replacement of a source
+  pair under review affects all 20 topics for that period, including
+  those whose own values did not change. Recheck before reusing a citation.
+
+### Separate host approval
+
+An existing series alone leaves the topic comparison off. Use the trusted
+checkpoint and the approved inputs from the same series journal. Review
+the full source selection and its projected shares independently. Compare
+the resulting digest with `support_series.topic_edition(path, checkpoint)`.
+Supply the independently approved digest to
+`topic_bindings(path, checkpoint, approved_topics)`. Replace the complete
+set of bindings atomically. Never copy a digest straight from a candidate
+into an authorization. The original `bindings` function still produces
+only the support view.
+
+The extra binding `AGENT_WATCH_TOPICS` contains compact ASCII JSON in the
+order `series` (the filtered series digest), `ids` (20 sorted UUIDs) and
+`pairs` (two integer basis-point vectors per period, or null for a hold).
+`AGENT_WATCH_TOPICS_REVIEW` contains `sha256:` followed by the SHA-256 of
+`augnes.agent-watch.topics.v1`, LF and the exact JSON. The reader rejects
+an inconsistent roster, customer share, total, adjacent vector or hold.
+A changed projection needs separate authorization. A stale topic grant
+pauses all extra topics while the new filtered series still governs the
+support reading. With a reviewed filtered projection, unaffected periods
+remain available. Withdrawal supersedes both views. The feature adds no
+scheduler, publication or authentication mechanism.

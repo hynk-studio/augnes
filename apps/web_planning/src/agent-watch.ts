@@ -1,17 +1,18 @@
 import { createHash } from 'node:crypto';
+import { subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
 import type { Environment } from './access';
 
 // Each adjacent pair owns its citation history. The series digest protects
 // the collection as a whole, but never replaces a pair's edition.
-const root = '/agent-watch/customer-support';
+const board = '/agent-watch/compare';
 const digest = /^[0-9a-f]{64}$/;
-const pattern = /^\/agent-watch\/customer-support(?:\/(v|check)\/([0-9a-f]{64})|\/m\/([0-9]{4}-(?:0[1-9]|1[0-2])))?(\/topics)?(\.json|\.ko)?$/;
+const pattern = /^\/agent-watch\/([a-z-]+)(?:\/(v|check)\/([0-9a-f]{64})|\/m\/([0-9]{4}-(?:0[1-9]|1[0-2])))?(\/topics)?(?:\/(up|down|flat|reversals))?(\.json|\.ko)?$/;
 type Pair = [number, number];
 type Source = {release:string; version:string};
 type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; supersedes:string[]; source?:Source};
 type Months = [string,string];
 type Approved = Candidate & {edition:string; months:Months};
-type Entry = Approved | {months:Months; hold:string[]};
+export type Entry = Approved | {months:Months; hold:string[]};
 type Basis = 'sample' | 'topics';
 
 function validPair(values:unknown):values is Pair {
@@ -103,13 +104,16 @@ function reviewed(env:Environment) {
   try {
     const rows=entries(raw,series);
     if (!rows) return 'hold';
-    return {series,rows,current:rows.filter((row):row is Approved=>'edition' in row)};
+    const matrix=series?topicMatrix(env,rows):undefined;
+    return {series,rows,matrix,current:rows.filter((row):row is Approved=>'edition' in row)};
   } catch { return 'hold'; }
 }
 
-const title='Agent Watch · Customer support in API requests';
-const keywords=new Set(('agent watch customer support service operations anthropic api request requests '+
-  '고객 지원 고객지원 에이전트 워치 에이전트워치 요청 중 비중').split(' '));
+const tokenise=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+const common=new Set(tokenise('agent watch monthly compare shares topics api requests request anthropic in 에이전트 워치 에이전트워치 요청 중 비중 주제 비교'));
+const searchable=subjects.map(subject=>({
+  subject,words:new Set(tokenise([subject.label,subject.slug,subject.en,subject.ko,subject.ko.replace(/ /g,'')].join(' '))),
+}));
 
 function dateKeywords(month:string) {
   const [year,mm]=month.split('-');
@@ -120,11 +124,21 @@ function dateKeywords(month:string) {
 export function agentWatchDiscovery(env:Environment,query='') {
   const result=reviewed(env);
   if (typeof result==='string' || !result.current.length) return;
-  let html=root;
+  let subject=result.matrix?undefined:customer;
+  let ending='';
   if (query) {
-    const words=query.replace(/([0-9]{4}년)(?=[0-9])/gu,'$1 ').match(/[\p{L}\p{N}]+/gu)?.filter(term=>term!=='in');
-    if (!words?.length) return;
-    const dates=words.filter(term=>!keywords.has(term));
+    const termsQuery=result.matrix?query.replace(/\b20 (?=(?:api )?topics\b)/gi,''):query;
+    const words=tokenise(termsQuery.replace(/([0-9]{4}년)(?=[0-9])/gu,'$1 '));
+    if (!words.length) return;
+    const dates=words.filter(term=>/^[0-9]+[년월]?$/.test(term) ||
+      monthNames.some(name=>[name.toLowerCase(),name.slice(0,3).toLowerCase()].includes(term)));
+    const terms=words.filter(term=>!dates.includes(term) && !common.has(term));
+    if (terms.length) {
+      const matches=searchable.filter(item=>(result.matrix || item.subject===customer) &&
+        terms.every(term=>item.words.has(term)));
+      if (!matches.length) return;
+      if (matches.length===1) subject=matches[0].subject;
+    }
     if (dates.length) {
       const matches=(months:string[])=>dates.every(term=>months.some(m=>dateKeywords(m).includes(term)));
       const rows=result.current.slice().reverse();
@@ -132,9 +146,11 @@ export function agentWatchDiscovery(env:Environment,query='') {
         rows.find(r=>matches([r.months[0]])) ??
         rows.find(r=>r.months[0].slice(0,4)===r.months[1].slice(0,4) && matches(r.months));
       if (!row) return;
-      if (result.series) html+='/m/'+row.months[1];
+      if (result.series) ending='/m/'+row.months[1];
     }
   }
+  const html=(subject?.path??board)+ending;
+  const title=subject?'Agent Watch · '+subject.en+' in API requests':'Agent Watch · Compare 20 API topics';
   return {title,html,json:html+'.json'};
 }
 
@@ -145,8 +161,18 @@ function links(path:string,basis:Basis) {
 
 const coverage={authority:'Augnes', scope:'reviewed_edition', provider_history:'unknown'} as const;
 const sourceRoot='https://huggingface.co/datasets/Anthropic/EconomicIndex/';
-const label='Customer Support & Service Operations';
-const topic='61600610-d9a1-5a50-bb9d-a036200a56d4';
+
+// Determine direction before rounding. A small change must not count as flat.
+type Direction='up'|'down'|'flat';
+export function direction([a,b]:Pair,[x,y]:Pair,basis:Basis):Direction {
+  const difference=basis==='topics'?b*x-a*y:b-a;
+  return difference>0?'up':difference<0?'down':'flat';
+}
+
+export function deltaLabel(change:number,trend:Direction) {
+  if (!change && trend!=='flat') return (trend==='up'?'↑':'↓')+' <0.001';
+  return (change>0?'+':'')+change.toFixed(3);
+}
 
 export function comparison(support:Pair,pool:Pair,basis:Basis) {
   const [a,b]=support, [x,y]=pool;
@@ -159,12 +185,25 @@ export function comparison(support:Pair,pool:Pair,basis:Basis) {
 export function formatted(value:ReturnType<typeof comparison>,basis:Basis) {
   const places=basis==='sample'?2:3;
   const [first,last]=value.percent.map(n=>n.toFixed(places)+'%');
-  return {first,last,delta:(value.change_pp>0?'+':'')+value.change_pp.toFixed(3)};
+  return {first,last};
 }
 
-type Point = {month:string; percent:number|null; change_pp?:number; selected?:boolean; links?:ReturnType<typeof links>};
+type Point = {month:string; percent:number|null; change_pp?:number; direction?:Direction; selected?:boolean; links?:ReturnType<typeof links>};
 
-function timeline(rows:Entry[],selected:Months,basis:Basis) {
+// Project a single topic through the same pair and hold history. The
+// previous support descriptor and its fixed public JSON stay unchanged.
+function project(rows:Entry[],matrix:Matrix,subject:Subject):Entry[] {
+  const index=subjects.indexOf(subject);
+  const pin=(p:string)=>topicPin(subject,p);
+  return rows.map((row,i)=>{
+    if ('hold' in row) return {months:row.months,hold:row.hold.map(pin)};
+    const pair=matrix[i]!;
+    return {...row,edition:pin(row.edition),supersedes:row.supersedes.map(pin),
+      support:[pair[0][index],pair[1][index]]};
+  });
+}
+
+function timeline(root:string,rows:Entry[],selected:Months,basis:Basis) {
   // Only approved comparisons provide values. A missing edge has no link,
   // even when one of its endpoints is available from the neighboring pair.
   const points:Point[]=[rows[0].months[0],...rows.map(r=>r.months[1])].map(month=>
@@ -175,6 +214,8 @@ function timeline(rows:Entry[],selected:Months,basis:Basis) {
     points[i].percent=start;
     points[i+1].percent=end;
     points[i+1].change_pp=change_pp;
+    const trend=direction(row.support,row.pool,basis);
+    if (!change_pp && trend!=='flat') points[i+1].direction=trend;
     points[i+1].links=links(root+'/v/'+row.edition,basis);
   }
   return points;
@@ -186,17 +227,20 @@ function datePhrase([a,b]:Months) {
   return short(a)+(startYear===endYear?'':' '+startYear)+' to '+short(b)+' '+endYear;
 }
 
-function reading(data:Approved,basis:Basis,origin:string,series?:Entry[]) {
+function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?:Entry[]) {
   const {support,pool,revision,sha256,edition}=data;
+  const {path:root,label,id:topic}=subject;
+  const legacy=subject===customer;
   const fixed=links(root+'/v/'+edition,basis), check=links(root+'/check/'+edition,basis);
   const values=comparison(support,pool,basis);
-  const {first,last,delta}=formatted(values,basis);
+  const {first,last}=formatted(values,basis);
+  const delta=deltaLabel(values.change_pp,direction(support,pool,basis));
   const denominator=basis==='sample'?'full sampled API traffic':'sum of the 20 published topic shares';
   // The supplier may correct this same pair in a later release. Legacy
   // descriptors keep their original citation and data guide unchanged.
   const issued=data.source?.release ?? '2026-10';
   const release='release-'+issued, version='v'+(data.source?.version ?? '1.0');
-  const guideRef=data.source ? revision : 'main';
+  const guideRef=legacy && !data.source?'main':revision;
   const source={
     title:'Anthropic Economic Index data', homepage:'https://www.anthropic.com/economic-index',
     release,version,
@@ -210,23 +254,24 @@ function reading(data:Approved,basis:Basis,origin:string,series?:Entry[]) {
     denominator+' · '+first+' → '+last+' ('+delta+' pp). '+source.credit+' '+source.homepage+' · '+source.license+
     ' · Augnes calculations. '+origin+fixed.html+' · Recheck '+origin+check.html;
   return {
-    schema:'augnes.agent-watch.public-reading.v1',access:'public_read',edition,basis,
+    schema:legacy?'augnes.agent-watch.public-reading.v1':'augnes.agent-watch.topic-reading.v1',access:'public_read',edition,basis,
     topic:label,months:data.months,denominator,values,
-    sample:{support_bp:support,published_total_bp:pool,topics:20,
+    sample:{...(legacy?{support_bp:support}:{topic_bp:support}),published_total_bp:pool,topics:20,
       unit:'One sampled global first-party API request and response pair, excluding Claude Code.',
       sampling:'Fixed hourly sampling gives quieter hours more weight.'},
-    formula:'One basis point is 0.01 percentage point. Use support_bp / 100 or 100 × support_bp / published_total_bp. Subtract before rounding.',
+    formula:'One basis point is 0.01 percentage point. Use support_bp / 100 or 100 × support_bp / published_total_bp. Subtract before rounding.'
+      .replaceAll('support_bp',legacy?'support_bp':'topic_bp'),
     limits:'These shares cannot establish request volume, who made requests, time spent or issues resolved.',
     source,coverage,
     citation:{origin,html:fixed.html,json:fixed.json,check_html:check.html,check_json:check.json,text},
     bases:{sample:links(root+'/v/'+edition,'sample'),topics:links(root+'/v/'+edition,'topics')},
-    ...(series?{timeline:timeline(series,data.months,basis)}:{}),
+    ...(series?{timeline:timeline(root,series,data.months,basis)}:{}),
   };
 }
 
 export type Reading = ReturnType<typeof reading>;
 type State='current'|'corrected'|'unknown'|'hold'|'withdrawn'|'off';
-function notice(state:State,basis:Basis,pin?:string,months?:Months) {
+function notice(root:string,state:State,basis:Basis,pin?:string,months?:Months) {
   const recognized=state==='current' || state==='corrected';
   return {schema:'augnes.agent-watch.public-check.v1',state,reusable:state==='current',basis,coverage,
     ...(months?{months}:{}),
@@ -234,22 +279,65 @@ function notice(state:State,basis:Basis,pin?:string,months?:Months) {
 }
 export type Notice = ReturnType<typeof notice>;
 
+export type Filter='all'|Direction|'reversals';
+
+function compareLinks(end:string,basis:Basis,filter:Filter='all') {
+  const path=board+'/m/'+end+(basis==='topics'?'/topics':'')+(filter==='all'?'':'/'+filter);
+  return links(path,'sample');
+}
+
+function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:Filter) {
+  const end=row.months[1], pair=matrix[entries.indexOf(row)]!;
+  const other=basis==='sample'?'topics':'sample';
+  const all=subjects.map((subject,index)=>{
+    const valuesBP:Pair=[pair[0][index],pair[1][index]];
+    const values=comparison(valuesBP,row.pool,basis);
+    const trend=direction(valuesBP,row.pool,basis), alternate=direction(valuesBP,row.pool,other);
+    const fixed=subject.path+'/v/'+topicPin(subject,row.edition);
+    return {id:subject.id,topic:subject.label,en:subject.en,ko:subject.ko,slug:subject.slug,
+      values,direction:trend,other_direction:alternate,
+      reversal:trend!=='flat' && alternate!=='flat' && trend!==alternate,
+      other_change_pp:comparison(valuesBP,row.pool,other).change_pp,links:links(fixed,basis)};
+  });
+  // A filter never rescales the bars or changes the direction counts.
+  const selected=(key:Filter)=>all.filter(r=>key==='all' || (key==='reversals'?r.reversal:r.direction===key));
+  const filters=(['all','up','down','flat','reversals'] as const).map(key=>({
+    key,count:selected(key).length,links:compareLinks(end,basis,key),
+  }));
+  const rows=selected(filter).sort((a,b)=>Math.abs(b.values.change_pp)-Math.abs(a.values.change_pp));
+  return {schema:'augnes.agent-watch.comparison.v1' as const,access:'public_read',months:row.months,
+    basis,filter,filters,rows,published_total_bp:row.pool,
+    scope:'Global first-party API sample excluding Claude Code. Directions before rounding. Changes rounded to 0.001 percentage points.',
+    source:{title:'Anthropic Economic Index data',revision:row.revision,sha256:row.sha256,license:'CC BY'},
+    max_abs_pp:Math.max(...all.map(r=>Math.abs(r.values.change_pp))),
+    bases:{sample:compareLinks(end,'sample',filter),topics:compareLinks(end,'topics',filter)},
+    periods:entries.map(e=>({months:e.months,...('hold' in e?{}:{links:compareLinks(e.months[1],basis,filter)})}))};
+}
+export type Overview=ReturnType<typeof overview>;
+
 export function lookup(env:Environment,url:URL,origin:string) {
   const match=!url.search && pattern.exec(url.pathname);
   if (!match) return;
-  const [,kind,pin,month,topics,suffix]=match;
+  const [,slug,kind,pin,month,topics,filter,suffix]=match;
+  const comparing=slug==='compare';
+  const subject=subjects.find(s=>s.slug===slug);
+  if ((comparing && kind) || (!comparing && (!subject || filter))) return;
+  const root=subject?.path??board;
   const basis=topics?'topics':'sample';
   const result=reviewed(env);
   let state:State, row:Entry|undefined, series:Entry[]|undefined;
   if (typeof result==='string') state=result;
-  else {
-    if (result.series) series=result.rows;
+  else if (subject!==customer && !result.matrix) {
+    state=env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off';
+  } else {
+    const rows=subject && subject!==customer && result.matrix?project(result.rows,result.matrix,subject):result.rows;
+    if (result.series) series=rows;
     if (month) {
       row=series?.find(r=>r.months[1]===month);
       if (!row) return;
     } else if (pin) {
-      row=result.rows.find(r=>'hold' in r?r.hold.includes(pin):r.edition===pin || r.supersedes.includes(pin));
-    } else row=result.current.at(-1);
+      row=rows.find(r=>'hold' in r?r.hold.includes(pin):r.edition===pin || r.supersedes.includes(pin));
+    } else row=rows.filter(r=>'edition' in r).at(-1);
     if (!row) state=pin?'unknown':'hold';
     else if ('hold' in row) state='hold';
     else state=pin && pin!==row.edition?'corrected':'current';
@@ -257,10 +345,12 @@ export function lookup(env:Environment,url:URL,origin:string) {
   const status=state==='current' || (state==='corrected' && kind==='check')?200:
     state==='hold'?503:state==='withdrawn'?410:404;
   const page=url.pathname.slice(0,url.pathname.length-(suffix?.length??0));
-  // Live navigation is presentation context. Fixed JSON commits only to
-  // this pair, even when other months are added, held or corrected.
   const navigation=kind==='v' && suffix==='.json'?undefined:series;
+  const matrix=typeof result==='string'?undefined:result.matrix;
   const body=row && 'edition' in row && state==='current' && kind!=='check'
-    ? reading(row,basis,origin,navigation) : notice(state,basis,pin,series?row?.months:undefined);
-  return {status,body,page,ko:suffix==='.ko',json:suffix==='.json'};
+    ? subject?reading(subject,row,basis,origin,navigation)
+      : overview(series!,matrix!,row,basis,(filter??'all') as Filter)
+    : notice(root,state,basis,pin,series?row?.months:undefined);
+  const back=matrix && subject && row && 'edition' in row?compareLinks(row.months[1],basis):undefined;
+  return {status,body,page,ko:suffix==='.ko',json:suffix==='.json',subject,back};
 }

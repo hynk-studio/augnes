@@ -22,6 +22,7 @@ export interface Environment extends AgenticInferenceEnvironment {
   BETA_AGENT_KEY_POLICY?: string; BETA_AGENT_KEY_TRIAL?: string; BETA_AGENT_KEY_CONTROL?: string; AGENT_KEY_EXCHANGES?: Database;
   BETA_AGENT_COLLABORATION?: string;
   AGENT_WATCH_SUPPORT?: string; AGENT_WATCH_REVIEW?: string;
+  AGENT_WATCH_TOPICS?: string; AGENT_WATCH_TOPICS_REVIEW?: string;
   NEWS_WATCH_INBOX?: string; NEWS_WATCH_REVIEWERS?: string;
   LOUNGE_TALK?: string; LOUNGE_DB?: Database;
   BETA_CONVERSATIONS?: string; BETA_CONVERSATION_KEY?: string;

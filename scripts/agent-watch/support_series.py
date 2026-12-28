@@ -233,16 +233,55 @@ def withdraw(path, actor, checkpoint):
         return _record(db, checkpoint, "withdraw", actor, state="withdrawn")
 
 
-def bindings(path, trusted_checkpoint):
-    """Apply the whole reviewed set or its filtered hold view in one host update."""
+def _projection(path, trusted_checkpoint, *, topics):
+    """Build both views from one checkpoint and the same filtered pairs."""
     check(trusted_checkpoint, "missing checkpoint")
     with _journal(path, trusted_checkpoint) as (_, s):
         if s["state"] == "withdrawn":
-            return {"AGENT_WATCH_REVIEW": "withdrawn"}
+            return {"AGENT_WATCH_REVIEW": "withdrawn"}, None, None
         view = json.loads(s["raw"])
         for i, entry in enumerate(view["series"]):
             if _end(entry) in s["held"]:
                 view["series"][i] = dict(months=entry.get("months", list(MONTHS)),
                                          hold=[edition(_compact(entry)), *entry["supersedes"]])
         raw = _compact(view)
-        return {"AGENT_WATCH_SUPPORT": raw, "AGENT_WATCH_REVIEW": "sha256:" + _pin(raw)}
+        pin = _pin(raw)
+        env = {"AGENT_WATCH_SUPPORT": raw, "AGENT_WATCH_REVIEW": "sha256:" + pin}
+        if not topics:
+            return env, None, None
+
+        # The latest delivery can still be under review. Only the approved
+        # source has passed the baseline roster and monthly coverage checks.
+        groups = s["active"]["months"]
+        ids = sorted(groups[FIRST])
+        pairs = []
+        for entry in view["series"]:
+            if "hold" in entry:
+                pairs.append(None)
+            else:
+                pairs.append([[groups[m][k][1] for k in ids] for m in entry.get("months", MONTHS)])
+        data = _compact(dict(series=pin, ids=ids, pairs=pairs))
+        digest = sha256(("augnes.agent-watch.topics.v1\n" + data).encode()).hexdigest()
+        return env, data, digest
+
+
+def bindings(path, trusted_checkpoint):
+    """Apply the whole reviewed set or its filtered hold view in one host update."""
+    return _projection(path, trusted_checkpoint, topics=False)[0]
+
+
+def topic_edition(path, trusted_checkpoint):
+    """Offer a digest for independent review, or None after withdrawal."""
+    return _projection(path, trusted_checkpoint, topics=True)[2]
+
+
+def topic_bindings(path, trusted_checkpoint, approved_topics):
+    """Replace all bindings together. A stale opt-in must never suppress a hold."""
+    env, data, pin = _projection(path, trusted_checkpoint, topics=True)
+    if pin and approved_topics == pin:
+        env.update(AGENT_WATCH_TOPICS=data, AGENT_WATCH_TOPICS_REVIEW="sha256:" + pin)
+    elif pin and approved_topics:
+        # A stale grant cannot publish data. Existing topic citations should
+        # signal review, rather than disappearing during the handover.
+        env["AGENT_WATCH_TOPICS_REVIEW"] = "hold"
+    return env

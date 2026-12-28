@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
-import { comparison, formatted, type Notice, type Reading } from './agent-watch';
+import { comparison, deltaLabel, direction, formatted, type Notice, type Reading, type Overview } from './agent-watch';
+import { comparisonPage } from './agent-watch-compare';
+import { support, type Subject } from './agent-watch-topics';
 import { interval, monthLabel, timeline } from './agent-watch-timeline';
 import type { Environment } from './access';
 import { escape } from './page';
@@ -28,7 +30,7 @@ if(copy){
 }`;
 export const watchPolicy=" 'sha256-"+createHash('sha256').update(script).digest('base64')+"'";
 
-function statusPage(n:Notice,ko:boolean) {
+function statusPage(n:Notice,ko:boolean,label:string) {
   const labels={
     current:['This citation is current','현재 유효한 인용입니다'],
     corrected:['A corrected edition is available','정정판이 있습니다'],
@@ -46,7 +48,7 @@ function statusPage(n:Notice,ko:boolean) {
     off:['',''],
   };
   const i=ko?1:0;
-  return `<p class="record-context">${ko?'API 고객 지원':'API customer support'}${n.months?' · '+interval(n.months,ko):''} ·
+  return `<p class="record-context">${label}${n.months?' · '+interval(n.months,ko):''} ·
       ${n.basis==='topics'?(ko?'공개 20개 주제 안에서':'Within 20 published topics'):(ko?'전체 표본':'Full sample')}</p>
     <h1>${labels[n.state][i]}</h1><p>${help[n.state][i]}</p>
     ${n.checked_edition?`<p class="hint">${ko?'확인한 판본':'Edition checked'} · <code>${n.checked_edition}</code></p>`:''}
@@ -54,36 +56,39 @@ function statusPage(n:Notice,ko:boolean) {
     ${n.state==='hold'?`<a class="action-link" href="">${ko?'다시 확인':'Check again'}</a>`:''}`;
 }
 
-function article(r:Reading,ko:boolean) {
+function article(r:Reading,ko:boolean,subject:Subject) {
   const t=(en:string,kr:string)=>ko?kr:en;
   const sample=t('Full sample','전체 표본'), pool=t('Within 20 published topics','공개 20개 주제 안에서');
   const selected=r.basis==='topics'?pool:sample;
   const lang=ko?'ko':'html';
-  const {first,last,delta}=formatted(r.values,r.basis);
+  const {first,last}=formatted(r.values,r.basis);
   const [start,end]=r.months.map(m=>monthLabel(m,ko));
   const [a,b]=r.sample.published_total_bp.map(bp=>(bp/100).toFixed(2)+'%');
+  const amount='topic_bp' in r.sample?r.sample.topic_bp:r.sample.support_bp;
+  const trend=(basis:Reading['basis'])=>direction(amount,r.sample.published_total_bp,basis);
+  const delta=deltaLabel(r.values.change_pp,trend(r.basis));
   const row=(basis:Reading['basis'],label:string)=>{
-    const f=formatted(comparison(r.sample.support_bp,r.sample.published_total_bp,basis),basis);
+    const value=comparison(amount,r.sample.published_total_bp,basis);
+    const f=formatted(value,basis);
     return `<tr${basis===r.basis?' aria-current="true"':''}><th scope="row">${label}</th>
       <td data-label="${start}">${f.first}</td><td data-label="${end}">${f.last}</td>
-      <td data-label="${t('Change','증감')}">${f.delta} pp</td></tr>`;
+      <td data-label="${t('Change','증감')}">${escape(deltaLabel(value.change_pp,trend(basis)))} pp</td></tr>`;
   };
   const button=(basis:Reading['basis'],label:string)=>
     `<a class="action-link" href="${r.bases[basis][lang]}"${basis===r.basis?' aria-current="page"':''}>${label}</a>`;
   const fixed=r.citation.html+(ko?'.ko':'');
   const recheck=r.citation.check_html+(ko?'.ko':'');
-  const sampleDelta=comparison(r.sample.support_bp,r.sample.published_total_bp,'sample').change_pp;
-  const topicDelta=comparison(r.sample.support_bp,r.sample.published_total_bp,'topics').change_pp;
-  const split=sampleDelta*topicDelta<0;
-  const note=sampleDelta<0 ? t('The share fell in the full sample but rose within the 20 published topics.',
+  const sampleTrend=trend('sample'), topicTrend=trend('topics');
+  const split=sampleTrend!=='flat' && topicTrend!=='flat' && sampleTrend!==topicTrend;
+  const note=sampleTrend==='down' ? t('The share fell in the full sample but rose within the 20 published topics.',
     '전체 표본에서의 비중은 줄었지만 공개 20개 주제 안에서는 늘었습니다.') :
     t('The share rose in the full sample but fell within the 20 published topics.',
       '전체 표본에서의 비중은 늘었지만 공개 20개 주제 안에서는 줄었습니다.');
   const text=ko?
-    'Augnes Agent Watch · 고객 지원 · '+interval(r.months,true)+' · 전 세계 직접 API 표본(Claude Code 제외) · '+
+    'Augnes Agent Watch · '+subject.ko+' · '+interval(r.months,true)+' · 전 세계 직접 API 표본(Claude Code 제외) · '+
     selected+' · '+first+' → '+last+' ('+delta+'%p). '+r.source.credit+' '+r.source.homepage+' · CC BY · Augnes 계산 및 번역. '+
     r.citation.origin+fixed+' · 정정 확인 '+r.citation.origin+recheck:r.citation.text;
-  return `<h1>${t('Customer support in API requests','API 요청 중 고객 지원 비중')}</h1>
+  return `<h1>${escape(t(subject===support?'Customer support in API requests':subject.en,'API 요청 중 '+subject.ko+' 비중'))}</h1>
     <p class="aw-intro">${t('Anthropic Economic Index · Global first-party API sample, excluding Claude Code.',
       'Anthropic Economic Index · 전 세계 직접 API 표본에서 Claude Code 제외')}</p>
     <div class="aw-toolbar">
@@ -94,14 +99,14 @@ function article(r:Reading,ko:boolean) {
       <section class="aw-figures" aria-label="${selected}">
         <div>${start}<strong>${first}</strong></div>
         <div>${end}<strong>${last}</strong></div>
-        <div>${t('Change','증감')}<strong>${delta} pp</strong></div>
+        <div>${t('Change','증감')}<strong>${escape(delta)} pp</strong></div>
       </section>
       ${timeline(r,ko)}
     </div>
     ${split?`<p class="aw-split">${note}</p>`:''}
     <p>${t('The 20 published topics accounted for '+a+' of the sample in '+start+' and '+b+' in '+end+
-      '. The second measure divides the customer support share by this total each month.',
-      '공개 주제 합계는 '+start+'에 '+a+', '+end+'에 '+b+'였습니다. 두 번째 기준은 고객 지원 비중을 그달의 공개 주제 합계로 나눕니다.')}</p>
+      '. The second measure divides the topic share by this total each month.',
+      '공개 주제 합계는 '+start+'에 '+a+', '+end+'에 '+b+'였습니다. 두 번째 기준은 해당 주제의 비중을 그달의 공개 주제 합계로 나눕니다.')}</p>
     <div class="aw-table" role="region" aria-label="${t('Compare denominators','두 기준 비교')}" tabindex="0">
       <table><thead><tr><th scope="col">${t('Denominator','분모')}</th><th scope="col">${r.months[0]}</th><th scope="col">${r.months[1]}</th><th scope="col">${t('Change','증감')}</th></tr></thead>
       <tbody>${row('sample',sample)}${row('topics',pool)}</tbody></table>
@@ -123,24 +128,28 @@ function article(r:Reading,ko:boolean) {
         ${t(r.source.changes,'Augnes가 전 세계 표본을 선별하고 항목을 번역해 비중과 증감을 계산했습니다.')}</p>
       <p><a rel="noreferrer" href="${r.source.url}">1p_api.csv</a> · <a rel="noreferrer" href="${r.source.guide}">${t('Data guide','자료 설명')} · CC BY</a></p>
       <details><summary>${t('Find the source rows and verify the file','원자료 행과 지문 확인')}</summary>
-        <p lang="en">${interval(r.months,false)} · ${r.topic}</p>
+        <p lang="en">${interval(r.months,false)} · ${escape(r.topic)}</p>
         <code>date_start ∈ {${r.months[0]}-01, ${r.months[1]}-01} · ${Object.entries(r.source.selector).map(([k,v])=>k+'='+v).join(' · ')}</code>
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice,page:string,ko:boolean) {
-  const label=ko?'고객 지원 관측':'Customer support observation';
+export function agentWatchPage(env:Environment,body:Reading|Notice|Overview,page:string,ko:boolean,
+  subject?:Subject,back?:{html:string;ko:string}) {
+  const label=subject?escape(ko?subject.ko+' 관측':subject.en+' observation'):(ko?'주제 비교':'Topic comparison');
+  const home=back && subject?
+    `<a href="${ko?back.ko:back.html}#${subject.slug}">← ${ko?'주제 비교':'All topics'}</a>`:
+    '<a href="/explore">← Explore</a>';
   return `<!doctype html><html lang="${ko?'ko':'en'}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
     <title>${body.months?interval(body.months,ko)+' · ':''}${label} · Agent Watch · Augnes</title>
     <link rel="alternate" type="application/json" href="${page}.json">
     <link rel="stylesheet" href="/auth/style.css"></head>
     <body class="public-page">${publicHeader({env,recipient:true,active:'explore-section'})}
-    <main id="main" tabindex="-1" class="aw-reading" translate="no">
-      <nav class="public-actions" aria-label="Agent Watch"><a href="/explore">← Explore</a><strong>Agent Watch</strong>
+    <main id="main" tabindex="-1" class="aw-reading${'rows' in body?' aw-compare':''}" translate="no">
+      <nav class="public-actions" aria-label="Agent Watch">${home}<strong>Agent Watch</strong>
         <a href="${page}${ko?'':'.ko'}" lang="${ko?'en':'ko'}">${ko?'English':'한국어'}</a>
         <a href="${page}.json" type="application/json">JSON</a></nav>
-      ${'state' in body?statusPage(body,ko):article(body,ko)}
+      ${'state' in body?statusPage(body,ko,label):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
       <p class="hint">${ko?'정정 확인은 Augnes에서 검수한 판본만 비교합니다. 공급자의 전체 변경 이력은 알 수 없습니다.':
         'Checks cover editions reviewed by Augnes. Provider revision history is unknown.'}</p>
     </main>${publicFooter()}<script>${script}</script></body></html>`;

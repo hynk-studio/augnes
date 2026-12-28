@@ -1,3 +1,4 @@
+import { comparisonStyle } from './agent-watch-compare-style';
 import { introStyle } from './public-intro-style';
 import { publicFoldStyle } from './fold-style';
 import { projectStyle } from './public-project-style';
@@ -172,6 +173,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   .aw-card { --edge: .48rem; }
   .aw-chart { --depth: 8.25rem; }
 }
+${comparisonStyle}
 .public-page .hint, .public-page .record-context { font-size: .9rem; }
 .public-page :is(input,textarea,select) { min-width: 0; }
 .public-page input[type=checkbox] { flex-shrink: 0; width: 1.1rem; height: 1.1rem; margin: 0 .6rem 0 0; accent-color: var(--selected); }
