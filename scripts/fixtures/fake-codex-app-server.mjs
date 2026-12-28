@@ -636,13 +636,24 @@ async function handle(message) {
       return;
     }
     if (message.method === "thread/read") {
-      respond(message.id, {
-        thread: thread({ includeTurns: true, turnStatus: "inProgress" }),
-      });
+      if (scenario === "unconfirmed_read_exit") return settleAndExit();
+      if (scenario === "unconfirmed_read_error") return respondError(message.id, -32000, "read failed");
+      const current = thread({ includeTurns: true, turnStatus:
+        scenario === "read_interrupted" ? "interrupted" :
+        scenario === "read_completed" ? "completed" : "inProgress" });
+      if (scenario === "unconfirmed_read_session") delete current.sessionId;
+      if (scenario === "read_interrupted") current.status = { type: "notLoaded" };
+      respond(message.id, { thread: current });
       return;
     }
     if (message.method === "thread/resume") {
-      if (scenario === "disconnect_resume_same_batch" || scenario === "ordinary_auto_reviewer") {
+      if (scenario === "unconfirmed_resume_exit") return settleAndExit();
+      if (scenario === "unconfirmed_resume_error") return respondError(message.id, -32000, "resume failed");
+      if (scenario === "unconfirmed_resume_method") return respondError(message.id, -32601, "method unavailable");
+      if (scenario === "resume_interrupted")
+        return respond(message.id, threadResponse({ includeTurns: true, turnStatus: "interrupted" }));
+      if (scenario === "disconnect_resume_same_batch" || scenario === "ordinary_auto_reviewer" ||
+          scenario === "unconfirmed_resume_session" || scenario === "unconfirmed_resume_turn") {
         respondAndCompleteSuccessInOneBatch(message.id);
         return;
       }
@@ -1648,10 +1659,13 @@ function respondAndCompleteSuccessInOneBatch(id) {
   completed = true;
   turnActive = false;
   persistState({ threadId, sessionId, turnId, status: "completed" });
+  const result = threadResponse({ includeTurns: true, turnStatus: "inProgress" });
+  if (scenario === "unconfirmed_resume_session") delete result.thread.sessionId;
+  if (scenario === "unconfirmed_resume_turn") result.thread.turns = [];
   const messages = [
     {
       id,
-      result: threadResponse({ includeTurns: true, turnStatus: "inProgress" }),
+      result,
     },
     {
       method: "turn/completed",
