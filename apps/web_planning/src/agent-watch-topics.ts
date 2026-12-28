@@ -2,6 +2,9 @@ import { createHash } from 'node:crypto';
 import type { Environment } from './access';
 import type { Entry } from './agent-watch';
 
+// Keep live displays consistent with historical fixed comparisons, including rounding ties.
+export const roundedShare=(n:number)=>Number(n.toFixed(3));
+
 // Stable identifiers and full supplier labels, with compact display names.
 // The host rejects changes to this roster before approving a new edition.
 export const subjects = [

@@ -473,3 +473,101 @@ test('topic directions precede rounding and discovery respects month boundaries'
   assert.ok(old.source.guide.includes('/blob/'+old.source.revision+'/'));
   assert.equal((await json(old.citation.check_json,{...series(rows),AGENT_WATCH_TOPICS_REVIEW:'hold'},503)).state,'hold');
 });
+
+const trends='/agent-watch/trends';
+
+test('trend lookup preserves the requested topic, end month and rank order', async () => {
+  const search=async (query,env=topics())=>(await json('/explore.json?q='+encodeURIComponent(query),env)).agent_watch;
+  assert.equal((await search('2026년 10월 순위')).html,trends+'/m/2026-10/6m/rank');
+  assert.equal((await search('software development trends June')).json,trends+'/software-development/m/2026-06/1m.json');
+  assert.equal(await search('trends 2030'),undefined);
+  assert.equal(await search('trends',series(pairs)),undefined);
+  assert.equal((await search('June')).trends.html,trends+'/m/2026-06/1m');
+});
+
+test('trend windows require every intervening pair and never substitute dates', async () => {
+  const full=topics(), paused=topics(pairs.map((row,i)=>i===2?held(row,i):row));
+  for (const path of ['/m/2026-09/6m','/m/2026-10/2m','/m/2027-02/1m','/m/2026-10/3m?end=2026-09'])
+    await read(trends+path,full,404);
+  const path=trends+'/m/2026-10/6m.json';
+  await read(path,series(pairs),404);
+  await read(path,{...full,AGENT_WATCH_TOPICS_REVIEW:'hold'},503);
+  await read(path,{...full,AGENT_WATCH_REVIEW:'withdrawn'},410);
+  assert.deepEqual((await json(path,full)).months,monthList.slice(0,7));
+  // June and July are still visible via separate adjacent pairs.
+  for (const slug of ['', '/software-development']) {
+    const blocked=await json(trends+slug+'/m/2026-10/6m.json',paused,503);
+    assert.equal(blocked.rows,undefined);
+    assert.equal(blocked.context,undefined);
+    const clear=await json(trends+slug+'/m/2026-10/3m.json',paused);
+    assert.deepEqual(clear.months,monthList.slice(3,7));
+  }
+});
+
+test('competition ranks skip ties and a peak must give back at least half a qualifying rise', async () => {
+  const env=topics(pairs,d=>{
+    for (const [i,pair] of d.pairs.entries()) for (const [j,v] of pair.entries()) {
+      const k=i+j-3;
+      if (k<0 || k>3) continue;
+      for (const [id,n] of [[17,[400,450,425,450][k]],[18,[400,450,426,440][k]]]) {
+        v[0]+=v[id]-n;
+        v[id]=n;
+      }
+    }
+  });
+  const view=await json(trends+'/m/2026-10/3m.json',env);
+  assert.equal(view.schema,'augnes.agent-watch.trends.v1');
+  assert.equal(view.span,3);
+  assert.equal(view.rows.length,20);
+  const row=k=>view.rows.find(r=>r.id===ids[k]);
+  assert.deepEqual(row(17).percent,[4,4.5,4.25,4.5]);
+  assert.deepEqual(row(17).ranks,[2,2,3,2]);
+  assert.deepEqual(row(19).ranks,[4,4,4,4]);
+  assert.equal(row(18).rank_change,-1);
+  assert.equal(row(17).pattern,'mixed');
+  assert.deepEqual(row(17).turns.map(t=>[t.month,t.kind]),[['2026-08','peak'],['2026-09','trough']]);
+  assert.equal(row(17).turns[0].spike,true);
+  assert.equal(row(18).turns[0].spike,false);
+  assert.equal(view.context.relation,'same_period');
+  assert.deepEqual(view.context.months.map(m=>m.month),view.months);
+  assert.ok(view.context.months.every(m=>m.events.every(e=>e.date.slice(0,7)===m.month)));
+});
+
+test('trend detail resolves each fixed comparison across the year boundary in the selected basis', async () => {
+  const env=topics();
+  const view=await json(trends+'/m/2027-01/3m/topics.json',env);
+  assert.deepEqual(view.months,monthList.slice(-4));
+  const row=view.rows.find(r=>r.id===ids[17]);
+  const detail=await json(row.links.json,env);
+  assert.equal(detail.basis,'topics');
+  assert.equal(detail.rows.length,1);
+  assert.equal(detail.rows[0].evidence.length,3);
+  for (const [i,link] of detail.rows[0].evidence.entries()) {
+    const fixed=await json(link.json,env);
+    assert.equal(fixed.citation.json,link.json);
+    assert.equal(fixed.source.selector.node_external_id,row.id);
+    assert.equal(fixed.basis,detail.basis);
+    assert.deepEqual(fixed.months,view.months.slice(i,i+2));
+    assert.deepEqual(fixed.values.percent,row.percent.slice(i,i+2));
+  }
+  const single=await json(trends+'/software-development/m/2027-01/1m/topics.json',env);
+  assert.deepEqual(single.months,['2026-12','2027-01']);
+  assert.equal(single.rows[0].pattern,'single');
+  assert.equal(single.rows[0].change_pp,-0.114);
+});
+
+test('one-month display matches the fixed pair even at three-place rounding boundaries', async () => {
+  const env=topics([{...pairs[0],pool:[8000,8000]},...pairs.slice(1)],data=>{
+    for (const [i,v] of data.pairs[0].entries()) {
+      const n=[264,267][i];
+      v[0]+=v[17]-n;
+      v[17]=n;
+    }
+    data.pairs[1][0]=data.pairs[0][1];
+  });
+  const detail=await json(trends+'/software-development/m/2026-05/1m/topics.json',env);
+  const [row]=detail.rows;
+  const fixed=await json(row.evidence[0].json,env);
+  assert.deepEqual(row.percent,fixed.values.percent);
+  assert.equal(row.change_pp,fixed.values.change_pp);
+});

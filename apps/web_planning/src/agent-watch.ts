@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
+import { roundedShare, subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
+import { trendEntry, trendRequest, trends } from './agent-watch-trends';
 import type { Environment } from './access';
 
 // Each adjacent pair owns its citation history. The series digest protects
@@ -13,7 +14,7 @@ type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; super
 type Months = [string,string];
 type Approved = Candidate & {edition:string; months:Months};
 export type Entry = Approved | {months:Months; hold:string[]};
-type Basis = 'sample' | 'topics';
+export type Basis = 'sample' | 'topics';
 
 function validPair(values:unknown):values is Pair {
   return Array.isArray(values) && values.length===2 &&
@@ -111,6 +112,7 @@ function reviewed(env:Environment) {
 
 const tokenise=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const common=new Set(tokenise('agent watch monthly compare shares topics api requests request anthropic in 에이전트 워치 에이전트워치 요청 중 비중 주제 비교'));
+const trendTerms=new Set(tokenise('trend trends rank ranks ranking 추세 순위'));
 const searchable=subjects.map(subject=>({
   subject,words:new Set(tokenise([subject.label,subject.slug,subject.en,subject.ko,subject.ko.replace(/ /g,'')].join(' '))),
 }));
@@ -126,13 +128,17 @@ export function agentWatchDiscovery(env:Environment,query='') {
   if (typeof result==='string' || !result.current.length) return;
   let subject=result.matrix?undefined:customer;
   let ending='';
+  let wantsTrends=false;
+  let byRank=false;
   if (query) {
     const termsQuery=result.matrix?query.replace(/\b20 (?=(?:api )?topics\b)/gi,''):query;
     const words=tokenise(termsQuery.replace(/([0-9]{4}년)(?=[0-9])/gu,'$1 '));
     if (!words.length) return;
     const dates=words.filter(term=>/^[0-9]+[년월]?$/.test(term) ||
       monthNames.some(name=>[name.toLowerCase(),name.slice(0,3).toLowerCase()].includes(term)));
-    const terms=words.filter(term=>!dates.includes(term) && !common.has(term));
+    wantsTrends=!!result.matrix && words.some(term=>trendTerms.has(term));
+    byRank=wantsTrends && words.some(term=>term.startsWith('rank') || term==='순위');
+    const terms=words.filter(term=>!dates.includes(term) && !common.has(term) && !(wantsTrends && trendTerms.has(term)));
     if (terms.length) {
       const matches=searchable.filter(item=>(result.matrix || item.subject===customer) &&
         terms.every(term=>item.words.has(term)));
@@ -151,7 +157,11 @@ export function agentWatchDiscovery(env:Environment,query='') {
   }
   const html=(subject?.path??board)+ending;
   const title=subject?'Agent Watch · '+subject.en+' in API requests':'Agent Watch · Compare 20 API topics';
-  return {title,html,json:html+'.json'};
+  const end=ending.slice(3) || result.current.at(-1)!.months[1];
+  const history=result.matrix && trendEntry(result.rows,result.matrix,end,'sample',subject,byRank?'rank':'change');
+  if (wantsTrends && history)
+    return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history};
+  return {title,html,json:html+'.json',...(history?{trends:history}:{})};
 }
 
 function links(path:string,basis:Basis) {
@@ -176,10 +186,9 @@ export function deltaLabel(change:number,trend:Direction) {
 
 export function comparison(support:Pair,pool:Pair,basis:Basis) {
   const [a,b]=support, [x,y]=pool;
-  const rounded=(n:number)=>Number(n.toFixed(3));
   // Compute the change before rounding either endpoint.
   if (basis==='sample') return {percent:[a/100,b/100],change_pp:(b-a)/100};
-  return {percent:[rounded(100*a/x),rounded(100*b/y)],change_pp:rounded(100*(b*x-a*y)/(x*y))};
+  return {percent:[roundedShare(100*a/x),roundedShare(100*b/y)],change_pp:roundedShare(100*(b*x-a*y)/(x*y))};
 }
 
 export function formatted(value:ReturnType<typeof comparison>,basis:Basis) {
@@ -307,6 +316,7 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
   const rows=selected(filter).sort((a,b)=>Math.abs(b.values.change_pp)-Math.abs(a.values.change_pp));
   return {schema:'augnes.agent-watch.comparison.v1' as const,access:'public_read',months:row.months,
     basis,filter,filters,rows,published_total_bp:row.pool,
+    trends:trendEntry(entries,matrix,end,basis),
     scope:'Global first-party API sample excluding Claude Code. Directions before rounding. Changes rounded to 0.001 percentage points.',
     source:{title:'Anthropic Economic Index data',revision:row.revision,sha256:row.sha256,license:'CC BY'},
     max_abs_pp:Math.max(...all.map(r=>Math.abs(r.values.change_pp))),
@@ -316,7 +326,21 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
 export type Overview=ReturnType<typeof overview>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
-  const match=!url.search && pattern.exec(url.pathname);
+  if (url.search) return;
+  const request=trendRequest(url.pathname);
+  if (request) {
+    const result=reviewed(env);
+    const state=typeof result==='string'?result:result.matrix?undefined:
+      (env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off');
+    const view=typeof result!=='string' && result.matrix?trends(result.rows,result.matrix,request):state;
+    if (!view) return;
+    const {suffix,basis,subject}=request;
+    const page=url.pathname.slice(0,url.pathname.length-suffix.length);
+    const body=typeof view==='string'?notice('/agent-watch/trends',view,basis):view;
+    const status=view==='withdrawn'?410:view==='off'?404:view==='hold'?503:200;
+    return {status,body,page,subject,ko:suffix==='.ko',json:suffix==='.json',back:undefined};
+  }
+  const match=pattern.exec(url.pathname);
   if (!match) return;
   const [,slug,kind,pin,month,topics,filter,suffix]=match;
   const comparing=slug==='compare';

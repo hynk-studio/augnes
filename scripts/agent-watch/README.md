@@ -1229,3 +1229,30 @@ pauses all extra topics while the new filtered series still governs the
 support reading. With a reviewed filtered projection, unaffected periods
 remain available. Withdrawal supersedes both views. The feature adds no
 scheduler, publication or authentication mechanism.
+
+## Trends and ranks
+
+With the same reviewed topic bindings, follow the comparison's `trends`
+links or read `/agent-watch/trends.json`. This live entry chooses the
+latest available end month and the longest reviewed span ending there.
+Use `/agent-watch/trends[/SLUG]/m/YYYY-MM/6m[/topics][/rank]` for a
+specific interval. The span can be `1m`, `3m` or `6m` and counts monthly
+steps, so six months needs seven observations. Append `.ko` for Korean
+or `.json` for structured data. Explicit dates do not fall back. Missing
+history returns 404. Any held step blocks its whole interval (503).
+Withdrawal supersedes all windows (410).
+
+Rows sort by absolute share change, or by absolute rank movement with
+share change breaking ties for `/rank`. Rank is 1 plus the number of
+larger shares. Positive movement means a rise in rank. Each compact
+chart has its own scale. A steady direction requires at least two
+strict steps. Only an interior reversal is a turn. A rise of at least
+0.50 percentage points followed by a loss of at least half that rise
+is flagged as a spike. These are descriptive rules applied before display
+rounding. They do not measure traffic volume or statistical significance.
+
+Read a row's detail and follow each adjacent pair in `evidence` for the
+fixed edition and its correction check. The whole window is a live
+projection. Its `context` groups dated News Watch archive entries by
+month, including empty months. Temporal overlap carries no topical or
+causal claim and creates no graph edges or write capability.

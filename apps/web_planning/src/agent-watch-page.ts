@@ -1,3 +1,5 @@
+import type { Trends } from './agent-watch-trends';
+import { trendPage } from './agent-watch-trend-page';
 import { createHash } from 'node:crypto';
 import { comparison, deltaLabel, direction, formatted, type Notice, type Reading, type Overview } from './agent-watch';
 import { comparisonPage } from './agent-watch-compare';
@@ -12,6 +14,13 @@ import { publicFooter, publicHeader, publicMeta } from './public-shell';
 const script=`const main=document.querySelector('main');
 addEventListener('pagehide',()=>{main.hidden=true});
 addEventListener('pageshow',event=>{if(event.persisted) location.reload()});
+const events=document.querySelector('details#events');
+if(events){
+  if(history.state?.watchEvents===true) events.open=true;
+  events.addEventListener('toggle',()=>{
+    history.replaceState({...history.state,watchEvents:events.open},'');
+  });
+}
 const copy=document.getElementById('copy-citation');
 if(copy){
   copy.hidden=false;
@@ -133,23 +142,29 @@ function article(r:Reading,ko:boolean,subject:Subject) {
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice|Overview,page:string,ko:boolean,
+export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends,page:string,ko:boolean,
   subject?:Subject,back?:{html:string;ko:string}) {
-  const label=subject?escape(ko?subject.ko+' 관측':subject.en+' observation'):(ko?'주제 비교':'Topic comparison');
-  const home=back && subject?
-    `<a href="${ko?back.ko:back.html}#${subject.slug}">← ${ko?'주제 비교':'All topics'}</a>`:
+  const history='span' in body?body:undefined;
+  const lang=ko?'ko':'html';
+  const label=subject?escape(ko?subject.ko+' 관측':subject.en+' observation'):
+    history?(ko?'추세와 순위':'Trends and ranks'):(ko?'주제 비교':'Topic comparison');
+  const home=history && subject?
+    `<a href="${history.board[lang]}#${subject.slug}">← ${ko?'추세 목록':'All trends'}</a>`:
+    history?`<a href="${history.monthly[lang]}">← ${ko?'월별 비교':'Monthly'}</a>`:
+    back && subject?`<a href="${back[lang]}#${subject.slug}">← ${ko?'주제 비교':'All topics'}</a>`:
     '<a href="/explore">← Explore</a>';
+  const dates=body.months;
   return `<!doctype html><html lang="${ko?'ko':'en'}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
-    <title>${body.months?interval(body.months,ko)+' · ':''}${label} · Agent Watch · Augnes</title>
+    <title>${dates?interval([dates[0],dates.at(-1)!],ko)+' · ':''}${label} · Agent Watch · Augnes</title>
     <link rel="alternate" type="application/json" href="${page}.json">
     <link rel="stylesheet" href="/auth/style.css"></head>
     <body class="public-page">${publicHeader({env,recipient:true,active:'explore-section'})}
-    <main id="main" tabindex="-1" class="aw-reading${'rows' in body?' aw-compare':''}" translate="no">
+    <main id="main" tabindex="-1" class="aw-reading${history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
       <nav class="public-actions" aria-label="Agent Watch">${home}<strong>Agent Watch</strong>
         <a href="${page}${ko?'':'.ko'}" lang="${ko?'en':'ko'}">${ko?'English':'한국어'}</a>
         <a href="${page}.json" type="application/json">JSON</a></nav>
-      ${'state' in body?statusPage(body,ko,label):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
+      ${'state' in body?statusPage(body,ko,label):'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
       <p class="hint">${ko?'정정 확인은 Augnes에서 검수한 판본만 비교합니다. 공급자의 전체 변경 이력은 알 수 없습니다.':
         'Checks cover editions reviewed by Augnes. Provider revision history is unknown.'}</p>
     </main>${publicFooter()}<script>${script}</script></body></html>`;

@@ -1,3 +1,4 @@
+import { trendStyle } from './agent-watch-trend-style';
 import { comparisonStyle } from './agent-watch-compare-style';
 import { introStyle } from './public-intro-style';
 import { publicFoldStyle } from './fold-style';
@@ -174,6 +175,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   .aw-chart { --depth: 8.25rem; }
 }
 ${comparisonStyle}
+${trendStyle}
 .public-page .hint, .public-page .record-context { font-size: .9rem; }
 .public-page :is(input,textarea,select) { min-width: 0; }
 .public-page input[type=checkbox] { flex-shrink: 0; width: 1.1rem; height: 1.1rem; margin: 0 .6rem 0 0; accent-color: var(--selected); }
