@@ -47,13 +47,13 @@ def _add(months, month, topic, label, value):
     group[topic] = [label, bp]
 
 
-def baseline(path):
+def baseline(path, *, first=initial.MONTHS[0]):
     """Retain all peers from the same byte-pinned selection as the initial compiler."""
     raw = _read(path, 2 * 1024 * 1024)
     check(sha256(raw).hexdigest() == initial.SELECTION, "unrecognized selection")
     months = {}
     for source, month, region, kind, topic, label, value in csv.reader(StringIO(raw.decode()), strict=True):
-        if (source, region, kind) == ("1p_api", "GLOBAL", "request") and month in initial.MONTHS:
+        if (source, region, kind) == ("1p_api", "GLOBAL", "request") and first <= month <= initial.MONTHS[-1]:
             _add(months, month, topic, label, value)
     return dict(revision=initial.REVISION, sha256=initial.ORIGINAL, release=initial.MONTHS[-1],
                 version="1.0", method=METHOD, guide=GUIDE, months=months)
@@ -107,7 +107,7 @@ def _exclusive_end(start):
     return (day + timedelta(days=monthrange(day.year, day.month)[1])).isoformat()
 
 
-def ingest(csv_path, manifest_path, revision):
+def ingest(csv_path, manifest_path, revision, *, first=initial.MONTHS[0]):
     """Hash the exact CSV bytes being parsed. Keep absent cells and periods absent."""
     source = metadata(manifest_path, revision)
     expected = source.pop("rows")
@@ -123,7 +123,7 @@ def ingest(csv_path, manifest_path, revision):
                       "expected a full month in this release with exclusive end")
                 if (geo, level, category, depth, metric) != ("GLOBAL", "global", "request", "2", "pct"):
                     continue
-                if start[:7] >= initial.MONTHS[0]:
+                if start[:7] >= first:
                     _add(months, start[:7], topic, label, value)
     except (csv.Error, OverflowError) as exc:
         raise ValueError("malformed supplier CSV") from exc

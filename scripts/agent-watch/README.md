@@ -1010,8 +1010,9 @@ remains an empty 404. A review hold returns 503 and withdrawal returns 410.
 
 ## Separate recipient reader for customer support
 
-The recipient Worker has one optional public reading for global first-party
-API customer support in September and October 2026. It has no connection to
+The recipient Worker supports an optional two-month reading for global
+first-party API customer support in September and October 2026 and an
+opt-in monthly series for that same topic. It has no connection to
 the private archive or database. Both host bindings are absent by default.
 No deployment configuration is supplied. A local fixture can exercise the
 reader with `node --test scripts/test-agent-watch-public.mjs` from the root.
@@ -1108,3 +1109,65 @@ pair together under separate authority, propagate holds and withdrawals
 promptly, and withhold on missing or conflicting checkpoints. A journal
 write alone changes no running Worker. The module provides no scheduler,
 authentication service, deployment or publication mechanism.
+
+## Monthly comparisons for the same topic
+
+The optional series uses the same two bindings, with a different envelope
+and an independent host approval. When configured, the root reading shows
+the latest approved comparison. The selected pair, its source and basis
+are the scope of a citation. A line chart and the list of periods provide
+live navigation. The first observed month has no previous comparison.
+
+- Choose the ending month on the chart or use Previous, Next or All periods.
+  The chart displays up to seven months around the selection. The full
+  period list includes older comparisons and identifies reviews in progress.
+  The chart starts at zero and keeps one scale per basis across windows.
+  An unavailable comparison has no connecting line or active link.
+- Use `/agent-watch/customer-support/m/2026-06` for May and June. Append
+  `/topics` for the published-topic denominator. Both routes accept `.ko`
+  or `.json`. Month links lead to fixed editions and retain the language
+  and basis. The HTML around an unchanged citation can show newer months.
+- The live JSON at the root and month routes adds `timeline`. Use a point's
+  `links.json` and `change_pp` only when present. A point can be visible
+  through the next approved comparison while the preceding one is on hold.
+  Never derive an unavailable change by subtracting endpoints. A point with
+  no approved comparison has a null percentage.
+- Save the fixed JSON and the citation's check URL. The fixed JSON omits the
+  changing timeline. The September–October identifier and fixed response
+  stay compatible with the original projection. A recognized check's
+  `current.json` points to the same ending month even after later months
+  appear. A correction requires a fresh citation.
+
+### Host opt-in and delivery review
+
+Use `support_series.py` only for a new journal starting from the approved
+original edition. A previous pause, correction history or withdrawal must
+be retained. This initializer cannot migrate those journals. Keep the
+single-comparison path in use in that situation. Never bootstrap over a
+later decision.
+
+1. Verify the pinned selection from April through October 2026. Review
+   `initial_edition(selection)` independently for all six adjacent pairs.
+   Call `initialize(path, selection, original_edition, approved_series,
+   agent=..., reviewer=..., owner=...)` with both accepted pins.
+2. Use the same host operations, roles, independent checkpoint and input
+   verification described above, imported from `support_series`. Supply
+   the full delivery starting in April. The proposal identifies added,
+   affected and held comparisons by ending month. Their pins are independent.
+   A shared input change holds both neighbors. Unrelated readings remain
+   available. A changed guide requires review across the series. A changed
+   method, missing coverage, unsupported total or topic redefinition blocks
+   acceptance. A decline leaves existing holds in place.
+3. A new month becomes visible only after review and owner approval of the
+   complete candidate digest. Apply one consistent set to prevent conflicting
+   values for a shared month. A withdrawal covers the entire series.
+
+The compact ASCII projection is an object with one ordered `series` array.
+Only September–October uses the original descriptor format. Other entries
+include ordered `source` and `months` fields. Held entries contain only
+`months` and `hold` with their recognized pins. The collection digest uses
+UTF-8 `augnes.agent-watch.series.v1`, one LF and the exact compact line.
+Each reading retains the original support digest domain. Never shorten a
+predecessor list. Limits are 120 months, 4096 bytes per entry and 65536
+bytes per envelope. These are local validation limits. Deployment capacity
+and authorization must be established separately.

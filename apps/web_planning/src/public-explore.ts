@@ -141,7 +141,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${open?'':startProject}
   </div>
   ${watch?`<a class="entry-lounge" href="${watch.html}" lang="en" translate="no">
-    <strong>${watch.title}</strong><span>Compare September and October 2026 and check a citation →</span></a>`:''}
+    <strong>${watch.title}</strong><span>Compare monthly shares and check a citation →</span></a>`:''}
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
   ${empty && (history || watch) && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>

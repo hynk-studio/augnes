@@ -1,14 +1,17 @@
 import { createHash } from 'node:crypto';
 import type { Environment } from './access';
 
-// One comparison only. Its topic, months, sampling and interpretation belong
-// to this contract. A new period is never a correction to this comparison.
+// Each adjacent pair owns its citation history. The series digest protects
+// the collection as a whole, but never replaces a pair's edition.
 const root = '/agent-watch/customer-support';
 const digest = /^[0-9a-f]{64}$/;
-const pattern = /^\/agent-watch\/customer-support(?:\/(v|check)\/([0-9a-f]{64}))?(\/topics)?(\.json|\.ko)?$/;
+const pattern = /^\/agent-watch\/customer-support(?:\/(v|check)\/([0-9a-f]{64})|\/m\/([0-9]{4}-(?:0[1-9]|1[0-2])))?(\/topics)?(\.json|\.ko)?$/;
 type Pair = [number, number];
 type Source = {release:string; version:string};
 type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; supersedes:string[]; source?:Source};
+type Months = [string,string];
+type Approved = Candidate & {edition:string; months:Months};
+type Entry = Approved | {months:Months; hold:string[]};
 type Basis = 'sample' | 'topics';
 
 function validPair(values:unknown):values is Pair {
@@ -24,40 +27,115 @@ function validSource(value:unknown):value is Source {
     typeof version==='string' && /^[1-9][0-9]*\.(0|[1-9][0-9]*)$/.test(version);
 }
 
+const original:Months=['2026-09','2026-10'];
+const monthNames='January February March April May June July August September October November December'.split(' ');
+
+function monthAt(i:number) {
+  const zeroBased = 3+i; // The first reviewed month is April 2026.
+  return (2026+Math.floor(zeroBased/12))+'-'+String(zeroBased%12+1).padStart(2,'0');
+}
+
+function fingerprint(raw:string,series=false) {
+  const domain=series?'augnes.agent-watch.series.v1':'augnes.agent-watch.support.v1';
+  return createHash('sha256').update(domain+'\n'+raw).digest('hex');
+}
+
+function approved(item:Candidate & {months?:Months},expected:Months):Approved|undefined {
+  const {revision,sha256,support,pool,supersedes,source,months}=item;
+  const raw=JSON.stringify(item);
+  const legacy=expected[1]===original[1];
+  if (raw.length>4096 || raw!==JSON.stringify({revision,sha256,support,pool,supersedes,source,months}) ||
+      typeof revision!=='string' || !/^[0-9a-f]{40}$/.test(revision) ||
+      typeof sha256!=='string' || !digest.test(sha256) ||
+      !validPair(support) || !validPair(pool) ||
+      pool.some((total,i)=>!total || total<support[i]) ||
+      !Array.isArray(supersedes) || supersedes.some(pin=>typeof pin!=='string' || !digest.test(pin))) return;
+  // Sep-Oct keeps its exact old bytes, even inside a series.
+  if (legacy) {
+    if (months!==undefined || (source!==undefined && (!supersedes.length || !validSource(source)))) return;
+  } else if (JSON.stringify(months)!==JSON.stringify(expected) ||
+             !validSource(source) || source.release<expected[1]) return;
+  return {revision,sha256,support,pool,supersedes,source,edition:fingerprint(raw),months:expected};
+}
+
+function entries(raw:string,series:boolean):Entry[]|undefined {
+  const doc=JSON.parse(raw);
+  const items=series?doc.series:[doc];
+  // Reject duplicate keys and noncanonical envelopes before interpreting any member.
+  if (!Array.isArray(items) || items.length>119 || (series && items.length<6) ||
+      raw!==JSON.stringify(series?{series:items}:doc)) return;
+  const rows:Entry[]=[], pins=new Set<string>();
+  for (const [i,item] of items.entries()) {
+    if (!item || typeof item!=='object' || Array.isArray(item)) return;
+    const months:Months=series?[monthAt(i),monthAt(i+1)]:original;
+    let ids:string[];
+    if (series && 'hold' in item) {
+      const {hold}=item;
+      const line=JSON.stringify(item);
+      if (line.length>4096 || line!==JSON.stringify({months,hold}) || !Array.isArray(hold) ||
+          !hold.length || hold.some(pin=>typeof pin!=='string' || !digest.test(pin))) return;
+      rows.push({months,hold});
+      ids=hold;
+    } else {
+      const row=approved(item,months), previous=rows[i-1];
+      if (!row || previous && 'edition' in previous &&
+          (previous.support[1]!==row.support[0] || previous.pool[1]!==row.pool[0])) return;
+      rows.push(row);
+      ids=[row.edition,...row.supersedes];
+    }
+    for (const id of ids) {
+      if (pins.has(id)) return;
+      pins.add(id);
+    }
+  }
+  return rows;
+}
+
 // The host supplies the approved digest independently of the projected data.
 // A review pause or withdrawal takes effect even when the data is removed.
 function reviewed(env:Environment) {
   const raw=env.AGENT_WATCH_SUPPORT, review=env.AGENT_WATCH_REVIEW;
   if (review==='withdrawn') return 'withdrawn';
   if (!raw && !review) return 'off';
-  if (!raw || raw.length>4096 || !review || review==='hold') return 'hold';
-  const edition=createHash('sha256').update('augnes.agent-watch.support.v1\n'+raw).digest('hex');
-  if (review!=='sha256:'+edition) return 'hold';
+  if (!raw || raw.length>65536 || !review || review==='hold') return 'hold';
+  const series=raw.startsWith('{"series":');
+  if (review!=='sha256:'+fingerprint(raw,series)) return 'hold';
   try {
-    const {revision,sha256,support,pool,supersedes,source}:Candidate=JSON.parse(raw);
-    // Exact serialization also rejects duplicated keys and private side fields.
-    if (raw!==JSON.stringify({revision,sha256,support,pool,supersedes,source}) ||
-        typeof revision!=='string' || !/^[0-9a-f]{40}$/.test(revision) ||
-        typeof sha256!=='string' || !digest.test(sha256) ||
-        !validPair(support) || !validPair(pool) ||
-        pool.some((total,i)=>!total || total<support[i]) ||
-        !Array.isArray(supersedes) || new Set(supersedes).size!==supersedes.length ||
-        (source!==undefined && (!supersedes.length || !validSource(source))) ||
-        supersedes.some(pin=>typeof pin!=='string' || !digest.test(pin) || pin===edition)) return 'hold';
-    return {revision,sha256,support,pool,supersedes,source,edition};
+    const rows=entries(raw,series);
+    if (!rows) return 'hold';
+    return {series,rows,current:rows.filter((row):row is Approved=>'edition' in row)};
   } catch { return 'hold'; }
 }
 
 const title='Agent Watch · Customer support in API requests';
 const keywords=new Set(('agent watch customer support service operations anthropic api request requests '+
-  '고객 지원 고객지원 에이전트 워치 에이전트워치 요청 중 비중 2026 september october').split(' '));
+  '고객 지원 고객지원 에이전트 워치 에이전트워치 요청 중 비중').split(' '));
+
+function dateKeywords(month:string) {
+  const [year,mm]=month.split('-');
+  const name=monthNames[Number(mm)-1].toLowerCase();
+  return [year,year+'년',mm,mm+'월',Number(mm)+'월',name,name.slice(0,3)];
+}
+
 export function agentWatchDiscovery(env:Environment,query='') {
+  const result=reviewed(env);
+  if (typeof result==='string' || !result.current.length) return;
+  let html=root;
   if (query) {
-    const words=query.match(/[\p{L}\p{N}]+/gu)?.filter(term=>term!=='in');
-    if (!words?.length || !words.every(term=>keywords.has(term))) return;
+    const words=query.replace(/([0-9]{4}년)(?=[0-9])/gu,'$1 ').match(/[\p{L}\p{N}]+/gu)?.filter(term=>term!=='in');
+    if (!words?.length) return;
+    const dates=words.filter(term=>!keywords.has(term));
+    if (dates.length) {
+      const matches=(months:string[])=>dates.every(term=>months.some(m=>dateKeywords(m).includes(term)));
+      const rows=result.current.slice().reverse();
+      const row=rows.find(r=>matches([r.months[1]])) ??
+        rows.find(r=>matches([r.months[0]])) ??
+        rows.find(r=>r.months[0].slice(0,4)===r.months[1].slice(0,4) && matches(r.months));
+      if (!row) return;
+      if (result.series) html+='/m/'+row.months[1];
+    }
   }
-  if (typeof reviewed(env)==='string') return;
-  return {title,html:root,json:root+'.json'};
+  return {title,html,json:html+'.json'};
 }
 
 function links(path:string,basis:Basis) {
@@ -84,7 +162,31 @@ export function formatted(value:ReturnType<typeof comparison>,basis:Basis) {
   return {first,last,delta:(value.change_pp>0?'+':'')+value.change_pp.toFixed(3)};
 }
 
-function reading(data:Candidate & {edition:string},basis:Basis,origin:string) {
+type Point = {month:string; percent:number|null; change_pp?:number; selected?:boolean; links?:ReturnType<typeof links>};
+
+function timeline(rows:Entry[],selected:Months,basis:Basis) {
+  // Only approved comparisons provide values. A missing edge has no link,
+  // even when one of its endpoints is available from the neighboring pair.
+  const points:Point[]=[rows[0].months[0],...rows.map(r=>r.months[1])].map(month=>
+    ({month,percent:null,...(selected.includes(month)?{selected:true}:{})}));
+  for (const [i,row] of rows.entries()) {
+    if ('hold' in row) continue;
+    const {percent:[start,end],change_pp}=comparison(row.support,row.pool,basis);
+    points[i].percent=start;
+    points[i+1].percent=end;
+    points[i+1].change_pp=change_pp;
+    points[i+1].links=links(root+'/v/'+row.edition,basis);
+  }
+  return points;
+}
+
+function datePhrase([a,b]:Months) {
+  const short=(month:string)=>monthNames[Number(month.slice(5))-1].slice(0,3);
+  const startYear=a.slice(0,4), endYear=b.slice(0,4);
+  return short(a)+(startYear===endYear?'':' '+startYear)+' to '+short(b)+' '+endYear;
+}
+
+function reading(data:Approved,basis:Basis,origin:string,series?:Entry[]) {
   const {support,pool,revision,sha256,edition}=data;
   const fixed=links(root+'/v/'+edition,basis), check=links(root+'/check/'+edition,basis);
   const values=comparison(support,pool,basis);
@@ -104,12 +206,12 @@ function reading(data:Candidate & {edition:string},basis:Basis,origin:string) {
     changes:'Augnes selected the global rows, translated the labels and calculated shares and changes.',
     selector:{geo_id:'GLOBAL',geo_level:'global',category_name:'request',hierarchy_level:2,metric_id:'pct',node_external_id:topic},
   };
-  const text='Augnes Agent Watch · '+label+' · Sep to Oct 2026 · global first-party API, excluding Claude Code · '+
+  const text='Augnes Agent Watch · '+label+' · '+datePhrase(data.months)+' · global first-party API, excluding Claude Code · '+
     denominator+' · '+first+' → '+last+' ('+delta+' pp). '+source.credit+' '+source.homepage+' · '+source.license+
     ' · Augnes calculations. '+origin+fixed.html+' · Recheck '+origin+check.html;
   return {
     schema:'augnes.agent-watch.public-reading.v1',access:'public_read',edition,basis,
-    topic:label,months:['2026-09','2026-10'],denominator,values,
+    topic:label,months:data.months,denominator,values,
     sample:{support_bp:support,published_total_bp:pool,topics:20,
       unit:'One sampled global first-party API request and response pair, excluding Claude Code.',
       sampling:'Fixed hourly sampling gives quieter hours more weight.'},
@@ -118,30 +220,47 @@ function reading(data:Candidate & {edition:string},basis:Basis,origin:string) {
     source,coverage,
     citation:{origin,html:fixed.html,json:fixed.json,check_html:check.html,check_json:check.json,text},
     bases:{sample:links(root+'/v/'+edition,'sample'),topics:links(root+'/v/'+edition,'topics')},
+    ...(series?{timeline:timeline(series,data.months,basis)}:{}),
   };
 }
 
 export type Reading = ReturnType<typeof reading>;
 type State='current'|'corrected'|'unknown'|'hold'|'withdrawn'|'off';
-function notice(state:State,basis:Basis,pin?:string) {
+function notice(state:State,basis:Basis,pin?:string,months?:Months) {
   const recognized=state==='current' || state==='corrected';
   return {schema:'augnes.agent-watch.public-check.v1',state,reusable:state==='current',basis,coverage,
-    ...(recognized && pin ? {checked_edition:pin,current:links(root,basis)} : {})};
+    ...(months?{months}:{}),
+    ...(recognized && pin ? {checked_edition:pin,current:links(months?root+'/m/'+months[1]:root,basis)} : {})};
 }
 export type Notice = ReturnType<typeof notice>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
   const match=!url.search && pattern.exec(url.pathname);
   if (!match) return;
-  const [,kind,pin,topics,suffix]=match;
+  const [,kind,pin,month,topics,suffix]=match;
   const basis=topics?'topics':'sample';
-  const data=reviewed(env);
-  const state:State=typeof data==='string'?data: !pin || pin===data.edition?'current':
-    data.supersedes.includes(pin)?'corrected':'unknown';
+  const result=reviewed(env);
+  let state:State, row:Entry|undefined, series:Entry[]|undefined;
+  if (typeof result==='string') state=result;
+  else {
+    if (result.series) series=result.rows;
+    if (month) {
+      row=series?.find(r=>r.months[1]===month);
+      if (!row) return;
+    } else if (pin) {
+      row=result.rows.find(r=>'hold' in r?r.hold.includes(pin):r.edition===pin || r.supersedes.includes(pin));
+    } else row=result.current.at(-1);
+    if (!row) state=pin?'unknown':'hold';
+    else if ('hold' in row) state='hold';
+    else state=pin && pin!==row.edition?'corrected':'current';
+  }
   const status=state==='current' || (state==='corrected' && kind==='check')?200:
     state==='hold'?503:state==='withdrawn'?410:404;
   const page=url.pathname.slice(0,url.pathname.length-(suffix?.length??0));
-  const body=typeof data==='object' && state==='current' && kind!=='check'
-    ? reading(data,basis,origin) : notice(state,basis,pin);
+  // Live navigation is presentation context. Fixed JSON commits only to
+  // this pair, even when other months are added, held or corrected.
+  const navigation=kind==='v' && suffix==='.json'?undefined:series;
+  const body=row && 'edition' in row && state==='current' && kind!=='check'
+    ? reading(row,basis,origin,navigation) : notice(state,basis,pin,series?row?.months:undefined);
   return {status,body,page,ko:suffix==='.ko',json:suffix==='.json'};
 }
