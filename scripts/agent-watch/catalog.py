@@ -125,12 +125,24 @@ def project(inbox, bundle, pin, journal, journal_pin, graph):
                     published=date.fromisoformat(item["document"]["published"]).isoformat(),
                     months=data["months"], issue=issue, revision=edition["revision"],
                     edition_sha256=current["seal"])
+    citation.update(action=edition["action"], issued=edition["issued"])
+    if "checked_on" in meta:
+        checked = date.fromisoformat(meta["checked_on"]).isoformat()
+        check(checked >= citation["published"], "check precedes release")
+        citation["source_checked"] = checked
+    if edition["action"] == "correct":
+        prior = desk.history[issue][-2]["edition"]
+        changed = {k for c in edition["claims"] for k in c
+                   if not any(p["id"] == c["id"] and p.get(k) == c[k] for p in prior["claims"])}
+        if [c["id"] for c in prior["claims"]] != [c["id"] for c in edition["claims"]]:
+            changed.add("sections")
+        citation.update(replaces=prior["revision"], changed_fields=sorted(changed))
     links = {k: dict(html=v, json=v + ".json") for k, v in PATHS.items()}
     data.update(units="bp = 0.01 percentage point, pct = percent, pp = percentage points",
                 rounding="Vary each published input independently by ±0.005 pp.",
                 basis="Within percentages use the sum of all displayed topics before filtering.")
     parts = dict(overview=data, article=dict(claims=edition["claims"]),
-                 evidence=dict(sources=docs, label=primary["label"], metric=q["metric"], topic=q["topic_id"],
+                 evidence=dict(months=data["months"], sources=docs, label=primary["label"], metric=q["metric"], topic=q["topic_id"],
                                unit=primary["unit"], denominator=primary["denominator"], supporting=supporting,
                                published_bp=[r["value_bp"] for r in assessment["inputs"]],
                                displayed_total_bp=data["displayed_total_bp"],

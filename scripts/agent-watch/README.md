@@ -672,3 +672,66 @@ For local UI tests only, `node preview-shell.cjs NEW_FILE` uses the
 checkout's web planning dependencies to render Explore, styles and the
 News Watch graph in memory. Supply the result to `reading_room.explore`
 and `catalog.response` as a fixture outside the checkout.
+
+## Shared current reading and corrections
+
+For local release rehearsals, keep the standalone preview command for
+replaying old fixtures. Give readers only the coordinator-backed
+`python3 -B watch.py COORDINATOR latest ISSUE /agent-watch.json`
+interface. It serves the same four paths and methods without accepting a
+journal from the reader. Both commands run locally and return a response
+envelope. Neither changes a live route, source, scheduler or account.
+
+Start from independently approved bulletin pins and one or more fresh
+intake files as above. Enroll the offices once. The host owns those paths,
+the canonical office identities, current source register and reviewer
+decisions. An example for one local rehearsal follows.
+
+```python
+import channel
+import coordinator
+
+coordinator.initialize(path, {"east": east_inbox, "west": west_inbox})
+coordinator.activate(path, reviewed_item, approved_pin, anchor=reviewed_node_id)
+head = channel.advance(path, reviewed_spec, spec_pin, graph)
+coordinator.enqueue(path, "east", reviewed_item, first_delivery_utc)
+result = channel.compare(path, issue, head, next_packet, next_pin, next_month)
+head = result["checkpoint"]
+```
+
+- Use a separate issue per two-month comparison. A candidate is an independently
+  normalized slice with those months and optionally the next month. All prior
+  inputs count, including other topics in the denominator and the supporting
+  series. The successor must advance sequence and revision. A ready next pair
+  still requires a separate editorial decision. A next-only gap keeps the old
+  issue readable.
+- An altered historical input pauses all current HTML, JSON and pending
+  handoffs for the issue. A later release may replace an incomplete candidate
+  while that pause stays in force. Check `reading_held` separately from
+  `next.status`. Use the reviewed candidate's metadata and only its normalized
+  historical rows to rebuild a corrected bulletin. Register and activate
+  the new approved bulletin with the previous bulletin pin. Append the new
+  source release and events to the existing editorial journal. Advance the
+  corrected spec with the new independent pin and the last checkpoint.
+  A text-only correction cannot clear an input change.
+- For editorial proposals, rights changes and decisions, call
+  `channel.advance(path, spec, pin, graph, previous=head)` with each new
+  reviewed journal prefix, retaining the returned checkpoint. The checkpoint
+  covers the materialized reading and most recent comparison receipt.
+  No older or forked journal can replace it. A review hold or unavailable
+  authority returns 503. An approved withdrawal is terminal and returns 410.
+  Neither returns the previous content. A local press copy cannot be recalled.
+- An intake must be accepted, and rejection or withdrawal at any enrolled
+  intake vetoes that pin. Queueing a simulated pair requires an independently
+  reviewed anchor and a UTC timestamp with milliseconds. The first write
+  freezes event IDs, timestamp and body. Read `coordinator.pending(path, issue)`
+  just before use. Acknowledge the exact packet digest only after verifying
+  both events in the same downstream journal. A crash before acknowledgment
+  can resend the events. The receiver must deduplicate them by ID.
+- One trusted local SQLite authority serializes these operations. Individual
+  intake snapshots are separate reads. No cross-host transaction, authenticated
+  sender, guaranteed downstream delivery or rollback protection against a
+  restored database is implied. Older downloads, open tabs and manual News
+  Watch actions remain outside immediate recall. Connected previews recheck
+  their edition on return to the tab. Host enrollment and local access controls
+  remain separate from the editorial checks.

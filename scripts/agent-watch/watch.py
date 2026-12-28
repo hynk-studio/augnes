@@ -16,6 +16,10 @@ def read_json(path):
 def run(args):
     cmd, db = args.command, args.db
     coverage = read_json(args.coverage) if getattr(args, "coverage", None) else None
+    if cmd == "latest":
+        import channel
+        graph = Path(__file__).resolve().parents[2] / "apps/web_planning/src/news-watch-ai-history.json"
+        return channel.response(db, args.issue, read_json(graph), args.path, args.method)
     if cmd == "preview":
         from catalog import response
         from model import check, digest
@@ -115,6 +119,10 @@ def main():
     compare.add_argument("request")
     compare.add_argument("--coverage", help="reviewed coverage JSON for research only")
     commands.add_parser("trace").add_argument("request")
+    latest = commands.add_parser("latest", help="read the shared local coordinator checkpoint")
+    latest.add_argument("issue")
+    latest.add_argument("path")
+    latest.add_argument("--method", choices=["GET", "HEAD"], default="GET")
     preview = commands.add_parser("preview")
     preview.add_argument("spec")
     preview.add_argument("expected", help="reviewed digest of current bundle and editorial journal")
