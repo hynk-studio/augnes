@@ -47,7 +47,10 @@ class CollectionTest(unittest.TestCase):
             cite = discover.find(get, index.ENTRY, item["topic_id"])
             record = discover.verify(get, cite)
             self.assertEqual(record["sample"]["topic_id"], item["topic_id"])
-            self.assertFalse(discover.poll(get, cite)["replaced"])
+            notice = discover.poll(get, cite)
+            self.assertFalse(notice["replaced"])
+            self.assertEqual(notice["coverage"]["scope"], "frozen_snapshot")
+            self.assertEqual(notice["coverage"]["provider_history"], "unknown")
             self.assertEqual(run["documents"][cite["relations"]]["reading"], cite["reading"])
             self.assertEqual(cite["source"]["attribution"], item["terms"]["attribution"])
             result[item["provider"]] = cite
@@ -131,6 +134,10 @@ class CollectionTest(unittest.TestCase):
         run = self.collect()
         self.assertEqual(self.read(run)[kind], original)
         self.assertEqual(discover.verify(lambda p: multi.response(run, p), original), t.record())
+        mixed = multi.collect(self.cache, self.specs, self.pins, self.paths,
+                              context=dict(graph={}, outlook=dict(status="ready", sequence=1)))
+        self.assertEqual(mixed["receipts"][kind]["status"], "quarantined")
+        self.assertEqual(set(self.read(mixed)), set(self.specs) - {kind})
         spec["sha256"] = digest("different upstream data")
         self.pins[kind] = digest(spec)
         self.assertEqual(self.collect()["receipts"][kind]["status"], "quarantined")

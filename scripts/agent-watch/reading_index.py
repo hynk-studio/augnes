@@ -22,9 +22,14 @@ def _document(name, **fields):
     return dict(schema=f"augnes.agent-watch.{name}.v1", simulation=True, publication=False, **fields)
 
 
-def changes(state, outlook=None, *, record=None, method_changed=False, method_review=None):
+def changes(state, outlook=None, *, record=None, method_changed=False, method_review=None, snapshot=False):
     """Latest comparison against the approved pair. Never expose a candidate or old pin on hold."""
     fields = {}
+    if snapshot:
+        check(state == "available" and outlook is None, "a snapshot cannot report a desk comparison")
+        fields["coverage"] = dict(
+            origin="Augnes", scope="frozen_snapshot", provider_history="unknown",
+            note="An empty list only means this copy has no local events. Upstream revisions may exist.")
     events = []
     next_status = "not_requested"
     sequence = None
@@ -47,7 +52,8 @@ def changes(state, outlook=None, *, record=None, method_changed=False, method_re
     return dict(report, change_id=digest([report, sequence]))
 
 
-def documents(record, graph, *, review=None, review_pin=None, outlook=None, context_current=True):
+def documents(record, graph, *, review=None, review_pin=None, outlook=None, context_current=True,
+              snapshot=False):
     """Project an admitted record. Host review inputs never come from a request URL."""
     pin = relations.reading_pin(record)
     sample = record["sample"]
@@ -68,7 +74,7 @@ def documents(record, graph, *, review=None, review_pin=None, outlook=None, cont
         INDEX: _document("preview", page="discovery", discovery=index),
         locator: _document("locator", reading=pin, href=fixed),
         fixed: record,
-        CHANGES: changes("available", outlook, record=record, method_changed=recheck,
+        CHANGES: changes("available", outlook, record=record, method_changed=recheck, snapshot=snapshot,
                          method_review=link["id"] if link else None),
         RELATIONS: _document("relations", reading=pin, links=links, recheck=recheck,
                              evidence=relations.evidence(record, links)),
@@ -79,4 +85,4 @@ def frozen(record, expected_sha256, graph, *, review=None, review_pin=None):
     """Project a host-pinned offline copy. No authority to determine current availability."""
     check(relations.reading_pin(record)["record_sha256"] == fingerprint(expected_sha256),
           "unexpected snapshot")
-    return documents(record, graph, review=review, review_pin=review_pin)
+    return documents(record, graph, review=review, review_pin=review_pin, snapshot=True)

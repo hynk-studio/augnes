@@ -62,6 +62,25 @@ class IndexTest(unittest.TestCase):
                      cite["href"].replace(record["record_sha256"], "b"*64)):
             self.assertEqual(self.get(path)["status"], 404)
 
+    def test_same_reading_distinguishes_snapshot_from_desk_without_an_outlook(self):
+        self.host.begin()
+        record = self.t.record()
+        cite = self.cite()
+        docs = index.frozen(record, record["record_sha256"], {})
+        get = lambda path: dict(status=200, body=encode(docs[path]))
+        self.assertEqual(discover.verify(get, cite), record)
+        desk = discover.poll(self.get, cite)
+        copy = discover.poll(get, cite)
+        self.assertEqual(copy["events"], [])
+        self.assertEqual(desk["events"], [])
+        self.assertNotIn("coverage", desk)
+        self.assertEqual(copy["coverage"]["origin"], "Augnes")
+        self.assertEqual(copy["coverage"]["scope"], "frozen_snapshot")
+        self.assertEqual(copy["coverage"]["provider_history"], "unknown")
+        self.assertNotEqual(copy["change_id"], desk["change_id"])
+        with self.assertRaisesRegex(ValueError, "desk comparison"):
+            index.documents(record, {}, snapshot=True, outlook=self.packet())
+
     def test_unselected_issue_never_lists_an_observation(self):
         del self.case.bundle["context"]["observation"]
         self.host.begin()
@@ -173,6 +192,8 @@ class IndexTest(unittest.TestCase):
                                 review=review, review_pin=pin)
 
         a, b, c = project(old, digest(old)), project(new, digest(old)), project(new, digest(new))
+        self.assertEqual(b[index.CHANGES]["coverage"]["provider_history"], "unknown")
+        self.assertEqual([e["kind"] for e in b[index.CHANGES]["events"]], ["method_change"])
         self.assertEqual(len({docs[index.CHANGES]["change_id"] for docs in (a, b, c)}), 3)
         self.assertEqual([len(docs[index.RELATIONS]["links"]) for docs in (a, b, c)], [1, 0, 1])
         for path in a.keys() - {index.CHANGES, index.RELATIONS}:

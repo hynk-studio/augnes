@@ -99,7 +99,10 @@ def _one(kind, spec, path, cache, context):
         raw = f.read(LIMIT + 1)
     check(len(raw) <= LIMIT and sha(raw) == spec["extract_sha256"], "unexpected extract")
     record = _project(kind, spec, raw)
-    docs = index.documents(record, **context) if kind == "api_support" else index.documents(record, {})
+    if kind == "api_support":
+        docs = index.frozen(record, spec["record_sha256"], **context)
+    else:
+        docs = index.documents(record, {}, snapshot=True)
     item, = docs.pop(index.INDEX)["discovery"]["observations"]
     docs.pop(index.ENTRY)
     item.update(provider=kind, terms=spec["terms"])

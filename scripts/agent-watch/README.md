@@ -915,6 +915,13 @@ trusted. Hashes detect inconsistency and do not authenticate the host.
   independent confirmations. For offline reproduction only,
   `reading_index.frozen` builds discovery documents from a separately pinned
   observation. Such copies have no live change detection.
+  In frozen copies and local collections, `changes.json` includes a
+  `coverage` object with `origin = "Augnes"`, `scope = "frozen_snapshot"`
+  and `provider_history = "unknown"`. Empty events only describe the
+  local copy. Check the source separately for upstream revisions. Older
+  copies without coverage cannot establish source history either.
+  Coverage participates in the change ID. It leaves the observation
+  and its saved citation intact.
 
 ## Replay a collection of reviewed sources
 
