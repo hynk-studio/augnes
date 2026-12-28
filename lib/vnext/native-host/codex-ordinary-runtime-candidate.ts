@@ -23,10 +23,7 @@ export const CODEX_0_153_2_CANDIDATE_QUALIFICATION_RECEIPT_VERSION_V01 =
 export const CODEX_0_153_2_CANDIDATE_READY_DISPOSITION_V01 =
   "READY_FOR_SEPARATELY_AUTHORIZED_ORDINARY_CANARY" as const;
 
-export const CANDIDATE_CONFIG_OVERRIDE_ARGS_V01 = [
-  "--strict-config",
-  "-c",
-  'forced_login_method="chatgpt"',
+const COMMON_CANDIDATE_OVERRIDES_V01 = [
   "-c",
   'cli_auth_credentials_store="file"',
   "-c",
@@ -119,6 +116,13 @@ export const CANDIDATE_CONFIG_OVERRIDE_ARGS_V01 = [
   'otel.trace_exporter="none"',
   "-c",
   'otel.metrics_exporter="none"',
+] as const;
+
+export const CANDIDATE_CONFIG_OVERRIDE_ARGS_V01 = [
+  "--strict-config",
+  "-c",
+  'forced_login_method="chatgpt"',
+  ...COMMON_CANDIDATE_OVERRIDES_V01,
 ] as const;
 
 const REQUIRED_DISABLED_FEATURES_V01 = [
@@ -766,7 +770,8 @@ function assertExactCandidateInputV01(
 // The 0.180.0 probe owns an empty, disposable home. Its evidence is never
 // interchangeable with a historical broker or native credential canary.
 export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
-  ...CANDIDATE_CONFIG_OVERRIDE_ARGS_V01.map(arg =>
+  "--strict-config",
+  ...COMMON_CANDIDATE_OVERRIDES_V01.map(arg =>
     arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
     arg === "skills={}" ? "skills={bundled={enabled=false},include_instructions=false}" : arg),
   "-c", 'approval_policy="on-request"',
@@ -780,6 +785,25 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
   "-c", "agents.enabled=false",
   "-c", "analytics.enabled=false",
 ]);
+
+// 0.180.0 deprecates passing this setting with -c. The dedicated option
+// belongs after the subcommand and still needs a matching config/read.
+const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+
+export function codexCredentialFreeServerArgsV01(input: {
+  executable_identity_class: string;
+  expected_cli_version: string;
+  config_override_args: readonly string[];
+}): string[] {
+  const args = input.config_override_args;
+  if (input.executable_identity_class !== "qualification_candidate_rolling_stable" ||
+      input.expected_cli_version !== "0.180.0")
+    return [...args, "app-server", "--stdio"];
+  if (args.length !== CODEX_0180_PROBE_ARGS_V01.length ||
+      !CODEX_0180_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
+    throw new Error("codex_candidate_0180_probe_args_mismatch");
+  return [...CODEX_0180_PROBE_ARGS_V01, ...CODEX_0180_SERVER_ARGS_V01];
+}
 
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {
   return observeConfigPolicy(value, false);
@@ -838,8 +862,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     throw new Error("codex_candidate_config_policy_mismatch");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
-      policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.1" : "codex_0_153_2_candidate_credential_free.v0.1",
+      policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",
       config_override_args: probe0180 ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+      ...(probe0180 ? { app_server_args: CODEX_0180_SERVER_ARGS_V01 } : {}),
       required_disabled_features: REQUIRED_DISABLED_FEATURES_V01,
       observed: {
         forced_login_method: config.forced_login_method,

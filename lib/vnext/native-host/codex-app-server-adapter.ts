@@ -32,7 +32,7 @@ import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
   type CodexCandidateCanaryBindingV01,
 } from "./codex-rolling-stable-candidate";
-import { observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
+import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
 import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
@@ -1632,12 +1632,7 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
     }
     transport = new CodexStdioJsonRpcTransportV01({
       command,
-      args: [
-        ...testPrefixArgs,
-        ...input.config_override_args,
-        "app-server",
-        "--stdio",
-      ],
+      args: [...testPrefixArgs, ...codexCredentialFreeServerArgsV01(input)],
       cwd: realpathSync(input.repository_root),
       environment,
       onNotification: async (method) => {
