@@ -15,7 +15,7 @@ import { extractDiscoveredCodexCandidateArchiveV01 } from "@/lib/vnext/native-ho
 import { getCodexReviewedRuntimeArtifactV01, selectPinnedCodexQualifiedRuntimeV01 } from "@/lib/vnext/native-host/codex-qualified-runtime-registry";
 import { observeReviewedCandidateCodexAppServerUserAgentV01 } from "@/lib/vnext/native-host/codex-app-server-user-agent";
 import { stopOwnedProcessTreeV01 } from "@/lib/vnext/native-host/owned-process-tree";
-import { LiveNativeHostRunServiceV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
+import { LiveNativeHostRunServiceV01, repositoryEnvelopeDecisionV01 } from "@/lib/vnext/runtime/live-native-host-run-service";
 import { scheduleNativeHostTimeoutV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 import {
   createProtocolSha256V01,
@@ -26,6 +26,7 @@ import { createIncidentRecordedCodexAppServerAdapterV01, sanitizeCodexIncidentMe
 import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import type {
   NativeHostLifecycleEventV01,
+  NativeHostApprovalRequestV01,
   NativeHostRequestV01,
 } from "@/types/vnext/native-host-adapter";
 import { assertNativeHostResultV01 } from "../lib/vnext/native-host/native-host-contract";
@@ -46,6 +47,7 @@ async function main(): Promise<void> {
     mkdtempSync(path.join(tmpdir(), "augnes-codex-sandbox-test-")),
   );
   try {
+  if (process.argv.includes("--command-callbacks-only")) { await commandCallbacksV01(testRoot); return; }
   if (process.argv.includes("--ordinary-auth-only")) { await ordinaryAuthAdmissionV01(testRoot); return; }
   if (process.argv.includes("--result-admission-only")) { await resultAdmissionRequiredChecksV01(testRoot); return; }
   if (process.argv.includes("--fifo-only")) { await fifoBindingsV01(testRoot); return; }
@@ -144,6 +146,7 @@ async function main(): Promise<void> {
   assert.equal(readFileSync(cleanupPath, "utf8"), "settled\n");
   console.log("codex app-server sandbox projection: passed");
   await ordinaryAuthAdmissionV01(testRoot);
+  await commandCallbacksV01(testRoot);
   await scopedProjectionV01(testRoot);
   await snapshotBindingsV01(testRoot);
   await fifoBindingsV01(testRoot);
@@ -151,6 +154,76 @@ async function main(): Promise<void> {
     for (const scope of ownedScopes) await releaseCodexScopedTaskV01(scope);
     rmSync(testRoot, { recursive: true, force: true });
   }
+}
+
+async function commandCallbacksV01(testRoot: string): Promise<void> {
+  const cases = [
+    ["retry", "decline"], ["legacy", "decline"], ["subcommand", "decline"],
+    ["stdin", "decline"], ["human", "decline"], ["refused", "decline"],
+    ["retry", "stale"], ["retry", "automatic"], ["retry", "explicit"], ["unknown", "decline"],
+  ] as const;
+  for (const [kind, response] of cases) {
+    const label = `${kind}-${response}`;
+    const root = mkdtempSync(path.join(testRoot, label));
+    const request = requestV01(root);
+    request.mode = "repository_attachment";
+    const fp = createProtocolSha256V01("synthetic-callback");
+    request.repository_delegation_context = {
+      context_version: "native_host_repository_delegation_context.v0.1",
+      attachment_id: "synthetic", attachment_binding_fingerprint: fp,
+      execution_envelope_fingerprint: fp, start_decision_request_fingerprint: fp,
+      protected_untracked_paths_fingerprint: fp, protected_untracked_paths: [],
+    };
+    const network = path.join(root, "network");
+    const adapter = createCodexAppServerAdapterV01({ launch: {
+      command: process.execPath, prefix_args: [path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs")],
+      environment: { HOME: root, TMPDIR: root, PATH: process.env.PATH, NODE_ENV: "test",
+        FAKE_CODEX_SCENARIO: "callback_" + kind, FAKE_CODEX_NETWORK_COUNT_PATH: network },
+    } });
+    const seen: NativeHostApprovalRequestV01[] = [];
+    const controller = new AbortController();
+    const invocation = adapter.invoke(request, { cancellation_signal: controller.signal,
+      timeout_ms: 5_000, stop_settle_timeout_ms: 2_000, resume_binding: null,
+      lifecycle_sink: {
+        async report_event() {},
+        async request_approval(value) {
+          seen.push(value);
+          const initial = !value.requires_explicit_approval;
+          const target = response === "stale" ? seen[0]! : value;
+          return { approval_id: target.approval_id, idempotency_fingerprint: target.idempotency_fingerprint,
+            decision: initial || response !== "decline" ? "approve_once" : "decline",
+            decision_source: initial || response === "automatic" ? "repository_execution_envelope" : "explicit_local_operator",
+            decided_at: new Date().toISOString(), control_revision: seen.length };
+        },
+      } });
+    const clear = scheduleNativeHostTimeoutV01({ timeout_ms: 5_000, on_timeout() {
+      controller.abort(); void invocation.request_stop({ reason: "timeout" });
+    } });
+    try {
+      const result = await invocation.result.then(r => r.outcome, (e: { code: string }) => e.code);
+      await invocation.settled;
+      assert.equal(controller.signal.aborted, false, label);
+      assert.equal(readFileSync(network, "utf8"), "0\n", label);
+      if (kind === "unknown") {
+        assert.equal(seen.length, 0); assert.equal(result, "codex_approval_kind_invalid"); continue;
+      }
+      const repeated = kind === "retry" || kind === "legacy" || kind === "refused";
+      assert.equal(seen.length, repeated ? 2 : 1, label);
+      const last = seen.at(-1)!;
+      if (repeated) {
+        assert.equal(repositoryEnvelopeDecisionV01(request, seen[0]!), "approve", label);
+        assert.notEqual(last.approval_id, seen[0]!.approval_id);
+        assert.notEqual(last.idempotency_fingerprint, seen[0]!.idempotency_fingerprint);
+      }
+      assert.equal(last.requires_explicit_approval, true, label);
+      assert.equal(repositoryEnvelopeDecisionV01(request, last), kind === "refused" ? "decline" : "defer", label);
+      assert.equal(repositoryEnvelopeDecisionV01(request, { ...last, repository_envelope_classification: "preauthorized" }), "defer");
+      assert(!JSON.stringify(seen).includes("callback-private-"));
+      assert.equal(result, response === "decline" ? "failed" : response === "explicit" ? "completed" :
+        "codex_approval_decision_invalid", label);
+    } finally { clear(); }
+  }
+  console.log("Independent command callback decisions passed", cases.length);
 }
 
 async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {

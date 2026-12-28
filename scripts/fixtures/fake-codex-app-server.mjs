@@ -834,6 +834,13 @@ async function handle(message) {
         ) {
           trace("intentional_disconnect", { exit_code: 19 });
           process.exit(19);
+        } else if (scenario.startsWith("callback_")) {
+          const params = commandApprovalParams();
+          const kind = scenario === "callback_stdin" ? "writeStdin" :
+            scenario === "callback_human" ? "humanCommand" : scenario === "callback_unknown" ? "newKind" : "command";
+          requestCommandApprovalWithParams(approvalRequestId, {
+            ...params, kind, approvalId: scenario === "callback_subcommand" ? "callback-private-first" : null,
+          });
         } else if (
           scenario === "command_approval" ||
           scenario === "cancellation_terminal_before_approval_resolved" ||
@@ -1048,6 +1055,14 @@ async function handle(message) {
             }
           : resolvedParams,
       );
+      return;
+    }
+    if (accepted && resolvedRequestId === approvalRequestId &&
+        ["callback_retry", "callback_legacy", "callback_refused"].includes(scenario)) {
+      setImmediate(() => requestCommandApprovalWithParams("separate-approval-rpc", {
+        ...resolvedParams, approvalId: scenario === "callback_legacy" ? null : "callback-private-retry",
+        ...(scenario === "callback_refused" ? { command: "git push" } : {}),
+      }));
       return;
     }
     if (accepted) {

@@ -3032,6 +3032,7 @@ function validateApprovalV01(
       (decision) =>
         !["approve_once", "decline", "cancel_run"].includes(decision),
     ) ||
+    (approval.requires_explicit_approval !== undefined && approval.requires_explicit_approval !== true) ||
     (approval.command_fingerprint !== null &&
       !/^sha256:[a-f0-9]{64}$/u.test(approval.command_fingerprint)) ||
     (approval.repository_envelope_classification !== undefined &&
@@ -3496,7 +3497,7 @@ function exactPolicyGrantCoversV01(
   request: NativeHostRequestV01,
   approval: NativeHostApprovalRequestV01,
 ): boolean {
-  if (request.mode !== "policy_triggered" || !request.automation_context) return false;
+  if (approval.requires_explicit_approval || request.mode !== "policy_triggered" || !request.automation_context) return false;
   const grant = request.packet_capability_grant;
   if (!grant || grant.coverage !== "enforced") return false;
   const automationGrant = request.automation_context.capability_grant_ref;
@@ -3575,7 +3576,7 @@ export function repositoryEnvelopeDecisionV01(
   ) {
     return "decline";
   }
-  if (approval.repository_envelope_classification !== "preauthorized") {
+  if (approval.requires_explicit_approval || approval.repository_envelope_classification !== "preauthorized") {
     return "defer";
   }
   const protectedPaths = context.protected_untracked_paths;

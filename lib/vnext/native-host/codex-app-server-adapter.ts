@@ -1808,6 +1808,7 @@ class CodexAppServerInvocationV01 {
   private readonly observedChangedFiles: NativeHostChangedFileV01[] = [];
   private readonly observedActions: string[] = [];
   private readonly completedMessageFingerprints = new Map<string, string>();
+  private readonly reviewedCommandItems = new Set<string>();
   private readonly activeServerRequests = new Map<
     string,
     ActiveCodexServerRequestV01
@@ -3037,6 +3038,7 @@ class CodexAppServerInvocationV01 {
     let operation: NativeHostApprovalRequestV01["operation_class"];
     let paths: string[] = [];
     let resources: string[] = [];
+    let callbackFingerprint: string | null = null;
     let commandSummary: string | null = null;
     let commandFingerprint: string | null = null;
     let resourceSummary: string;
@@ -3049,6 +3051,22 @@ class CodexAppServerInvocationV01 {
       null;
 
     if (method === "item/commandExecution/requestApproval") {
+      // A non-null callback can mean retry, subcommand or terminal input.
+      // None inherits a grant for the parent command. Older servers may
+      // repeat an item without a callback ID. Never evict it back to first use.
+      const kind = source.kind === undefined ? "command" : source.kind;
+      if (kind !== "command" && kind !== "humanCommand" && kind !== "writeStdin")
+        throw new CodexProtocolErrorV01("codex_approval_kind_invalid");
+      const callback = source.approvalId == null ? null :
+        requiredOpaqueIdV01(source.approvalId, "codex_approval_callback_invalid");
+      const repeated = this.reviewedCommandItems.has(itemId);
+      const atLimit = this.reviewedCommandItems.size >= this.request.policy.max_commands;
+      if (!atLimit) this.reviewedCommandItems.add(itemId);
+      if (callback !== null || repeated || atLimit || kind !== "command" || source.additionalPermissions != null) {
+        callbackFingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
+          kind, callback, repeated, additional_permissions: source.additionalPermissions ?? null,
+        }));
+      }
       const cwd = stringV01(source.cwd);
       if (cwd) paths = relativeScopeForHostPathV01(this.request, cwd);
       const command = stringV01(source.command);
@@ -3119,6 +3137,8 @@ class CodexAppServerInvocationV01 {
       }
     }
 
+    if (callbackFingerprint && repositoryEnvelopeClassification === "preauthorized")
+      repositoryEnvelopeClassification = "approval_required";
     const reason = publicTextV01(
       stringV01(source.reason) ??
         "The native host requested permission to continue.",
@@ -3138,6 +3158,7 @@ class CodexAppServerInvocationV01 {
       paths,
       resources,
       command_fingerprint: commandFingerprint,
+      ...(callbackFingerprint ? { callback_fingerprint: callbackFingerprint } : {}),
       repository_envelope_classification: repositoryEnvelopeClassification,
       public_reason: reason,
       resource_summary: resourceSummary,
@@ -3165,7 +3186,10 @@ class CodexAppServerInvocationV01 {
       command_fingerprint: commandFingerprint,
       resource_summary: publicTextV01(resourceSummary, 512),
       public_reason: reason,
-      public_risk_summary: riskSummaryV01(operation),
+      ...(callbackFingerprint ? { requires_explicit_approval: true as const } : {}),
+      public_risk_summary: callbackFingerprint
+        ? "This separate command request requires a fresh operator decision. Check its scope before approving."
+        : riskSummaryV01(operation),
       budget_impact: null,
       available_decisions: available,
       issued_at: observedAt,
@@ -3202,11 +3226,13 @@ class CodexAppServerInvocationV01 {
         control_revision: 0,
       }),
     );
+    const explicit = approval.requires_explicit_approval;
     const decision = await Promise.race([
       sink.request_approval(approval),
       cancelled,
     ]);
     if (
+      (explicit && decision.decision === "approve_once" && decision.decision_source !== "explicit_local_operator") ||
       decision.approval_id !== approval.approval_id ||
       decision.idempotency_fingerprint !== approval.idempotency_fingerprint ||
       !approval.available_decisions.includes(decision.decision)

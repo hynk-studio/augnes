@@ -128,6 +128,7 @@ function isApprovalRequestV01(
       typeof candidate.packet_id === "string" &&
       typeof candidate.packet_fingerprint === "string" &&
       typeof candidate.operation_class === "string" &&
+      (candidate.requires_explicit_approval === undefined || candidate.requires_explicit_approval === true) &&
       Array.isArray(candidate.repository_relative_paths) &&
       Array.isArray(candidate.network_resources) &&
       Array.isArray(candidate.available_decisions) &&

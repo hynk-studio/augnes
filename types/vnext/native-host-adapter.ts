@@ -366,6 +366,8 @@ export interface NativeHostApprovalRequestV01 {
   issued_at: string;
   expires_at: string | null;
   coverage: NativeHostCoverageClassV01;
+  /** A follow-up or distinct command callback must have its own operator decision. */
+  requires_explicit_approval?: true;
   repository_envelope_classification?:
     | "preauthorized"
     | "approval_required"
