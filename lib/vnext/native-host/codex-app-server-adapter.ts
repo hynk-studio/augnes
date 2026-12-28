@@ -2184,12 +2184,23 @@ class CodexAppServerInvocationV01 {
         throw new CodexCapabilityErrorV01(
           "codex_account_state_unsupported",
         );
-      if (this.scopedLaunch && (objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt" || account.requiresOpenaiAuth !== true))
-        throw new Error("codex_scoped_ordinary_account_required");
-      if (this.candidateCanary) {
-        if (objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt" || account.requiresOpenaiAuth !== true)
-          throw new Error("codex_candidate_canary_ordinary_account_required");
-        if (!this.candidateCanary.native_auth) {
+      // The pinned profile describes the historical qualification minimum.
+      // Enforce today's admission policy independently of that receipt. Several
+      // credential kinds can project the same ChatGPT account in account/read.
+      if (account.requiresOpenaiAuth !== true ||
+          objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
+        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
+      const status = objectV01(
+        await this.transport!.request("getAuthStatus", {
+          includeToken: false,
+          refreshToken: false,
+        }),
+        "codex_auth_status_response_invalid",
+      );
+      if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
+          status.authToken !== null)
+        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
+      if (this.candidateCanary && !this.candidateCanary.native_auth) {
         const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
         // Ordinary AuthManager's home may contain ambient configuration. Apply
         // the existing built-in-provider/no-custom-route boundary as well as
@@ -2200,10 +2211,9 @@ class CodexAppServerInvocationV01 {
           throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
         if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
           throw new Error("codex_candidate_canary_config_policy_changed");
-        }
-        await this.transport!.settleNotifications();
-        if (this.transport!.failure) throw this.transport!.failure;
       }
+      await this.transport!.settleNotifications();
+      if (this.transport!.failure) throw this.transport!.failure;
       if (this.managedRuntimeSelection && this.managedRuntimeRoot && !this.scopedLaunch) {
         try {
           recordCodexManagedRuntimeLastKnownGoodV01({
@@ -2497,6 +2507,8 @@ class CodexAppServerInvocationV01 {
     existing = false,
   ): Promise<void> {
     const thread = this.assertKnownThread(response.thread, existing);
+    if (!this.options.isolated_authenticated_execution && response.modelProvider !== "openai")
+      throw this.reconciliationError("codex_ordinary_provider_mismatch");
     const cwd = stringV01(response.cwd) ?? stringV01(thread.cwd);
     if (
       !cwd ||
@@ -2553,6 +2565,8 @@ class CodexAppServerInvocationV01 {
     existing: boolean,
   ): Record<string, unknown> {
     const thread = objectV01(value, "codex_thread_binding_invalid");
+    if (!this.options.isolated_authenticated_execution && thread.modelProvider !== "openai")
+      throw this.reconciliationError("codex_ordinary_provider_mismatch");
     const threadId = requiredOpaqueIdV01(thread.id, "codex_thread_id_invalid");
     if (existing && this.threadId && threadId !== this.threadId) {
       throw this.reconciliationError("codex_thread_identity_mismatch");
@@ -2703,6 +2717,8 @@ class CodexAppServerInvocationV01 {
       );
     }
     const value = objectV01(params, "codex_notification_params_invalid");
+    if (method === "account/updated" && value.authMode !== "chatgpt")
+      throw new CodexProtocolErrorV01("codex_ordinary_auth_mode_changed");
     if (this.scopedLaunch) {
       const items = method === "item/started" || method === "item/completed" ? [value.item] :
         method === "turn/completed" ? objectV01(value.turn, "codex_scoped_turn_invalid").items : [];

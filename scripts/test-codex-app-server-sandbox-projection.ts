@@ -46,6 +46,7 @@ async function main(): Promise<void> {
     mkdtempSync(path.join(tmpdir(), "augnes-codex-sandbox-test-")),
   );
   try {
+  if (process.argv.includes("--ordinary-auth-only")) { await ordinaryAuthAdmissionV01(testRoot); return; }
   if (process.argv.includes("--result-admission-only")) { await resultAdmissionRequiredChecksV01(testRoot); return; }
   if (process.argv.includes("--fifo-only")) { await fifoBindingsV01(testRoot); return; }
   const helperIndex = process.argv.indexOf("--scoped-code-mode-native");
@@ -128,6 +129,8 @@ async function main(): Promise<void> {
   );
   assert(threadStart);
   assert(turnStart);
+  assert.deepEqual(trace.filter(entry => entry.kind === "received").map(entry => entry.value.method),
+    ["initialize", "initialized", "account/read", "getAuthStatus", "thread/start", "turn/start"]);
   assert.equal(threadStart.value.sandbox, "read-only");
   assert.deepEqual(turnStart.value.sandbox_policy, {
     type: "readOnly",
@@ -140,6 +143,7 @@ async function main(): Promise<void> {
   assert.equal(readFileSync(networkPath, "utf8"), "0\n");
   assert.equal(readFileSync(cleanupPath, "utf8"), "settled\n");
   console.log("codex app-server sandbox projection: passed");
+  await ordinaryAuthAdmissionV01(testRoot);
   await scopedProjectionV01(testRoot);
   await snapshotBindingsV01(testRoot);
   await fifoBindingsV01(testRoot);
@@ -147,6 +151,88 @@ async function main(): Promise<void> {
     for (const scope of ownedScopes) await releaseCodexScopedTaskV01(scope);
     rmSync(testRoot, { recursive: true, force: true });
   }
+}
+
+async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
+  const cases = [
+    // Scenario, resume, last RPC permitted, expected result or public error.
+    ["unauthenticated", false, "account/read", "codex_not_authenticated"],
+    ["ordinary_api_key", false, "account/read", "codex_ordinary_chatgpt_account_required"],
+    ["ordinary_account_auth_optional", false, "account/read", "codex_ordinary_chatgpt_account_required"],
+    ["ordinary_status_unavailable", false, "getAuthStatus", "codex_required_method_unavailable"],
+    ["ordinary_status_auth_optional", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_agent", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_pat", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_external", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_api_method", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_unexpected_token", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_mode_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
+    ["ordinary_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
+    ["ordinary_thread_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
+    ["ordinary_thread_provider_mismatch", true, "thread/read", "codex_ordinary_provider_mismatch"],
+    ["ordinary_resume_provider_mismatch", true, "thread/resume", "codex_ordinary_provider_mismatch"],
+    ["disconnect_resume", true, "thread/resume", "completed"],
+  ] as const;
+  for (const [scenario, resume, last, expected] of cases) {
+    const directory = mkdtempSync(path.join(testRoot, scenario));
+    const trace = path.join(directory, "trace.jsonl");
+    const cleanup = path.join(directory, "cleanup");
+    const network = path.join(directory, "network");
+    const events: NativeHostLifecycleEventV01[] = [];
+    const adapter = createCodexAppServerAdapterV01({
+      launch: {
+        command: process.execPath,
+        prefix_args: [path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs")],
+        environment: {
+          NODE_ENV: "test", HOME: directory, TMPDIR: directory, PATH: process.env.PATH,
+          FAKE_CODEX_SCENARIO: scenario, FAKE_CODEX_TRACE_PATH: trace,
+          FAKE_CODEX_CLEANUP_MARKER_PATH: cleanup, FAKE_CODEX_NETWORK_COUNT_PATH: network,
+          FAKE_CODEX_THREAD_ID: "ordinary-thread", FAKE_CODEX_TURN_ID: "ordinary-turn",
+          FAKE_CODEX_SESSION_ID: "ordinary-session",
+        },
+      },
+    });
+    const cancellation = new AbortController();
+    const invocation = adapter.invoke(requestV01(directory), {
+      cancellation_signal: cancellation.signal, timeout_ms: 5_000, stop_settle_timeout_ms: 2_000,
+      resume_binding: resume ? {
+        host_connection_ref: null, control_revision: 1,
+        host_session_ref: refV01("host_session", "ordinary-session"),
+        host_thread_ref: refV01("host_thread", "ordinary-thread"),
+        host_turn_ref: refV01("host_turn", "ordinary-turn"),
+      } : null,
+      lifecycle_sink: {
+        async report_event(event) { events.push(event); },
+        async request_approval() { throw new Error("unexpected_approval"); },
+      },
+    });
+    const clearDeadline = scheduleNativeHostTimeoutV01({ timeout_ms: 5_000, on_timeout() {
+      cancellation.abort();
+      void invocation.request_stop({ reason: "timeout" });
+    } });
+    try {
+      const outcome = await invocation.result.then(
+        result => result,
+        (error: unknown) => ({ code: (error as { code: string }).code }),
+      );
+      await invocation.settled;
+      assert.equal(cancellation.signal.aborted, false, scenario);
+      const record = readFileSync(trace, "utf8");
+      const methods = record.trim().split("\n").map(line => JSON.parse(line))
+        .filter(entry => entry.kind === "received").map(entry => entry.value.method);
+      const sequence = ["initialize", "initialized", "account/read", "getAuthStatus",
+        ...(resume ? ["thread/read", "thread/resume"] : ["thread/start"])];
+      assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
+      if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
+      else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
+      if (last === "account/read" || last === "getAuthStatus")
+        assert.equal(events.some(event => event.event_kind === "capability_confirmed"), false);
+      assert(!JSON.stringify({ outcome, events, record }).includes("SYNTHETIC_DO_NOT_RETURN"));
+      assert.equal(readFileSync(cleanup, "utf8"), "settled\n");
+      assert.equal(readFileSync(network, "utf8"), "0\n");
+    } finally { clearDeadline(); }
+  }
+  console.log(`ordinary ChatGPT admission: ${cases.length} start/resume cases passed`);
 }
 
 async function resultAdmissionRequiredChecksV01(testRoot: string): Promise<void> {
@@ -600,7 +686,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   incidentRecorder!.closeCapture(); incidentRecorder!.closeIncidentCapture();
   assert.equal(incidentRecorder!.readIncidentCapture().artifact, null);
   assert.equal(incidentRecorder!.readIncidentCaptureStatus().hook_status, "not_observed");
-  const scenarios = ["scoped_success", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"];
+  const scenarios = ["scoped_success", "scoped_external", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"];
   for (const scenario of scenarios) {
     const scope = await scopeFor();
     const tracePath = path.join(testRoot, `${scenario}.jsonl`);
@@ -662,6 +748,11 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
         assert.deepEqual(entry.value, { strict_config: true, ambient_disabled: true, inherited_mcp_disabled: true, synthetic_background_started: false });
     } else if (!['scoped_approval', 'scoped_effect', 'scoped_settings_drift', 'scoped_result_effect', 'scoped_cancel'].includes(scenario)) {
       assert.equal(received.filter(v => v.method === "turn/start").length, 0, scenario);
+    }
+    if (scenario === "scoped_external") {
+      assert.equal(result?.public_stop_reason, "codex_ordinary_chatgpt_auth_required");
+      assert.equal(received.filter(v => v.method === "getAuthStatus").length, 1);
+      assert.equal(received.filter(v => v.method === "thread/start").length, 0);
     }
     if (scenario === "scoped_command_environment_mismatch")
       assert.equal(received.filter(v => v.method === "account/read" || v.method === "thread/start").length, 0);
