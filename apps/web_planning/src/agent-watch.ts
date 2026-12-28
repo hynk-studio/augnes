@@ -1,9 +1,9 @@
 import { watchRequest, watchEntry, watchlist, watchCheck, watchUpdates } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
-import { highlightEntry, highlightRequest, highlights, type Highlights } from './agent-watch-highlights';
+import { highlightEntry, highlightRequest, highlightState, highlights, type Highlights } from './agent-watch-highlights';
 import { createHash } from 'node:crypto';
 import { roundedShare, subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
-import { compareSources, globalGrants, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
+import { compareSources, dataUse, globalGrants, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
 import { trendEntry, trendRequest, trends } from './agent-watch-trends';
 import type { Environment } from './access';
 
@@ -232,7 +232,7 @@ export function formatted(value:ReturnType<typeof comparison>,basis:Basis) {
   return {first,last};
 }
 
-type Point = {month:string; percent:number|null; change_pp?:number; direction?:Direction; selected?:boolean; links?:ReturnType<typeof links>};
+type Point = {month:string; percent:number|null; change_pp?:number; direction?:Direction; selected?:boolean; links?:ReturnType<typeof links>; related?:ReturnType<typeof related>; use?:ReturnType<typeof dataUse>};
 
 // Project a single topic through the same pair and hold history. The
 // previous support descriptor and its fixed public JSON stay unchanged.
@@ -271,7 +271,18 @@ function datePhrase([a,b]:Months) {
   return short(a)+(startYear===endYear?'':' '+startYear)+' to '+short(b)+' '+endYear;
 }
 
-function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?:Entry[]) {
+// Offer the same adjacent interval, never a default longer span. Neither
+// these links nor changing reuse guidance belongs to a fixed JSON citation.
+function related(env:Environment,entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,subject?:Subject) {
+  const grants=globalGrants(env);
+  if (highlightState(grants) || !matrix[entries.findIndex(e=>e.months[1]===row.months[1])]) return;
+  const product='/agent-watch/sources'+(subject?'/'+subject.slug:'')+'/m/'+row.months[1]+'/1m';
+  return {products:links(product,basis),
+    watchlist:watchEntry(entries,matrix,grants,row.months[0],basis,subject?[subject.slug]:undefined)};
+}
+
+function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?:Entry[],
+                 actions?:ReturnType<typeof related>) {
   const {support,pool,revision,sha256,edition}=data;
   const {path:root,label,id:topic}=subject;
   const legacy=subject===customer;
@@ -294,6 +305,12 @@ function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?
     changes:'Augnes selected the global rows, translated the labels and calculated shares and changes.',
     selector:{geo_id:'GLOBAL',geo_level:'global',category_name:'request',hierarchy_level:2,metric_id:'pct',node_external_id:topic},
   };
+  const points=series && timeline(root,series,data.months,basis);
+  const active=points?.find(p=>p.month===data.months[1]);
+  if (active?.links) {
+    active.related=actions;
+    active.use=dataUse(revision,version);
+  }
   const text='Augnes Agent Watch · '+label+' · '+datePhrase(data.months)+' · global first-party API, excluding Claude Code · '+
     denominator+' · '+first+' → '+last+' ('+delta+' pp). '+source.credit+' '+source.homepage+' · '+source.license+
     ' · Augnes calculations. '+origin+fixed.html+' · Recheck '+origin+check.html;
@@ -309,7 +326,7 @@ function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?
     source,coverage,
     citation:{origin,html:fixed.html,json:fixed.json,check_html:check.html,check_json:check.json,text},
     bases:{sample:links(root+'/v/'+edition,'sample'),topics:links(root+'/v/'+edition,'topics')},
-    ...(series?{timeline:timeline(root,series,data.months,basis)}:{}),
+    ...(points?{timeline:points}:{}),
   };
 }
 
@@ -350,7 +367,8 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
   }));
   const rows=selected(filter).sort((a,b)=>Math.abs(b.values.change_pp)-Math.abs(a.values.change_pp));
   return {schema:'augnes.agent-watch.comparison.v1' as const,access:'public_read',months:row.months,
-    basis,filter,filters,rows,published_total_bp:row.pool,
+    basis,filter,filters,rows,published_total_bp:row.pool,related:related(env,entries,matrix,row,basis),
+    use:dataUse(row.revision,'v'+(row.source?.version??'1.0')),
     trends:trendEntry(entries,matrix,end,basis),highlights:highlightEntry(entries,matrix,globalGrants(env),end,basis),
     scope:'Global first-party API sample excluding Claude Code. Directions before rounding. Changes rounded to 0.001 percentage points.',
     source:{title:'Anthropic Economic Index data',revision:row.revision,sha256:row.sha256,license:'CC BY'},
@@ -451,7 +469,8 @@ export function lookup(env:Environment,url:URL,origin:string) {
   const navigation=kind==='v' && suffix==='.json'?undefined:series;
   const matrix=typeof result==='string'?undefined:result.matrix;
   const body=row && 'edition' in row && state==='current' && kind!=='check'
-    ? subject?reading(subject,row,basis,origin,navigation)
+    ? subject?reading(subject,row,basis,origin,navigation,
+          navigation && matrix?related(env,navigation,matrix,row,basis,subject):undefined)
       : overview(series!,matrix!,row,basis,(filter??'all') as Filter,env)
     : notice(root,state,basis,pin,series?row?.months:undefined);
   const back=matrix && subject && row && 'edition' in row?compareLinks(row.months[1],basis):undefined;

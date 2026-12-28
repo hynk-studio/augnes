@@ -1,5 +1,11 @@
 export const comparisonStyle = `
 .public-page main.aw-compare { max-width: 74rem; font-variant-numeric: tabular-nums; }
+.aw-reading .ax-next { display:flex; gap:0 1.5rem; flex-wrap:wrap; margin:-.45rem 0 .75rem;
+  border-block:1px solid var(--line); font-size:.92rem; }
+.ax-next a { display:inline-flex; align-items:center; min-height:44px; font-weight:600; }
+@media(max-width:43rem) {
+  .aw-reading .ax-next { justify-content:space-between; gap:.25rem; font-size:.83rem; margin-bottom:.5rem; }
+}
 .ax-controls, .ax-date, .ax-filters, .ax-filters a, .ax-date > :is(span,a) {
   display: flex; align-items: center; justify-content: center;
 }

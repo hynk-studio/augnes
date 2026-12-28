@@ -10,7 +10,7 @@ import type { Trends } from './agent-watch-trends';
 import { trendPage } from './agent-watch-trend-page';
 import { createHash } from 'node:crypto';
 import { comparison, deltaLabel, direction, formatted, type Notice, type Reading, type Overview } from './agent-watch';
-import { comparisonPage } from './agent-watch-compare';
+import { comparisonPage, nextViews } from './agent-watch-compare';
 import { support, type Subject } from './agent-watch-topics';
 import { interval, monthLabel, timeline } from './agent-watch-timeline';
 import type { Environment } from './access';
@@ -86,6 +86,7 @@ function statusPage(n:Notice,ko:boolean,label:string) {
 
 function article(r:Reading,ko:boolean,subject:Subject) {
   const t=(en:string,kr:string)=>ko?kr:en;
+  const active=r.timeline?.find(p=>p.month===r.months[1]);
   const sample=t('Full sample','전체 표본'), pool=t('Within 20 published topics','공개 20개 주제 안에서');
   const selected=r.basis==='topics'?pool:sample;
   const lang=ko?'ko':'html';
@@ -119,6 +120,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
   return `<h1>${escape(t(subject===support?'Customer support in API requests':subject.en,'API 요청 중 '+subject.ko+' 비중'))}</h1>
     <p class="aw-intro">${t('Anthropic Economic Index · Global first-party API sample, excluding Claude Code.',
       'Anthropic Economic Index · 전 세계 직접 API 표본에서 Claude Code 제외')}</p>
+    ${nextViews(active?.related,ko)}
     <div class="aw-toolbar">
       <nav class="public-actions" aria-label="${t('Choose a denominator','분모 선택')}">${button('sample',sample)}${button('topics',t('Within 20 topics','공개 20개 주제 중'))}</nav>
       <a href="#cite">${t('Cite','인용')} ↓</a>
@@ -154,7 +156,9 @@ function article(r:Reading,ko:boolean,subject:Subject) {
     <section aria-labelledby="source"><h2 id="source">${t('Source and method','원자료와 방법')}</h2>
       <p><a lang="en" rel="noreferrer" href="${r.source.homepage}">${r.source.credit}</a>
         ${t(r.source.changes,'Augnes가 전 세계 표본을 선별하고 항목을 번역해 비중과 증감을 계산했습니다.')}</p>
-      <p><a rel="noreferrer" href="${r.source.url}">1p_api.csv</a> · <a rel="noreferrer" href="${r.source.guide}">${t('Data guide','자료 설명')} · CC BY</a></p>
+      <p><a rel="noreferrer" href="${r.source.url}">1p_api.csv</a> · <a rel="noreferrer" href="${active?.use?.guide??r.source.guide}">${t('Edition guide','해당 판본 설명')} · CC BY</a></p>
+      <p class="hint">${t('Keep the source, release, license notice and changes with the figures. The guide does not specify a CC BY version. The API check only verifies the edition.',
+        '수치를 옮길 때 출처·판본·이용 조건·가공 내역을 함께 표시하세요. 자료 설명에는 CC BY 버전이 명시돼 있지 않습니다. 정정 확인은 판본만 점검합니다.')}</p>
       <details><summary>${t('Find the source rows and verify the file','원자료 행과 지문 확인')}</summary>
         <p lang="en">${interval(r.months,false)} · ${escape(r.topic)}</p>
         <code>date_start ∈ {${r.months[0]}-01, ${r.months[1]}-01} · ${Object.entries(r.source.selector).map(([k,v])=>k+'='+v).join(' · ')}</code>

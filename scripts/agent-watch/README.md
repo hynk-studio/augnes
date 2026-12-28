@@ -1518,3 +1518,59 @@ selection or difference invalidates it. This produces a private preview
 only. No operation here grants access, changes the reviewed release,
 writes a decision or publishes data. New months and corrected peer
 projections require separate host review and updated release pins.
+
+## Checking an Economic Index delivery with a private inbox
+
+The separate [manual client](../agent-watch-hub.py) reads the public
+Anthropic/EconomicIndex v1.0 distribution over HTTPS. The offline ledger
+and recipient Worker never invoke it. There is no scheduled collection.
+Use a private directory and the reviewed October manifest and selection.
+Each run rechecks the repository revision, tree, guide and manifest.
+The first command reads metadata only. Inspect `changed_files` and
+`bytes_by_file` before explicitly budgeting any new CSV transfers.
+
+```sh
+python3 -B scripts/agent-watch-hub.py "$dir/inbox.sqlite" "$dir/manifest.json" "$dir/economic_selected.csv"
+python3 -B scripts/agent-watch-hub.py "$dir/inbox.sqlite" "$dir/manifest.json" "$dir/economic_selected.csv" --collect-bytes "$budget"
+```
+
+- `unchanged` can include a new repository commit with identical data.
+  `definition_review` requires review of the methodology or guide.
+  On `hold`, investigate the failed step and integrity before continuing.
+- `awaiting_collection` lists missing files. Each call has a separate
+  maximum for the advertised sizes of the CSV files requested. Metadata
+  and transport overhead are extra. Respect the cumulative allowance.
+  On `interrupted`, wait for the reported backoff where available.
+  Rerun manually with the remaining allowance. A partial file restarts
+  from its first byte. Completed files reuse verified global request rows
+  only while the file identity, release and local checksum still match.
+  The SQLite inbox stores selected rows and audit receipts in plaintext.
+  Protect it like the other private inputs. Raw downloads are streamed.
+- `review_pending` includes a proposal digest and comparison. Optionally
+  repeat with `--watchlist "$dir/watchlist.json"` for selection impact.
+  Read the changes, missing coverage, units, sampling and attribution.
+  Repeat with the same inputs and either `--reviewed-preview "$digest"`
+  or `--dismiss "$digest"` in place of collection. The latest proposal
+  must still match. A repeat of the same decision is idempotent. A stale
+  digest or conflicting decision is refused. Read the outer `state` for
+  the disposition. `comparison.state` describes the original proposal.
+  Every disposition leaves the host release and grants untouched.
+
+### Source use and credits
+
+Keep each source's units, revision, link, attribution and changes with
+its own observation. Check terms again before any new recurring access
+or redistribution. The delivery client above supports only the first row.
+
+| Source | Scope and review |
+| --- | --- |
+| [Anthropic Economic Index](https://huggingface.co/datasets/Anthropic/EconomicIndex/blob/main/README.md) | Credit Anthropic, link the [reviewed v1.0 guide](https://huggingface.co/datasets/Anthropic/EconomicIndex/blob/031142af9fc9bc0bf3178a4e39fe02beaf93ff78/v1.0/README.md), name the release and identify selection, translation, normalization and differences. The data notice says CC BY without a version. MIT covers code. Verify the applicable version and ongoing delivery conditions before expanding redistribution. Respect [Hub limits](https://huggingface.co/docs/hub/rate-limits). |
+| [OpenAI Signals v3](https://openai.com/signals/data-download/) | Retain the suggested author citation, [dictionary](https://cdn.openai.com/signals/data-dictionary.pdf), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and [O*NET credits](https://www.onetcenter.org/license_db.html) for the selected Korean activity. Keep quarterly work messages separate. Review [access terms](https://openai.com/policies/terms-of-use/) before any automatic retrieval. |
+| [Agent Economy Report](https://agenteconomy.report/s/data/) | Limit reuse to the attributed public CC BY 4.0 x402 daily transaction series. Exclude [separate paid ratings and feeds](https://agenteconomy.report/s/terms). |
+| [Wikimedia Analytics](https://doc.wikimedia.org/generated-data-platform/aqs/analytics-api/documentation/access-policy.html) | Keep attribution and query provenance for the CC0 aggregate counts. Use an identifiable client and observe the [API guidelines](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_API_Usage_Guidelines/en). Article text and media have separate terms. |
+
+API comparison and reading pages link to the corresponding product window
+and watchlist when the combined view is available. A reading starts a
+single-topic watchlist at the prior month where supported. Language and
+denominator travel with the links. See `use` and `related` on the selected
+timeline point for machine discovery. Keep archived citation JSON unchanged.

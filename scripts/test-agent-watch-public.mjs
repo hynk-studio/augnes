@@ -946,3 +946,24 @@ test('a held updates view permits only a separate pinned API check', async () =>
     path.replace('customer-support','education'),path.replace('2026-06','2026-07')])
     await read(bad,paused,404);
 });
+
+test('the API view preserves the fixed citation while isolating cross-product navigation', async () => {
+  const root='/agent-watch/customer-support';
+  const fixed=await json(root+'/v/'+edition+'.json');
+  assert.equal(fixed.related,undefined);
+  assert.equal(fixed.use,undefined);
+  const api=topics(watchPairs);
+  const alone=await json(root+'/m/2026-10.json',api);
+  const selected=alone.timeline.at(-1);
+  assert.equal(selected.related,undefined);
+  assert.equal(selected.use.license_version,null);
+  assert.ok(selected.use.guide.includes('/blob/'+alone.source.revision+'/'));
+  assert.equal((await json(root+'/v/'+alone.edition+'.json',api)).use,undefined);
+  const htmlView=await html(root+'/v/'+alone.edition+'.ko',api);
+  assert.ok(htmlView.includes(selected.use.guide));
+  assert.ok(!htmlView.includes('class="ax-next"'));
+  const board=await json('/agent-watch/compare/m/2026-09/topics.json',api);
+  assert.equal(board.related,undefined);
+  const paused={...api,AGENT_WATCH_CHAT_REVIEW:'hold'};
+  assert.equal((await json(root+'/m/2026-09.json',paused)).timeline.at(-2).related,undefined);
+});

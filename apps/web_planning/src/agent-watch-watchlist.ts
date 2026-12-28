@@ -34,10 +34,10 @@ function links({since,selected,basis,pins}:Selection,mode:''|'/check'|'/updates'
     (pins?'/v/'+pins.join('.'):''));
 }
 
-export function watchEntry(entries:Entry[],matrix:Matrix,grants:ReturnType<typeof sourceGrants>,since='2026-09',basis:Basis='sample') {
+export function watchEntry(entries:Entry[],matrix:Matrix,grants:ReturnType<typeof sourceGrants>,since='2026-09',basis:Basis='sample',selected=defaults) {
   if (typeof grants==='string' || highlightState(grants) || !matrix.every(Boolean) ||
       !entries.slice(1).some(e=>e.months[1]===since)) return;
-  return links({since,basis,selected:defaults});
+  return links({since,basis,selected});
 }
 
 // The original pair editions bind the source and the ordered interval.

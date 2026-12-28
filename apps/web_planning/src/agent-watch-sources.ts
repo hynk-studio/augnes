@@ -64,10 +64,17 @@ const files={
   claude_code:'68ef66877138395db8b62722a9311e13d830baa28bb45790d9f2e7ed6810f7c7',
   claude_ai:'ed3f25026ca2d7664eb33d19bfb4e2385cb35cdb93e71da417ab48981eaa3e2f',
 };
+// A source statement is separate from a host grant or a current-edition check.
+export function dataUse(rev:string,version:string) {
+  return {license:'CC BY',license_version:null,guide:dataset+'blob/'+rev+'/'+version+'/README.md',
+    attribution:'Keep the source credit, release, URL, license notice and a description of changes.',
+    scope:'Edition checks cover reviewed readings only. They do not authorize redistribution.'};
+}
+
 function receipt(product:keyof typeof files) {
   const file=product+'.csv';
   return {file,revision,sha256:files[product],url:dataset+'resolve/'+revision+'/v1.0/'+file,
-    guide:dataset+'blob/'+revision+'/v1.0/README.md',license:'CC BY',
+    guide:dataset+'blob/'+revision+'/v1.0/README.md',license:'CC BY',use:dataUse(revision,'v1.0'),
     credit:'Anthropic (2026). Anthropic Economic Index data, release-2026-10, v1.0.',
     changes:'Augnes selected rows, translated labels and computed shares and changes.'};
 }

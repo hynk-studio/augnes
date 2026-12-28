@@ -2,6 +2,14 @@ import { deltaLabel, formatted, type Filter, type Overview } from './agent-watch
 import { interval, monthLabel } from './agent-watch-timeline';
 import { escape } from './page';
 
+export function nextViews(actions:Overview['related'],ko:boolean) {
+  if (!actions) return '';
+  const lang=ko?'ko':'html';
+  return `<nav class="ax-next" aria-label="${ko?'이 구간 더 보기':'Explore this period'}">
+    <a href="${actions.products[lang]}">${ko?'제품별 비교':'Compare products'} →</a>
+    ${actions.watchlist?`<a href="${actions.watchlist[lang]}">${ko?'관심 목록':'Watchlist'} →</a>`:''}</nav>`;
+}
+
 // All controls resolve on the server. Every bar starts at the same zero
 // and uses the full period's maximum, including when a filter is active.
 export function comparisonPage(data:Overview,ko:boolean) {
@@ -60,6 +68,7 @@ export function comparisonPage(data:Overview,ko:boolean) {
   return `<h1>${t('API topic trends','API 요청의 주제별 변화')}</h1>
     <p class="aw-intro">${t('Anthropic Economic Index · Global first-party API sample, excluding Claude Code.',
       'Anthropic Economic Index · 전 세계 직접 API 표본에서 Claude Code 제외')}</p>
+    ${nextViews(data.related,ko)}
     <div class="ax-controls">
       <nav class="ax-date" aria-label="${t('Comparison period','비교 기간')}">
         ${step(true)}<details><summary>${interval(months,ko)}</summary><ul>${options}</ul></details>${step(false)}
@@ -91,6 +100,6 @@ export function comparisonPage(data:Overview,ko:boolean) {
       '증감은 반올림 전에 계산한 퍼센트포인트(%p)입니다. 주제를 선택하면 월별 차트와 출처, 인용문을 볼 수 있습니다.')}</p>
     <p>${t('The 20 published topics account for '+startTotal+' → '+endTotal+' of the sample. The second view divides each share by that month’s total. Shares alone cannot establish request counts.',
       '공개 20개 주제가 전체 표본에서 차지한 비중은 '+startTotal+' → '+endTotal+'입니다. 두 번째 기준은 각 주제의 비중을 그달의 공개 주제 합계로 나눕니다. 비중만으로 실제 요청 건수는 알 수 없습니다.')}</p>
-    <p class="hint"><a href="https://www.anthropic.com/economic-index" rel="noreferrer">Anthropic Economic Index data</a> · CC BY ·
+    <p class="hint"><a href="https://www.anthropic.com/economic-index" rel="noreferrer">Anthropic Economic Index data</a> · <a href="${data.use.guide}">CC BY</a> ·
       ${t('Topic labels adapted and changes calculated by Augnes.','Augnes가 주제명을 번역·요약하고 증감을 계산했습니다.')}</p>`;
 }
