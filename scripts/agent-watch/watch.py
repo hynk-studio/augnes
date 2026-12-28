@@ -15,6 +15,9 @@ def read_json(path):
 
 def run(args):
     cmd, db = args.command, args.db
+    if cmd == "rehearse":
+        import editorial
+        return editorial.rehearsal(read_json(args.journal), args.expected)
     if cmd == "init":
         ledger.initialize(db)
         return {"initialized": True}
@@ -42,6 +45,9 @@ def run(args):
         with ledger.connect(db, write=True) as conn:
             return refresh.unavailable(conn, args.source, args.reason)
     with ledger.connect(db, write=cmd == "assess") as conn:
+        if cmd == "trace":
+            import impact
+            return impact.trace(conn, read_json(args.request))
         if cmd == "compare":
             import contrast
             return contrast.run(conn, read_json(args.request))
@@ -88,6 +94,10 @@ def main():
     restore.add_argument("sha256")
     commands.add_parser("load").add_argument("packet")
     commands.add_parser("compare").add_argument("request")
+    commands.add_parser("trace").add_argument("request")
+    rehearsal = commands.add_parser("rehearse")
+    rehearsal.add_argument("journal")
+    rehearsal.add_argument("expected")
     handoff = commands.add_parser("handoff")
     handoff.add_argument("request")
     handoff.add_argument("directory")

@@ -362,3 +362,70 @@ the pooled change equals the sum of within-group changes weighted by mean
 volume shares and volume-share changes weighted by mean within-group rates.
 A reversal across samples or weights is reported independently of screening.
 A screen cannot establish diffusion or a cause.
+
+## Private editorial rehearsal
+
+`watch.py DB trace REQUEST` compares two ordered releases in the ledger
+without writing. The JSON request has `source`, `before`, `after` (revision
+names) and a `question` with the same fields as the topics question above,
+using **two** adjacent months. Supply the entire reviewed topic list. A
+published share depends on its own pair of cells. Every retained share in
+one product depends on every retained pair for that product. Compare
+`recalculated`, `displayed_value_changed` and `direction_changed` separately.
+Check both statuses before interpreting a change. A held series has no
+direction. The trace builds the baseline, checks both snapshots and reuses
+unchanged results within the run. It does not schedule incremental updates.
+
+`watch.py DB rehearse JOURNAL EXPECTED` verifies the canonical JSON digest
+of one private journal and replays it in memory. DB is an unused positional
+argument here. Pin the digest separately from trusted inputs. The journal
+and all CLI output are private. This synthetic example ends before review
+so the simulated index must be empty.
+
+```sh
+(
+  set -eu
+  cd scripts/agent-watch
+  d=$(mktemp -d)
+  trap 'rm -rf -- "$d"' EXIT
+  pin=$(python3 -B - "$d" <<'PY'
+from pathlib import Path
+import sys
+from test_editorial import fixture, prepare
+from editorial import Desk
+from model import digest, encode
+j = fixture()
+prepare(Desk(j["roles"]), j)
+(Path(sys.argv[1]) / "journal").write_text(encode(j), encoding="utf-8")
+print(digest(j))
+PY
+  )
+  python3 -B watch.py "$d/unused" rehearse "$d/journal" "$pin"
+)
+```
+
+- Use distinct editor, reviewer and publisher labels. Each event has an
+  `id`, a nondecreasing UTC `at`, an `op` and named `args`. Exact retries
+  return the saved result. See [the fixtures](test_editorial.py) for shapes.
+- `receive` groups documents by assigned issue. Submit complete reviewed
+  slices in source order with URL, version, full checksum and a map from
+  question IDs to result IDs. Omissions retire previous bindings. A
+  conflict puts the issue on hold. `match` checks a News Watch observation
+  against an explicitly shared receipt. An extract digest alone cannot
+  establish that two files match. Use `check_source` for coverage gaps,
+  delays and stops. These checks generate neither editions nor trends.
+- Record fixture `terms` for each issue. A `propose` event binds each
+  statement to its inputs and a revision attesting all of them. Spell out
+  cross-issue dependencies. A new proposal needs a new `review` and
+  `approve`. Preserve rejections. Test `cancel`, corrections and full
+  withdrawal independently. Feed only publication-safe text to display
+  fields. The rehearsal cannot detect sensitive text in those fields.
+- [The response model](editions.py) projects allowlisted fields on local
+  reads of `/index.json` and `/ISSUE/N.json` or `/ISSUE/N.html`. Unknown
+  editions return 404. Held or withdrawn editions return 410. Reads use
+  `no-store`. Corrected editions retain separately addressable historical
+  revisions when permitted. A withdrawal closes that issue.
+
+The operator supplies provenance, order, complete dependencies, rights
+and decisions. This exercise does not authenticate people, check licenses,
+discover missing sources or purge stored copies. No route is installed.
