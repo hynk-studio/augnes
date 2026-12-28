@@ -2547,6 +2547,14 @@ class CodexAppServerInvocationV01 {
     const thread = this.assertKnownThread(response.thread, existing);
     if (!this.options.isolated_authenticated_execution && response.modelProvider !== "openai")
       throw this.reconciliationError("codex_ordinary_provider_mismatch");
+    // Ordinary start and resume must confirm the requested approval settings
+    // before binding the thread or accepting a completion from the same batch.
+    if (!this.options.isolated_authenticated_execution && !this.scopedLaunch && !this.candidateCanary) {
+      const expected = this.qualifiedRuntimeSelection.compatibility_profile.semantics.server_requests;
+      if (response.approvalPolicy !== expected.approval_policy ||
+          response.approvalsReviewer !== expected.approvals_reviewer)
+        throw this.reconciliationError("codex_ordinary_approval_policy_mismatch");
+    }
     const cwd = stringV01(response.cwd) ?? stringV01(thread.cwd);
     if (
       !cwd ||
