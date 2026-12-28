@@ -127,4 +127,40 @@ export const listStyle=`
   .al-grid { gap:.25rem .1rem; }
   .al-options .al-bases a { font-size:.82rem; }
 }
+.au-review,.au-next,.au-heading,.au-jump { display:flex; justify-content:space-between; gap:0 .6rem;
+  flex-wrap:wrap; align-items:center; }
+.au-context,.au-review,.au-next,.au-note { color:var(--muted); font-size:.91rem; }
+.au-review { margin:.3rem 0 .6rem; }
+.au-jump { justify-content:start; gap:.4rem; margin-bottom:.7rem; }
+.au-jump a { justify-content:center; background:var(--soft); min-width:3.5rem; border:1px solid var(--line); }
+.aw-list > .au-month { padding-block-start:0; margin-block-start:0; }
+.au-month,.au-empty { border:1px solid var(--line); background:var(--sheet); margin:0 0 .8rem; }
+.au-month:target { outline:2px solid var(--link); }
+.au-heading,.au-note { background:var(--soft); padding:0 1rem .6rem; }
+.au-heading { padding-top:.8rem; padding-bottom:.15rem; }
+.au-heading strong { color:var(--selected); font-size:.92rem; }
+.au-empty { padding:1rem; }
+.aw-list :is(.au-heading,.au-empty) h2 { font-size:1.15rem; margin:0; }
+.au-item { display:grid; align-items:center; padding:.4rem 1rem .75rem; gap:.5rem;
+  grid-template-columns:2.8fr repeat(3,minmax(0,1fr)); border-top:1px solid var(--line); }
+.au-item:focus-within { box-shadow:inset 4px 0 var(--link); }
+.au-item h3 { margin:0; font-size:1.03rem; }
+.au-signals { display:flex; color:var(--muted); flex-wrap:wrap; gap:.2rem .8rem; font-size:.86rem; }
+.au-move { text-align:right; }
+.au-move span,.au-move b[data-dir=none] { display:block; color:var(--muted); font-size:.82rem; }
+.au-move b { font-size:1.1rem; }
+.au-move b[data-dir=up] { color:var(--link); }
+.au-move b[data-dir=down] { color:var(--selected); }
+.au-next a { font-weight:600; }
+@media(max-width:43rem) {
+  .au-heading,.au-note,.au-item { padding-inline:.74rem; }
+  .au-item { grid-template-columns:repeat(3,minmax(0,1fr)); gap:.55rem .1rem; padding-top:.15rem; }
+  .au-item > div:first-child { grid-column:1/-1; }
+  .au-context,.au-review,.au-next,.au-signals,.au-note { font-size:.83rem; }
+  .au-move[data-key=api] { text-align:left; }
+  .au-move[data-key=code] { text-align:center; }
+  .au-move span { font-size:.77rem; }
+  .au-move b { font-size:1rem; }
+  .aw-list .al-caption { font-size:.79rem; gap:0 .4rem; }
+}
 `;

@@ -1447,3 +1447,74 @@ optional browser save holds one relative public path in local storage.
 Saving again replaces it. Clear removes that key. The server stores no
 personal watchlist. Plain links support selection, sharing and checks
 when scripts or persistent storage are unavailable.
+
+## Reading a watchlist by month
+
+Follow `updates.json` from a watchlist, or open
+`/agent-watch/watchlist/updates/m/2026-09/customer-support+education.ko`.
+The same selection, denominator and optional API pins travel in the URL.
+The Worker reads approved projections only. It does not check for new
+supplier releases or acknowledge a visit.
+
+- `timeline` starts with the latest reviewed month and stops before the
+  checkpoint. Each item compares one adjacent pair in percentage points.
+  Follow `evidence` for its readings. A sampling change makes the affected
+  product's direction and delta null. `cautions` flags first appearances
+  that use a step across such a change.
+- `counts.first` counts distinct selected topics in that month. The
+  previous, continued and held counts concern prior picks, which can
+  overlap on a single topic. The remaining prior picks changed.
+- `corrections` covers replaced API pairs through the checkpoint. It is
+  null for an unpinned link, empty for matching pins and independent of
+  the presence of a later month. Recheck the saved citations via `check`.
+  A replacement does not prove a topic value changed. The digest omits
+  `advance` as a destination when there is no later month or a correction
+  needs attention. Opening a new baseline leaves the browser save intact.
+- With a paused combined view use the original pinned API check under
+  its own grants. A held response contains no monthly readings.
+
+## Rehearsing a supplier update privately
+
+Use [release_update.py](release_update.py) outside the Worker. Compare
+two locally verified v1.0 manifests and their immutable repository
+revisions first. A new repository head can have the same delivery.
+Metadata alone cannot establish a changed topic value. Verify the
+supplier's CSV hashes, extraction, coverage, sampling, rights and
+attribution separately. The helper validates selected rows but cannot
+establish that they came from the declared original bytes.
+
+```python
+from release_update import compare
+
+refs = dict(previous_revision=old_commit, incoming_revision=new_commit)
+receipt = compare(old_manifest, new_manifest, **refs)
+selection = dict(since=board["since"], basis=board["basis"],
+                 topic_ids=[row["id"] for row in board["rows"]])
+inputs = dict(**refs, previous_extract=old_csv, incoming_extract=new_csv,
+              watchlist=selection)
+candidate = compare(old_manifest, new_manifest, **inputs)
+```
+
+Use the topic IDs in display order from the existing watchlist JSON.
+Both local extracts use the columns `source,month,region,kind,code,label,percent`.
+Provide a complete global request series from April 2026 through the
+respective release for each of the three products. The reviewed roster,
+guide, schema and methodology must still match. Gaps, conflicting
+unchanged-file contents and rollback stop the comparison.
+
+The result separates expected months, added cells, corrected cells
+and affected earlier pairs. A changed total can move a topic's share
+within the twenty topics even when its full-sample percentage is stable.
+`watchlist.additions` and `watchlist.revisions` show the effect on the
+selection, including older pairs through the checkpoint. Read
+`change_milli_pp` as integer thousandths of a percentage point. The
+direction uses exact ratios. A known sampling break suppresses both.
+Future steps are conditional on the same sampling rules.
+
+For a pending candidate, inspect its proposal digest and all differences.
+To rehearse a reviewed result, repeat the same call with
+`reviewed=previously_checked_digest`. Changing any bound receipt,
+selection or difference invalidates it. This produces a private preview
+only. No operation here grants access, changes the reviewed release,
+writes a decision or publishes data. New months and corrected peer
+projections require separate host review and updated release pins.

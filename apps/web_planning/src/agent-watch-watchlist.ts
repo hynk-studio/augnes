@@ -11,26 +11,26 @@ const products=['api','code','chat'] as const;
 type Product=typeof products[number];
 type Grants=ReturnType<typeof globalGrants>;
 type Selection={since:string;selected:string[];basis:Basis;pins?:string[]};
-const pattern=/^\/agent-watch\/watchlist(?:(\/check)?\/m\/(2026-(?:0[6-9]|10))\/([a-z-]+(?:\+[a-z-]+){0,19})(\/topics)?(?:\/v\/([0-9a-f]{64}(?:\.[0-9a-f]{64}){1,5}))?)?(\.json|\.ko)?$/;
+const pattern=/^\/agent-watch\/watchlist(?:(\/check|\/updates)?\/m\/(2026-(?:0[6-9]|10))\/([a-z-]+(?:\+[a-z-]+){0,19})(\/topics)?(?:\/v\/([0-9a-f]{64}(?:\.[0-9a-f]{64}){1,5}))?)?(\.json|\.ko)?$/;
 
 export function watchRequest(path:string) {
   if (path.length>1024) return;
   const match=pattern.exec(path);
   if (!match) return;
-  const [,check,since='2026-09',list,pool,versions,suffix='']=match;
+  const [,mode,since='2026-09',list,pool,versions,suffix='']=match;
   const selected=list?.split('+')??defaults;
   if (new Set(selected).size!==selected.length || selected.some(key=>!subjects.some(s=>s.slug===key))) return;
   const pins=versions?.split('.');
-  if (check && !pins || pins && pins.length!==Number(since.slice(5))-4) return;
-  return {since,selected,pins,basis:(pool?'topics':'sample') as Basis,check:!!check,suffix};
+  if (mode==='/check' && !pins || pins && pins.length!==Number(since.slice(5))-4) return;
+  return {since,selected,pins,basis:(pool?'topics':'sample') as Basis,check:mode==='/check',updates:mode==='/updates',suffix};
 }
 
 function urls(html:string) {
   return {html,ko:html+'.ko',json:html+'.json'};
 }
 
-function links({since,selected,basis,pins}:Selection,check=false) {
-  return urls(root+(check?'/check':'')+'/m/'+since+'/'+selected.join('+')+(basis==='topics'?'/topics':'')+
+function links({since,selected,basis,pins}:Selection,mode:''|'/check'|'/updates'='') {
+  return urls(root+mode+'/m/'+since+'/'+selected.join('+')+(basis==='topics'?'/topics':'')+
     (pins?'/v/'+pins.join('.'):''));
 }
 
@@ -74,7 +74,7 @@ export function watchCheck(entries:Entry[],req:Selection) {
     return {slug,en:subject.en,ko:subject.ko,pairs};
   });
   return {schema:'augnes.agent-watch.watchlist-check.v1' as const,access:'public_read',since,basis,selected,review,
-    checks,board:links(req),refreshed:links({...req,pins:review.pairs.map(p=>p.edition)},true)};
+    checks,board:links(req),refreshed:links({...req,pins:review.pairs.map(p=>p.edition)},'/check')};
 }
 export type WatchCheck=Exclude<ReturnType<typeof watchCheck>,string>;
 
@@ -128,7 +128,7 @@ export function watchlist(entries:Entry[],matrix:Matrix,grants:Grants,req:Select
   return {
     schema:'augnes.agent-watch.watchlist.v1' as const,access:'public_read' as const,live:true,
     since,end,basis,months,selected,summary,review,rows,sources:latest.sources,
-    links:links(req),share:links(saved),check:links(saved,true),
+    links:links(req),updates:links(req,'/updates'),share:links(saved),check:links(saved,'/check'),
     advance:links({...req,since:end,pins}),follow:followLinks(end,basis),
     bases:{sample:links({...req,basis:'sample'}),topics:links({...req,basis:'topics'})},
     periods:entries.slice(1).map(e=>({since:e.months[1],links:links({since:e.months[1],selected,basis})})),
@@ -145,3 +145,40 @@ export function watchlist(entries:Entry[],matrix:Matrix,grants:Grants,req:Select
   };
 }
 export type Watchlist=Exclude<ReturnType<typeof watchlist>,string>;
+
+// A later observation and a replacement of an already checked pair are
+// independent. Only project a fully admitted watchlist. No candidate inputs.
+export function watchUpdates(list:Watchlist) {
+  const {since,end,basis,selected,months,review,sources}=list;
+  const corrections=review.state==='untracked'?null:review.pairs.filter(p=>p.state==='corrected');
+  const timeline=months.slice(1).map((month,i)=>{
+    const items=list.rows.map(row=>{
+      const {slug,en,ko}=row;
+      const u=row.updates[i];
+      const {first,cautions,sustained,brief,outcomes,evidence}=u;
+      const step=(key:Product)=>{
+        const value=u[key];
+        return {break:value.break,direction:value.break?null:value.direction,
+          change_pp:value.break?null:value.change_pp};
+      };
+      return {slug,en,ko,first,cautions:first.filter(e=>cautions.includes(e)),sustained,brief,outcomes,
+        api:step('api'),code:step('code'),chat:step('chat'),evidence};
+    });
+    const outcomes=items.flatMap(r=>Object.values(r.outcomes));
+    const counts={first:items.filter(r=>r.first.length).length,
+      previous:outcomes.length,continued:outcomes.filter(k=>k==='continued').length,
+      held:outcomes.filter(k=>k==='break').length};
+    return {month,from:months[i],items,counts};
+  }).reverse();
+  return {schema:'augnes.agent-watch.watchlist-updates.v1' as const,access:'public_read' as const,
+    since,end,basis,selected,months,review,corrections,timeline,sources,
+    board:list.links,links:list.updates,share:list.share,
+    check:corrections===null?null:list.check,
+    advance:timeline.length && !corrections?.length?list.advance:null,
+    rules:{
+      timeline:'Reviewed months after the checkpoint, newest first. Each step compares with the preceding month in the same sample. A sampling break withholds its direction and change in percentage points.',
+      counts:'First counts topics with new picks since June, including cautions. Previous, continued and held count prior picks, including multiple picks per topic.',
+      corrections:'Replaced API pair editions through the checkpoint only. Null without saved editions. A replacement does not establish a changed topic value.',
+    }};
+}
+export type WatchUpdates=ReturnType<typeof watchUpdates>;

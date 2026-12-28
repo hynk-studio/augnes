@@ -1,5 +1,5 @@
 import { shareChart } from './agent-watch-source-page';
-import type { Watchlist, WatchCheck } from './agent-watch-watchlist';
+import type { Watchlist, WatchCheck, WatchUpdates } from './agent-watch-watchlist';
 import { eventLabel, labels } from './agent-watch-follow-page';
 import { monthLabel } from './agent-watch-timeline';
 import { escape } from './page';
@@ -178,7 +178,7 @@ export function watchPage(d:Watchlist,ko:boolean) {
       <a class="al-check" href="${d.check[lang]}">${d.review.state==='current'?t('API matched','API 일치'):t('API editions','API 판본')} →</a>
     </div>
     <div class="al-board">
-      <div class="al-caption">${same?t('Latest shares · no later month yet','최신 비중 · 다음 달 자료 대기 중'):t('Share (%) and change (pp)','비중(%)과 증감(%p)')}<a href="#methods">${t('Rules','기준')} ↓</a></div>
+      <div class="al-caption">${same?t('Latest shares','최신 비중'):t('Share (%) · Δ (pp)','비중(%) · 증감(%p)')}<a class="al-updates" href="${d.updates[lang]}">${t('Updates','월별 소식')} →</a><a href="#methods">${t('Rules','기준')} ↓</a></div>
       ${d.rows.map(r=>topic(d,r,ko)).join('')}
     </div>
     <section id="methods" tabindex="-1"><h2>${t('Reading this list','관심 목록 읽기')}</h2>
@@ -210,4 +210,62 @@ export function checkPage(d:WatchCheck,ko:boolean) {
     <p class="al-check-state" data-state="${d.review.state}">${corrected?t('An API comparison was replaced. Check the new edition before citing.','교체된 API 판본이 있습니다. 새 판본을 확인한 뒤 인용하세요.'):t('All API editions in this link match.','이 주소의 API 판본이 모두 일치합니다.')}</p>
     <p>${t('These are adjacent API comparisons by ending month. A replacement may leave an individual percentage unchanged. Claude Code and Claude.ai are outside this check.',
       '종료 월을 기준으로 인접 두 달의 API 판본을 비교합니다. 판본이 바뀌어도 개별 수치는 같을 수 있습니다. Claude Code와 Claude.ai는 이 점검에서 제외합니다.')}</p>${pairs}`;
+}
+
+type Step=WatchUpdates['timeline'][number]['items'][number];
+function updateItem(r:Step,basis:WatchUpdates['basis'],ko:boolean) {
+  const t=local(ko),lang=ko?'ko':'html';
+  const title=escape(ko?r.ko:r.en);
+  const deltas=keys.map(k=>{
+    const {direction,change_pp}=r[k];
+    const sign=direction==='up'?'+':'−';
+    const value=direction===null?t('Break','표집 변경'):direction==='flat'?'0':
+      sign+(change_pp===0?'&lt;0.001':Math.abs(change_pp!).toFixed(basis==='topics'?3:2));
+    return `<div class="au-move" data-key="${k}"><span>${names[k]}</span>
+      <b data-dir="${direction??'none'}">${value}</b></div>`;
+  }).join('');
+  const fresh=r.first.map(key=>eventLabel(key,ko)+(r.cautions.includes(key)?t(' (sampling change)',' (표집 주의)'):''));
+  const tag=(label:string,values:string[])=>values.length?`<span>${label} · ${values.join(', ')}</span>`:'';
+  const changes=tag(t('New','신규'),fresh)+tag(t('Switched back','재반전'),r.brief.map(e=>names[e.split(':')[1] as typeof keys[number]]))+
+    tag(t('Run','지속'),r.sustained.map(k=>names[k]+(r[k].direction==='up'?' ↑':' ↓')));
+  return `<article class="au-item" data-slug="${r.slug}">
+    <div><h3><a class="au-evidence" href="${r.evidence[lang]}">${title}<span class="sr-only"> · ${t('Monthly evidence','월별 근거')}</span> ↗</a></h3>
+      ${changes?`<div class="au-signals">${changes}</div>`:''}</div>${deltas}</article>`;
+}
+
+export function updatesPage(d:WatchUpdates,ko:boolean) {
+  const lang=ko?'ko':'html',t=local(ko);
+  const month=(s:string)=>monthLabel(s,ko,false);
+  const start=monthLabel(d.since,ko),end=month(d.end);
+  const basis=d.basis==='sample'?t('Full sample','전체 표본'):t('Within 20 topics','공개 20개 중');
+  const replaced=d.corrections?.map(pair=>month(pair.month)).join(', ');
+  const state=d.corrections===null?t('No saved API editions to compare','비교할 저장 API 판본 없음'):
+    replaced?t('Replaced API pairs ending in '+replaced+'. Check before citing.',replaced+' 종료 구간의 API 판본 교체 · 인용 전 확인하세요.'):
+    t('Saved API editions match','저장한 API 판본 일치');
+  const review=d.check?`<a class="al-check" href="${d.check[lang]}">${t('Check editions','판본 확인')} →</a>`:
+    `<a href="${d.share[lang]}">${t('Open pinned list','현재 판본으로 열기')} →</a>`;
+  const jump=d.timeline.length>1?`<nav class="au-jump" aria-label="${t('Jump to month','월 이동')}">
+    ${d.timeline.map(x=>`<a href="#m-${x.month}">${month(x.month)}</a>`).join('')}</nav>`:'';
+  const entries=d.timeline.map(({month:to,from,counts:c,items})=>{
+    const other=c.previous-c.continued-c.held;
+    const prev=c.previous?t(`Of ${c.previous} prior picks, ${c.continued} continued, ${other} changed and ${c.held} are on hold.`,
+      `전월 선별 ${c.previous}건 중 유지 ${c.continued} · 변화 ${other} · 보류 ${c.held}`):t('No prior picks.','전월 선별 없음');
+    return `<section class="au-month" id="m-${to}" tabindex="-1" data-month="${to}">
+      <div class="au-heading"><h2>${month(from)} → ${month(to)}</h2>
+        <strong>${t('New in '+c.first+' of '+items.length+' topics',items.length+'개 주제 중 '+c.first+'개에 신규 변화')}</strong></div>
+      <div class="au-note">${prev}</div>
+      ${items.map(r=>updateItem(r,d.basis,ko)).join('')}</section>`;
+  }).join('');
+  const empty=`<div class="au-empty"><h2>${t('No later month yet','아직 다음 달 자료가 없습니다')}</h2>
+    <p>${t('The latest reviewed month is '+start+'.',start+'까지 검수됐습니다.')}</p>
+    <a href="${d.board[lang]}">${t('View latest shares','최신 비중 보기')} →</a></div>`;
+  return `<h1>${t('Monthly updates','월별 소식')}</h1>
+    <div class="au-context">${t('Since '+start,start+' 이후')} · ${basis} · ${t('Change (pp)','전월 대비 증감(%p)')}</div>
+    <div class="au-review" data-state="${d.review.state}"><span>${state}</span>${review}</div>
+    ${jump}${entries||empty}
+    ${d.advance?`<div class="au-next"><a class="au-advance" href="${d.advance[lang]}">${t('Set '+end+' as baseline',end+'로 기준 변경')} →</a>
+      <span>${t('Your saved list stays as it is.','기기에 저장한 목록은 유지됩니다.')}</span></div>`:''}
+    ${entries?`<p>${t('New marks a first appearance since June. A run spans at least two steps. A sampling change can put a prior pick on hold or interrupt the monthly comparison. Open a topic for its evidence.',
+    '6월 이후 처음 나타난 변화를 신규로, 두 구간 이상 같은 방향이면 지속으로 표시합니다. 표집 변경 시 관련 증감이나 앞선 선별 결과의 판정을 보류합니다. 주제를 열면 월별 근거를 볼 수 있습니다.')}</p>`:''}
+    <p>${d.sources.api.credit} <a href="${d.sources.api.guide}">CC BY</a> · ${t(d.sources.api.changes,'Augnes가 원자료를 선별하고 번역해 비중과 증감을 계산했습니다.')}</p>`;
 }

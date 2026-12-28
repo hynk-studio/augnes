@@ -1,5 +1,5 @@
-import { watchPage, checkPage, listScript } from './agent-watch-list-page';
-import type { Watchlist, WatchCheck } from './agent-watch-watchlist';
+import { watchPage, checkPage, updatesPage, listScript } from './agent-watch-list-page';
+import type { Watchlist, WatchCheck, WatchUpdates } from './agent-watch-watchlist';
 import { followPage } from './agent-watch-follow-page';
 import type { Followups } from './agent-watch-followups';
 import { highlightPage } from './agent-watch-highlight-page';
@@ -161,7 +161,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights|Followups|Watchlist|WatchCheck,page:string,ko:boolean,
+export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights|Followups|Watchlist|WatchCheck|WatchUpdates,page:string,ko:boolean,
   subject?:Subject,back?:{html:string;ko:string}) {
   const history='span' in body && 'monthly' in body?body:undefined;
   const list='review' in body?body:undefined;
@@ -169,7 +169,8 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
   const feature='sources' in body && 'examples' in body?body:undefined;
   const multi='sources' in body && 'span' in body?body:undefined;
   const lang=ko?'ko':'html';
-  const label=list || page.startsWith('/agent-watch/watchlist')?(ko?'관심 목록':'Watchlist'):
+  const label=page.startsWith('/agent-watch/watchlist/updates/')?(ko?'월별 소식':'Monthly updates'):
+    list || page.startsWith('/agent-watch/watchlist')?(ko?'관심 목록':'Watchlist'):
     follow || page.startsWith('/agent-watch/followups')?(ko?'후속 관측':'Follow-ups'):
     feature || page.startsWith('/agent-watch/highlights')?(ko?'주목할 변화':'Monthly highlights'):subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
     multi?(ko?'제품별 비교':'Product comparison'):history?(ko?'추세와 순위':'Trends and ranks'):(ko?'주제 비교':'Topic comparison');
@@ -185,10 +186,10 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
     back && subject?`<a href="${back[lang]}#${subject.slug}">← ${ko?'주제 비교':'All topics'}</a>`:
     '<a href="/explore">← Explore</a>';
   const dates='months' in body?body.months:undefined;
-  const recheck='state' in body && body.state==='hold' && page.startsWith('/agent-watch/watchlist/m/') && page.includes('/v/')?
-    `<a class="al-check" href="${page.replace('watchlist/m/', 'watchlist/check/m/')}${ko?'.ko':''}">${ko?'API 판본 확인':'Check API editions'} →</a>`:'';
+  const recheck='state' in body && body.state==='hold' && /^\/agent-watch\/watchlist\/(updates\/)?m\//.test(page) && page.includes('/v/')?
+    `<a class="al-check" href="${page.replace(/watchlist\/(updates\/)?m\//, 'watchlist/check/m/')}${ko?'.ko':''}">${ko?'API 판본 확인':'Check API editions'} →</a>`:'';
   const reading='state' in body?statusPage(body,ko,label)+recheck:
-    'review' in body?('checks' in body?checkPage(body,ko):watchPage(body,ko)):
+    'review' in body?('checks' in body?checkPage(body,ko):'timeline' in body?updatesPage(body,ko):watchPage(body,ko)):
     'sources' in body?('span' in body?sourcePage(body,ko):'examples' in body?highlightPage(body,ko):followPage(body,ko)):
     'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support);
   return `<!doctype html><html lang="${ko?'ko':'en'}"><head><meta charset="utf-8">

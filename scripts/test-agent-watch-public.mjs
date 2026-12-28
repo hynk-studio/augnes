@@ -892,3 +892,57 @@ test('watchlists replay intermediate changes, isolate sampling breaks and advanc
   assert.equal(watchReview(entries,unknown),'unknown');
   assert.equal(watchlist(entries,matrix,grants,unknown),'unknown');
 });
+
+test('updates separate later monthly steps from previously pinned API replacements', async () => {
+  const {code}=await bundleWebPlanning(path.join(webRoot,'src/agent-watch-watchlist.ts'),['workerd']);
+  const {watchlist,watchRequest,watchUpdates}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const entries=watchPairs.map((r,i)=>({...r,months:monthList.slice(i,i+2),edition:pinOf(r)}));
+  const matrix=JSON.parse(topics(watchPairs).AGENT_WATCH_TOPICS).pairs;
+  const peer={state:'current',edition,values:monthList.map(()=>ids.map(()=>400))};
+  const grants={korea:{state:'off'},code:peer,chat:peer};
+  const select=(url,rows=entries)=>watchlist(rows,matrix,grants,watchRequest(url));
+  const list=select(watchPath+watchJune);
+  const initial=watchUpdates(list);
+  assert.equal(initial.corrections,null);
+  assert.equal(initial.check,null);
+  assert.equal(watchRequest(list.updates.json).updates,true);
+  assert.deepEqual(initial.timeline.map(e=>e.month),monthList.slice(3,7).reverse());
+  for (const {month,items} of initial.timeline) {
+    assert.deepEqual(items.map(r=>r.slug),list.selected);
+    for (const r of items) for (const k of ['api','code','chat']) {
+      const held=(k==='api' && month==='2026-08') || (k==='code' && month==='2026-09');
+      const step=list.rows.find(row=>row.slug===r.slug).updates.find(u=>u.month===month)[k];
+      assert.deepEqual(r[k],{break:held,change_pp:held?null:step.change_pp,direction:held?null:step.direction});
+    }
+  }
+  const pinned=select(list.share.json);
+  const tracked=watchUpdates(select(pinned.updates.json));
+  assert.deepEqual(tracked.corrections,[]);
+  assert.deepEqual(tracked.timeline,initial.timeline);
+  assert.deepEqual(tracked.check,list.check);
+  const changed=entries.with(0,{...entries[0],edition:'e'.repeat(64),supersedes:[junePins[0]]});
+  const revised=watchUpdates(select(pinned.updates.json,changed));
+  assert.equal(revised.corrections[0].checked,junePins[0]);
+  assert.deepEqual(revised.timeline,initial.timeline);
+  assert.equal(revised.advance,null);
+  const advanced=watchUpdates(select(tracked.advance.json));
+  assert.deepEqual(advanced.timeline,[]);
+  assert.equal(advanced.advance,null);
+});
+
+test('a held updates view permits only a separate pinned API check', async () => {
+  const env=topics(watchPairs);
+  const path=checkJune.replace('/check/', '/updates/');
+  const paused={...env,AGENT_WATCH_CODE_REVIEW:'hold'};
+  const data=await json(path+'.json',paused,503);
+  assert.equal(data.reusable,false);
+  for (const field of ['timeline','sources','review','corrections']) assert.equal(data[field],undefined);
+  assert.ok((await html(path+'.ko',paused,503)).includes('href="'+checkJune+'.ko"'));
+  assert.equal((await json(checkJune+'.json',paused)).review.state,'current');
+  await read(path+'.json',env,404);
+  await read(path+'.json',{...paused,AGENT_WATCH_REVIEW:'withdrawn'},410);
+  await read(path+'.json',paused,405,'POST');
+  for (const bad of [path.replace('/updates/', '/updates/check/'),path+'?extra=1',
+    path.replace('customer-support','education'),path.replace('2026-06','2026-07')])
+    await read(bad,paused,404);
+});

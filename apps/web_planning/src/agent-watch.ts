@@ -1,4 +1,4 @@
-import { watchRequest, watchEntry, watchlist, watchCheck } from './agent-watch-watchlist';
+import { watchRequest, watchEntry, watchlist, watchCheck, watchUpdates } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
 import { highlightEntry, highlightRequest, highlights, type Highlights } from './agent-watch-highlights';
 import { createHash } from 'node:crypto';
@@ -367,9 +367,10 @@ export function lookup(env:Environment,url:URL,origin:string) {
     const result=reviewed(env);
     const {suffix,basis}=list;
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
-    const view=typeof result==='string'?result:!result.matrix?
+    const data=typeof result==='string'?result:!result.matrix?
       (env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off'):
       list.check?watchCheck(result.rows,list):watchlist(result.rows,result.matrix,globalGrants(env),list);
+    const view=list.updates && typeof data!=='string' && 'rows' in data?watchUpdates(data):data;
     const status=view==='withdrawn'?410:view==='hold'?503:typeof view==='string'?404:200;
     const body=typeof view==='string'?notice('/agent-watch/watchlist',view,basis):view;
     return {body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined};
