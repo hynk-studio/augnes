@@ -85,6 +85,13 @@ function taskStatus(projection: LiveNativeHostRunProjectionV01) {
   return { status: "working" as const, pollIntervalMs: 1000, statusMessage: messages[runStatus] };
 }
 
+// Concurrent Companion requests have separate database handles. While a claim
+// yields under the SQLite write lock, a second synchronous writer could block
+// the first one from finishing. Share the wait only within this service. The
+// transaction still owns admission across processes, and every caller reads
+// its own authorized projection after the wait.
+const pendingStarts = new WeakMap<LiveNativeHostRunServiceV01, Map<string, Promise<unknown>>>();
+
 export async function invokeManagedDelegationTaskV01(
   db: Database.Database, config: VNextLocalOperatorPilotConfigV01, binding: ManagedDelegationTaskBindingV01,
   action: ManagedDelegationTaskActionV01, service: LiveNativeHostRunServiceV01, dependencies: RepositoryManagedDelegationDependenciesV01 = {},
@@ -94,7 +101,22 @@ export async function invokeManagedDelegationTaskV01(
   const readAccess = () => readTaskAccess(db, config, binding, action, now());
   let access = readAccess();
   if (action.kind === "start" && access.attachment.lifecycle === "prepared") {
-    await startRepositoryManagedDelegationV01(db, input, service, dependencies);
+    // Before consumption the key binds operator, work and exact grant, with
+    // no run ID. Never return that provisional ID or the first caller's result.
+    const key = access.taskId;
+    let pending = pendingStarts.get(service);
+    if (!pending) {
+      pending = new Map();
+      pendingStarts.set(service, pending);
+    }
+    const existing = pending.get(key);
+    if (existing) await existing;
+    else {
+      const claim = startRepositoryManagedDelegationV01(db, input, service, dependencies);
+      pending.set(key, claim);
+      try { await claim; }
+      finally { pending.delete(key); }
+    }
     access = readAccess();
   }
   const readRun = () => readConsumedRepositoryManagedDelegationV01(db, input, access.attachment, service);

@@ -3793,7 +3793,30 @@ async function assertManagedTasks(db: Database.Database) {
     const recover = { kind: "recover" } as const;
     await assert.rejects(f.invoke(recover), denied);
     assert.equal(count(db, "autonomy_runs"), runsBefore);
-    const started = await f.invoke({ kind: "start" });
+    // Two independently opened handles must observe one admission. First
+    // prove a rejected claim is shared and removed without spending the grant.
+    const second = openDatabaseV01();
+    const startBoth = async (before_start_transaction: () => void) =>
+      Promise.allSettled([db, second].map(handle => invokeManagedDelegationTaskV01(
+        handle, f.config, f.binding, { kind: "start" }, f.service, { ...dependencies, before_start_transaction })));
+    let attempts = 0;
+    const failure = new Error("synthetic_before_claim");
+    const started = await (async () => {
+      try {
+        const failed = await startBoth(() => { attempts++; throw failure; });
+        assert(failed.every(value => value.status === "rejected" && value.reason === failure));
+        assert.equal(attempts, 1);
+        assert.equal(count(db, "autonomy_runs"), runsBefore);
+        assert.equal(f.counters.invocations, 0);
+        const [first, duplicate] = await startBoth(() => { attempts++; });
+        if (first.status === "rejected") throw first.reason;
+        if (duplicate.status === "rejected") throw duplicate.reason;
+        assert.equal(duplicate.value.taskId, first.value.taskId);
+        assert.equal(attempts, 2);
+        assert.equal(count(db, "autonomy_runs"), runsBefore + 1);
+        return first.value;
+      } finally { second.close(); }
+    })();
     assert.deepEqual(await f.invoke(recover), started);
     await assert.rejects(otherOperator(recover), denied);
     assert.equal(started.status, "working");
