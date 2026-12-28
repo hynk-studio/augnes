@@ -25,7 +25,8 @@ function change(r:Row,k:Product,ko:boolean) {
 }
 
 // Each line describes one product. Never connect through a sampling break.
-function chart(d:SourceView,r:Row,key:Product,large=false) {
+export function shareChart(d:Pick<SourceView,'months'|'breaks'> & {span:number},
+    r:Record<Product,Pick<Row['api'],'direction'|'percent'>|undefined>,key:Product,large=false) {
   const series=r[key];
   if (!series) return '';
   const v=series.percent, w=large?280:78, h=large?88:26;
@@ -55,7 +56,7 @@ function list(d:SourceView,ko:boolean) {
     (ko?'세 표본이 모두 있어야 방향을 분류할 수 있습니다.':'This filter needs all three samples.');
   const items=d.rows.map(r=>`<li><a class="as-row" id="${r.slug}" href="${r.links[lang]}">
     <strong class="as-name">${escape(ko?r.ko:r.en)}</strong>
-    ${products.map(k=>`<span class="as-cell" data-key="${k}">${chart(d,r,k)}${change(r,k,ko)}</span>`).join('')}
+    ${products.map(k=>`<span class="as-cell" data-key="${k}">${shareChart(d,r,k)}${change(r,k,ko)}</span>`).join('')}
     <span class="as-result" data-pattern="${r.pattern}">${describe(r,ko)}</span></a></li>`).join('');
   return `<nav class="as-filters" aria-label="${ko?'변화 방향':'Direction'}">${filters}</nav>
     <div class="as-table">
@@ -72,7 +73,7 @@ function detail(d:SourceView,ko:boolean) {
   const panels=products.map(k=>{
     const v=row[k];
     const numbers=v?`<b data-dir="${v.direction}">${escape(deltaLabel(v.change_pp,v.direction))} ${ko?'%p':'pp'}</b>
-        <span>${pct(v.percent[0])} → ${pct(v.percent[d.span])}</span>${chart(d,row,k,true)}`:'—';
+        <span>${pct(v.percent[0])} → ${pct(v.percent[d.span])}</span>${shareChart(d,row,k,true)}`:'—';
     return `<div class="as-panel"><strong>${names[k]}</strong>${numbers}</div>`;
   }).join('');
   return `<div class="as-heading"><strong>${describe(row,ko)}</strong>

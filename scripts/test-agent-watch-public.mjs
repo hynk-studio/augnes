@@ -703,3 +703,74 @@ test('monthly highlights count opposition pairs and compare both bases before ro
   assert.equal(adjusted.bases.sample.json,base+'/widening.json');
   for (const f of full.filters) assert.equal(view(f.links.json).rows.length,f.count);
 });
+
+const followPath='/agent-watch/followups';
+test('followups require both product reviews and reject noncanonical lookbacks', async () => {
+  const env=topics(pairs.slice(0,6));
+  const route=followPath+'/m/2026-10/topics/brief.json';
+  const blocked={...env,AGENT_WATCH_CHAT_REVIEW:'hold'};
+  await read(route,env,404);
+  await read(route,{...env,AGENT_WATCH_KOREA_REVIEW:'hold'},404);
+  for (const [input,status] of [[blocked,503],[{...env,AGENT_WATCH_CODE_REVIEW:'withdrawn'},410],
+    [{...blocked,AGENT_WATCH_REVIEW:'withdrawn'},410]]) {
+    const data=await json(route,input,status);
+    assert.equal(data.reusable,false);
+    assert.equal(data.rows,undefined);
+    assert.equal(data.sources,undefined);
+    assert.equal((await json('/public-entry.json',input)).agent_watch?.followups,undefined);
+  }
+  for (const suffix of ['/follow','/m/2026-05','/m/2026-11','/m/2026-10/new/topics',
+    '/m/2026-10/follow/brief','/m/2026-10/unknown','/m/2026-10?basis=topics'])
+    await read(followPath+suffix,blocked,404);
+});
+
+test('followups use only prior comparable steps, exact changes and distinct event histories', async () => {
+  const {code}=await bundleWebPlanning(path.join(webRoot,'src/agent-watch-followups.ts'),['workerd']);
+  const {followups,followRequest}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const rows=pairs.slice(0,6);
+  const entries=rows.map((r,i)=>({...r,months:monthList.slice(i,i+2),edition:pinOf(r)}));
+  const matrix=JSON.parse(topics(rows).AGENT_WATCH_TOPICS).pairs;
+  // Synthetic peers for pure calculation only. No test projection is ever published.
+  const peer=columns=>({state:'current',edition,values:monthList.slice(0,7).map((_,i)=>{
+    const v=ids.map((_,k)=>columns[k]?.[i]??0);
+    v[0]=10000-i-v.reduce((a,b)=>a+b,0);
+    return v;
+  })});
+  const grants={korea:{state:'off'},code:peer({17:[11,10,9,8,7,8,9]}),chat:peer({
+    14:[5,4,3,2,1,2,4],15:[5,4,3,2,1,2,2],16:[5,4,6,4,3,4,3],
+    17:[1,1,1,1,1,1,1],18:[10,11,12,13,14,15,14],
+  })};
+  const view=(end,grid=matrix)=>followups(entries,grid,grants,followRequest(followPath+'/m/2026-'+end));
+  const row=(d,i)=>d.rows.find(r=>r.id===ids[i]);
+  const june=view('06'), july=view('07'), sep=view('09'), oct=view('10');
+  assert.equal(view('10',matrix.with(0,null)),'hold');
+  assert.deepEqual(view('07',matrix.with(5,null)).rows,july.rows);
+  assert.equal(row(july,17).chat.percent.length,4);
+  const up='reversed:chat:up', down='reversed:chat:down';
+  assert.deepEqual(row(june,16).baseline,[up]);
+  assert.deepEqual(row(june,16).first,[]);
+  assert.deepEqual(row(july,16).first,[down]);
+  assert.deepEqual(row(sep,16).returning,[up]);
+  assert.deepEqual(row(oct,16).returning,[down]);
+  assert.equal(row(oct,16).outcomes[up],'reversed');
+  assert.equal(row(oct,14).outcomes[up],'continued');
+  assert.equal(row(oct,15).outcomes[up],'flat');
+  assert.equal(row(oct,15).chat.run,0);
+  const brief=view('10/brief');
+  assert.ok(row(brief,16));
+  assert.equal(row(brief,15),undefined); // a pause is not a switch back
+  assert.equal(row(view('10/new'),16),undefined); // a returning event has been seen before
+  // October rises again but the September turn crossed a Code sampling break.
+  const cut=row(sep,17).code, resumed=row(oct,17).code;
+  assert.deepEqual([cut.break,cut.run,cut.prior_count,cut.prior_max_pp],[true,0,0,null]);
+  assert.deepEqual([resumed.run,resumed.prior_count,resumed.unusual],[1,0,false]);
+  assert.equal(row(oct,17).outcomes['reversed:code:up'],'break');
+  const tie=row(oct,18).chat;
+  assert.deepEqual([tie.change_pp,tie.prior_max_pp,tie.unusual],[-0.01,0.01,false]);
+  // 1 / (10000 - month index) rises by strictly larger amounts despite identical printed deltas.
+  assert.equal(row(view('07/topics'),17).chat.unusual,false);
+  const tiny=row(view('08/topics'),17).chat;
+  assert.deepEqual([tiny.direction,tiny.run,tiny.prior_count],['up',4,3]);
+  assert.deepEqual([tiny.change_pp,tiny.prior_max_pp,tiny.unusual],[0,0,true]);
+  assert.equal(tiny.prior_peak_index,2); // prior changes all display as zero
+});

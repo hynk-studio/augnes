@@ -1,3 +1,5 @@
+import { followPage } from './agent-watch-follow-page';
+import type { Followups } from './agent-watch-followups';
 import { highlightPage } from './agent-watch-highlight-page';
 import type { Highlights } from './agent-watch-highlights';
 import { sourcePage } from './agent-watch-source-page';
@@ -25,10 +27,11 @@ if(events){
     history.replaceState({...history.state,watchEvents:events.open},'');
   });
 }
-const evidence=Array.from(document.querySelectorAll('article.ah-row details.ah-more'));
+const evidence=Array.from(document.querySelectorAll('article.ah-row details.ah-more,article.af-row details.af-more'));
 for(const item of evidence){
   const saved=history.state?.watchTopics;
-  if(Array.isArray(saved) && saved.includes(item.closest('article').id)) item.open=true;
+  const row=item.closest('article');
+  if(Array.isArray(saved)?saved.includes(row.id):row.matches('.af-row') && location.hash==='#'+row.id) item.open=true;
   item.addEventListener('toggle',()=>{
     const watchTopics=evidence.filter(e=>e.open).map(e=>e.closest('article').id);
     history.replaceState({...history.state,watchTopics},'');
@@ -155,15 +158,18 @@ function article(r:Reading,ko:boolean,subject:Subject) {
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights,page:string,ko:boolean,
+export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights|Followups,page:string,ko:boolean,
   subject?:Subject,back?:{html:string;ko:string}) {
   const history='span' in body && 'monthly' in body?body:undefined;
-  const feature='sources' in body && !('span' in body)?body:undefined;
+  const follow='sources' in body && 'summary' in body?body:undefined;
+  const feature='sources' in body && 'examples' in body?body:undefined;
   const multi='sources' in body && 'span' in body?body:undefined;
   const lang=ko?'ko':'html';
-  const label=feature || page.startsWith('/agent-watch/highlights')?(ko?'주목할 변화':'Monthly highlights'):subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
+  const label=follow || page.startsWith('/agent-watch/followups')?(ko?'후속 관측':'Follow-ups'):
+    feature || page.startsWith('/agent-watch/highlights')?(ko?'주목할 변화':'Monthly highlights'):subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
     multi?(ko?'제품별 비교':'Product comparison'):history?(ko?'추세와 순위':'Trends and ranks'):(ko?'주제 비교':'Topic comparison');
-  const home=feature?`<a href="${feature.comparison[lang]}">← ${ko?'제품 비교':'Products'}</a>`:multi?(subject?
+  const home=follow?`<a href="${follow.current[lang]}">← ${ko?'주목할 변화':'Highlights'}</a>`:
+    feature?`<a href="${feature.comparison[lang]}">← ${ko?'제품 비교':'Products'}</a>`:multi?(subject?
     `<a href="${multi.board[lang]}#${subject.slug}">← ${ko?'비교 목록':'Products'}</a>`:
     `<a href="${multi.trends[lang]}">← ${ko?'API 추세':'API trends'}</a>`):
     history && subject?
@@ -172,17 +178,20 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
     back && subject?`<a href="${back[lang]}#${subject.slug}">← ${ko?'주제 비교':'All topics'}</a>`:
     '<a href="/explore">← Explore</a>';
   const dates=body.months;
+  const reading='state' in body?statusPage(body,ko,label):
+    'sources' in body?('span' in body?sourcePage(body,ko):'examples' in body?highlightPage(body,ko):followPage(body,ko)):
+    'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support);
   return `<!doctype html><html lang="${ko?'ko':'en'}"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">${publicMeta}
     <title>${dates?interval([dates[0],dates.at(-1)!],ko)+' · ':''}${label} · Agent Watch · Augnes</title>
     <link rel="alternate" type="application/json" href="${page}.json">
     <link rel="stylesheet" href="/auth/style.css"></head>
     <body class="public-page">${publicHeader({env,recipient:true,active:'explore-section'})}
-    <main id="main" tabindex="-1" class="aw-reading${feature?' aw-compare aw-trends aw-sources aw-highlights':multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
+    <main id="main" tabindex="-1" class="aw-reading${follow?' aw-compare aw-trends aw-sources aw-follow':feature?' aw-compare aw-trends aw-sources aw-highlights':multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
       <nav class="public-actions" aria-label="Agent Watch">${home}<strong>Agent Watch</strong>
         <a href="${page}${ko?'':'.ko'}" lang="${ko?'en':'ko'}">${ko?'English':'한국어'}</a>
         <a href="${page}.json" type="application/json">JSON</a></nav>
-      ${'state' in body?statusPage(body,ko,label):'sources' in body?('span' in body?sourcePage(body,ko):highlightPage(body,ko)):'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support)}
+      ${reading}
       <p class="hint">${ko?'정정 확인은 Augnes에서 검수한 판본만 비교합니다. 공급자의 전체 변경 이력은 알 수 없습니다.':
         'Checks cover editions reviewed by Augnes. Provider revision history is unknown.'}</p>
     </main>${publicFooter()}<script>${script}</script></body></html>`;

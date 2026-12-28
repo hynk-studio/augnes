@@ -1361,3 +1361,42 @@ crosses a break, and widening when either step does. The month links
 Follow those links for provenance and API citation checks. Only expanded
 topic IDs are retained for this view in browser history. On return, the
 recipient reads the observations and review state again.
+
+## Following monthly highlights
+
+Use `/agent-watch/followups.json` or select an end month and filter, for
+example `/agent-watch/followups/m/2026-10/topics/brief.json`. Omit the
+suffix for English HTML or use `.ko` for Korean. With no `/topics` the
+denominator is each product's own full sample. These links also appear
+in public discovery and monthly highlights. They require both global peer
+reviews and every monthly API comparison through the chosen month. No
+additional network request, new review or stored watchlist is required.
+
+The timeline starts in April 2026. June is the baseline for two-step
+highlights. For each topic, `history` lists the events from June through
+the selected month. An alignment includes its sign, a reversal includes
+the product and new sign, and a widening split means more opposing
+product pairs. The summary counts **events** from the previous list,
+even if the topic left this month's list. Filter counts use **topics**
+and can overlap. A filtered response retains the full summary.
+
+- `/new` finds an event absent from all earlier lists in this window.
+  A returning event missed at least one list. June has no firsts.
+- `/follow` includes every previous pick. A reversal holds if its new
+  sign continues. Alignment holds if the common direction continues.
+  A split holds if the number of opposing pairs stays level or increases.
+  A sampling boundary in the original evidence or follow-up puts the
+  affected event on hold. Only the reversing product matters for a turn.
+- `/sustained` requires two or more consecutive strict moves in the same
+  direction within one product. A tie or sampling break resets the run.
+- `/unusual` requires at least three earlier monthly steps in the same
+  uninterrupted segment. The latest absolute change must strictly exceed
+  all earlier magnitudes there. Comparisons use unrounded ratios.
+- `/brief` selects an earlier product reversal that switched back after
+  one step. A tie, a missing comparison or a break cannot qualify.
+
+Open a row for the prior outcomes, sampling boundaries, earlier peaks,
+monthly evidence and the corresponding topic on the other denominator.
+Use `evidence` for source details and fixed API editions. A gap in a chart
+means a change in coverage or sampling. These labels describe a short
+reviewed history and do not measure significance or forecast demand.

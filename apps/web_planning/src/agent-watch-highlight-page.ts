@@ -70,13 +70,9 @@ function item(d:Highlights,r:Row,ko:boolean) {
   </article>`;
 }
 
-export function highlightPage(d:Highlights,ko:boolean) {
+export function monthControls(d:Pick<Highlights,'periods'|'basis'|'bases'>,end:string,ko:boolean,follow=false) {
   const t=(en:string,kr:string)=>ko?kr:en;
-  const lang=ko?'ko':'html',end=d.months[2];
-  const month=d.months.map(m=>monthLabel(m,ko,false));
-  const labels={all:t('Picks','선별'),aligned:t('Aligned','동반'),reversed:t('Turns','반전'),
-    widening:t('Wider','엇갈림↑'),sensitive:t('Basis','분모 민감')};
-  const tag={aligned:t('Together','동반 변화'),reversed:t('Reversal','방향 반전'),widening:t('Wider split','엇갈림 확대')};
+  const lang=ko?'ko':'html';
   const index=d.periods.findIndex(p=>p.end===end);
   const step=(prev:boolean)=>{
     const link=d.periods[index+(prev?-1:1)]?.links;
@@ -91,6 +87,22 @@ export function highlightPage(d:Highlights,ko:boolean) {
   }).join('');
   const basis=(key:Highlights['basis'],label:string)=>
     `<a data-basis="${key}" class="action-link" href="${d.bases[key][lang]}"${d.basis===key?' aria-current="page"':''}>${label}</a>`;
+  return `<div class="ah-controls">
+      <nav class="ax-date ah-month${follow?' af-month':''}" aria-label="${t('Ending month','기준 월')}">${step(true)}
+        <details><summary>${monthLabel(end,ko)}</summary><ul>${options}</ul></details>${step(false)}</nav>
+      <div class="aw-toolbar"><nav class="public-actions ah-bases${follow?' af-bases':''}" aria-label="${t('Denominator','분모')}">
+        ${basis('sample',t('Full sample','전체 표본'))}${basis('topics',t('Within 20 topics','공개 20개 주제 중'))}
+      </nav></div>
+    </div>`;
+}
+
+export function highlightPage(d:Highlights & {followups?:Highlights['comparison']},ko:boolean) {
+  const t=(en:string,kr:string)=>ko?kr:en;
+  const lang=ko?'ko':'html',end=d.months[2];
+  const month=d.months.map(m=>monthLabel(m,ko,false));
+  const labels={all:t('Picks','선별'),aligned:t('Aligned','동반'),reversed:t('Turns','반전'),
+    widening:t('Wider','엇갈림↑'),sensitive:t('Basis','분모 민감')};
+  const tag={aligned:t('Together','동반 변화'),reversed:t('Reversal','방향 반전'),widening:t('Wider split','엇갈림 확대')};
   const shortcuts=d.examples.map(({key,slug})=>{
     const r=d.rows.find(row=>row.slug===slug)!;
     return `<a href="#${slug}"><span>${tag[key]} ↓</span><strong>${escape(ko?r.ko:r.en)}</strong></a>`;
@@ -109,13 +121,8 @@ export function highlightPage(d:Highlights,ko:boolean) {
   };
   const caption=month[0]+'→'+month[1]+' / '+month[1]+'→'+month[2]+' ('+t('pp','%p')+')';
   return `<h1>${t('Monthly highlights','주목할 변화')}</h1>
-    <div class="ah-controls">
-      <nav class="ax-date ah-month" aria-label="${t('Ending month','기준 월')}">${step(true)}
-        <details><summary>${monthLabel(end,ko)}</summary><ul>${options}</ul></details>${step(false)}</nav>
-      <div class="aw-toolbar"><nav class="public-actions ah-bases" aria-label="${t('Denominator','분모')}">
-        ${basis('sample',t('Full sample','전체 표본'))}${basis('topics',t('Within 20 topics','공개 20개 주제 중'))}
-      </nav></div>
-    </div>
+    ${d.followups?`<a class="af-link" href="${d.followups[lang]}">${t('Follow-ups','후속 관측')} →</a>`:''}
+    ${monthControls(d,end,ko)}
     ${shortcuts?`<nav class="ah-picks" aria-label="${t('Jump to an example','대표 주제로 이동')}">${shortcuts}</nav>`:''}
     <nav class="ah-filters" aria-label="${t('Select changes','변화 선별')}">${filters}</nav>
     <div class="ah-guide">

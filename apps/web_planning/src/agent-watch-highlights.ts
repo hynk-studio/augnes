@@ -42,7 +42,7 @@ export function highlightEntry(entries:Entry[],matrix:Matrix,grants:Grants|strin
 
 const opposite=(a:Direction,b:Direction)=>a!=='flat' && b!=='flat' && a!==b;
 
-function classify(before:Row,now:Row) {
+export function classify(before:Row,now:Row) {
   const trajectory=(key:Product)=>{
     const a=before[key]!,b=now[key]!;
     return {percent:[a.percent[0],...b.percent],change_pp:[a.change_pp,b.change_pp],
@@ -61,6 +61,12 @@ function classify(before:Row,now:Row) {
   return {moves,signal:{aligned,reversed,opposed,widening,flags:selected}};
 }
 
+export function monthlySources(entries:Entry[],matrix:Matrix,grants:Grants,index:number,basis:Basis) {
+  const view=trends(entries,matrix,{end:entries[index].months[1],span:1,basis,subject:undefined,sort:'change',suffix:''});
+  if (!view || view==='hold') throw new Error('Missing reviewed month');
+  return compareSources(view,grants,'all');
+}
+
 export function highlights(entries:Entry[],matrix:Matrix,grants:Grants,request:NonNullable<ReturnType<typeof highlightRequest>>) {
   const {basis,filter}=request;
   const blocked=highlightState(grants);
@@ -72,11 +78,7 @@ export function highlights(entries:Entry[],matrix:Matrix,grants:Grants,request:N
 
   // Use the same reviewed monthly projections and exact unrounded signs
   // as both evidence links. Never infer direction from printed percentages.
-  const read=(index:number,basis:Basis)=>{
-    const view=trends(entries,matrix,{end:entries[index].months[1],span:1,basis,subject:undefined,sort:'change',suffix:''});
-    if (!view || view==='hold') throw new Error('Missing reviewed month');
-    return compareSources(view,grants,'all');
-  };
+  const read=(index:number,basis:Basis)=>monthlySources(entries,matrix,grants,index,basis);
   const other=basis==='sample'?'topics':'sample';
   const before=read(i-1,basis),now=read(i,basis);
   const index=(v:SourceView)=>new Map(v.rows.map(r=>[r.id,r]));
