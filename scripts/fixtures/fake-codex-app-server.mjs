@@ -642,7 +642,7 @@ async function handle(message) {
       return;
     }
     if (message.method === "thread/resume") {
-      if (scenario === "disconnect_resume_same_batch") {
+      if (scenario === "disconnect_resume_same_batch" || scenario === "ordinary_auto_reviewer") {
         respondAndCompleteSuccessInOneBatch(message.id);
         return;
       }
@@ -2015,8 +2015,10 @@ function threadResponse(options = {}) {
       scenario === "isolated_auth_instruction_source_drift"
         ? ["file:///foreign-instruction-source"]
         : nativeCandidateScenario && existsSync(path.join(process.env.CODEX_HOME, "AGENTS.md")) ? [path.join(process.env.CODEX_HOME, "AGENTS.md")] : [],
-    approvalPolicy: scopedScenario ? "never" : "on-request",
-    approvalsReviewer: "user",
+    approvalPolicy: scenario === "ordinary_missing_policy" ? undefined :
+      scopedScenario || scenario === "ordinary_policy_changed" ? "never" : "on-request",
+    approvalsReviewer: scenario === "ordinary_missing_reviewer" ? undefined :
+      scenario === "ordinary_auto_reviewer" ? "auto_review" : "user",
     sandbox: candidateCanaryScenario || scopedScenario ? { type: "readOnly", networkAccess: false } : {
       type: "workspaceWrite",
       writableRoots: [root],

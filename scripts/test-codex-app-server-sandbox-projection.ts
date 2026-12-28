@@ -308,6 +308,15 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["ordinary_thread_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
     ["ordinary_thread_provider_mismatch", true, "thread/read", "codex_ordinary_provider_mismatch"],
     ["ordinary_resume_provider_mismatch", true, "thread/resume", "codex_ordinary_provider_mismatch"],
+    ["ordinary_policy_changed", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_policy_changed", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_auto_reviewer", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_auto_reviewer", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_missing_policy", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_missing_policy", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_missing_reviewer", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_missing_reviewer", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["disconnect_resume_same_batch", true, "thread/resume", "completed"],
     ["disconnect_resume", true, "thread/resume", "completed"],
   ] as const;
   for (const [scenario, resume, last, expected] of cases) {
@@ -362,6 +371,10 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
       if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
       else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
+      if (expected === "codex_ordinary_approval_policy_mismatch") {
+        assert.equal(events.some(event => event.event_kind === "thread_bound"), false, scenario);
+        assert.equal(events.filter(event => event.event_kind === "reconciliation_required").length, 1, scenario);
+      }
       if (last === "account/read" || last === "getAuthStatus")
         assert.equal(events.some(event => event.event_kind === "capability_confirmed"), false);
       assert(!JSON.stringify({ outcome, events, record }).includes("SYNTHETIC_DO_NOT_RETURN"));
