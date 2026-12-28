@@ -334,6 +334,11 @@ async function handle(message) {
       return;
     }
     if (message.method === "account/read") {
+      if (message.params?.refreshToken !== false) throw new Error("fixture_refresh_refused");
+      if (scenario === "ordinary_api_key") {
+        respond(message.id, { account: { type: "apiKey" }, requiresOpenaiAuth: true });
+        return;
+      }
       respond(
         message.id,
         scenario === "unauthenticated" || scenario === "candidate_canary_unauthenticated" ||
@@ -354,12 +359,25 @@ async function handle(message) {
                     ? "different-plan"
                     : "unknown",
               },
-              requiresOpenaiAuth: true,
+              requiresOpenaiAuth: scenario !== "ordinary_account_auth_optional",
             },
       );
       return;
     }
     if (message.method === "getAuthStatus") {
+      if (message.params?.includeToken !== false || message.params?.refreshToken !== false)
+        throw new Error("fixture_token_request_refused");
+      if (scenario === "ordinary_status_unavailable") {
+        respondError(message.id, -32601, "method_unavailable");
+        return;
+      }
+      const otherMethods = {
+        ordinary_agent: "agentIdentity",
+        ordinary_pat: "personalAccessToken",
+        ordinary_external: "chatgptAuthTokens",
+        scoped_external: "chatgptAuthTokens",
+        ordinary_api_method: "apikey",
+      };
       respond(
         message.id,
         isolatedAuthScenario && scenario !== "isolated_auth_mode_fallback"
@@ -369,9 +387,9 @@ async function handle(message) {
               requiresOpenaiAuth: true,
             }
           : {
-              authMethod: "chatgpt",
-              authToken: null,
-              requiresOpenaiAuth: true,
+              authMethod: otherMethods[scenario] ?? "chatgpt",
+              authToken: scenario === "ordinary_unexpected_token" ? "SYNTHETIC_DO_NOT_RETURN" : null,
+              requiresOpenaiAuth: scenario !== "ordinary_status_auth_optional",
             },
       );
       return;
@@ -609,6 +627,8 @@ async function handle(message) {
           status: "ready",
         });
       }
+      if (scenario === "ordinary_mode_change")
+        notify("account/updated", { authMode: "apikey", planType: null });
       respond(message.id, threadResponse());
       if (scenario === "crash_after_thread_id") {
         setImmediate(() => process.exit(18));
@@ -1968,10 +1988,8 @@ function threadResponse(options = {}) {
     thread: thread({ ...options, ephemeral: isolated }),
     model: candidateCanaryScenario ? (scenario === "candidate_canary_model_mismatch" ? "configured-default" : candidateRequestedModel ?? "configured-default") :
       scopedScenario && scenario !== "scoped_model_mismatch" ? "gpt-6-astra" : "configured-default",
-    modelProvider:
-      isolated && scenario !== "isolated_auth_provider_mismatch"
-        ? "openai"
-        : "fake",
+    modelProvider: ["isolated_auth_provider_mismatch", "ordinary_provider_mismatch",
+      "ordinary_resume_provider_mismatch"].includes(scenario) ? "fake" : "openai",
     serviceTier: null,
     cwd: root,
     instructionSources:
@@ -2004,7 +2022,7 @@ function thread(options = {}) {
     parentThreadId: null,
     preview: "bounded fake thread",
     ephemeral,
-    modelProvider: ephemeral ? "openai" : "fake",
+    modelProvider: scenario === "ordinary_thread_provider_mismatch" ? "fake" : "openai",
     createdAt: Math.floor(Date.now() / 1000),
     updatedAt: Math.floor(Date.now() / 1000),
     recencyAt: Math.floor(Date.now() / 1000),

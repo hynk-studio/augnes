@@ -221,13 +221,13 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
       const privateObservation = trace.find((r) => r.kind === "candidate_private_auth");
       assert.ok(privateObservation && Object.values(privateObservation.value).every((value) => value === true));
       assert.equal(containsCodexCredentialSecretShapeV01(JSON.stringify({ result, trace, observations })), false);
-      assert.equal(received.includes("getAuthStatus"), false, "no Strict Agent Identity preflight");
+      assert.equal(received.includes("mcpServerStatus/list"), false, "no Strict Agent Identity preflight");
       assert.equal(received.includes("thread/resume"), false);
       if (["config_mismatch", "user_agent_mismatch", "prethread_request", "provider_mismatch", "sqlite_mismatch"].includes(scenario)) {
         assert.equal(received.includes("thread/start"), false, scenario);
         assert.equal(received.includes("turn/start"), false, scenario);
       } else {
-        assert.deepEqual(received.slice(0, 6), ["initialize", "initialized", "account/read", "config/read", "thread/start", "turn/start"]);
+        assert.deepEqual(received.slice(0, 7), ["initialize", "initialized", "account/read", "getAuthStatus", "config/read", "thread/start", "turn/start"]);
         assert.equal(received.filter((m) => m === "turn/start").length, 1);
       }
       if (scenario === "success") {
