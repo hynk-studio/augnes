@@ -11,7 +11,7 @@ KINDS = ("direct_evidence", "independent_verification", "counterevidence",
 
 
 def reading_pin(record):
-    check(record["schema"] == "augnes.agent-watch.observation.v1"
+    check(record["schema"] in ("augnes.agent-watch.observation.v1", "augnes.agent-watch.observation.v2")
           and record["simulation"] is True and record["publication"] is False,
           "expected private observation")
     body = {k: v for k, v in record.items() if k != "record_sha256"}

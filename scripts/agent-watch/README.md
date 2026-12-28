@@ -915,3 +915,64 @@ trusted. Hashes detect inconsistency and do not authenticate the host.
   independent confirmations. For offline reproduction only,
   `reading_index.frozen` builds discovery documents from a separately pinned
   observation. Such copies have no live change detection.
+
+## Replay a collection of reviewed sources
+
+Use `multi_source.py` to check several small, frozen inputs in one private
+directory. Each input has its own selection, evidence, terms and change
+address. This offline projection has no network client or scheduler. The
+existing monthly ledger and coordinator remain the owners of intake
+history, source approval, corrections and withdrawal. Recheck access and
+the source release before preparing another collection. Never infer live
+availability from a frozen copy.
+
+Pass three operator-selected locations followed by explicit local paths.
+The cache must be an existing private directory outside the checkout.
+For example, a host reviewing just these two series could run
+
+```sh
+python3 -B multi_source.py "$cache" "$reviews" "$pins" \
+  --input "signals_kr=$kr" --input "wiki_ko=$views"
+```
+
+The reviews file is a JSON map keyed by source kind. The separate, trusted
+pins file maps each expected kind to the SHA-256 of its reviewed entry
+using `model.encode`. Do not accept a pin from a supplier or derive one
+from an unreviewed delivery. A review is specific to the intended private
+use. The operator checks upstream files, access limits, permitted processing,
+required notices, content, dates and transformation before pinning it.
+A matching hash cannot establish those facts.
+
+| Kind | Reviewed local input | Interpretation |
+| --- | --- | --- |
+| `api_support` | Existing selected v1 observation JSON, plus the approved `record_sha256` | Preserve the original months, both denominators, source row references and exact citation. |
+| `signals_kr` | Korean work-message IWA extract, including quarter, country, activity and share | Select the customer inquiry code in two successive quarters. Convert fractions to percent before display. |
+| `x402` | Joined daily extract with the settlement count and optional listing cells | Use the two transfer counts independently of listings. Only collection dates after the short 2026-11-21 transition represent full previous UTC days. |
+| `wiki_ko` | Timestamp and pageview extract for the Korean Wikipedia article 번역 | Preserve daily UTC counts in the all-access user category. Verify the article and filters against the original request before approving the extract. |
+
+- Each entry has `kind`, `scope` set to `private_replay`, upstream `original`
+  HTTPS URL, `revision`, `sha256` and `bytes`, logical extract `file` and
+  `extract_sha256`. CSV entries also have a positive `edition` and two
+  ISO dates in `periods` for quarter starts or measured days. See
+  [the extractors](series_extract.py) for exact column order and
+  [the tests](test_multi_source.py) for synthetic review examples.
+- The `terms` object holds `license`, `license_url`, `terms_url`,
+  `attribution`, `changes`, `access` and `checked_on`. Keep contributor
+  and taxonomy credit, a link to the original, the applicable license
+  and a description of modifications with each reading. Revisit the
+  review when conditions or the source definition change.
+- A collection reads up to 8 MiB per selected local extract and never
+  follows paths from a review. It validates current input even on a repeat.
+  Identical records reuse their immutable local copy. Missing input, a
+  different review, conflicting bytes or a damaged saved copy omit that
+  source from the current view. Existing files are neither served in its
+  place nor overwritten. An interrupted run can be repeated with all inputs.
+  Exit 2 indicates partial or unavailable coverage. Invalid command input or
+  an unresolved `--topic` exits 1. Keep standard output private.
+- Read `documents` through `multi_source.response` and the existing
+  `discover` client, or select one citation via `--topic`. The v2 record
+  uses `periods` and explicit sample frequency, value and delta units.
+  The numbered rows refer to the extract, with its own digest. Upstream
+  file size and hash are reviewed metadata. The host may separately supply
+  the existing c8 graph and review to `collect` for the monthly reading.
+  A collection snapshot has no historical event stream or publication grant.

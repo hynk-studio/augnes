@@ -48,8 +48,11 @@ def _get(get, path):
 
 def _document(raw, name):
     doc = json.loads(raw, object_pairs_hook=_unique)
+    schemas = {f"augnes.agent-watch.{name}.v1"}
+    if name == "observation":
+        schemas.add("augnes.agent-watch.observation.v2")
     check(type(doc) is dict and doc.get("simulation") is True and doc.get("publication") is False
-          and doc.get("schema") == f"augnes.agent-watch.{name}.v1", f"expected private {name}")
+          and doc.get("schema") in schemas, f"expected private {name}")
     return doc
 
 
@@ -57,8 +60,10 @@ def _citation(record, href, links):
     reading = reading_pin(record)
     for key in ("record_sha256", "edition_sha256", "analysis_sha256", "source_sha256"):
         fingerprint(reading[key])
-    fields = ("source", "sample", "months", "revision", "values", "limits", "recheck")
-    return dict(schema="augnes.agent-watch.citation.v1", simulation=True, publication=False,
+    version = record["schema"].rsplit(".", 1)[1]
+    period_key = "periods" if version == "v2" else "months"
+    fields = ("source", "sample", period_key, "revision", "values", "limits", "recheck")
+    return dict(schema=f"augnes.agent-watch.citation.{version}", simulation=True, publication=False,
                 href=href, changes=_path(links["changes"]), relations=_path(links["relations"]),
                 reading=reading, **{k: record[k] for k in fields})
 
@@ -81,7 +86,14 @@ def find(get, entry, topic):
     locator = _document(_get(get, item["href"]), "locator")
     href = locator["href"]
     record = _document(_get(get, href), "observation")
-    citation = _citation(record, href, links)
+    # In a source collection the change and method feeds belong to the selected
+    # item. A single-issue desk keeps its original directory-wide endpoints.
+    feeds = links
+    if "changes" in item or "relations" in item:
+        check(all(key in item and item[key] == locator.get(key) for key in ("changes", "relations")),
+              "inconsistent source feeds")
+        feeds = item
+    citation = _citation(record, href, feeds)
     check(digest(citation["reading"]) == digest(locator["reading"])
           and all(record[k] == item[k] for k in ("id", "record_sha256"))
           and all(record["sample"][k] == item[k] for k in ("topic_id", "label")),
