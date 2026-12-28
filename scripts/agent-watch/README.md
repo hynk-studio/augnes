@@ -182,3 +182,71 @@ PY
   `verify` returns a separate `intake_manifest` for v2 so the original evidence
   manifest can remain stable across checks. Backups include pending parts.
   Restore a backup to a new file and compare both digests before resuming.
+
+## Private reading and project handoff
+
+`watch.py DB handoff REQUEST NEW_DIRECTORY` reads two explicitly pinned
+revisions. A single small request describes both questions. Run this example
+from the repository root to prepare and resume the synthetic cases.
+
+```sh
+(
+  set -eu
+  cd scripts/agent-watch
+  d=$(mktemp -d)
+  trap 'rm -rf -- "$d"' EXIT
+  python3 -B - "$d" <<'PY'
+from pathlib import Path
+import json, sys
+from test_handoff import example, seed
+folder = Path(sys.argv[1])
+seed(folder / "private.db")
+(folder / "request.json").write_text(json.dumps(example()), encoding="utf-8")
+PY
+  python3 -B watch.py "$d/private.db" handoff "$d/request.json" "$d/notes"
+  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/monthly.md"
+  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/activity.md"
+)
+```
+
+Use [the example request](test_handoff.py) as a starting point. Supply the
+source, exact revision, question, publisher, reference containing the revision
+and limitation for each case. Keep all descriptive fields on one plain-text
+line. Check the source attribution, labels, disclosure rights and limitations
+before sharing anything. The reader does not access or authenticate links.
+
+- `monthly` selects one topic, geography and metric across one to three named
+  products. Supply adjacent baseline months. The next comparison takes the
+  second month and its successor from a single release. Missing inputs wait.
+  Method breaks and incomplete observations retain their hold reasons.
+- `activity` counts recorded versions and first releases in two equal UTC
+  windows, each inclusive of its start and exclusive of its end. Use midnight
+  boundaries. The reader requires the same marker rule in both windows.
+  Explain the marker and when to check it next. Counts do not prove coverage.
+
+Open `Agent-Watch.html` locally. It has no script or remote resource.
+`observations.json` contains the request, source and result identifiers,
+structured values, procedures, limitations and next checks. Keep the JSON,
+original output hashes and trusted private ledger for replay.
+
+In a private News Watch project, choose either `monthly.md` or `activity.md`
+as a draft file. Review the suggested title, first source and next check.
+Create an article and use the normal save action. Each draft is one work.
+Reopen the work and select the original source attachment. The editable
+article may have changed. Imported quotations retain `imported_unverified`.
+The period travels in the text. No single observation timestamp is invented.
+
+`resume` requires the JSON and the byte-exact original Markdown, including
+line endings. It reconstructs both cases from pinned releases, checks the
+attachment and returns `saved` separately from `current`. For a monthly case,
+`current` includes product names with changed baseline inputs and a fresh
+answer or waiting state for the next pair. Reproduction confers no approval.
+Keep an independent trusted digest to detect wholesale replacement.
+
+The optional browser check uses the repository's local recipient Worker,
+a fixture identity provider, disposable D1 and a synthetic pre-existing graph
+link. With root and Web Planning dependencies and a supported browser installed,
+run `node --import tsx scripts/agent-watch/test-project.mjs DIRECTORY` from
+the repository root, where `DIRECTORY` is an exported folder. It exercises
+the normal browser import, save and fresh sign-in flow on loopback. Test
+projects are removed on exit. Keep the test output private.

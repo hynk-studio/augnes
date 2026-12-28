@@ -42,6 +42,11 @@ def run(args):
         with ledger.connect(db, write=True) as conn:
             return refresh.unavailable(conn, args.source, args.reason)
     with ledger.connect(db, write=cmd == "assess") as conn:
+        if cmd in ("handoff", "resume"):
+            import handoff
+            if cmd == "handoff":
+                return handoff.export(conn, read_json(args.request), args.directory)
+            return handoff.resume(conn, read_json(args.bundle), Path(args.original).read_bytes())
         if cmd == "receipts":
             return refresh.history(conn, args.source, args.revision)
         if cmd == "verify":
@@ -79,6 +84,12 @@ def main():
     restore.add_argument("archive")
     restore.add_argument("sha256")
     commands.add_parser("load").add_argument("packet")
+    handoff = commands.add_parser("handoff")
+    handoff.add_argument("request")
+    handoff.add_argument("directory")
+    resume = commands.add_parser("resume")
+    resume.add_argument("bundle")
+    resume.add_argument("original")
     intake = commands.add_parser("refresh")
     intake.add_argument("manifest")
     intake.add_argument("--part", action="append", default=[], metavar="NAME=PATH")
