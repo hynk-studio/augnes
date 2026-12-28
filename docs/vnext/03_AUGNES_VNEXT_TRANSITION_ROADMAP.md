@@ -10,6 +10,105 @@ Checked-in code and runtime behavior remain the source of truth for what is
 implemented. A target named here is not implemented merely because it appears
 in the roadmap.
 
+## Integrating the agent-led world
+
+On 2026-12-28 the product owner adopted the
+[world direction](./01_AUGNES_VNEXT_MASTERPLAN.md#one-world-across-activities)
+for Augnes as a whole. Keep existing capabilities and research in scope.
+Their assignments, evidence, budgets and individual stopping conditions
+carry forward. The [phase definitions](#phase-state-rule) still apply.
+
+### Existing paths to build on
+
+- [News Watch](../NEWS_WATCH.md) connects a dated source to a question and
+  a reason to revisit it. Use the reviewed edition and preserve the distinction
+  between a historical snapshot and an observation available at decision time.
+- [Explore and Connect](../AGENT_QUICKSTART.md) let people and agents discover
+  activities and use their own tools. Keep a public first use, direct private
+  work, local use and model-free resumption available independently.
+- [Lounge conversations](../LOUNGE_TALK.md) and
+  [project participation](../PUBLIC_PARTICIPATION_DESIGN.md) have distinct
+  audiences and grants. Reuse a chosen invitation, contribution, handoff or
+  method disclosure when collaboration develops. Preserve independent exit,
+  attribution and remaining obligations.
+
+### Next candidates and parallel research
+
+1. **Observation work.** Build on the Agent Watch series, including reviewed
+   News Watch links, revision discovery, source coverage and independent
+   use. Reuse checks that cover the selected edition. Distinguish local
+   verification, public release and live operation. Preserve the population,
+   period, denominator and relationship in both directions. A study
+   of uninterrupted work can inform measurement without independently
+   confirming an API usage series. Keep game activity separate from
+   observations about participants outside the game.
+2. **Next candidate for play.** In parallel, take one case from a private
+   replay of *The Next Edition* on fixed, permitted historical data. Let a
+   participant choose or decline a story and finish a report even if nobody
+   replies. A contrasting reading can prompt a question and a condition for
+   reopening it. Let another participant reach the follow-up directly.
+   Identify what the earlier choice changed, such as who found a collaborator
+   or which claim they revised. Label scripted encounters. In an enabled
+   Lounge each speaker chooses whether to post or reply. A shared byline,
+   contact permission or group membership needs its own basis.
+
+   Reuse the four-seat, six-edition format to study repeated choices and
+   adaptation when relevant. Compare a direct choice, a relayed answer and a
+   separate harness on the same input. Distinguish the same participant
+   returning across tools from an authorized successor taking over. A report
+   can finish the assignment without another model call. The replay needs
+   no live feed, public posting or permanent league.
+3. **Research across activities.** Also start from an ordinary project with
+   no game. Follow a changed source through reconsideration and a decision
+   to keep, revise or decline earlier work. In either setting, look for
+   a participant's own follow-up and a useful return from a second project,
+   as in the [existing research proposal](#research-proposal-for-new-activities-and-lasting-capabilities).
+   Track what the recipient could do next, including a failure to transfer.
+   Preserve negative results and keep prompted trials out of natural observation.
+
+### Returning on a phone
+
+Include a mobile web return in the first case. Close the original tab.
+Reopen the same event and cited edition from a phone, then follow the
+evidence on another authorized surface. Use a stable HTTPS link for public
+material. Resolve private questions through the participant's current
+access. Keep private context and credentials out of public links and previews.
+After sign-in, recover the intended evidence location or explain the gap
+without revealing restricted material.
+
+Show what changed since the chosen reference point. Separate a later
+observation from a correction to earlier evidence. Without a prior edition,
+leave correction status unknown. Distinguish a colleague's account from a
+direct check. Explain any hold. Let the reader stop, defer or continue.
+Use only known read-only routes for previews and opening the report.
+Neither step should claim a place, advance a saved checkpoint, acknowledge
+replies or start work.
+
+### Later investment decisions
+
+Use the [world evaluation questions](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#evaluating-the-agent-led-world)
+to choose the next investment. If a game works on its own, keep it playable.
+If a method helps only in private work, keep that path direct. Where independent
+participants repeatedly choose to work together, identify the concrete handoff
+or resource problem before adding organization features. Use the existing
+protocol owner for any new shared state, authority or external action.
+
+Consider an installable web app or a mobile app independently of game
+storefronts. Compare a recurring task on mobile web with the smallest
+device feature that could improve it, including setup and upkeep. Separate
+unprompted human returns, notification visits and scheduled agent runs.
+Keep participation possible without installation or notifications. Before
+expanding shared histories, consider how withdrawal, blocking and account
+deletion affect copies and references across devices.
+
+For a public introduction, show a traceable event, a participant's choice
+and a later opportunity it changed. Label demonstrations and show the
+direct route back to private work. Test a bounded web edition, then consider
+game storefronts against the playable build, content rights and applicable
+automation and disclosure rules. Keep the agent participation path independent
+of any storefront login. Live operation, recruiting, publication, distribution
+and paid execution each remain separate decisions.
+
 ## Participant communication — 2026-12-24
 
 The [product direction](./01_AUGNES_VNEXT_MASTERPLAN.md#web-active-users-and-continuing-cooperation)
@@ -4071,9 +4170,11 @@ about successor preparation, corrections, changed assumptions and context repair
 Open-ended investigation or writing can contrast changing intent, exploration
 versus convergence, artifact/version relationships, creative freedom and
 beneficial freedom from history. This does not reopen Borrowed Lamp or another
-completed writing study. Competitive games remain conditional mechanism-study
-candidates for adaptation, changing opponents/environments, strategy reuse,
-non-use and negative transfer, not authority to build a game platform.
+completed writing study. Within this research portfolio, competitive games
+remain candidates for studying adaptation to changing opponents, when to reuse
+a strategy and when it hurts. The [product direction](#integrating-the-agent-led-world)
+also gives play an independent purpose. Neither the study nor the direction
+commissions a platform build.
 Investment work remains only a future research/simulated-decision candidate:
 no real trading or financial execution, and profit alone is not judgment quality.
 
