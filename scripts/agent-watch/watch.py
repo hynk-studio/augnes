@@ -16,6 +16,15 @@ def read_json(path):
 def run(args):
     cmd, db = args.command, args.db
     coverage = read_json(args.coverage) if getattr(args, "coverage", None) else None
+    if cmd == "preview":
+        from catalog import response
+        from model import check, digest
+        spec = read_json(args.spec)
+        check(digest(spec) == args.expected, "unrecognized preview input")
+        graph = Path(__file__).resolve().parents[2] / "apps/web_planning/src/news-watch-ai-history.json"
+        bundle, journal = spec["bundle"], spec["journal"]
+        return response(args.path, args.method, db, bundle, digest(bundle),
+                        journal, digest(journal), read_json(graph))
     if cmd == "rehearse":
         import editorial
         return editorial.rehearsal(read_json(args.journal), args.expected)
@@ -106,6 +115,11 @@ def main():
     compare.add_argument("request")
     compare.add_argument("--coverage", help="reviewed coverage JSON for research only")
     commands.add_parser("trace").add_argument("request")
+    preview = commands.add_parser("preview")
+    preview.add_argument("spec")
+    preview.add_argument("expected", help="reviewed digest of current bundle and editorial journal")
+    preview.add_argument("path", help="local reading path, with optional .json suffix")
+    preview.add_argument("--method", choices=["GET", "HEAD"], default="GET")
     rehearsal = commands.add_parser("rehearse")
     rehearsal.add_argument("journal")
     rehearsal.add_argument("expected")

@@ -618,3 +618,57 @@ its existing ID. Resolve a pending draft before replacing its wording.
 A withdrawal can supersede it and stays in effect during review.
 Previously pinned journals keep their original file-level contract.
 Avoid mixing those journals with a source registered for bulletins.
+
+## Reading one reviewed issue in private
+
+Use a separate, fresh SQLite file outside the checkout. From the scripts
+directory a trusted local host can use the following sequence. Supply
+`approved_pin` from a prior review of the exact output of `bulletin.prepare`.
+Actor names are simulated roles, with no login, network or external authority.
+
+```python
+import intake
+
+roles = {"first": "collector", "second": "collector",
+         "reader": "reviewer", "curator": "publisher"}
+intake.initialize(inbox, roles, [approved_pin])
+item = intake.submit(inbox, "first", bulletin)
+intake.submit(inbox, "second", bulletin)  # identical, returns duplicate
+intake.review(inbox, "reader", item["slot"], approved_pin, "accept")
+```
+
+Two processes sharing that file serialize writes. Only one approved
+digest can occupy a source/revision/question slot. A conflicting extract
+or reassignment requires separate investigation. Review or reject the
+exact slot and pin. Withdrawal by the publisher closes eligibility.
+`intake.inspect` is private. Recheck the current verdict before using any
+intent keys. This rehearsal provides no downstream transaction or
+distributed deduplication across workspaces.
+
+Independently supply a reviewed JSON object with keys `bundle` and
+`journal`. The latter is the latest editorial journal for the issue.
+The bundle contains the exact `bulletin`, normalized `packet`, approved
+`edition_sha` and a curated `context` as shown in `test_catalog.py`.
+The context pins a methods node in the local News Watch graph and declares
+the topic count, source and definition links, attribution, sample scope
+and optional supporting metric labels. Keep the expected `model.digest`
+of this complete JSON object independently. A caller who controls the file
+and pin can replay old approvals. The host must enforce freshness.
+
+Run `python3 -B watch.py INBOX preview SPEC EXPECTED /agent-watch.json`
+for a local response envelope. The HTML paths are `/agent-watch` and
+its `/article`, `/evidence` and `/news` subpaths. Append `.json` for
+each data view. Use `--method HEAD` for metadata. No routes are installed.
+The reader checks approval, the matching source and calculation, rights
+and the edition at read time. Unavailable issues return 410. Invalid
+inputs fail validation. A downloaded snapshot cannot be recalled.
+
+All topic comparisons use two complete monthly sets. Share values in
+basis points use 100 units per percentage point. Rebased shares use the
+full displayed total, even during search. The rounding check only varies
+the displayed inputs. Context describes methodology and makes no causal
+claim. `reading_room.render(pages)` creates a standalone private snapshot.
+For local UI tests only, `node preview-shell.cjs NEW_FILE` uses the
+checkout's web planning dependencies to render Explore, styles and the
+News Watch graph in memory. Supply the result to `reading_room.explore`
+and `catalog.response` as a fixture outside the checkout.
