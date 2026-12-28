@@ -10,6 +10,7 @@ import {
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
+import { codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
 
@@ -64,8 +65,22 @@ function check0180Probe() {
   const older = codexRollingProbeProfileV01(freezeCodexRollingIdentityV01(metadata()), hash(tar()));
   assert.equal(profile.args[0], "--strict-config");
   assert(!profile.args.some(arg => arg.startsWith("orchestrator.skills.")));
+  const probe = { executable_identity_class: "qualification_candidate_rolling_stable",
+    expected_cli_version: exact.version, config_override_args: profile.args };
+  const args = codexCredentialFreeServerArgsV01(probe);
+  assert.deepEqual(args, [...profile.args, "app-server", "--stdio", "--forced-login-method", "chatgpt"]);
+  assert.equal(args.filter(arg => arg === "--forced-login-method").length, 1);
+  assert(!profile.args.some(arg => arg.includes("forced_login_method")));
+  for (const override of [older.args, [...profile.args, "-c", 'forced_login_method="api"'],
+    profile.args.map(arg => arg === 'approval_policy="on-request"' ? 'approval_policy="never"' : arg)])
+    assert.throws(() => codexCredentialFreeServerArgsV01({ ...probe, config_override_args: override }), /probe_args_mismatch/);
+  assert.deepEqual(codexCredentialFreeServerArgsV01({
+    ...probe, expected_cli_version: "0.153.4", config_override_args: older.args,
+  }), [...older.args, "app-server", "--stdio"]);
+  assert(older.args.includes('forced_login_method="chatgpt"'));
   const config = parseToml(profile.args.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
-  const response = { ...config, features: config.features as Record<string, unknown> };
+  assert.throws(() => profile.observe({ config }), /config_policy_mismatch/);
+  const response = { ...config, forced_login_method: args.at(-1), features: config.features as Record<string, unknown> };
   assert.match(profile.observe({ config: response }), /^sha256:[a-f0-9]{64}$/);
   assert.throws(() => older.observe({ config: response }), /config_policy_mismatch/);
   for (const change of [
