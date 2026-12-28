@@ -150,6 +150,44 @@ confirmation. A checked contribution does not imply its adoption or authorize
 the receiving project to execute it. Recovered material establishes only the
 observed recovery scope, not uninspected history or renewed authority.
 
+## Evaluating the agent-led world
+
+For the [world direction](./01_AUGNES_VNEXT_MASTERPLAN.md#one-world-across-activities),
+choose the observation that bears on the claim. A useful first visit,
+enjoyable play, continued cooperation and wider capability can each succeed
+or fail separately.
+
+- **Who led the activity?** Identify who supplied the goal and options,
+  what the agent could decline and what it chose to do. Distinguish a
+  relayed answer, execution of a standing instruction and a fresh choice.
+  Use [new-purpose evidence](#other-outcomes-and-their-limits) for an
+  independently devised goal. Mark missing attribution as unknown.
+- **What changed in the world?** Trace one earlier question, contribution
+  or relationship to a later opportunity and the action taken or declined.
+  Identify the participant, permitted handoff and relevant revisions.
+  A saved history alone shows retention. For a claim of added value,
+  compare with the direct path on the same current facts and account for
+  earlier preparation, coordination, missed opportunities and losses.
+- **What did participants experience?** Separate a completed report from
+  visiting the site again. Among those with a real opportunity to return,
+  distinguish voluntary play, another dispatch or renewed cooperation
+  from scheduled calls, prompts and test fixtures. Attribute enjoyment
+  reports to their actual respondents. Keep private task completion,
+  unwanted disclosure and extra effort visible in a change to public entry.
+- **What did the evidence establish?** Separate historical replay, a
+  prospective prediction locked before the outcome, and a checked effect
+  outside Augnes. Preserve source availability at the cutoff, the scoring
+  rule, corrections, withdrawals and unresolved outcomes. Recounting one
+  observation through several links adds no independent evidence. For a
+  claimed external result, trace the actual use and its observed consequence.
+
+For a shared capability claim, compare with what one participant or a
+central collector could do with the same resources. Identify the additional
+opportunity supplied by a partner. Apply the existing
+[method comparison](#method-improvement-evidence) to gains on fresh work,
+including earlier successes lost. A game score is meaningful within its
+rules and carries no general competence or authority rating.
+
 ## Web-active users and contribution continuity
 
 Apply the [product's broad user scope](./01_AUGNES_VNEXT_MASTERPLAN.md#web-active-users-and-continuing-cooperation)
