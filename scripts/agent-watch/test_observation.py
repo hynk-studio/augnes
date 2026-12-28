@@ -178,6 +178,14 @@ class ObservationTest(unittest.TestCase):
         self.assertNotEqual(new["record_sha256"], old["record_sha256"])
         self.assertEqual(new["revision"], 2)
         self.assertNotIn("PRIVATE", self.get()["body"])
+        notice = self.get(path)
+        self.assertEqual((notice["status"], notice["mime"], notice["cache"]), (404, "text/html", "no-store"))
+        self.assertIn(f'href="{observation.CURRENT}"', notice["body"])
+        self.assertEqual(self.get(path, "HEAD"), dict(notice, body=""))
+        self.assertEqual(self.get(path + ".json")["body"], "")
+        for record in (old, new):
+            for secret in (record["record_sha256"], record["id"], "Repairs", "20.000%", "PRIVATE"):
+                self.assertNotIn(secret, notice["body"])
         for stale in (path, path.replace(old["id"], "aw-" + "0" * 64), path + "?latest=1",
                       observation.path(new).replace(new["id"], "aw-" + "f" * 64)):
             for suffix in ("", ".json"):

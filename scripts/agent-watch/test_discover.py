@@ -51,6 +51,16 @@ class DiscoveryTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed citation"):
             discover.verify(self.get, citation)
 
+    def test_alternate_sibling_stays_in_the_same_directory(self):
+        page = self.docs["/page"]
+        self.docs["/folder/index.json"] = self.docs["/index"]
+        self.docs["/folder/page"] = page.replace('href="/index"', 'href="index.json"')
+        self.assertEqual(discover.find(self.get, "/folder/page", "Repairs")["href"], "/fixed/edition.json")
+        for invalid in ("../index.json", "index.json?x", "x%2f.json", "index", ""):
+            self.docs["/folder/page"] = page.replace('href="/index"', f'href="{invalid}"')
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                discover.find(self.get, "/folder/page", "Repairs")
+
     def test_unique_local_links_and_topic(self):
         for path in ("https://example.org/x", "//other", "/a/../b", "/a/%2e", "/x?latest", "/x#y"):
             with self.subTest(path=path), self.assertRaises(ValueError):

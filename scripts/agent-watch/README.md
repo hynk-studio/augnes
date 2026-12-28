@@ -983,3 +983,27 @@ A matching hash cannot establish those facts.
   file size and hash are reviewed metadata. The host may separately supply
   the existing c8 graph and review to `collect` for the monthly reading.
   A collection snapshot has no historical event stream or publication grant.
+
+### Read the same snapshot offline
+
+Use `--bundle NEW.zip` in place of `--topic` with the same cache, reviews,
+pins and local inputs. The command creates a new private archive and refuses
+to overwrite an existing file. Exit 2 still writes an archive with only the
+available sources. An earlier archive cannot tell you what is available now.
+
+Extract the archive together and start at `index.html` or `index.ko.html`.
+Each detail page has a relative alternate link to its exact JSON record.
+Keep the whole HTML address when sharing a comparison inside the review.
+The monthly record contains both ratios. Its `.pool` view selects the
+published-topic denominator. The language switch keeps the selected basis.
+
+For program access, provide a local GET function rooted at the extracted
+archive to `discover.find`. Start at `/index.html`, `/index.ko.html` or
+`/public-entry.json`. These paths belong to private replay only. Never mount
+the archive over the public application. The snapshot cannot report later
+corrections or withdrawals. Recheck the source before reuse.
+
+The separate journal-backed desk can revalidate a saved address. After an
+approved correction, an unavailable fixed HTML address returns 404 with a
+link to open the current observation separately. The fixed JSON response
+remains an empty 404. A review hold returns 503 and withdrawal returns 410.

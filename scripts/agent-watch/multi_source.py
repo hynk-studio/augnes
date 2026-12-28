@@ -164,7 +164,9 @@ def main():
     parser.add_argument("reviews")
     parser.add_argument("pins")
     parser.add_argument("--input", action="append", default=[], metavar="KIND=PATH")
-    parser.add_argument("--topic", help="return one citation instead of all documents")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--bundle", type=Path, help="write a new private HTML and JSON ZIP")
+    output.add_argument("--topic", help="return one citation instead of all documents")
     args = parser.parse_args()
     paths = {}
     try:
@@ -177,7 +179,10 @@ def main():
         reviews, pins = (json.loads(Path(p).read_bytes(), object_pairs_hook=unique_object)
                          for p in (args.reviews, args.pins))
         result = collect(args.cache, reviews, pins, paths)
-        if args.topic is not None:
+        if args.bundle is not None:
+            from collection_reader import write_bundle
+            write_bundle(result, args.bundle)
+        elif args.topic is not None:
             import discover
             print(encode(discover.find(lambda p: response(result, p), index.ENTRY, args.topic)))
         else:

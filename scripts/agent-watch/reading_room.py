@@ -275,6 +275,8 @@ def unavailable(state, url, shell=None):
     """An inaccessible or withdrawn issue carries no article, figures or embedded snapshot."""
     check(url == "" or url in PATHS.values(), "unknown view")
     heading, copy = {
+        "missing_edition": ("This edition is unavailable",
+                            "Check the current observation separately before citing it."),
         "withdrawn": ("This issue was withdrawn", "Stop using earlier copies and figures from this issue."),
         "hold": ("This issue is under review", "Figures and related records are paused. Check again after review."),
         "context_hold": ("The related research needs review", "The original observation is still available."),
@@ -282,6 +284,8 @@ def unavailable(state, url, shell=None):
     }[state]
     css = (HERE / "reading-room.css").read_text(encoding="utf-8")
     retry = '' if state == "withdrawn" else f'<a href="{url}">Check again</a>'
+    if state == "missing_edition":
+        retry = f'<a href="{observation.CURRENT}">Open current observation</a>'
     back = '<a href="/explore">Back to Explore</a>' if shell else '<p>Return to your reading list.</p>'
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">

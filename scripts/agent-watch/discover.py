@@ -74,6 +74,10 @@ def find(get, entry, topic):
     raw = _get(get, entry)
     if raw.lstrip().startswith("<"):
         index, = _Alternate(raw).links
+        # Offline overviews link to a sibling file. Keep the same restricted
+        # path grammar after resolving a single filename in that directory.
+        if isinstance(index, str) and "/" not in index and index.endswith(".json"):
+            index = entry.rsplit("/", 1)[0] + "/" + index
     else:
         index = _document(raw, "entry")["agent_watch"]
     links = _document(_get(get, index), "preview").get("discovery")

@@ -34,6 +34,13 @@
       const timeout = setTimeout(() => timer.abort(), 8000);
       try {
         const response = await fetch(root.dataset.check, {cache:'no-store', signal:timer.signal});
+        if (attempt !== request) return;
+        // The pinned JSON can disappear after a correction. Reopen the same
+        // HTML route so a fixed address never falls through to a newer record.
+        if (!response.ok) {
+          location.reload();
+          return;
+        }
         const body = await response.json();
         if (attempt !== request) return;
         const matches = root.dataset.record
@@ -41,7 +48,7 @@
           : body.citation?.edition_sha256 === root.dataset.seal &&
             Boolean(body.links?.news) === Boolean(root.querySelector('a[data-view="news"]')) &&
             (body.citation?.next_comparison || '') === root.dataset.outlook;
-        if (!response.ok || !matches) {
+        if (!matches) {
           location.reload();
           return;
         }

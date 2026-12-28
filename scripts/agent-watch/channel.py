@@ -204,6 +204,9 @@ def response(path, issue, graph, url, method="GET", shell=None, *, review=None, 
     if name == "observation":
         record = pages.get(name)
         if not record or route not in (observation.CURRENT, observation.path(record)):
+            if record and not url.endswith(".json") and observation.PINNED.fullmatch(route):
+                from reading_room import unavailable
+                return reply(404, unavailable("missing_edition", ""), "text/html")
             return reply(404)
         if url.endswith(".json"):
             return reply(200, encode(record))
