@@ -28,10 +28,34 @@ and [TypeScript requester](https://tasks.extensions.modelcontextprotocol.io/type
    `tools/list` exposes `augnes_start_managed_delegation`. It takes an empty argument object.
 
 The profile verifies the live Companion and repository identity on each invocation.
-After a lost start response, call the same tool against the same binding to recover
-the original handle. Changing the binding requires a fresh stdio process.
+After a lost start response, the worker might already be running. Use an observer
+with the same binding to look up the handle before deciding whether a start is
+still warranted. Changing the binding requires a fresh stdio process.
 Earlier grants that lack a confirming-operator fingerprint retain their original
 native path. Tasks reports `managed_task_grant_unattributed` for those grants.
+
+## Choose how the client can control the run
+
+Set `AUGNES_MCP_TASK_MODE` when launching this stdio process. Tool arguments
+cannot change the mode. Unknown values stop startup.
+
+| Mode | Calling the tool | A cancellation from this client |
+| --- | --- | --- |
+| `control` (default) | Start or recover | Request a real stop, as before |
+| `detached` | Start or recover | Refuse the request and let the run continue |
+| `observe` | Recover an existing run only | Refuse the request and let the run continue |
+
+Use `detached` for a requester that might cancel tasks when it stops waiting.
+To reconnect without the original task ID, launch in `observe` mode and call the
+same tool with empty arguments. An unused grant cannot start a run in this mode.
+The operator, current work, grant, original deadlines and result checks still apply.
+An unavailable observation does not prove it is safe to start another run.
+
+Both restricted modes return `task_control_not_enabled` for `tasks/cancel`.
+The observer also rejects `tasks/update`. For a deliberate stop, use the
+existing Augnes run control or a trusted control client, then verify the terminal
+status. Process configuration limits this integration only. It does not revoke
+the original operator's authority.
 
 ## Read or cancel
 

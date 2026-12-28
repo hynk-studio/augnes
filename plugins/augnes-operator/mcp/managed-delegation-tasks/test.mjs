@@ -40,11 +40,11 @@ async function fixtureAction(file, action) {
   return state.task;
 }
 
-async function withWire(invoke, check) {
+async function withWire(invoke, check, mode) {
   const input = new PassThrough(), output = new PassThrough();
   const lines = createInterface({ input: output });
   const replies = lines[Symbol.asyncIterator]();
-  const server = serveManagedDelegationTasks(invoke, input, output);
+  const server = serveManagedDelegationTasks(invoke, input, output, mode);
   let sequence = 0;
   async function rpc(method, params) {
     input.write(JSON.stringify({ jsonrpc: "2.0", id: ++sequence, method, params }) + "\n");
@@ -219,6 +219,25 @@ if (process.argv[2] === "--serve-fixture") {
       assert.equal((await rpc("tools/call", { _meta: metadata, name: toolName })).result.resultType, "task");
       assert.deepEqual(actions, [{ kind: "start" }]);
     });
+  });
+
+  test("the launch mode separates starting, observing and stopping a run", { timeout: 5000 }, async () => {
+    assert.throws(() => serveManagedDelegationTasks(() => task, undefined, undefined, "typo"), /invalid_task_mode/);
+    for (const mode of ["observe", "detached"]) {
+      const actions = [];
+      await withWire(action => { actions.push(action); return task; }, async rpc => {
+        const params = { taskId: task.taskId, _meta: metadata };
+        const call = { name: toolName, arguments: {}, _meta: metadata };
+        assert.equal((await rpc("tools/call", { ...call, arguments: { mode: "control" } })).error.code, -32602);
+        assert.equal((await rpc("tools/call", call)).result.taskId, task.taskId);
+        assert.deepEqual((await rpc("tasks/cancel", params)).error,
+          { code: -32602, message: "task_control_not_enabled" });
+        if (mode === "observe") assert.equal((await rpc("tasks/update", { ...params, inputResponses: {} })).error.message,
+          "task_control_not_enabled");
+        assert.equal((await rpc("tasks/get", params)).result.status, "working");
+        assert.deepEqual(actions, [{ kind: mode === "observe" ? "recover" : "start" }, { kind: "get", taskId: task.taskId }]);
+      }, mode);
+    }
   });
 
   test("task details, processing errors, tool errors and acknowledgements follow the owner's state", { timeout: 5000 }, async () => {

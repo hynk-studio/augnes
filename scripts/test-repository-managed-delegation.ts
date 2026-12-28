@@ -3790,7 +3790,12 @@ async function assertManagedTasks(db: Database.Database) {
     await assert.rejects(otherOperator(missing), denied);
     assert.equal(f.counters.invocations, 0);
     const runsBefore = count(db, "autonomy_runs");
+    const recover = { kind: "recover" } as const;
+    await assert.rejects(f.invoke(recover), denied);
+    assert.equal(count(db, "autonomy_runs"), runsBefore);
     const started = await f.invoke({ kind: "start" });
+    assert.deepEqual(await f.invoke(recover), started);
+    await assert.rejects(otherOperator(recover), denied);
     assert.equal(started.status, "working");
     assert.match(started.taskId, /^task-[a-f0-9]{64}$/);
     assert(started.ttlMs > 0 && started.ttlMs <= 15 * 60_000);
@@ -3827,8 +3832,9 @@ async function assertManagedTasks(db: Database.Database) {
     // Superseding more than the native 16-row history limit must retain a live task's consumed grant.
     for (let i = 0; i < 20; i++) requestAnotherDecision(i);
     assert.deepEqual(await f.invoke(get), done);
+    assert.deepEqual(await f.invoke(recover), done);
     f.advanceToExpiry();
-    for (const action of [get, { kind: "cancel", taskId: get.taskId }, { kind: "start" }] as const) {
+    for (const action of [get, recover, { kind: "cancel", taskId: get.taskId }, { kind: "start" }] as const) {
       await assert.rejects(f.invoke(action), (e: unknown) => e instanceof ManagedDelegationTaskErrorV01 && e.code === "managed_task_expired");
     }
     requestAnotherDecision(20);

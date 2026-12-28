@@ -11,7 +11,7 @@ import type { LiveNativeHostRunProjectionV01, LiveNativeHostRunServiceV01 } from
 import type { VNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 
 export type ManagedDelegationTaskBindingV01 = Omit<Parameters<typeof startRepositoryManagedDelegationV01>[1], "config">;
-export type ManagedDelegationTaskActionV01 = { kind: "start" } | { kind: "get" | "cancel" | "update"; taskId: string };
+export type ManagedDelegationTaskActionV01 = { kind: "start" } | { kind: "recover" } | { kind: "get" | "cancel" | "update"; taskId: string };
 
 export class ManagedDelegationTaskErrorV01 extends RepositoryManagedDelegationErrorV01 {}
 
@@ -42,6 +42,8 @@ function readTaskAccess(
   }
   const prepared = attachment.lifecycle === "prepared" && !attachment.consumed_run_id && grant.status === "granted";
   const consumed = attachment.lifecycle === "consumed" && !!attachment.consumed_run_id && grant.status === "consumed";
+  // A lost creation reply may leave the requester without a handle.
+  // Recovery can only name a consumed grant and never enters the start path.
   if (!consumed && !(prepared && action.kind === "start")) unavailable();
 
   const taskId = "task-" + createProtocolSha256V01(canonicalizeProtocolValueV01([
@@ -49,7 +51,7 @@ function readTaskAccess(
     binding.attachment_id, binding.expected_attachment_binding_fingerprint, binding.expected_execution_envelope_fingerprint,
     binding.decision_request_fingerprint, binding.decision_grant_fingerprint, attachment.consumed_run_id,
   ])).slice("sha256:".length);
-  if (action.kind !== "start" && action.taskId !== taskId) unavailable();
+  if (action.kind !== "start" && action.kind !== "recover" && action.taskId !== taskId) unavailable();
   const expiresAt = Math.min(parseStrictIsoTimestampV01(grant.expires_at) ?? NaN,
     parseStrictIsoTimestampV01(attachment.freshness_policy.expires_at) ?? NaN);
   const at = parseStrictIsoTimestampV01(now);

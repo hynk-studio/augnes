@@ -172,13 +172,13 @@ export function repositoryExecutionTypedRefusalResponseV01(
 async function dispatchV01(db: ReturnType<typeof openDatabase>, body: Record<string, unknown>) {
   if (body.action === "managed_task") {
     const kind = body.task_action;
-    if (kind !== "start" && kind !== "get" && kind !== "cancel" && kind !== "update") {
+    if (kind !== "start" && kind !== "recover" && kind !== "get" && kind !== "cancel" && kind !== "update") {
       throw new RepositoryExecutionErrorV01("repository_execution_request_invalid", 400);
     }
     exactKeys(body, [
       "action", "task_action", "workspace_id", "project_id", "attachment_id",
       "expected_attachment_binding_fingerprint", "expected_execution_envelope_fingerprint",
-      "decision_request_fingerprint", "decision_grant_fingerprint", ...(kind === "start" ? [] : ["task_id"]),
+      "decision_request_fingerprint", "decision_grant_fingerprint", ...(kind === "start" || kind === "recover" ? [] : ["task_id"]),
     ]);
     const binding = {
       workspace_id: requiredString(body.workspace_id),
@@ -193,7 +193,7 @@ async function dispatchV01(db: ReturnType<typeof openDatabase>, body: Record<str
     // The local operator may work on multiple projects in the configured workspace.
     // The owner checks this exact project's current packet, attachment and grant.
     return invokeManagedDelegationTaskV01(db, { ...config, project_id: binding.project_id }, binding,
-      kind === "start" ? { kind } : { kind, taskId: requiredString(body.task_id) }, getLiveNativeHostRunServiceV01());
+      kind === "start" || kind === "recover" ? { kind } : { kind, taskId: requiredString(body.task_id) }, getLiveNativeHostRunServiceV01());
   }
   if (body.action === "request_resume") {
     const byRoot = Object.hasOwn(body, "repository_root");
