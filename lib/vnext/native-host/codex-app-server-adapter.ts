@@ -2556,6 +2556,16 @@ class CodexAppServerInvocationV01 {
       if (response.approvalPolicy !== expected.approval_policy ||
           response.approvalsReviewer !== expected.approvals_reviewer)
         throw this.reconciliationError("codex_ordinary_approval_policy_mismatch");
+      // Both ordinary replies must confirm the requested mode and disabled
+      // network before binding. A named profile is not required in this lane.
+      const sandbox = response.sandbox;
+      if (
+        !isObjectV01(sandbox) ||
+        sandbox.type !== this.sandboxProjection.turn_sandbox_policy.type ||
+        sandbox.networkAccess !== false
+      ) {
+        throw this.reconciliationError("codex_ordinary_sandbox_mismatch");
+      }
     }
     const cwd = stringV01(response.cwd) ?? stringV01(thread.cwd);
     if (

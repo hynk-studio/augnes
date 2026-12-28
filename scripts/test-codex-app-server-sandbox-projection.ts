@@ -371,6 +371,14 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["ordinary_missing_policy", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
     ["ordinary_missing_reviewer", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
     ["ordinary_missing_reviewer", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["ordinary_sandbox_changed", false, "thread/start", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_sandbox_changed", true, "thread/resume", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_network_enabled", false, "thread/start", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_network_enabled", true, "thread/resume", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_missing_sandbox", false, "thread/start", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_missing_sandbox", true, "thread/resume", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_missing_network", false, "thread/start", "codex_ordinary_sandbox_mismatch"],
+    ["ordinary_missing_network", true, "thread/resume", "codex_ordinary_sandbox_mismatch"],
     ["unconfirmed_read_error", true, "thread/read", "codex_rpc_failed"],
     ["unconfirmed_read_exit", true, "thread/read", "codex_app_server_exited_unexpectedly"],
     ["unconfirmed_read_session", true, "thread/read", "codex_session_id_invalid"],
@@ -437,7 +445,8 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
       if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
       else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
-      if (scenario.startsWith("unconfirmed_") || expected === "codex_ordinary_approval_policy_mismatch") {
+      if (scenario.startsWith("unconfirmed_") || expected === "codex_ordinary_approval_policy_mismatch" ||
+          expected === "codex_ordinary_sandbox_mismatch") {
         assert("code" in outcome, scenario);
         assert.equal(events.some(event => event.event_kind === "thread_bound"), false, scenario);
         const paused = events.filter(event => event.event_kind === "reconciliation_required");
