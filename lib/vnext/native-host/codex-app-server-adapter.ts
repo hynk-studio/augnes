@@ -927,15 +927,19 @@ function privatePreflightBindingV01(
   return binding;
 }
 
+// The handler waits for a decision. The transport commits it synchronously
+// with the write, so a stop during that wait can still withdraw a grant.
+type CodexServerRequestHandlerV01 = (
+  id: string | number,
+  method: string,
+  params: unknown,
+) => Promise<() => unknown>;
+
 function bindPrivatePreflightHandlersV01(input: {
   session: CodexIsolatedAuthenticatedPreflightSessionV01;
   owner: CodexIsolatedAuthenticatedExecutionOwnerV01;
   onNotification(method: string, params: unknown): Promise<void>;
-  onServerRequest(
-    id: string | number,
-    method: string,
-    params: unknown,
-  ): Promise<unknown>;
+  onServerRequest: CodexServerRequestHandlerV01;
 }): void {
   const binding = PRIVATE_ISOLATED_PREFLIGHT_SESSIONS_V01.get(input.session);
   if (
@@ -956,11 +960,7 @@ function transferPrivatePreflightTransportForExecutionV01(input: {
   session: CodexIsolatedAuthenticatedPreflightSessionV01;
   owner: CodexIsolatedAuthenticatedExecutionOwnerV01;
   onNotification(method: string, params: unknown): Promise<void>;
-  onServerRequest(
-    id: string | number,
-    method: string,
-    params: unknown,
-  ): Promise<unknown>;
+  onServerRequest: CodexServerRequestHandlerV01;
 }): CodexStdioJsonRpcTransportV01 {
   const binding = PRIVATE_ISOLATED_PREFLIGHT_SESSIONS_V01.get(input.session);
   if (
@@ -2878,7 +2878,7 @@ class CodexAppServerInvocationV01 {
         .server_requests.resolution_notification
     ) {
       const requestId = requestIdStringV01(value.requestId);
-      if (!requestId) {
+      if (!requestId || value.threadId !== this.threadId) {
         throw this.reconciliationError(
           "codex_server_request_resolution_mismatch",
         );
@@ -2897,6 +2897,7 @@ class CodexAppServerInvocationV01 {
       const active = this.activeServerRequests.get(requestId);
       if (
         !active ||
+        active.wire_id !== value.requestId ||
         !active.decision_fingerprint ||
         active.run_id !== this.request.run_id ||
         active.thread_id !== this.threadId ||
@@ -2954,7 +2955,7 @@ class CodexAppServerInvocationV01 {
     id: string | number,
     method: string,
     params: unknown,
-  ): Promise<unknown> {
+  ): Promise<() => unknown> {
     // The shared transport returns a bounded error and fails the invocation.
     // Neither the canary nor the read-only scoped task can escalate through
     // operation approval. Semantic result review remains a separate owner.
@@ -3001,6 +3002,7 @@ class CodexAppServerInvocationV01 {
     }
     const approval = this.normalizeApproval(method, requestId, params);
     const active: ActiveCodexServerRequestV01 = {
+      wire_id: id,
       request_fingerprint: fingerprint,
       approval_id: approval.approval_id,
       approval_fingerprint: approval.idempotency_fingerprint,
@@ -3023,7 +3025,25 @@ class CodexAppServerInvocationV01 {
       bounded_metadata: { approval_gate_observed: true },
     });
     this.observe("approval_requested");
-    const decision = await this.awaitApprovalDecision(approval);
+    const submitted = await this.awaitApprovalDecision(approval);
+    return () => {
+      // Promise.race can select an already queued approval even after stop.
+      // Fingerprint and send only the decision still valid at the write.
+      const decision =
+        this.stopRequest || this.control.cancellation_signal.aborted || this.terminalObserved
+          ? this.cancelledApprovalDecision(approval)
+          : submitted;
+      return this.approvalResponse(active, method, params, approval, decision);
+    };
+  }
+
+  private approvalResponse(
+    active: ActiveCodexServerRequestV01,
+    method: string,
+    params: unknown,
+    approval: NativeHostApprovalRequestV01,
+    decision: NativeHostApprovalDecisionV01,
+  ): unknown {
     active.decision_fingerprint = createProtocolSha256V01(
       canonicalizeProtocolValueV01({
         approval_id: decision.approval_id,
@@ -3252,6 +3272,19 @@ class CodexAppServerInvocationV01 {
     return approval;
   }
 
+  private cancelledApprovalDecision(
+    approval: NativeHostApprovalRequestV01,
+  ): NativeHostApprovalDecisionV01 {
+    return {
+      approval_id: approval.approval_id,
+      idempotency_fingerprint: approval.idempotency_fingerprint,
+      decision: "cancel_run",
+      decision_source: "run_cancellation",
+      decided_at: this.now(),
+      control_revision: 0,
+    };
+  }
+
   private async awaitApprovalDecision(
     approval: NativeHostApprovalRequestV01,
   ): Promise<NativeHostApprovalDecisionV01> {
@@ -3266,15 +3299,8 @@ class CodexAppServerInvocationV01 {
         control_revision: 0,
       };
     }
-    const cancelled = this.stopSignal.promise.then(
-      (): NativeHostApprovalDecisionV01 => ({
-        approval_id: approval.approval_id,
-        idempotency_fingerprint: approval.idempotency_fingerprint,
-        decision: "cancel_run",
-        decision_source: "run_cancellation",
-        decided_at: this.now(),
-        control_revision: 0,
-      }),
+    const cancelled = this.stopSignal.promise.then(() =>
+      this.cancelledApprovalDecision(approval),
     );
     const explicit = approval.requires_explicit_approval;
     const decision = await Promise.race([
@@ -3289,7 +3315,7 @@ class CodexAppServerInvocationV01 {
     ) {
       throw new CodexProtocolErrorV01("codex_approval_decision_invalid");
     }
-    return decision;
+    return { ...decision };
   }
 
   private async observeItem(
@@ -4126,11 +4152,7 @@ class CodexStdioJsonRpcTransportV01 {
   private readonly processTreeObserver: ReturnType<typeof setInterval> | null;
   private handlers: {
     onNotification(method: string, params: unknown): Promise<void>;
-    onServerRequest(
-      id: string | number,
-      method: string,
-      params: unknown,
-    ): Promise<unknown>;
+    onServerRequest: CodexServerRequestHandlerV01;
   };
 
   get failure(): Error | null {
@@ -4151,11 +4173,7 @@ class CodexStdioJsonRpcTransportV01 {
         }
     ) & {
       onNotification(method: string, params: unknown): Promise<void>;
-      onServerRequest(
-        id: string | number,
-        method: string,
-        params: unknown,
-      ): Promise<unknown>;
+      onServerRequest: CodexServerRequestHandlerV01;
     },
   ) {
     this.handlers = {
@@ -4266,11 +4284,7 @@ class CodexStdioJsonRpcTransportV01 {
 
   replaceHandlersV01(input: {
     onNotification(method: string, params: unknown): Promise<void>;
-    onServerRequest(
-      id: string | number,
-      method: string,
-      params: unknown,
-    ): Promise<unknown>;
+    onServerRequest: CodexServerRequestHandlerV01;
   }): void {
     if (
       this.closing ||
@@ -4337,11 +4351,7 @@ class CodexStdioJsonRpcTransportV01 {
     value: unknown,
     handlers: {
       onNotification(method: string, params: unknown): Promise<void>;
-      onServerRequest(
-        id: string | number,
-        method: string,
-        params: unknown,
-      ): Promise<unknown>;
+      onServerRequest: CodexServerRequestHandlerV01;
     },
   ): void {
     const message = objectV01(value, "codex_rpc_envelope_invalid");
@@ -4366,20 +4376,19 @@ class CodexStdioJsonRpcTransportV01 {
       this.inFlightServerRequestHandlerCount += 1;
       const task = handlers
         .onServerRequest(message.id as string | number, method, message.params)
-        .then(
-          (result) =>
-            this.writeServerResponseSafely({ id: message.id, result }),
-          (error) => {
-            this.writeServerResponseSafely({
-              id: message.id,
-              error: {
-                code: -32000,
-                message: publicErrorCodeV01(asErrorV01(error)),
-              },
-            });
-            this.fail(asErrorV01(error));
-          },
+        .then((commit) =>
+          this.writeServerResponseSafely({ id: message.id, result: commit() }),
         )
+        .catch((error) => {
+          this.writeServerResponseSafely({
+            id: message.id,
+            error: {
+              code: -32000,
+              message: publicErrorCodeV01(asErrorV01(error)),
+            },
+          });
+          this.fail(asErrorV01(error));
+        })
         .finally(() => {
           this.inFlightServerRequestHandlerCount -= 1;
           this.serverTasks.delete(task);
@@ -4532,6 +4541,7 @@ interface PendingRpcV01 {
 }
 
 interface ActiveCodexServerRequestV01 {
+  wire_id: string | number;
   request_fingerprint: string;
   approval_id: string;
   approval_fingerprint: string;

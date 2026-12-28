@@ -27,6 +27,7 @@ import type { ExternalRefV01 } from "@/types/vnext/external-ref";
 import type {
   NativeHostLifecycleEventV01,
   NativeHostApprovalRequestV01,
+  NativeHostApprovalDecisionV01,
   NativeHostRequestV01,
 } from "@/types/vnext/native-host-adapter";
 import { assertNativeHostResultV01 } from "../lib/vnext/native-host/native-host-contract";
@@ -220,7 +221,61 @@ async function mcpProgressV01(testRoot: string): Promise<void> {
   console.log("MCP progress projection and pinned profile refusal passed");
 }
 
+async function cancelledCommandCallbackV01(testRoot: string): Promise<void> {
+  const root = mkdtempSync(path.join(testRoot, "cancel-command-"));
+  const trace = path.join(root, "trace.jsonl");
+  const network = path.join(root, "network");
+  const adapter = createCodexAppServerAdapterV01({ launch: {
+    command: process.execPath, prefix_args: [path.resolve("scripts/fixtures/fake-codex-app-server.mjs")],
+    environment: { HOME: root, TMPDIR: root, PATH: process.env.PATH, NODE_ENV: "test",
+      FAKE_CODEX_SCENARIO: "command_approval", FAKE_CODEX_TRACE_PATH: trace, FAKE_CODEX_NETWORK_COUNT_PATH: network },
+  } });
+  const controller = new AbortController();
+  const pending = Promise.withResolvers<NativeHostApprovalRequestV01>();
+  const decision = Promise.withResolvers<NativeHostApprovalDecisionV01>();
+  const resolved = Promise.withResolvers<void>();
+  const invocation = adapter.invoke(requestV01(root), {
+    cancellation_signal: controller.signal, timeout_ms: 5_000, stop_settle_timeout_ms: 2_000, resume_binding: null,
+    lifecycle_sink: {
+      async report_event(event) {
+        // Let the fixture see the actual reply before interrupt can mask an accept.
+        if (event.event_kind === "stop_requested") await resolved.promise;
+        if (event.event_kind === "approval_resolved") resolved.resolve();
+      },
+      request_approval(value) { pending.resolve(value); return decision.promise; },
+    },
+  });
+  const clear = scheduleNativeHostTimeoutV01({ timeout_ms: 5_000, on_timeout() {
+    controller.abort(); resolved.resolve();
+    void invocation.request_stop({ reason: "timeout" }).catch(() => undefined);
+  } });
+  try {
+    const result = invocation.result.then(value => value.outcome, (e: Error) => e.message);
+    const gate = await Promise.race([pending.promise, result.then(() => null)]);
+    assert(gate);
+    const stop = invocation.request_stop({ reason: "cancellation_requested" });
+    // Deliver an otherwise valid positive decision in the same JS turn as stop.
+    decision.resolve({ approval_id: gate.approval_id, idempotency_fingerprint: gate.idempotency_fingerprint,
+      decision: "approve_once", decision_source: "explicit_local_operator",
+      decided_at: new Date().toISOString(), control_revision: 1 });
+    const [stopped, outcome] = await Promise.all([stop.then(() => true, () => false), result]);
+    const rows = readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    assert.deepEqual(rows.filter(row => row.kind === "terminal_state_emitted").map(row => row.value.status), ["interrupted"]);
+    assert.equal(rows.filter(row => row.kind === "approval_decision_received").length, 1);
+    // The cancelled reply can itself end the turn before interrupt is needed.
+    assert(rows.filter(row => row.kind === "interrupt").length <= 1);
+    assert(stopped && !controller.signal.aborted);
+    assert.equal(outcome, "cancelled");
+    assert.equal(readFileSync(network, "utf8"), "0\n");
+  } finally {
+    resolved.resolve();
+    await invocation.settled;
+    clear();
+  }
+}
+
 async function commandCallbacksV01(testRoot: string): Promise<void> {
+  await cancelledCommandCallbackV01(testRoot);
   const cases = [
     ["retry", "decline"], ["legacy", "decline"], ["subcommand", "decline"],
     ["stdin", "decline"], ["human", "decline"], ["refused", "decline"],
