@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { buildCloudflarePlanning } from '../build-web-planning.mjs';
 import { availablePort, startLocal } from '../web-planning-local-runtime.mjs';
-import { click, fill, ready, startBetaBrowser } from '../web-planning-beta-browser-fixture.mjs';
+import { click, fill, ready, startBetaBrowser, wait } from '../web-planning-beta-browser-fixture.mjs';
 import { fixtureClientId, fixtureIssuer, fixtureProvider } from '../web-planning-recipient-signin-checks.mjs';
 
 const directory = path.resolve(process.argv[2]);
@@ -222,8 +222,14 @@ try {
   for (const story of stories) saved.push(await save(editor, story, saved.at(-1)));
   assert.equal(saved[0].project, saved[1].project);
   assert.notEqual(saved[0].work, saved[1].work);
-  await editor.send('Page.close');
   const signedOut = await browser.publicPage();
+  // Closing a page over its own session can disconnect before the acknowledgement.
+  // Use an independent tab and verify the target has actually disappeared.
+  const {targetId} = (await editor.send('Target.getTargetInfo')).targetInfo;
+  assert(targetId);
+  await signedOut.send('Target.closeTarget', {targetId});
+  await wait(async () => !(await signedOut.send('Target.getTargets')).targetInfos
+    .some(t => t.targetId === targetId), 'previous editor closed');
   await signedOut.send('Page.navigate', {url:saved[0].url});
   await ready(signedOut, '!!document.querySelector("form[action*=login] button")', 'sign-in required');
   noPrivateData(await signedOut.eval('document.documentElement.outerHTML'));
@@ -235,7 +241,7 @@ try {
   assert.equal(unexpected, 0);
   assert.equal(server.externalRequests(), 0);
   console.log(JSON.stringify({browser:browser.version, login:'local verified-email fixture',
-    sessions:provider.codeExchangeCount, projects:1, desktop:1366, signed_out:'login required',
+    sessions:provider.codeExchangeCount, projects:1, desktop:1366, editor_closed:true, signed_out:'login required',
     unexpected_requests:unexpected, reopened, public_unchanged:after,
     original_links:base.edges.length, synthetic_existing_links:1, worker:sha(code)}));
 } finally {
