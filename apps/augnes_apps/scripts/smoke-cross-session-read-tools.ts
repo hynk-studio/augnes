@@ -101,6 +101,7 @@ const httpServer = createServer((req, res) => {
             },
             work_event_counts: {
               total: 2,
+              has_more: false,
               by_event_type: {
                 verification: 1,
                 handoff: 1,
@@ -108,13 +109,25 @@ const httpServer = createServer((req, res) => {
               with_related_action_id: 1,
               with_related_pr: 1,
             },
+            recent_work_event_refs: [
+              {
+                id: "work_event:smoke-1", created_at: "2026-05-09T00:02:00.000Z", event_type: "handoff",
+                result_kind: "handoff", result_status: "completed", related_pr: null,
+                related_action_id: null, timestamp_tied: false,
+              },
+              {
+                id: "work_event:smoke-0", created_at: "2026-05-09T00:01:00.000Z", event_type: "verification",
+                result_kind: "verification", result_status: "failed", related_pr: "111",
+                related_action_id: "check:smoke-0", timestamp_tied: false,
+              },
+            ],
             latest_work_event: {
               id: "work_event:smoke-1",
               work_id: "AG-001",
               scope: url.searchParams.get("scope"),
               actor: "codex",
-              event_type: "verification",
-              summary: "Verified cross-session read tools smoke.",
+              event_type: "handoff",
+              summary: "Delivered the verification report.",
               created_at: "2026-05-09T00:02:00.000Z",
             },
             latest_evidence_record: {
@@ -175,7 +188,8 @@ if (!address || typeof address === "string") {
 }
 
 const apiBaseUrl = `http://127.0.0.1:${address.port}`;
-const appServer = createMcpAppServer(new MockAugnesCoreAdapter(), new StateRuntimeHttpAdapter({ apiBaseUrl }), {
+const runtime = new StateRuntimeHttpAdapter({ apiBaseUrl });
+const appServer = createMcpAppServer(new MockAugnesCoreAdapter(), runtime, {
   enableAgentBridge: true,
 });
 
@@ -222,6 +236,15 @@ try {
     false,
     "session trace input schema should reject out-of-range limits"
   );
+  for (const blank of ["", "  ", "\u3000"]) {
+    const schema = tools.augnes_get_session_trace.inputSchema;
+    assert.equal(schema.safeParse({ scope: blank }).success, false);
+    assert.equal(schema.safeParse({ sessionId: blank }).success, false);
+    await assert.rejects(runtime.getSessionTrace({ scope: blank }), /scope is required/);
+    await assert.rejects(runtime.getSessionTrace({ scope: "project:augnes", sessionId: blank }), /session_id/);
+    await assert.rejects(runtime.getControlPacket(blank), /scope is required/);
+  }
+  assert.equal(requestLog.length, 0, "blank filters must fail before sending a request");
 
   const verificationParsed = tools.augnes_get_verification_evidence_records.inputSchema.parse({
     scope: "project:augnes",
@@ -255,7 +278,8 @@ try {
       sessions?: Array<{
         session_id?: string;
         evidence_counts?: { verification_evidence_records_total?: number };
-        work_event_counts?: { by_event_type?: Record<string, number> };
+        work_event_counts?: { by_event_type?: Record<string, number>; has_more?: boolean };
+        recent_work_event_refs?: Array<{ result_status?: string }>;
       }>;
     };
   } | undefined;
@@ -281,6 +305,9 @@ try {
     1,
     "session trace tool should preserve nested work_event_counts.by_event_type in structured content"
   );
+  const session = sessionTraceStructured?.session_trace?.sessions?.[0];
+  assert.equal(session?.work_event_counts?.has_more, false);
+  assert.deepEqual(session?.recent_work_event_refs?.map(ref => ref.result_status), ["completed", "failed"]);
   assert.equal(
     sessionTraceStructured?.session_trace?.sessions?.[0]?.evidence_counts?.verification_evidence_records_total,
     1,

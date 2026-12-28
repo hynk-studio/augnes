@@ -735,8 +735,8 @@ export const EvidencePackResultSchema = z
 
 export const SessionTraceToolInputSchema = z
   .object({
-    scope: z.string().min(1).optional(),
-    sessionId: z.string().min(1).optional(),
+    scope: WorkReadScopeSchema.optional(),
+    sessionId: z.string().trim().min(1).optional(),
     limit: StateRuntimeLimitSchema.optional(),
   })
   .strip();
@@ -790,11 +790,23 @@ export const SessionTraceEvidenceCountsSchema = z
 export const SessionTraceWorkEventCountsSchema = z
   .object({
     total: z.number().optional(),
+    has_more: z.boolean().optional(),
     by_event_type: z.record(z.number()).optional(),
     with_related_action_id: z.number().optional(),
     with_related_pr: z.number().optional(),
   })
   .passthrough();
+
+const SessionTraceWorkEventRefSchema = z.object({
+  id: z.string(),
+  created_at: z.string(),
+  event_type: z.string(),
+  result_kind: z.string().nullable(),
+  result_status: z.string().nullable(),
+  related_pr: z.string().nullable(),
+  related_action_id: z.string().nullable(),
+  timestamp_tied: z.boolean(),
+});
 
 export const SessionTraceSessionSchema = z
   .object({
@@ -813,6 +825,7 @@ export const SessionTraceSessionSchema = z
     message_count: z.number().nullable().optional(),
     latest_message: SessionTraceLatestMessageSchema.nullable().optional(),
     work_event_counts: SessionTraceWorkEventCountsSchema.nullable().optional(),
+    recent_work_event_refs: z.array(SessionTraceWorkEventRefSchema).optional(),
     action_records_by_session: z.union([z.number(), z.array(z.unknown()), z.record(z.unknown())]).nullable().optional(),
     action_records_by_session_count: z.number().nullable().optional(),
     verification_evidence_records_total: z.number().nullable().optional(),

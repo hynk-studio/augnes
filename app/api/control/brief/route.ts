@@ -1,5 +1,5 @@
 import { buildControlPacket } from "@/lib/control-packet";
-import { normalizeScope } from "@/lib/work";
+import { workReadScopeFromQuery } from "@/lib/work";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -8,7 +8,10 @@ export const dynamic = "force-dynamic";
 export function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const scope = normalizeScope(searchParams.get("scope"));
+    const scope = workReadScopeFromQuery(searchParams);
+    if (!scope) {
+      return NextResponse.json({ error: "Scope must be nonblank and unambiguous." }, { status: 400 });
+    }
 
     return NextResponse.json(buildControlPacket({ scope }));
   } catch (error) {

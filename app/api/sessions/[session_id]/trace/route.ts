@@ -1,5 +1,5 @@
 import { buildSessionTrace } from "@/lib/session-binding";
-import { normalizeScope } from "@/lib/work";
+import { workReadScopeFromQuery } from "@/lib/work";
 import { NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -11,7 +11,13 @@ export async function GET(
 ) {
   const { session_id } = await params;
   const { searchParams } = new URL(request.url);
-  const scope = normalizeScope(searchParams.get("scope"));
+  const scope = workReadScopeFromQuery(searchParams);
+  if (!scope) {
+    return NextResponse.json({ error: "Scope must be nonblank and unambiguous." }, { status: 400 });
+  }
+  if (!session_id.trim()) {
+    return NextResponse.json({ error: "session_id must not be blank." }, { status: 400 });
+  }
   const trace = buildSessionTrace({ scope, session_id });
 
   if (trace.sessions.length === 0) {
