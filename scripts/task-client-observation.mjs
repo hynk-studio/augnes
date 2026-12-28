@@ -56,7 +56,7 @@ export async function observeTaskClient({ binding, config, invoke, finish, count
       AUGNES_RUNTIME_REPOSITORY_FINGERPRINT: repository, AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1",
       AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: config.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: config.project_id,
       AUGNES_VNEXT_OPERATOR_ID: config.operator_id });
-    const env = { AUGNES_RUNTIME_STATE_DIR: dir, AUGNES_MCP_TASK_BINDING_FILE: file };
+    const env = { AUGNES_RUNTIME_STATE_DIR: dir, AUGNES_MCP_TASK_BINDING_FILE: file, AUGNES_MCP_TASK_MODE: "observe" };
     async function connect() {
       const peer = await connectTaskRequester([entry], env);
       peers.add(peer);
@@ -75,10 +75,16 @@ export async function observeTaskClient({ binding, config, invoke, finish, count
     assert.equal((await stale.json()).error.code, "task_runtime_changed");
     assert.equal(counters.invocations, 0);
 
-    // Simulate losing the response after original admission. The supported-host fixture
-    // starts the worker; the CLI's next start must recover it under the original grant.
+    const recover = { ...start, task_action: "recover" };
+    assert.equal((await post({}, recover)).status, 404);
+    assert.equal((await post({}, { ...recover, task_id: "unexpected" })).status, 400);
+    assert.equal(counters.invocations, 0);
+
+    // Simulate losing the response after original admission. Only the supported-host
+    // fixture starts work. Both requester processes can only observe the run.
     const original = await invoke({ kind: "start" });
     assert.equal(original.status, "working");
+    assert.equal((await (await post({}, recover)).json()).taskId, original.taskId);
     const first = await connect();
     const execution = await first.session.callTool(toolName, {});
     let reference;
@@ -107,9 +113,11 @@ export async function observeTaskClient({ binding, config, invoke, finish, count
     const wrongOperator = await post({}, get);
     assert.equal(wrongOperator.status, 404);
     assert.equal((await post({}, start)).status, 404);
+    assert.equal((await post({}, recover)).status, 404);
     process.env.AUGNES_VNEXT_OPERATOR_ID = config.operator_id;
     const wrongGrant = await post({}, { ...get, decision_grant_fingerprint: "sha256:" + "0".repeat(64) });
     assert.equal(wrongGrant.status, 404);
+    assert.equal((await post({}, { ...recover, decision_grant_fingerprint: "sha256:" + "0".repeat(64) })).status, 404);
     assert.equal(counters.invocations, 1);
     assert.equal(counters.cancellation_signals, 0);
     console.log(JSON.stringify({ observation: "mcp_tasks_companion_reconnect", requester_processes: 2,

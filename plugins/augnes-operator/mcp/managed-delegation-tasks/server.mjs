@@ -24,7 +24,7 @@ const taskRequests = {
   "tasks/update": isUpdateTaskRequestV2,
 };
 const unavailable = new Set(["managed_task_unavailable", "managed_task_expired", "managed_task_grant_unattributed",
-  "task_binding_unavailable", "task_runtime_changed"]);
+  "task_binding_unavailable", "task_runtime_changed", "task_control_not_enabled"]);
 const unconfirmed = new Set(["task_operation_unconfirmed", "managed_task_cancellation_unconfirmed"]);
 const startRefusals = new Set(["repository_managed_delegation_platform_unsupported",
   "repository_managed_delegation_windows_architecture_unsupported",
@@ -131,17 +131,32 @@ class ManagedTaskTransport extends StdioServerTransport {
   }
 }
 
-export function serveManagedDelegationTasks(invoke, input, output) {
+// Some requesters cancel on timeout or when their local observer is dropped.
+// The wire request has no trusted indication of user intent. Only launch
+// configuration can change which operations reach the existing owner.
+export function serveManagedDelegationTasks(invoke, input, output, mode = "control") {
+  if (!["control", "detached", "observe"].includes(mode)) throw new Error("invalid_task_mode");
+  const exposed = mode === "control" ? tool : {
+    ...tool, description: mode === "observe"
+      ? "Recover an already started run. This endpoint cannot start or stop work."
+      : "Start or recover the granted run. Use Augnes to stop work.",
+  };
+  const dispatch = action => {
+    if ((mode !== "control" && action.kind === "cancel") || (mode === "observe" && action.kind === "update")) {
+      throw Object.assign(new Error("task_control_not_enabled"), { code: INVALID_PARAMS });
+    }
+    return invoke(mode === "observe" && action.kind === "start" ? { kind: "recover" } : action);
+  };
   return serveStdio(() => {
     const server = new Server(identity, {
       capabilities: { tools: {}, ...taskCapability }, supportedProtocolVersions: [revision],
     });
-    server.setRequestHandler("tools/list", () => ({ tools: [tool] }));
+    server.setRequestHandler("tools/list", () => ({ tools: [exposed] }));
     return server;
-  }, { legacy: "reject", transport: new ManagedTaskTransport(invoke, input, output) });
+  }, { legacy: "reject", transport: new ManagedTaskTransport(dispatch, input, output) });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { createCompanionTaskInvoker } = await import("./companion.mjs");
-  serveManagedDelegationTasks(await createCompanionTaskInvoker());
+  serveManagedDelegationTasks(createCompanionTaskInvoker(), process.stdin, process.stdout, process.env.AUGNES_MCP_TASK_MODE);
 }

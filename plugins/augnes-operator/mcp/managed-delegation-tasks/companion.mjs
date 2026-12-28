@@ -63,7 +63,7 @@ export function createCompanionTaskInvoker(environment = process.env) {
         method: "POST", redirect: "error", signal: AbortSignal.timeout(10_000),
         headers: { ...identity, "content-type": "application/json", "x-augnes-companion-proxy": companion.proxy_token },
         body: JSON.stringify({ action: "managed_task", task_action: action.kind, ...operation,
-          ...(action.kind === "start" ? {} : { task_id: action.taskId }) }),
+          ...(action.kind === "start" || action.kind === "recover" ? {} : { task_id: action.taskId }) }),
       });
       if (!Object.entries(identity).every(([key, expected]) => response.headers.get(key) === expected)) {
         throw new Error();
