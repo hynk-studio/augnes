@@ -1,0 +1,49 @@
+#v-nav .v-copy, #detail .v-copy {
+  min-height: 44px;
+  margin-left: auto;
+  color: #38428d;
+  background: #e6eafb;
+  font-weight: 600;
+  border-radius: 7px;
+  grid-column: auto;
+}
+#detail .v-copy { display: block; width: 100%; margin: 12px auto; }
+#v-nav .v-copy:hover, #detail .v-copy:hover { background: #d9defc; }
+#v-nav { padding-block: 4px; }
+#v-intro:has(.v-manual) { flex-wrap: wrap; }
+.v-manual { width: 100%; padding: 10px 0; font-size: 14px; }
+.v-manual input { display: block; width: 100%; }
+#v-invalid { margin: 32px var(--vside); max-width: 56ch; }
+#v-invalid a { display: inline-block; padding-block: 14px; }
+#v-bib h3 { scroll-margin-top: 78px; }
+#v-bib h3:focus { outline: 2px solid #505bcc; outline-offset: 4px; }
+.v-country { display: flex; gap: 8px; align-items: center; font-size: 14px; max-width: 100%; }
+.v-country select { color: white; background: #202d45; padding: 6px 10px; min-width: 0; max-width: 65%; }
+.v-selected-region { color: var(--tint); font-weight: 600; margin-top: 10px; }
+.v-regions .v-selected, .v-gridtable .v-selected { background: #2b3c5a; color: #fff; }
+@media (max-width: 920px) {
+  #v-top .right { gap: 5px; }
+  #v-top { gap: 10px; }
+  #v-nav { gap: 2px; }
+  #v-nav button { padding-inline: 6px; }
+}
+@media (max-width: 740px) {
+  #v-top nav { display: flex; gap: 10px; }
+  #v-top nav a { display: inline-flex; align-items: center; min-height: 44px; white-space: nowrap; font-size: 13px; }
+  #v-top nav a[aria-current] { display: none; }
+  #v-nav .v-copy { margin: 0; }
+  #v-top .right { margin-left: auto; }
+  #v-top img { width: 92px; }
+  #v-top small { font-size: 11px; }
+  #v-nav button { padding-inline: 0; }
+  .v-gridtable :is(th, td) { white-space: nowrap; }
+}
+@media (max-width: 490px) {
+  #v-top nav a:first-child { display: none; }
+  #v-top { gap: 8px; }
+  #v-top img { width: 78px; }
+  #v-top small { max-width: 60px; line-height: 1.15; font-size: 10px; text-align: right; }
+  #v-top nav a { font-size: 12px; }
+  #v-top .right { gap: 2px; }
+  #v-top button { font-size: 12px; padding-inline: 2px; }
+}

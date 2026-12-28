@@ -1,0 +1,40 @@
+#tablelist table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: clamp(.8rem, 2.4vw, .96rem);
+  text-align: right;
+}
+#tablelist caption { text-align: left; color: #c7d3ed; padding: 0 var(--side) 12px; font-size: .92em; }
+#tablelist th, #tablelist td { padding: 0 .45em; border-bottom: 1px solid var(--line); }
+#tablelist tr > :first-child { padding-left: var(--side); text-align: left; }
+#tablelist tr > :last-child { padding-right: var(--side); }
+#tablelist thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-size: .94em;
+  font-weight: 580;
+  background: #20293e;
+  padding-block: .75em;
+}
+#tablelist thead th:not(:first-child) { width: 19%; overflow-wrap: normal; }
+#tablelist td { white-space: nowrap; }
+#tablelist tbody tr { position: relative; }
+#tablelist tbody tr:is(:hover, :focus-within) { background: #27324b; }
+#tablelist .api-topic {
+  border: none;
+  text-align: left;
+  padding: .6em 0;
+  width: 100%;
+  min-height: 46px;
+  background: transparent;
+  scroll-margin-top: 4em;
+  font-weight: 550;
+}
+#tablelist .api-topic::after { content: ""; position: absolute; inset: 0; }
+#tablelist .api-topic:focus-visible { outline-offset: -2px; }
+#tablelist #undo { color: #272d4b; }
+@media (max-width: 480px) {
+  #tablelist th, #tablelist td { padding-inline: .25em; }
+  #tablelist thead th:not(:first-child) { width: 21%; }
+}

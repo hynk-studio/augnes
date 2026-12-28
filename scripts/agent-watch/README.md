@@ -774,3 +774,35 @@ month leaves the old pair and digest intact. Treat downloaded copies as
 frozen. The local simulation flags confer no publication authority. Keep
 private notes, the source baseline, drafts and simulated decisions outside
 this projection and outside the repository.
+
+## Reopen a selection in the private reader
+
+Run `python3 -B scripts/agent-watch/build_reader.py INPUT NEW_DIRECTORY`
+from the repository root. Use the extracted stage 21 QA folder as INPUT and
+a new path in an existing private directory. The builder checks the exact
+overview, observation HTML and observation JSON before writing the reader.
+It applies the navigation and table controls to that reviewed template only.
+A new template needs a separate review of the pins and integration points.
+No copy of the private data or generated HTML belongs in this directory.
+
+Open `Augnes-Agent-Watch-22.html` with both companion files in the same
+folder. Choose a language, view and conditions. Use the slider or click the
+chart to select a point. Hovering only previews a value. Payment dates refer
+to collection. A full preceding UTC day is shown only after the cutoff change.
+Quarterly comparisons have a region selector. The table and chart highlight
+the same region. Source buttons focus the corresponding citation heading.
+
+Copy link records the edition, language and controls for the current view
+in the URL fragment. It omits search text, clipboard history and other
+views. If the browser denies writing, copy the selected address manually.
+A file URL contains a local path. Keep it private. On another device, use
+the same files and append the part starting at # to the new reader address.
+A bare legacy view link still opens the view without a saved selection.
+Invalid conditions and links to another edition show a recovery message.
+The edition label identifies the pinned template. It does not verify files
+after extraction or update a downloaded copy when a reading changes.
+
+Run `node --test scripts/agent-watch/test-view-links.cjs` for synthetic
+round trips and invalid links. The private QA package carries the browser
+checks for the actual edition. The News Watch navigation link opens its
+existing index. This reader creates no news relationship or service route.
