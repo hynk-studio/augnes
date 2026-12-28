@@ -22,6 +22,10 @@ def run(args):
     if cmd == "witness":
         from sources import witness
         return witness(args.source_id, read_json(args.document), args.file, args.expected)
+    if cmd == "bulletin":
+        from bulletin import prepare
+        with ledger.connect(db) as conn:
+            return prepare(conn, read_json(args.profile), args.expected, args.file)
     if cmd == "init":
         ledger.initialize(db)
         return {"initialized": True}
@@ -110,6 +114,10 @@ def main():
     witness.add_argument("document")
     witness.add_argument("file")
     witness.add_argument("expected", help="independent SHA-256 pin for the original file")
+    bulletin = commands.add_parser("bulletin")
+    bulletin.add_argument("profile")
+    bulletin.add_argument("expected", help="reviewed profile digest")
+    bulletin.add_argument("file")
     handoff = commands.add_parser("handoff")
     handoff.add_argument("request")
     handoff.add_argument("directory")

@@ -570,3 +570,51 @@ PY
   python3 -B watch.py "$d/unused" rehearse "$d/journal" "$pin"
 )
 ```
+
+### One reviewed monthly observation for both desks
+
+Use `python3 -B scripts/agent-watch/watch.py DB bulletin PROFILE PIN ORIGINAL`
+for a private projection. It reads the latest verified monthly slice for
+one source and one original file. It emits JSON only. It cannot transfer
+an event to a desk, spend a budget or publish. Use one reviewed profile
+per source, release and primary comparison. Group supporting metrics into
+that slice. The News Watch journal tracks a single latest extract per URL.
+
+PROFILE is a JSON object. Supply PIN separately as the SHA-256 of the
+canonical JSON bytes (`model.digest`) from review. Do not derive trust from
+an incoming profile or from the proposed text. A reviewer must establish
+the following before pinning the object.
+
+- `source` and `issue` are local identifiers. `release_id` is the snapshot
+  digest from the ledger. Its revision is the canonical file version.
+  Use the reviewed stable `url` even when an identical download is found
+  elsewhere. The adapter does not infer which publishers or aliases agree.
+- `artifact` is the snapshot's original file key and `checksum` is the
+  independently confirmed SHA-256 of those bytes. `published` is the
+  documented release day (YYYY-MM-DD) after the last complete month.
+  `publication_evidence` pins the external record confirming that day.
+  A receipt time or the latest repository change cannot supply it.
+- `question` has the six fields used by `assess`. `method` is the digest
+  of the reviewed extraction and calculation rules, including secondary
+  denominators. Check the original-to-slice conversion separately. The
+  projection verifies the pins and evaluates the monthly pair. It does
+  not parse an arbitrary supplier file or certify an editor's interpretation.
+
+Pass only `document` to the private News Watch adapter. Preserve the
+journal's poll identifiers. For a separate baseline use `observation_id`.
+The optional `intent_ids` identify one first screening and one hold for
+this extract. Persist the exact event including its time before retrying it.
+A changed event with an existing ID is a conflict. Never turn a retry
+into a new charge by issuing another ID. Unrelated manual events outside
+this adapter remain the responsibility of the News Watch operator.
+
+Use the emitted `sources` in the separately pinned Agent Watch journal.
+For corrections keep older entries and append the new release. Supply
+`arrival` with the editor and prior receipt to `receive`. Check the
+returned News Watch document with `witness` and pass that receipt to
+`match` before proposing an article. For a registered bulletin the
+approved extract and calculation must both match. A draft retry returns
+its existing ID. Resolve a pending draft before replacing its wording.
+A withdrawal can supersede it and stays in effect during review.
+Previously pinned journals keep their original file-level contract.
+Avoid mixing those journals with a source registered for bulletins.

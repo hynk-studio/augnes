@@ -40,8 +40,13 @@ def registry(sources):
               and spec["kind"] in ("original", "listing", "normalized", "analysis")
               and type(spec["releases"]) is list and spec["releases"], "invalid source")
         issue = token(spec["issue"])
+        bound = False
         for rank, release in enumerate(spec["releases"]):
-            check(type(release) is dict and set(release) == {"version", "url"}, "invalid release")
+            check(type(release) is dict and set(release) - {"bulletin"} == {"version", "url"},
+                  "invalid release")
+            if rank:
+                check(bound == ("bulletin" in release), "mixed bulletin policy")
+            bound = "bulletin" in release
             url, version = string(release["url"]), string(release["version"])
             split = urlsplit(url)
             check(split.scheme == "https" and split.hostname and "@" not in split.netloc
@@ -50,6 +55,11 @@ def registry(sources):
             check(owners.setdefault(url, name) == name and (name, version) not in versions,
                   "ambiguous source or revision")
             versions[name, version] = dict(issue=issue, kind=spec["kind"], url=url, rank=rank)
+            if bound:
+                pin = release["bulletin"]
+                check(spec["kind"] == "original" and type(pin) is dict
+                      and set(pin) == {"analysis", "extract"}, "invalid bulletin")
+                versions[name, version]["bulletin"] = {k: fingerprint(v) for k, v in pin.items()}
     return versions
 
 
@@ -99,6 +109,8 @@ class SourceDesk(Desk):
             self.quarantined.add(source_id)
             return dict(status="conflict", revisit={})
         analysis = digest([file, formula, proofs])
+        if "bulletin" in spec:
+            check(analysis == spec["bulletin"]["analysis"], "unexpected bulletin analysis")
         if current and analysis == current["analysis"]:
             if self.pending.get(source_id) == version and previous == prior:
                 self.finish(key)
@@ -141,6 +153,10 @@ class SourceDesk(Desk):
                       "pending or quarantined source")
                 spec = self.versions[name, row["revision"]]
                 check(spec["url"] == row["source"], "wrong citation locator")
+                if "bulletin" in spec:
+                    file = self.receipts[name, row["revision"]]
+                    check(any(m["file_id"] == file for m in self.cases[spec["issue"]]["matches"]),
+                          "unmatched bulletin")
         return pins
 
     def ready(self, issue):
@@ -159,7 +175,37 @@ class SourceDesk(Desk):
                 and self.proposals[ident]["action"] in ("correct", "reaffirm")
                 and self.decisions.get(ident, {}).get("verdict") == "reject")
 
+    def pending_bulletin(self, issue, action):
+        prior = self.latest.get(token(issue))
+        if not prior or not any(
+                v["issue"] == issue and "bulletin" in v for v in self.versions.values()):
+            return None
+        draft = self.proposals[prior]
+        vote = self.decisions.get(prior)
+        if (draft["number"] <= len(self.history.get(issue, []))
+                or vote and (vote["verdict"] != "accept" or "cancelled" in vote)):
+            return None
+        # A withdrawal supersedes text edits and remains pending even if rights change.
+        if draft["action"] == "withdraw":
+            return prior
+        if action == "withdraw" or draft["terms"] != self.rights.get(issue):
+            return None
+        for key, pin in draft["pins"].items():
+            if (self.proofs.get(key, {}).get("receipt") != pin["receipt"]
+                    or pin["terms"] != self.rights.get(pin["issue"])):
+                return None
+        return prior
+
     def propose(self, issue, action, claims, note, actor):
+        # Retrying a pending intent under another event ID must not replace a review.
+        prior = self.pending_bulletin(issue, action)
+        if prior:
+            self.authorize(actor, "editor")
+            draft = self.proposals[prior]
+            check((action, claims, note) == (draft["action"], draft["claims"], draft["note"]),
+                  "review the pending bulletin first")
+            self.current(prior)
+            return prior
         ident = super().propose(issue, action, claims, note, actor)
         if action in ("correct", "withdraw"):
             self.editorial_holds.add(issue)
@@ -196,6 +242,9 @@ class SourceDesk(Desk):
                 or spec["url"] != observed["url"] or source_id in self.quarantined or self.closed(issue)
                 or source_id in self.pending or self.receipts.get(key) != current
                 or receipt != dict(source_id=source_id, **observed, file_id=current)):
+            return "unconfirmed"
+        if ("bulletin" in spec and
+                observed["extract"] != "sha256:" + spec["bulletin"]["extract"]):
             return "unconfirmed"
         # Mirror the News Watch calendar. A receipt clock cannot supply a publication date.
         seen = utc(document["seen"])
