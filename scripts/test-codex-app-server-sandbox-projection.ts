@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { genericCliBuilderInputFixture } from "@/fixtures/vnext/protocol/task-context-packet-v0-1";
-import { createCodexAppServerAdapterV01, CODEX_APP_SERVER_ADAPTER_VERSION_V01, type CodexAppServerAdapterOptionsV01 } from "@/lib/vnext/native-host/codex-app-server-adapter";
+import { createCodexAppServerAdapterV01, CodexMcpProgressObserverV01, CODEX_APP_SERVER_ADAPTER_VERSION_V01, type CodexAppServerAdapterOptionsV01 } from "@/lib/vnext/native-host/codex-app-server-adapter";
 import { assertCodexScopedTaskCurrentV01, createCodexScopedTaskV01 as createOwnedScopeV01, bindCodexScopedRequestV01, readCodexScopedRequestBindingV01, consumeScopedCodexTaskV01, settleCodexScopedTaskV01, releaseCodexScopedTaskV01, readCodexScopedSnapshotV01, assertCodexScopedSnapshotCurrentV01, createCodexFeasibilityWindowV01, prepareScopedCodexLaunchV01, projectScopedCodexLaunchV01, prepareCodexNativeCanaryLaunchV01 } from "@/lib/vnext/native-host/codex-scoped-task";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import { resolveCodexProductionRuntimeV01 } from "@/lib/vnext/native-host/codex-production-runtime";
@@ -47,6 +47,7 @@ async function main(): Promise<void> {
     mkdtempSync(path.join(tmpdir(), "augnes-codex-sandbox-test-")),
   );
   try {
+  if (process.argv.includes("--mcp-progress-only")) { await mcpProgressV01(testRoot); return; }
   if (process.argv.includes("--command-callbacks-only")) { await commandCallbacksV01(testRoot); return; }
   if (process.argv.includes("--ordinary-auth-only")) { await ordinaryAuthAdmissionV01(testRoot); return; }
   if (process.argv.includes("--result-admission-only")) { await resultAdmissionRequiredChecksV01(testRoot); return; }
@@ -147,6 +148,7 @@ async function main(): Promise<void> {
   console.log("codex app-server sandbox projection: passed");
   await ordinaryAuthAdmissionV01(testRoot);
   await commandCallbacksV01(testRoot);
+  await mcpProgressV01(testRoot);
   await scopedProjectionV01(testRoot);
   await snapshotBindingsV01(testRoot);
   await fifoBindingsV01(testRoot);
@@ -154,6 +156,68 @@ async function main(): Promise<void> {
     for (const scope of ownedScopes) await releaseCodexScopedTaskV01(scope);
     rmSync(testRoot, { recursive: true, force: true });
   }
+}
+
+async function mcpProgressV01(testRoot: string): Promise<void> {
+  const owner = { threadId: "thread", turnId: "turn", terminal: false };
+  const progress = { threadId: "thread", turnId: "turn", itemId: "private-tool-id", message: "SYNTHETIC_PRIVATE_MESSAGE" };
+  const observer = new CodexMcpProgressObserverV01();
+  const item = { type: "mcpToolCall", id: progress.itemId, status: "inProgress" };
+  const allowed = ["item/mcpToolCall/progress"];
+  const invalid = /codex_mcp_progress_invalid/;
+  const signal = () => observer.progress(progress, owner, allowed);
+  assert.throws(signal, invalid);
+  observer.item({ ...item, type: "commandExecution" }, false);
+  assert.throws(signal, invalid);
+  observer.item({ ...item, status: "completed" }, false);
+  assert.throws(signal, invalid);
+  observer.item(item, false);
+  assert.throws(() => observer.progress(progress, owner, []), /codex_notification_method_unsupported/);
+  for (const mismatch of [{ threadId: "other" }, { turnId: "other" }, { threadId: undefined },
+    { turnId: null }, { itemId: "foreign" }, { itemId: "" }, { message: {} }, { message: undefined }])
+    assert.throws(() => observer.progress({ ...progress, ...mismatch }, owner, allowed), invalid);
+  assert.throws(() => observer.progress(progress, { ...owner, terminal: true }, allowed), invalid);
+  assert.equal(signal(), "mcp_tool_progress");
+  observer.item(item, false);
+  assert.equal(signal(), null);
+  observer.item(item, true);
+  assert.throws(signal, invalid);
+  for (let i = 1; i <= 12; i++) {
+    const id = "synthetic-" + i;
+    observer.item({ ...item, id }, false);
+    assert.equal(observer.progress({ ...progress, itemId: id }, owner, allowed), i < 8 ? "mcp_tool_progress" : null);
+  }
+
+  // An exact wire replay under the pinned profile must still fail closed.
+  const root = mkdtempSync(path.join(testRoot, "unqualified-mcp-"));
+  const network = path.join(root, "network");
+  const events: unknown[] = [];
+  const adapter = createCodexAppServerAdapterV01({
+    observe(value) { events.push(value); },
+    launch: {
+      command: process.execPath, prefix_args: [path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs")],
+      environment: { HOME: root, TMPDIR: root, PATH: process.env.PATH, NODE_ENV: "test",
+        FAKE_CODEX_SCENARIO: "unqualified_mcp_progress", FAKE_CODEX_NETWORK_COUNT_PATH: network },
+    },
+  });
+  const controller = new AbortController();
+  const invocation = adapter.invoke(requestV01(root), { cancellation_signal: controller.signal,
+    timeout_ms: 5_000, stop_settle_timeout_ms: 2_000, resume_binding: null,
+    lifecycle_sink: { async report_event(value) { events.push(value); },
+      async request_approval() { throw new Error("unexpected_approval"); } },
+  });
+  const clear = scheduleNativeHostTimeoutV01({ timeout_ms: 5_000, on_timeout() {
+    controller.abort(); void invocation.request_stop({ reason: "timeout" });
+  } });
+  try {
+    const outcome = await invocation.result.then(r => r.public_stop_reason, (e: { code: string }) => e.code);
+    await invocation.settled;
+    assert.equal(controller.signal.aborted, false);
+    assert.equal(outcome, "codex_notification_method_unsupported");
+    assert.doesNotMatch(JSON.stringify(events), /mcp_tool_progress|private-tool-id|SYNTHETIC_PRIVATE_MESSAGE/);
+    assert.equal(readFileSync(network, "utf8"), "0\n");
+  } finally { clear(); }
+  console.log("MCP progress projection and pinned profile refusal passed");
 }
 
 async function commandCallbacksV01(testRoot: string): Promise<void> {

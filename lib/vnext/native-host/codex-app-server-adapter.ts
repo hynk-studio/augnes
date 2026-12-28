@@ -428,6 +428,7 @@ export interface CodexAppServerAdapterObservationV01 {
     | "thread_started"
     | "thread_resumed"
     | "turn_started"
+    | "mcp_tool_progress"
     | "provider_auth_recovery_started"
     | "provider_auth_recovery_completed"
     | "terminal_observed"
@@ -1760,7 +1761,43 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
   };
 }
 
+const MCP_PROGRESS_METHOD_V01 = "item/mcpToolCall/progress";
+
+// One observer per invocation. Progress is advisory. Never retain tool messages,
+// arguments or results, and never manufacture a lifecycle or approval event.
+export class CodexMcpProgressObserverV01 {
+  private readonly active = new Map<string, boolean>();
+  private emitted = 0;
+
+  item(item: Record<string, unknown>, completed: boolean): void {
+    const id = requiredOpaqueIdV01(item.id, "codex_item_id_invalid");
+    if (completed) this.active.delete(id);
+    else if (item.type === "mcpToolCall" && item.status === "inProgress" && !this.active.has(id))
+      this.active.set(id, false);
+  }
+
+  progress(
+    value: Record<string, unknown>,
+    owner: { threadId: string | null; turnId: string | null; terminal: boolean },
+    allowed: readonly string[],
+  ): "mcp_tool_progress" | null {
+    if (!allowed.includes(MCP_PROGRESS_METHOD_V01))
+      throw new CodexProtocolErrorV01("codex_notification_method_unsupported");
+    const id = requiredOpaqueIdV01(value.itemId, "codex_mcp_progress_invalid");
+    if (!owner.threadId || !owner.turnId || owner.terminal ||
+        value.threadId !== owner.threadId || value.turnId !== owner.turnId ||
+        typeof value.message !== "string" || !this.active.has(id))
+      throw new CodexProtocolErrorV01("codex_mcp_progress_invalid");
+    // Keep room for terminal and approval events in the finite recorder.
+    if (this.active.get(id) || this.emitted >= 8) return null;
+    this.active.set(id, true);
+    this.emitted++;
+    return "mcp_tool_progress";
+  }
+}
+
 class CodexAppServerInvocationV01 {
+  private readonly mcpProgress = new CodexMcpProgressObserverV01();
   readonly public: NativeHostInvocationV01;
   private readonly resultDeferred = deferredV01<NativeHostResultV01>();
   private readonly settledDeferred = deferredV01<void>();
@@ -2726,6 +2763,16 @@ class CodexAppServerInvocationV01 {
       if (!Array.isArray(items) || items.some(item => !["userMessage", "agentMessage", "reasoning", "plan", "commandExecution", "contextCompaction"].includes(
         String(objectV01(item, "codex_scoped_item_invalid").type)))) throw new Error("codex_scoped_unexpected_capability");
     }
+    if (method === MCP_PROGRESS_METHOD_V01) {
+      if (this.options.isolated_authenticated_execution)
+        throw new CodexIsolatedAuthProjectionErrorV01("codex_isolated_auth_runtime_policy_drift");
+      // A progress notification cannot establish thread or turn identity.
+      const signal = this.mcpProgress.progress(value, {
+        threadId: this.threadId, turnId: this.turnId, terminal: !!this.terminalObserved,
+      }, this.qualifiedRuntimeSelection.compatibility_profile.semantics.notifications.bounded_observed_optional);
+      if (signal) this.observe(signal, "An MCP tool is still working.");
+      return;
+    }
     this.assertNotificationBinding(value);
     if (
       this.qualifiedRuntimeSelection.compatibility_profile.semantics.notifications.bounded_observed_optional.includes(
@@ -3261,6 +3308,11 @@ class CodexAppServerInvocationV01 {
     }
     if (existing === fingerprint) return;
     this.completedMessageFingerprints.set(key, fingerprint);
+    if (this.qualifiedRuntimeSelection.compatibility_profile.semantics.notifications.bounded_observed_optional.includes(MCP_PROGRESS_METHOD_V01)
+        && (completed || (item.type === "mcpToolCall" && this.threadId && this.turnId &&
+          envelope.threadId === this.threadId && envelope.turnId === this.turnId &&
+          !this.completedMessageFingerprints.has(`completed:${itemId}`))))
+      this.mcpProgress.item(item, completed);
     if (item.type === "commandExecution" || item.type === "fileChange") {
       await this.reportCheckpointV01(item, completed);
     }

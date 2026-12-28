@@ -834,6 +834,10 @@ async function handle(message) {
         ) {
           trace("intentional_disconnect", { exit_code: 19 });
           process.exit(19);
+        } else if (scenario === "unqualified_mcp_progress") {
+          const item = { type: "mcpToolCall", id: "private-tool-id", status: "inProgress" };
+          notify("item/started", { threadId, turnId, item });
+          notify("item/mcpToolCall/progress", { threadId, turnId, itemId: item.id, message: "SYNTHETIC_PRIVATE_MESSAGE" });
         } else if (scenario.startsWith("callback_")) {
           const params = commandApprovalParams();
           const kind = scenario === "callback_stdin" ? "writeStdin" :
