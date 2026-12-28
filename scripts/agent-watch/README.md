@@ -480,3 +480,93 @@ PY
 The operator supplies provenance, order, complete dependencies, rights
 and decisions. This exercise does not authenticate people, check licenses,
 discover missing sources or purge stored copies. No route is installed.
+
+### New rehearsals with reviewed sources
+
+Use a journal with `roles`, `sources` and `events` for new work. The older
+two-field journal above retains its original URL-based replay semantics.
+Do not transfer its simulated matches into a new journal as file evidence.
+Pin the entire new journal, including the reviewed source register. Never
+derive source identity by stripping a version from an incoming URL.
+
+Each key in `sources` is a stable local source ID. Its entry names the owning
+`issue`, a `kind` (`original`, `listing`, `normalized` or `analysis`) and a
+nonempty ordered `releases` list. Each release has an exact `version` and
+public HTTPS `url` without credentials, query or fragment. Keep the register
+history and append new releases in provider order. A URL may stay fixed or
+change between versions of one source. Review each new locator independently.
+
+For `receive`, supply the editor, issue, source ID, version and URL using
+the [example event fields](test_sources.py). The first `previous` is null.
+Subsequent updates name the latest accepted analysis `receipt` for that
+source. Exact retries can use the same event ID and original event.
+
+- While reviewing an incoming correction, submit `complete: false`, empty
+  `proofs` and null `size`, `checksum` and `formula`. This immediately holds
+  readings with that source. Finish the same registered version. Failed or
+  unregistered submissions create no new review state.
+- A complete input includes byte length, SHA-256 of those bytes, a separate
+  SHA-256 of the calculation specification and the complete question-to-result
+  digest map. The `file_id` covers the source, locator, version, kind, length
+  and bytes. A recalculation using the same bytes can change the analysis
+  receipt. A file conflict for one version quarantines its source for the
+  rehearsal. Resolve conflicts separately before trusting that source again.
+- A claim's `source` and `revision` must match the pinned locator and version
+  for every dependency. Supply separate claims for different locators. An
+  optional `title` is visible to readers. Changing only dependency order
+  or moving an unchanged claim to an equivalent locator cannot create a
+  new edition. A text correction holds that article until fresh approval.
+  After a rejected correction, `reaffirm` requires the exact prior claims,
+  permissions and evidence plus separate review and approval. It creates
+  a new numbered record. Withdrawal remains final.
+
+For a News Watch match, run `watch.py DB witness SOURCE_ID DOCUMENT FILE SHA256`
+on a locally selected original file. DB is unused. DOCUMENT is one News Watch
+observation with its known version, publication date, observation ID, extract
+digest, locator and fact. Use a trusted independent file checksum. Keep the
+output private and supply it as `receipt` with `issue` and `document` in
+`match`. Only a current original can match. A second observation of the
+same extract and file is a duplicate. A match records shared evidence only.
+It does not register a story, spend a screening budget or authorize release.
+
+Run the following example from the repository root. All files and decisions
+are synthetic. The last command returns a private replay with one match.
+
+```sh
+(
+  set -eu
+  cd scripts/agent-watch
+  d=$(mktemp -d)
+  trap 'rm -rf -- "$d"' EXIT
+  sha=$(python3 -B - "$d" <<'PY'
+from pathlib import Path
+import sys
+from model import encode
+from test_sources import RAW, SHA, document
+d = Path(sys.argv[1])
+(d / "file").write_bytes(RAW)
+(d / "doc").write_text(encode(document()), encoding="utf-8")
+print(SHA)
+PY
+  )
+  python3 -B watch.py "$d/unused" witness survey "$d/doc" "$d/file" "$sha" > "$d/receipt"
+  pin=$(python3 -B - "$d" <<'PY'
+from pathlib import Path
+import json, sys
+from model import digest, encode
+from sources import SourceDesk
+from test_sources import append, delivery, document, example
+d = Path(sys.argv[1])
+j = example()
+desk = SourceDesk(j["roles"], j["sources"])
+append(desk, j, "receive", **delivery())
+outcome = append(desk, j, "match", issue="note", document=document(),
+                 receipt=json.loads((d / "receipt").read_bytes()))
+assert outcome == "shared_receipt"
+(d / "journal").write_text(encode(j), encoding="utf-8")
+print(digest(j))
+PY
+  )
+  python3 -B watch.py "$d/unused" rehearse "$d/journal" "$pin"
+)
+```

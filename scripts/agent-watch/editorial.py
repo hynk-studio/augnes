@@ -89,6 +89,9 @@ class Desk(Editions):
             self.attested[k, version] = self.proofs[k]["receipt"]
         self.owners[url] = issue
         self.receipts[key] = dict(id=receipt, issue=issue, checksum=checksum)
+        return self.record_receipt(issue, receipt, changed)
+
+    def record_receipt(self, issue, receipt, changed):
         new = issue not in self.cases
         case = self.cases.setdefault(issue, {"receipts": [], "matches": []})
         case["receipts"].append(receipt)
@@ -155,10 +158,14 @@ class Desk(Editions):
 
 
 def replay(scenario, expected):
-    check(isinstance(scenario, dict) and set(scenario) == {"roles", "events"}
+    check(isinstance(scenario, dict) and set(scenario) - {"sources"} == {"roles", "events"}
           and isinstance(scenario["events"], list) and digest(scenario) == fingerprint(expected),
           "unrecognized rehearsal log")
-    desk = Desk(scenario["roles"])
+    if "sources" in scenario:
+        from sources import SourceDesk
+        desk = SourceDesk(scenario["roles"], scenario["sources"])
+    else:
+        desk = Desk(scenario["roles"])
     for event in scenario["events"]:
         desk.step(event)
     return desk
@@ -167,6 +174,10 @@ def replay(scenario, expected):
 def rehearsal(scenario, expected):
     desk = replay(scenario, expected)
     # Editorial receipts and history stay in this private result. Only read() models a public response.
-    return dict(simulation=True, journal=expected, publication=False, coverage=desk.coverage,
-                cases=desk.cases, blocked=sorted(desk.blocked), pending=len(desk.incomplete),
-                results=desk.events, decisions=desk.decisions, index=desk.index())
+    result = dict(simulation=True, journal=expected, publication=False, coverage=desk.coverage,
+                  cases=desk.cases, blocked=sorted(desk.blocked), pending=len(desk.incomplete),
+                  results=desk.events, decisions=desk.decisions, index=desk.index())
+    if "sources" in scenario:
+        result.update(quarantined_sources=sorted(desk.quarantined),
+                      editorial_holds=sorted(desk.editorial_holds))
+    return result

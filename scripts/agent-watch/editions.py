@@ -30,25 +30,41 @@ def project(draft, issued):
     if draft["action"] == "withdraw":
         return dict(edition, notice="Withdrawn. Stop using all editions of this issue.")
     fields = ("id", "statement", "unit", "period", "source", "revision", "limit", "next")
-    public = [{key: string(row[key]) for key in fields} for row in draft["claims"]]
+    public = []
+    for row in draft["claims"]:
+        item = {key: string(row[key]) for key in fields}
+        if "title" in row:
+            item["title"] = string(row["title"])
+        public.append(item)
     return dict(edition, claims=public)
 
 
 def render(edition):
     def e(value):
-        return escape(str(value), quote=True)
+        # The reader runs under default-src 'none'. Insert only optional break points,
+        # escaping each fragment independently so copying text preserves the original.
+        def wrap(s):
+            if len(s) < 10 or s.isspace():
+                return escape(s, quote=True)
+            return "<wbr>".join(escape(s[i:i+8], quote=True) for i in range(0, len(s), 8))
+
+        return "".join(wrap(s) for s in re.split(r"(\s+)", str(value)))
 
     label = e(edition["issue"]) + " · revision " + e(edition["revision"])
     articles = []
     for claim in edition["claims"]:
-        notes = "".join(f"<dt>{key}</dt><dd>{e(claim[key])}</dd>"
-                        for key in ("unit", "period", "source", "revision", "limit", "next"))
-        articles.append(f"<article><h2>{e(claim['id'])}</h2><p>{e(claim['statement'])}</p>"
+        notes = "".join(f"<dt><strong>{label}</strong></dt><dd>{e(claim[key])}</dd>"
+                        for key, label in (("unit", "What we counted"), ("period", "Period"),
+                                           ("limit", "Limits"), ("next", "Next check"),
+                                           ("source", "Source"), ("revision", "Source revision")))
+        title = e(claim.get("title", claim["id"]))
+        articles.append(f"<article><h2>{title}</h2><p>{e(claim['statement'])}</p>"
                         f"<dl>{notes}</dl></article>")
     return ('<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f"<title>Private rehearsal · {label}</title><body><h1>Private rehearsal · {label}</h1>"
-            + "".join(articles) + "</body></html>")
+            "<title>Agent Watch · Private rehearsal</title><body><main><h1>Agent Watch</h1>"
+            f"<p>Private rehearsal · {label}</p><hr>"
+            + "".join(articles) + "</main></body></html>")
 
 
 class Editions:
@@ -105,6 +121,14 @@ class Editions:
         history = self.history.get(issue)
         return bool(history and history[-1]["edition"]["action"] == "withdraw")
 
+    def meaning(self, rows):
+        # The dependency list represents a set. Keep original draft bytes for replay.
+        return {r["id"]: dict({k: v for k, v in r.items() if k != "revision"},
+                              depends=sorted(r["depends"])) for r in rows}
+
+    def reaffirming(self, issue, action):
+        return False
+
     def propose(self, issue, action, claims, note, actor):
         self.authorize(actor, "editor")
         token(issue)
@@ -115,12 +139,13 @@ class Editions:
         if withdrawing:
             check(history and not claims, "nothing to withdraw")
         else:
-            check(action == ("correct" if history else "initial") and claims, "invalid edition action")
+            check((action == ("correct" if history else "initial") or
+                   (history and self.reaffirming(issue, action))) and claims, "invalid edition action")
             check(issue not in self.blocked and self.rights.get(issue, {}).get("permitted"),
                   "evidence or terms on hold")
         ids = set()
         for row in claims:
-            check(isinstance(row, dict) and set(row) == {
+            check(isinstance(row, dict) and set(row) - {"title"} == {
                 "id", "statement", "depends", "unit", "period", "source", "revision", "limit", "next"},
                 "invalid claim fields")
             check(token(row["id"]) not in ids, "duplicate claim")
@@ -135,12 +160,14 @@ class Editions:
         terms = None if withdrawing else self.rights[issue]
         if history and not withdrawing:
             prior = self.proposals[history[-1]["proposal"]]
-            def meaning(rows):
-                return {r["id"]: {k: v for k, v in r.items() if k != "revision"} for r in rows}
-
-            check(not self.permitted(history[-1]) or
-                  (meaning(claims), pins, terms) != (meaning(prior["claims"]), prior["pins"], prior["terms"]),
-                  "no editorial change")
+            if action == "reaffirm":
+                check(self.permitted(history[-1]) and (claims, pins, terms) ==
+                      (prior["claims"], prior["pins"], prior["terms"]), "changed reaffirmation")
+            else:
+                check(not self.permitted(history[-1]) or
+                      (self.meaning(claims), pins, terms) !=
+                      (self.meaning(prior["claims"]), prior["pins"], prior["terms"]),
+                      "no editorial change")
         draft = dict(issue=issue, action=action, number=len(history) + 1, claims=claims, note=note,
                      roles=self.roles, pins=pins, terms=terms, time=self.now, prior=self.latest.get(issue))
         ident = digest(draft)

@@ -19,6 +19,9 @@ def run(args):
     if cmd == "rehearse":
         import editorial
         return editorial.rehearsal(read_json(args.journal), args.expected)
+    if cmd == "witness":
+        from sources import witness
+        return witness(args.source_id, read_json(args.document), args.file, args.expected)
     if cmd == "init":
         ledger.initialize(db)
         return {"initialized": True}
@@ -102,6 +105,11 @@ def main():
     rehearsal = commands.add_parser("rehearse")
     rehearsal.add_argument("journal")
     rehearsal.add_argument("expected")
+    witness = commands.add_parser("witness")
+    witness.add_argument("source_id")
+    witness.add_argument("document")
+    witness.add_argument("file")
+    witness.add_argument("expected", help="independent SHA-256 pin for the original file")
     handoff = commands.add_parser("handoff")
     handoff.add_argument("request")
     handoff.add_argument("directory")
