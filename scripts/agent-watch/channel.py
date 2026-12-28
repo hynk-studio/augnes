@@ -5,9 +5,11 @@ import sqlite3
 import catalog
 import coordinator
 import observation
+import reading_index
 from editions import fingerprint, token
 from editorial import replay
 from model import check, digest, encode, normalize
+from reading_changes import classify
 from revisions import assess
 
 
@@ -103,12 +105,17 @@ def compare(path, issue, previous, packet, expected, next_month=None):
               "stale comparison")
         bundle = spec["bundle"]
         outcome = assess(bundle, digest(bundle), packet, expected, next_month)
-        receipt = encode(dict(sequence=packet["sequence"], revision=packet["revision"],
-                              pin=expected, month=next_month, status=outcome["next"]["status"]))
-        if row["outlook"] and row["outlook"] != receipt:
+        receipt = dict(sequence=packet["sequence"], revision=packet["revision"], pin=expected,
+                       month=next_month, status=outcome["next"]["status"])
+        if row["outlook"]:
             last = json.loads(row["outlook"])
-            check(packet["sequence"] > last["sequence"] and packet["revision"] != last["revision"],
-                  "stale or conflicting comparison")
+            # A retry of the same release can populate a pre-discovery receipt.
+            if receipt != {k: v for k, v in last.items() if k != "events"}:
+                check(packet["sequence"] > last["sequence"] and packet["revision"] != last["revision"],
+                      "stale or conflicting comparison")
+        if "observation" in bundle["context"]:
+            receipt["events"] = classify(bundle, packet, next_month)
+        receipt = encode(receipt)
         if outcome["requires_review"] or replacing:
             rows = [r for r in packet["rows"] if r["month"] in outcome["months"]]
             candidate = normalize(dict(packet, rows=rows, row_count=len(rows))) if rows else None
@@ -119,24 +126,41 @@ def compare(path, issue, previous, packet, expected, next_month=None):
                     **outcome)
 
 
-def read(path, issue, graph):
-    """Read only from the shared host. Never take a journal from the requesting client."""
+def _snapshot(path, issue, graph, *, notices=False):
+    """Read pages and their comparison from one coordinator checkpoint."""
     with coordinator._open(path) as db:
         row = _row(db, issue)
         spec = coordinator.reading_spec(row)
-        if row["state"] != "available":
-            return row["state"], None
+        state = row["state"]
+        outlook = json.loads(row["outlook"]) if row["outlook"] else None
+        if state != "available":
+            # The only content visible across a source hold is the change class.
+            # Rights, missing approvals and intake vetoes never expose that detail.
+            report = None
+            if notices and "observation" in spec["bundle"]["context"]:
+                if state == "withdrawn":
+                    report = reading_index.changes(state)
+                elif (row["candidate"] and outlook and
+                      replay(spec["journal"], digest(spec["journal"])).status(issue) == "available" and
+                      coordinator.current_pin(db, issue) == row["pin"]):
+                    report = reading_index.changes(state, outlook)
+            return state, None, report
         pages = _pages(db, issue, spec, graph, current_read=True)
         if pages is None:
-            return "hold", None
-        if row["outlook"]:
-            status = json.loads(row["outlook"])["status"]
+            return "hold", None, None
+        if outlook:
             for name in catalog.PATHS.keys() & pages.keys():
-                pages[name]["citation"]["next_comparison"] = status
-        return "available", pages
+                pages[name]["citation"]["next_comparison"] = outlook["status"]
+        return "available", pages, outlook
 
 
-def response(path, issue, graph, url, method="GET", shell=None):
+def read(path, issue, graph):
+    """Read only from the shared host. Never take a journal from the requesting client."""
+    state, pages, _ = _snapshot(path, issue, graph)
+    return state, pages
+
+
+def response(path, issue, graph, url, method="GET", shell=None, *, review=None, review_pin=None):
     """Model one no-store request. Keep historical snapshots outside this interface."""
     def reply(status, body="", mime="application/json", alternate=None):
         return dict(status=status, cache="no-store", mime=mime, alternate=alternate,
@@ -148,10 +172,24 @@ def response(path, issue, graph, url, method="GET", shell=None):
     name = next((k for k, v in catalog.PATHS.items() if route == v), None)
     if route == observation.CURRENT or observation.PINNED.fullmatch(route):
         name = "observation"
-    if name is None:
+    discovery = reading_index.route(url)
+    if name is None and not discovery:
         return reply(404)
     try:
-        state, pages = read(path, issue, graph)
+        state, pages, detail = _snapshot(path, issue, graph, notices=url == reading_index.CHANGES)
+        if pages is None and detail is not None:
+            return reply(200, encode(detail))
+        if pages is not None and (discovery or url == reading_index.INDEX):
+            if "observation" in pages:
+                docs = reading_index.documents(pages["observation"], graph, review=review,
+                                               review_pin=review_pin, outlook=detail,
+                                               context_current="news" in pages)
+                if url == reading_index.INDEX:
+                    pages[name]["discovery"] = docs[url]["discovery"]
+                elif url in docs:
+                    return reply(200, encode(docs[url]))
+            if discovery:
+                return reply(404)
     except (OSError, sqlite3.Error, KeyError, TypeError, ValueError, IndexError):
         state, pages = "unavailable", None
     if pages is not None and name == "news" and "news" not in pages:

@@ -16,10 +16,22 @@ def read_json(path):
 def run(args):
     cmd, db = args.command, args.db
     coverage = read_json(args.coverage) if getattr(args, "coverage", None) else None
-    if cmd == "latest":
+    if cmd in ("latest", "cite", "check-citation", "poll-citation"):
         import channel
+        import discover
         graph = Path(__file__).resolve().parents[2] / "apps/web_planning/src/news-watch-ai-history.json"
-        return channel.response(db, args.issue, read_json(graph), args.path, args.method)
+        archive = read_json(graph)
+
+        def get(path):
+            return channel.response(db, args.issue, archive, path)
+
+        if cmd == "cite":
+            return discover.find(get, args.entry, args.topic)
+        if cmd == "check-citation":
+            return discover.verify(get, read_json(args.citation))
+        if cmd == "poll-citation":
+            return discover.poll(get, read_json(args.citation))
+        return channel.response(db, args.issue, archive, args.path, args.method)
     if cmd == "preview":
         from catalog import response
         from model import check, digest
@@ -123,6 +135,14 @@ def main():
     latest.add_argument("issue")
     latest.add_argument("path")
     latest.add_argument("--method", choices=["GET", "HEAD"], default="GET")
+    cite = commands.add_parser("cite", help="find a topic and return its pinned citation")
+    cite.add_argument("issue")
+    cite.add_argument("topic", help="topic ID or complete label")
+    cite.add_argument("--entry", default="/public-entry.json", help="local entry path")
+    for action in ("check-citation", "poll-citation"):
+        reader = commands.add_parser(action)
+        reader.add_argument("issue")
+        reader.add_argument("citation", help="local citation JSON file")
     preview = commands.add_parser("preview")
     preview.add_argument("spec")
     preview.add_argument("expected", help="reviewed digest of current bundle and editorial journal")

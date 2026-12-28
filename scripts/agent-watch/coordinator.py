@@ -125,13 +125,18 @@ def withdraw(path, issue, pin):
         return "withdrawn"
 
 
+def current_pin(db, issue):
+    """Use the caller's existing coordinator snapshot for both checks."""
+    row = _latest(db, issue)
+    if row and not row["withdrawn"] and _accepted(db, row["pin"]):
+        return row["pin"]
+    return None
+
+
 def current(path, issue):
     """Return the currently eligible bulletin digest or None."""
     with _open(path) as db:
-        row = _latest(db, issue)
-        if row and not row["withdrawn"] and _accepted(db, row["pin"]):
-            return row["pin"]
-        return None
+        return current_pin(db, issue)
 
 
 def _packet(item, anchor, at):

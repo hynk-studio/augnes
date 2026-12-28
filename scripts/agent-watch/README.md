@@ -860,3 +860,58 @@ Withdrawal takes precedence. Initial admission, replacement and legacy
 previews retain their existing checks. A changed node needs its own review.
 A newly reviewed relation can be evaluated against the same reading with
 `relations.resolve`. It does not rewrite the coordinator's sealed metadata.
+
+## Discover and cite a private reading
+
+Use the same trusted coordinator and issue for all reads. The host must
+already have selected an observation as described above. The paths below
+exist only in the local response model. This adds no entry to the website.
+For example, start with the issue and an exact topic label or topic ID.
+Save the citation in a fresh private directory outside the checkout.
+
+```sh
+python3 -B watch.py "$db" cite "$issue" "$topic" > "$out/citation.json"
+python3 -B watch.py "$db" check-citation "$issue" "$out/citation.json"
+python3 -B watch.py "$db" poll-citation "$issue" "$out/citation.json"
+```
+
+The programmatic equivalents are `discover.find(get, entry, topic)`,
+`discover.verify(get, citation)` and `discover.poll(get, citation)`. Supply
+a local GET function bound to `channel.response` for that issue. Each call
+reads the current checkpoint. Keep the saved citation and the host binding
+trusted. Hashes detect inconsistency and do not authenticate the host.
+
+- Start at `/public-entry.json` or pass `--entry /agent-watch` to follow the
+  HTML alternate. The private `/agent-watch.json` preview adds a `discovery`
+  section for the selected observation. Follow its advertised locator
+  under `/agent-watch/observations/{id}.json` to the exact record at
+  `/agent-watch/editions/{record_sha256}.json`. This is an alias of the
+  earlier fixed JSON path. The record hash also covers the editorial seal.
+  A stale directory or an ambiguous match fails discovery.
+- Check a saved citation by following only its fixed link. An unavailable
+  edition never redirects to a successor. A new edition makes the old URL
+  return 404. Source and editorial holds return 503. An approved editorial
+  withdrawal returns 410. Recheck before use. A downloaded file stays frozen.
+- Poll the advertised `changes.json` and check the reading's `state`,
+  `replaced` and the separate `next` readiness. A stable `change_id` lets a
+  client skip repeat notices. The response describes the latest comparison
+  against the approved months. A later candidate replaces this summary.
+  A client that missed a hold can detect a replaced record but cannot recover
+  all intervening causes. After replacement, discover the successor separately.
+- A complete requested successor produces `new_period`. Absent, missing or
+  withheld cells produce `missing`. A missing next month leaves the approved
+  pair readable. A historical `correction`, a past gap or a changed comparison
+  pool suspends the affected reading, including changes to denominator peers.
+  A source hold returns only change classes, months and scopes through this
+  notice. A pending editorial action or an intake veto withholds that summary.
+  Only an explicit approved withdrawal emits a terminal `withdrawn` notice.
+  A successful notice response does not itself make an edition usable.
+  Receipts from older code report `unclassified` until compared again.
+- Follow `relations.json` separately. The trusted host can supply `review`
+  and `review_pin` to `channel.response` for the c8 relation described above.
+  Without that separate decision the list is empty. A missing or mismatched
+  reference triggers a method recheck without altering the measurement.
+  The CLI has no method approval input. A reviewed method contributes zero
+  independent confirmations. For offline reproduction only,
+  `reading_index.frozen` builds discovery documents from a separately pinned
+  observation. Such copies have no live change detection.
