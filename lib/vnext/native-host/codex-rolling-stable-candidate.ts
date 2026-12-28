@@ -11,7 +11,7 @@ import { CODEX_APP_SERVER_ADAPTER_VERSION_V01, probeCodexCredentialFreeExactProf
 import { prepareCodexNativeCanaryLaunchV01, assertCodexScopedRuntimeArtifactV01, type ScopedCodexLaunchV01 } from "./codex-scoped-task";
 import { observeReviewedCandidateCodexAppServerUserAgentV01 } from "./codex-app-server-user-agent";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "./codex-managed-runtime-store";
-import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
+import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, CODEX_0180_PROBE_ARGS_V01, observeCandidateConfigPolicyV01, observeCodex0180ProbePolicyV01 } from "./codex-ordinary-runtime-candidate";
 import { codexCandidateOrdinaryBrokerProfileFingerprintV01, provisionCodexCandidateOrdinaryAuthV01, containsCodexCredentialSecretShapeV01 } from "./codex-credential-broker";
 import { assertCodexSyntheticAppServerPrefixV01, codexSyntheticAppServerPrefixForScanV01, resolveCodexSyntheticAppServerFixtureV01 } from "./codex-synthetic-app-server-fixture.mjs";
 import {
@@ -259,6 +259,21 @@ export async function reverifyCodexRollingIdentityV01(candidate: CodexRollingIde
     throw new Error("codex_rolling_frozen_identity_changed");
 }
 
+/** Only the reviewed release gets this provider-free profile. A retagged
+ * archive cannot fall back to the legacy configuration. */
+export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, nativeSha256: string) {
+  if (candidate.version !== "0.180.0") {
+    return { args: CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observe: observeCandidateConfigPolicyV01 };
+  }
+  if (candidate.release_tag !== "rust-v0.180.0" || candidate.platform !== "darwin" ||
+      candidate.architecture !== "arm64" || candidate.upstream_target_triple !== "aarch64-apple-darwin" ||
+      candidate.tagged_source_commit !== "cc8ab2ea5654c15673ca3095fee461c88429a0c3" ||
+      candidate.qualified_provenance_asset.digest !== "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a" ||
+      nativeSha256 !== "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c")
+    throw new Error("codex_candidate_0180_identity_mismatch");
+  return { args: CODEX_0180_PROBE_ARGS_V01, observe: observeCodex0180ProbePolicyV01 };
+}
+
 /** One manual invocation, local evidence only. Existing records prevent retry across invocations. */
 export async function runCodexRollingStableCandidateV01(input: {
   augnes_source: CodexRollingReceiptV01["augnes_source"];
@@ -409,13 +424,14 @@ async function runCodexCandidateCycleV01(input: {
       extracted_native_size_bytes: native.extracted_native_size_bytes, archive_member_name: native.archive_member_name };
     receipt.disposition = "CANDIDATE_STAGED_GATE_PENDING";
     persist();
+    const policy = codexRollingProbeProfileV01(candidate, native.native_executable_sha256);
     const gate = await runCodexRollingCandidateGatesV01({ probe: async () => {
       receipt.disposition = "HOLD_INTERRUPTED_OR_INCOMPLETE";
       persist();
       const probe = await probeCodexCredentialFreeExactProfileV01({
         command: native.native_executable, expected_executable_fingerprint: native.native_executable_sha256,
         executable_identity_class: "qualification_candidate_rolling_stable", accepted_exact_identity: true,
-        expected_cli_version: candidate.version, config_override_args: CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+        expected_cli_version: candidate.version, config_override_args: policy.args,
         run_cli_version_probe: true, require_unauthenticated_account: true,
         allowed_notifications: [...production.compatibility_profile.semantics.notifications.bounded_observed_optional,
           ...production.compatibility_profile.semantics.notifications.ignored_optional],
@@ -424,7 +440,7 @@ async function runCodexCandidateCycleV01(input: {
             raw_user_agent: initialized.userAgent, expected_client_name: "augnes-semantic-preflight",
             expected_client_version: CODEX_APP_SERVER_ADAPTER_VERSION_V01, expected_codex_cli_version: candidate.version,
           });
-          return { observed_cli_version: userAgent.codex_cli_version, observed_security_policy_fingerprint: observeCandidateConfigPolicyV01(config) };
+          return { observed_cli_version: userAgent.codex_cli_version, observed_security_policy_fingerprint: policy.observe(config) };
         },
         state_parent: stateParent, repository_root: executionRoot,
         base_environment: { PATH: emptyPath, LANG: "C", LC_ALL: "C", TZ: "UTC", NO_COLOR: "1" },
@@ -612,6 +628,10 @@ export async function prepareCodexCandidateCanaryV01(input: {
   const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as CodexRollingReceiptV01;
   const { receipt_fingerprint, ...material } = receipt;
   const selected = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+  // No authenticated 0.180.0 profile has been qualified. Refuse before
+  // reserving a claim or provisioning the historical credential broker.
+  if (receipt.candidate?.version === "0.180.0")
+    throw new Error("codex_candidate_0180_authenticated_profile_unreviewed");
   const probe = receipt.attempts?.[0];
   if (receipt.reviewed_reentry && (receipt.reviewed_reentry.requested_model !== "gpt-6-astra" ||
       receipt.reviewed_reentry.requested_effort !== "max" ||

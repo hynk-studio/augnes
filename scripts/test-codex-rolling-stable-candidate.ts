@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
+import { parse as parseToml } from "smol-toml";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import {
-  classifyCodexRollingDeltaV01, codexRollingFingerprintV01, freezeCodexRollingIdentityV01,
+  classifyCodexRollingDeltaV01, codexRollingFingerprintV01, codexRollingProbeProfileV01, freezeCodexRollingIdentityV01,
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
@@ -48,8 +49,37 @@ const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: 
   observed_notifications: [], executable_fingerprint: `sha256:${"2".repeat(64)}`, private_environment_observed: true,
   account_disposition: "unauthenticated_empty_state" as const, process_settled: true, streams_closed: true, cleanup_completed: true, observed_at: "2026-09-05T00:00:00Z" });
 const fail = () => ({ ...pass(), state: "unavailable" as const, runtime_exercised_methods: ["initialize"] });
+function check0180Probe() {
+  const native = "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c";
+  const release = metadata("0.180.0");
+  release.tag.object.sha = release.commit.sha = "cc8ab2ea5654c15673ca3095fee461c88429a0c3";
+  release.release.assets[0]!.digest = release.latest.assets[0]!.digest =
+    "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a";
+  const exact = freezeCodexRollingIdentityV01(release);
+  for (const wrong of [{ ...exact, tagged_source_commit: "0".repeat(40) },
+    { ...exact, qualified_provenance_asset: { ...exact.qualified_provenance_asset, digest: hash(tar()) } }])
+    assert.throws(() => codexRollingProbeProfileV01(wrong, native), /identity_mismatch/);
+  assert.throws(() => codexRollingProbeProfileV01(exact, hash(tar())), /identity_mismatch/);
+  const profile = codexRollingProbeProfileV01(exact, native);
+  const older = codexRollingProbeProfileV01(freezeCodexRollingIdentityV01(metadata()), hash(tar()));
+  assert.equal(profile.args[0], "--strict-config");
+  assert(!profile.args.some(arg => arg.startsWith("orchestrator.skills.")));
+  const config = parseToml(profile.args.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
+  const response = { ...config, features: config.features as Record<string, unknown> };
+  assert.match(profile.observe({ config: response }), /^sha256:[a-f0-9]{64}$/);
+  assert.throws(() => older.observe({ config: response }), /config_policy_mismatch/);
+  for (const change of [
+    { cloud: undefined, orchestrator: { mcp: { enabled: false }, skills: { enabled: false } } },
+    { cloud: { skills: { enabled: true } } }, { skills: {} }, { agents: { enabled: true } },
+    { forced_login_method: "api" }, { approvals_reviewer: "auto_review" }, { approval_policy: "never" },
+    { sandbox_mode: "workspace-write" }, { default_permissions: "other" }, { model_providers: { openai: {} } },
+    { features: { ...response.features, shell_tool: true } }, { features: { ...response.features, hooks: true } },
+    { mcp_servers: { unexpected: {} } }, { analytics: { enabled: true } },
+  ]) assert.throws(() => profile.observe({ config: { ...response, ...change } }), /config_policy_mismatch/);
+}
 async function main(): Promise<void> {
   try {
+    check0180Probe();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "9.8.7");
     assert.equal(Object.isFrozen(frozen), true);

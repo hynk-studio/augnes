@@ -763,12 +763,50 @@ function assertExactCandidateInputV01(
     throw new Error("codex_candidate_acquisition_accounting_invalid");
 }
 
+// The 0.180.0 probe owns an empty, disposable home. Its evidence is never
+// interchangeable with a historical broker or native credential canary.
+export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
+  ...CANDIDATE_CONFIG_OVERRIDE_ARGS_V01.map(arg =>
+    arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
+    arg === "skills={}" ? "skills={bundled={enabled=false},include_instructions=false}" : arg),
+  "-c", 'approval_policy="on-request"',
+  "-c", 'approvals_reviewer="user"',
+  "-c", 'sandbox_mode="read-only"',
+  "-c", "features.skip_host_skill_discovery=true",
+  "-c", "features.background_paginated_rollout_migration=false",
+  "-c", "features.remote_control=false",
+  "-c", "features.shell_tool=false",
+  "-c", "features.unified_exec=false",
+  "-c", "agents.enabled=false",
+  "-c", "analytics.enabled=false",
+]);
+
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {
+  return observeConfigPolicy(value, false);
+}
+
+export function observeCodex0180ProbePolicyV01(value: Record<string, unknown>): string {
+  return observeConfigPolicy(value, true);
+}
+
+function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
   const config = recordV01(value.config);
   const features = recordV01(config?.features);
   const shell = recordV01(config?.shell_environment_policy);
   const orchestrator = recordV01(config?.orchestrator);
   const otel = recordV01(config?.otel);
+  const skills = recordV01(config?.skills);
+  if (probe0180 && (
+      recordV01(recordV01(config?.cloud)?.skills)?.enabled !== false ||
+      recordV01(skills?.bundled)?.enabled !== false || skills?.include_instructions !== false ||
+      hasActiveLeafV01(skills?.config) || recordV01(config?.agents)?.enabled !== false ||
+      recordV01(config?.analytics)?.enabled !== false ||
+      features?.skip_host_skill_discovery !== true ||
+      features?.shell_tool !== false || features?.unified_exec !== false ||
+      config?.approval_policy !== "on-request" || config.approvals_reviewer !== "user" ||
+      config.sandbox_mode !== "read-only" || config.default_permissions != null ||
+      config.openai_base_url != null || (config.model_providers != null && !emptyRecordV01(config.model_providers))
+  )) throw new Error("codex_candidate_0180_config_policy_mismatch");
   if (
     !config ||
     !features ||
@@ -788,9 +826,9 @@ export function observeCandidateConfigPolicyV01(value: Record<string, unknown>):
     shell.ignore_default_excludes !== false ||
     !emptyRecordV01(config.mcp_servers) ||
     !emptyRecordV01(config.plugins) ||
-    !emptyRecordV01(config.skills) ||
+    (!probe0180 && !emptyRecordV01(config.skills)) ||
     hasActiveLeafV01(config.apps) ||
-    recordV01(orchestrator.skills)?.enabled !== false ||
+    (!probe0180 && recordV01(orchestrator.skills)?.enabled !== false) ||
     recordV01(orchestrator.mcp)?.enabled !== false ||
     otel.exporter !== "none" ||
     otel.trace_exporter !== "none" ||
@@ -800,8 +838,8 @@ export function observeCandidateConfigPolicyV01(value: Record<string, unknown>):
     throw new Error("codex_candidate_config_policy_mismatch");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
-      policy_version: "codex_0_153_2_candidate_credential_free.v0.1",
-      config_override_args: CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+      policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.1" : "codex_0_153_2_candidate_credential_free.v0.1",
+      config_override_args: probe0180 ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
       required_disabled_features: REQUIRED_DISABLED_FEATURES_V01,
       observed: {
         forced_login_method: config.forced_login_method,
