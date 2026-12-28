@@ -316,6 +316,17 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["ordinary_missing_policy", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
     ["ordinary_missing_reviewer", false, "thread/start", "codex_ordinary_approval_policy_mismatch"],
     ["ordinary_missing_reviewer", true, "thread/resume", "codex_ordinary_approval_policy_mismatch"],
+    ["unconfirmed_read_error", true, "thread/read", "codex_rpc_failed"],
+    ["unconfirmed_read_exit", true, "thread/read", "codex_app_server_exited_unexpectedly"],
+    ["unconfirmed_read_session", true, "thread/read", "codex_session_id_invalid"],
+    ["unconfirmed_resume_error", true, "thread/resume", "codex_rpc_failed"],
+    ["unconfirmed_resume_exit", true, "thread/resume", "codex_app_server_exited_unexpectedly"],
+    ["unconfirmed_resume_method", true, "thread/resume", "codex_required_method_unavailable"],
+    ["unconfirmed_resume_session", true, "thread/resume", "codex_session_id_invalid"],
+    ["unconfirmed_resume_turn", true, "thread/resume", "codex_resume_turn_missing_or_duplicate"],
+    ["read_completed", true, "thread/read", "completed"],
+    ["read_interrupted", true, "thread/read", "codex_turn_interrupted_on_resume"],
+    ["resume_interrupted", true, "thread/resume", "codex_turn_interrupted_on_resume"],
     ["disconnect_resume_same_batch", true, "thread/resume", "completed"],
     ["disconnect_resume", true, "thread/resume", "completed"],
   ] as const;
@@ -371,9 +382,18 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
       if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
       else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
-      if (expected === "codex_ordinary_approval_policy_mismatch") {
+      if (scenario.startsWith("unconfirmed_") || expected === "codex_ordinary_approval_policy_mismatch") {
+        assert("code" in outcome, scenario);
         assert.equal(events.some(event => event.event_kind === "thread_bound"), false, scenario);
-        assert.equal(events.filter(event => event.event_kind === "reconciliation_required").length, 1, scenario);
+        const paused = events.filter(event => event.event_kind === "reconciliation_required");
+        assert.equal(paused.length, 1, scenario);
+        assert.equal(paused[0]!.state, "paused", scenario);
+        assert.equal(paused[0]!.bounded_metadata.reason, expected, scenario);
+        if (resume) assert(paused[0]!.host_refs.some(ref => ref.external_id === "ordinary-turn"), scenario);
+      }
+      if (expected === "codex_turn_interrupted_on_resume") {
+        assert("outcome" in outcome && outcome.outcome === "cancelled");
+        assert(!events.some(event => event.event_kind === "reconciliation_required"));
       }
       if (last === "account/read" || last === "getAuthStatus")
         assert.equal(events.some(event => event.event_kind === "capability_confirmed"), false);

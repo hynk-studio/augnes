@@ -1888,6 +1888,7 @@ class CodexAppServerInvocationV01 {
 
   private async execute(): Promise<void> {
     let cleanupError: Error | null = null;
+    let resumePhase: "none" | "binding" | "bound" = "none";
     const cancelCanary = () => { void this.requestStop({ reason: "cancellation_requested" }).catch(() => undefined); };
     if (this.options.candidate_canary) this.control.cancellation_signal.addEventListener("abort", cancelCanary, { once: true });
     const canaryTimeout = this.options.candidate_canary
@@ -1899,8 +1900,11 @@ class CodexAppServerInvocationV01 {
       this.requireIsolatedExternalExecutionAuthorization();
       if (this.candidateCanary && (this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted))
         throw this.fatalError ?? new CodexProtocolErrorV01("codex_candidate_canary_stopped_before_thread");
-      if (this.control.resume_binding) await this.resumeKnownTurn();
-      else await this.startNewThreadAndTurn();
+      if (this.control.resume_binding) {
+        resumePhase = "binding";
+        await this.resumeKnownTurn();
+        resumePhase = "bound";
+      } else await this.startNewThreadAndTurn();
 
       const terminalOrDisconnect = await Promise.race([
         this.terminalDeferred.promise.then((terminal) => ({
@@ -1934,7 +1938,14 @@ class CodexAppServerInvocationV01 {
       this.terminalObserved = terminalOrDisconnect.terminal;
       await this.finishFromTerminal(terminalOrDisconnect.terminal);
     } catch (error) {
-      const normalized = asErrorV01(error);
+      // A failed read or resume says nothing about the original turn's outcome.
+      // Even a batched terminal notification needs a valid binding first.
+      const cause = asErrorV01(error);
+      const unconfirmedResume =
+        resumePhase === "binding" || (resumePhase === "bound" && !this.terminalObserved);
+      const normalized = unconfirmedResume
+        ? this.reconciliationError(publicErrorCodeV01(cause))
+        : cause;
       this.fatalError = normalized;
       if (normalized instanceof NativeHostReconciliationRequiredErrorV01) {
         await this.reportLifecycle({
@@ -2505,23 +2516,19 @@ class CodexAppServerInvocationV01 {
       ),
       "codex_thread_resume_response_invalid",
     );
-    await this.bindThreadResponse(response, "thread_resumed", true);
     const thread = objectV01(
       response.thread,
       "codex_thread_resume_binding_invalid",
     );
     const matchingTurn = this.assertKnownTurnSet(thread);
     const status = stringV01(matchingTurn.status);
-    if (
-      CURRENT_THREAD_TURN_COMPATIBILITY_V01.terminal_statuses.includes(
-        status ?? "",
-      )
-    ) {
-      this.resolveTerminalFromTurn(matchingTurn, "thread/resume");
-    } else if (
-      status !== CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status
-    ) {
+    const terminal = CURRENT_THREAD_TURN_COMPATIBILITY_V01.terminal_statuses.includes(status ?? "");
+    if (!terminal && status !== CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status) {
       throw this.reconciliationError("codex_resume_turn_state_unsupported");
+    }
+    await this.bindThreadResponse(response, "thread_resumed", true);
+    if (terminal) {
+      this.resolveTerminalFromTurn(matchingTurn, "thread/resume");
     } else {
       await this.reportLifecycle({
         event_kind: "turn_started",
@@ -3506,14 +3513,14 @@ class CodexAppServerInvocationV01 {
       return;
     }
     if (terminal.status === "interrupted") {
-      this.resultDeferred.resolve(
-        this.buildBoundaryResult(
-          "cancelled",
-          this.stopRequest?.reason === "timeout"
-            ? "native_host_timeout"
-            : "native_host_cancelled",
-        ),
-      );
+      // A restarted server can report an interrupted turn without a stop
+      // request from this invocation. Preserve the outcome and its provenance.
+      const reason = this.control.resume_binding && !this.stopRequest
+        ? "codex_turn_interrupted_on_resume"
+        : this.stopRequest?.reason === "timeout"
+          ? "native_host_timeout"
+          : "native_host_cancelled";
+      this.resultDeferred.resolve(this.buildBoundaryResult("cancelled", reason));
       return;
     }
     if (this.options.observe) {
