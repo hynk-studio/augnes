@@ -1036,9 +1036,10 @@ Never restore earlier bindings over a withdrawal.
 For a reviewed correction to the same comparison, preserve all earlier
 public edition hex digests in `supersedes` and review the new descriptor
 together with that history. The initial compiler emits an empty list.
-A new input, source release, population or formula requires a fresh source
-review and corresponding code changes. A later reporting period is a
-different comparison. This reader has no scheduler or provider history.
+The offline review below supports later deliveries with the same data
+contract. A changed population, method or formula needs separate work.
+A later reporting period is a different comparison. This reader has no
+scheduler or independent provider history.
 
 Start at Explore or follow `agent_watch.json` from `/public-entry.json`.
 Choose `bases.sample` or `bases.topics`, then keep the returned citation.
@@ -1049,3 +1050,61 @@ readers to a separate reading. Its old fixed URL returns 404 without
 figures. An unknown edition also returns 404 but makes no correction claim.
 Review returns 503 and withdrawal returns 410. A failed check cannot
 authorize reuse. The check covers only the host's reviewed editions.
+
+## Reviewing a subsequent Economic Index delivery
+
+Use the private host module `support_review.py` for this one comparison.
+The host controls the files and authenticates distinct agent, reviewer and
+owner identities. Role strings in this local API are assignments, never
+credentials. The host supplies the trusted revision and manifest digest
+independently of the agent, verifies data rights and meaning, and keeps
+the latest journal checkpoint separately to detect restores. Never expose
+the journal, Python access or arbitrary file paths through the Worker.
+
+Bootstrap a new private SQLite file with
+`initialize(path, selection, approved_edition, agent=..., reviewer=..., owner=...)`.
+Use the original selection and the reviewed 64-character edition. Retain
+the returned checkpoint. The host can offer these read-only operations
+from the repository root with the corresponding paths and pins substituted.
+
+```text
+python3 -B scripts/agent-watch/support_review.py JOURNAL status
+python3 -B scripts/agent-watch/support_review.py JOURNAL preview MANIFEST SHA256 REVISION
+python3 -B scripts/agent-watch/support_review.py JOURNAL preview MANIFEST SHA256 REVISION --csv CSV
+```
+
+- `unchanged` compares the API digest, row count, coverage, version,
+  methodology and guide against the last receipt. It does not lift a hold.
+  `needs_csv` requests the complete local 1p_api.csv from this delivery.
+  Only a verified file produces a proposal. No source URL is fetched.
+- Compare both months against the last approval. Retain all peers, including
+  offsetting changes. Missing rows never become zeros. Record later months
+  separately relative to the previous delivery. A new period alone keeps
+  the saved edition and needs a different comparison to become citable.
+- `submit(path, agent, checkpoint, proposal_id, manifest, manifest_sha, revision, csv_path)`
+  reconstructs the proposal and appends one receipt under a write lock.
+  Submit only host-selected inputs. Keep the new checkpoint after each
+  successful write. The report describes the pre-submit state and the
+  effect on both citations. The journal status is authoritative for review.
+- Historical changes or a changed guide suspend both readings. The reviewer
+  checks the source, guide, calculation and proposed edition. A missing or
+  redefined topic, changed method, invalid total or overlong history blocks
+  approval. Resolve the input or contract first. Use
+  `review(path, reviewer, checkpoint, proposal_id, accept=True)` or decline
+  with `accept=False`. Both leave the figures withheld.
+- Only `approve(path, owner, reviewed_checkpoint, expected_edition)` can
+  adopt the independently reviewed candidate. A replacement appends the
+  predecessor to the entire citation history and includes ordered
+  `source` fields `release` and `version` for credit and revision-specific
+  links. A verified restoration can resume the old edition after review.
+- Parsing failures and stale or conflicting inputs do not write. For a
+  credible incompatible delivery, call `pause(path, owner, checkpoint)`
+  and require a fresh full comparison. Use `withdraw(path, owner, checkpoint)`
+  for final withdrawal. No later proposal can reopen that journal.
+
+`bindings(path, trusted_checkpoint)` provides only the approved descriptor
+and digest or a withholding instruction. The host must apply the current
+pair together under separate authority, propagate holds and withdrawals
+promptly, and withhold on missing or conflicting checkpoints. A journal
+write alone changes no running Worker. The module provides no scheduler,
+authentication service, deployment or publication mechanism.

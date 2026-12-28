@@ -7,12 +7,21 @@ const root = '/agent-watch/customer-support';
 const digest = /^[0-9a-f]{64}$/;
 const pattern = /^\/agent-watch\/customer-support(?:\/(v|check)\/([0-9a-f]{64}))?(\/topics)?(\.json|\.ko)?$/;
 type Pair = [number, number];
-type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; supersedes:string[]};
+type Source = {release:string; version:string};
+type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; supersedes:string[]; source?:Source};
 type Basis = 'sample' | 'topics';
 
 function validPair(values:unknown):values is Pair {
   return Array.isArray(values) && values.length===2 &&
     values.every(n=>Number.isInteger(n) && n>=0 && n<=10000);
+}
+
+function validSource(value:unknown):value is Source {
+  if (!value || typeof value!=='object' || Array.isArray(value)) return false;
+  const {release,version}=value as Partial<Source>;
+  return Object.keys(value).join(',')==='release,version' &&
+    typeof release==='string' && /^[0-9]{4}-(0[1-9]|1[0-2])$/.test(release) && release>='2026-10' &&
+    typeof version==='string' && /^[1-9][0-9]*\.(0|[1-9][0-9]*)$/.test(version);
 }
 
 // The host supplies the approved digest independently of the projected data.
@@ -25,16 +34,17 @@ function reviewed(env:Environment) {
   const edition=createHash('sha256').update('augnes.agent-watch.support.v1\n'+raw).digest('hex');
   if (review!=='sha256:'+edition) return 'hold';
   try {
-    const {revision,sha256,support,pool,supersedes}:Candidate=JSON.parse(raw);
+    const {revision,sha256,support,pool,supersedes,source}:Candidate=JSON.parse(raw);
     // Exact serialization also rejects duplicated keys and private side fields.
-    if (raw!==JSON.stringify({revision,sha256,support,pool,supersedes}) ||
+    if (raw!==JSON.stringify({revision,sha256,support,pool,supersedes,source}) ||
         typeof revision!=='string' || !/^[0-9a-f]{40}$/.test(revision) ||
         typeof sha256!=='string' || !digest.test(sha256) ||
         !validPair(support) || !validPair(pool) ||
         pool.some((total,i)=>!total || total<support[i]) ||
         !Array.isArray(supersedes) || new Set(supersedes).size!==supersedes.length ||
+        (source!==undefined && (!supersedes.length || !validSource(source))) ||
         supersedes.some(pin=>typeof pin!=='string' || !digest.test(pin) || pin===edition)) return 'hold';
-    return {revision,sha256,support,pool,supersedes,edition};
+    return {revision,sha256,support,pool,supersedes,source,edition};
   } catch { return 'hold'; }
 }
 
@@ -80,12 +90,17 @@ function reading(data:Candidate & {edition:string},basis:Basis,origin:string) {
   const values=comparison(support,pool,basis);
   const {first,last,delta}=formatted(values,basis);
   const denominator=basis==='sample'?'full sampled API traffic':'sum of the 20 published topic shares';
+  // The supplier may correct this same pair in a later release. Legacy
+  // descriptors keep their original citation and data guide unchanged.
+  const issued=data.source?.release ?? '2026-10';
+  const release='release-'+issued, version='v'+(data.source?.version ?? '1.0');
+  const guideRef=data.source ? revision : 'main';
   const source={
     title:'Anthropic Economic Index data', homepage:'https://www.anthropic.com/economic-index',
-    release:'release-2026-10', version:'v1.0',
-    revision,sha256, file:'1p_api.csv',url:sourceRoot+'resolve/'+revision+'/v1.0/1p_api.csv',
-    guide:sourceRoot+'blob/main/v1.0/README.md',license:'CC BY',
-    credit:'Anthropic (2026). Anthropic Economic Index data, release-2026-10, v1.0.',
+    release,version,
+    revision,sha256, file:'1p_api.csv',url:sourceRoot+'resolve/'+revision+'/'+version+'/1p_api.csv',
+    guide:sourceRoot+'blob/'+guideRef+'/'+version+'/README.md',license:'CC BY',
+    credit:'Anthropic ('+issued.slice(0,4)+'). Anthropic Economic Index data, '+release+', '+version+'.',
     changes:'Augnes selected the global rows, translated the labels and calculated shares and changes.',
     selector:{geo_id:'GLOBAL',geo_level:'global',category_name:'request',hierarchy_level:2,metric_id:'pct',node_external_id:topic},
   };

@@ -61,6 +61,10 @@ test('only the reviewed observation is discoverable through public entry and Exp
 
 test('both denominators preserve the citation when opened as HTML, JSON and a later check', async () => {
   const sample = await json((await discovery()).json);
+  assert.equal(sample.edition,'124c8e4c8654507ba91e7b34c0386a9dbe8dd665cb7676264adcce8d7c588bf0');
+  assert.equal(sample.source.credit,'Anthropic (2026). Anthropic Economic Index data, release-2026-10, v1.0.');
+  assert.ok(sample.source.guide.endsWith('/blob/main/v1.0/README.md'));
+  assert.ok(sample.source.url.endsWith('/resolve/'+source.revision+'/v1.0/1p_api.csv'));
   for (const [basis, expected] of Object.entries({
     sample:{percent:[1.23,1.11],change_pp:-0.12}, topics:{percent:[1.382,1.337],change_pp:-0.045},
   })) {
@@ -81,6 +85,60 @@ test('both denominators preserve the citation when opened as HTML, JSON and a la
     assert.equal(check.basis,basis);
     assert.equal(check.state,'current');
     assert.equal(check.reusable,true);
+  }
+});
+
+test('two corrections preserve both earlier checks and cite the newer source for the original months', async () => {
+  const watch = await discovery();
+  const original = await json(watch.json);
+  const first = reviewed({...source,revision:'c'.repeat(40),sha256:'d'.repeat(64),pool:[8900,8200],
+    supersedes:[edition],source:{release:'2026-11',version:'1.1'}});
+  const corrected = await json(watch.json,first);
+  const revision = 'e'.repeat(40);
+  const latest = reviewed({...source,revision,sha256:'f'.repeat(64),support:[123,119],pool:[8900,8200],
+    supersedes:[edition,corrected.edition],source:{release:'2027-01',version:'2.10'}});
+  const current = await json(watch.json,latest);
+  assert.deepEqual(current.months,['2026-09','2026-10']);
+  assert.equal(current.source.release,'release-2027-01');
+  assert.equal(current.source.version,'v2.10');
+  assert.equal(current.source.credit,'Anthropic (2027). Anthropic Economic Index data, release-2027-01, v2.10.');
+  assert.ok(current.source.url.endsWith('/resolve/'+revision+'/v2.10/1p_api.csv'));
+  assert.ok(current.source.guide.endsWith('/blob/'+revision+'/v2.10/README.md'));
+  for (const basis of ['sample','topics']) {
+    const reading = await json(current.bases[basis].json,latest);
+    assert.ok(reading.citation.text.includes(current.source.credit));
+    assert.equal((await json(reading.citation.check_json,latest)).reusable,true);
+    for (const link of [reading.citation.html,reading.bases[basis].ko]) {
+      const page = await html(link,latest);
+      for (const fact of [current.source.credit,current.source.url,current.source.guide]) assert.ok(page.includes(fact));
+    }
+    for (const [item,env] of [[original,approved],[corrected,first]]) {
+      const {citation} = await json(item.bases[basis].json,env);
+      const notice = await json(citation.check_json,latest);
+      assert.equal(notice.state,'corrected');
+      assert.equal(notice.checked_edition,item.edition);
+      assert.equal(notice.basis,basis);
+      assert.equal(notice.reusable,false);
+      assert.equal((await json(citation.json,latest,404)).values,undefined);
+    }
+  }
+});
+
+test('source metadata is an exact, ordered extension for reviewed replacements only', async () => {
+  const watch = await discovery();
+  const meta = {release:'2026-11',version:'1.1'};
+  const prior = {...source,supersedes:[edition]};
+  const invalid = [null, [], 'unexpected', {}, {version:'1.1',release:'2026-11'},
+    {...meta,months:['2026-10','2026-11']}, {...meta,private_notes:'never-export'},
+    ...['2026-09','2026-13','2027-00','2027-1','2027-01-01',202701].map(release=>({...meta,release})),
+    ...['0.1','01.1','1.01','1.','v1.0','1.0.1','1/1','1.0/other',1.1].map(version=>({...meta,version}))];
+  for (const record of [{...source,source:meta},{source:meta,...prior},...invalid.map(value=>({...prior,source:value}))]) {
+    const env = reviewed(record);
+    assert.equal((await json('/public-entry.json',env)).agent_watch,undefined);
+    const notice = await json(watch.json,env,503);
+    assert.equal(notice.state,'hold');
+    assert.equal(notice.reusable,false);
+    assert.equal(notice.source,undefined);
   }
 });
 
