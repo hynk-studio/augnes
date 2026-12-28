@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { roundedShare, subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
+import { compareSources, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
 import { trendEntry, trendRequest, trends } from './agent-watch-trends';
 import type { Environment } from './access';
 
@@ -112,6 +113,7 @@ function reviewed(env:Environment) {
 
 const tokenise=(s:string)=>s.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
 const common=new Set(tokenise('agent watch monthly compare shares topics api requests request anthropic in 에이전트 워치 에이전트워치 요청 중 비중 주제 비교'));
+const sourceTerms=new Set(tokenise('source sources product products 출처 출처별 제품별 제품'));
 const trendTerms=new Set(tokenise('trend trends rank ranks ranking 추세 순위'));
 const searchable=subjects.map(subject=>({
   subject,words:new Set(tokenise([subject.label,subject.slug,subject.en,subject.ko,subject.ko.replace(/ /g,'')].join(' '))),
@@ -128,7 +130,7 @@ export function agentWatchDiscovery(env:Environment,query='') {
   if (typeof result==='string' || !result.current.length) return;
   let subject=result.matrix?undefined:customer;
   let ending='';
-  let wantsTrends=false;
+  let wantsTrends=false, wantsSources=false;
   let byRank=false;
   if (query) {
     const termsQuery=result.matrix?query.replace(/\b20 (?=(?:api )?topics\b)/gi,''):query;
@@ -138,7 +140,10 @@ export function agentWatchDiscovery(env:Environment,query='') {
       monthNames.some(name=>[name.toLowerCase(),name.slice(0,3).toLowerCase()].includes(term)));
     wantsTrends=!!result.matrix && words.some(term=>trendTerms.has(term));
     byRank=wantsTrends && words.some(term=>term.startsWith('rank') || term==='순위');
-    const terms=words.filter(term=>!dates.includes(term) && !common.has(term) && !(wantsTrends && trendTerms.has(term)));
+    wantsSources=words.some(term=>sourceTerms.has(term));
+    const terms=words.filter(term=>!dates.includes(term) && !common.has(term) && !sourceTerms.has(term)
+      && !(wantsSources && ['comparison','across','samples','변화'].includes(term))
+      && !(wantsTrends && trendTerms.has(term)));
     if (terms.length) {
       const matches=searchable.filter(item=>(result.matrix || item.subject===customer) &&
         terms.every(term=>item.words.has(term)));
@@ -159,9 +164,12 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const title=subject?'Agent Watch · '+subject.en+' in API requests':'Agent Watch · Compare 20 API topics';
   const end=ending.slice(3) || result.current.at(-1)!.months[1];
   const history=result.matrix && trendEntry(result.rows,result.matrix,end,'sample',subject,byRank?'rank':'change');
+  const extra=history && typeof sourceGrants(env)!=='string'?sourceLinks(history):undefined;
+  const links=extra?{source_comparison:extra}:{};
+  if (wantsSources) return extra?{title:'Agent Watch · '+(subject?subject.en+' across products':'Compare product samples'),...extra}:undefined;
   if (wantsTrends && history)
-    return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history};
-  return {title,html,json:html+'.json',...(history?{trends:history}:{})};
+    return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...links};
+  return {title,html,json:html+'.json',...(history?{trends:history}:{}),...links};
 }
 
 function links(path:string,basis:Basis) {
@@ -327,7 +335,8 @@ export type Overview=ReturnType<typeof overview>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
-  const request=trendRequest(url.pathname);
+  const source=sourceRequest(url.pathname);
+  const request=source?.req??trendRequest(url.pathname);
   if (request) {
     const result=reviewed(env);
     const state=typeof result==='string'?result:result.matrix?undefined:
@@ -336,8 +345,12 @@ export function lookup(env:Environment,url:URL,origin:string) {
     if (!view) return;
     const {suffix,basis,subject}=request;
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
-    const body=typeof view==='string'?notice('/agent-watch/trends',view,basis):view;
-    const status=view==='withdrawn'?410:view==='off'?404:view==='hold'?503:200;
+    const grants=sourceGrants(env);
+    const stateOrBody=typeof view==='string'?view:
+      source?(typeof grants==='string'?grants:compareSources(view,grants,source.filter)):
+      typeof grants==='string'?view:{...view,source_comparison:sourceLinks(subject?view.rows[0].links:view.board)};
+    const body=typeof stateOrBody==='string'?notice(source?'/agent-watch/sources':'/agent-watch/trends',stateOrBody,basis):stateOrBody;
+    const status=stateOrBody==='withdrawn'?410:stateOrBody==='off'?404:stateOrBody==='hold'?503:200;
     return {status,body,page,subject,ko:suffix==='.ko',json:suffix==='.json',back:undefined};
   }
   const match=pattern.exec(url.pathname);

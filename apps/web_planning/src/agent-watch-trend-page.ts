@@ -35,7 +35,7 @@ function describe(r:Row,ko:boolean) {
   return r.turns.length?t(r.turns.length+(r.turns.length===1?' turn':' turns'),'전환 '+r.turns.length+'회'):t('Mixed','혼합');
 }
 
-function controls(d:Trends,ko:boolean) {
+export function controls(d:Pick<Trends,'months'|'span'|'periods'|'spans'|'basis'|'bases'>,ko:boolean) {
   const t=(a:string,b:string)=>ko?b:a;
   const lang=ko?'ko':'html';
   const end=d.months[d.span];
@@ -59,8 +59,12 @@ function controls(d:Trends,ko:boolean) {
       `<span aria-disabled="true" title="${reason}">${label}<span class="sr-only"> · ${reason}</span></span>`;
   }).join('');
   const basis=(key:Trends['basis'],label:string)=>`<a class="action-link" href="${d.bases[key][lang]}"${d.basis===key?' aria-current="page"':''}>${label}</a>`;
-  const refused=d.spans.filter(s=>!s.links).map(s=>s.span+t(' mo','개월')+' · '+
-    (s.state==='short'?t('insufficient history','이전 자료 부족'):t('under review','검토 중')));
+  const refused=['short','hold'].flatMap(state=>{
+    const lengths=d.spans.filter(s=>s.state===state).map(s=>s.span);
+    if (!lengths.length) return [];
+    return [lengths.join(', ')+t(' mo','개월')+' · '+
+      (state==='short'?t('insufficient history','이전 자료 부족'):t('under review','검토 중'))];
+  });
   const latest=d.periods.at(-1);
   if (latest && !latest.links) refused.push(interval([latest.start,latest.end],ko)+t(' under review',' 검토 중'));
   return `<div class="at-controls">
@@ -139,6 +143,7 @@ export function trendPage(d:Trends,ko:boolean) {
   return `<h1>${title}</h1>
     <p class="aw-intro">${t('Anthropic Economic Index · Global first-party API sample, excluding Claude Code.',
       'Anthropic Economic Index · 전 세계 직접 API 표본에서 Claude Code 제외')}</p>
+    ${d.source_comparison?`<a class="as-enter" href="${d.source_comparison[ko?'ko':'html']}">${t('Compare products','제품별 비교')} →</a>`:''}
     ${controls(d,ko)}
     ${renderEvents(d.context,ko)}
     ${d.focus?detail(d,ko):board(d,ko)}

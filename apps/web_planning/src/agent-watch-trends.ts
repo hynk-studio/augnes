@@ -43,7 +43,7 @@ export function trendEntry(entries:Entry[],matrix:Matrix,end:string,basis:Basis,
 
 // All factors are integers <= 10,000. Cross-products for the two
 // adjacent changes and the giveback threshold fit in safe integers.
-function analyse(months:string[],vectors:number[][],totals:number[],col:number) {
+export function analyse(months:string[],vectors:number[][],totals:number[],col:number) {
   const bp=vectors.map(v=>v[col]);
   const ranks=vectors.map((v,i)=>1+v.filter(value=>value>bp[i]).length);
   const diff=(i:number,j:number)=>bp[j]*totals[i]-bp[i]*totals[j];
@@ -115,4 +115,6 @@ export function trends(entries:Entry[],matrix:Matrix,req:NonNullable<ReturnType<
       links:available(matrix,i+span-1,span)?route(e.months[1],span,basis,sort,subject):undefined})),
   };
 }
-export type Trends=Exclude<ReturnType<typeof trends>,string|undefined>;
+export type Trends=Exclude<ReturnType<typeof trends>,string|undefined> & {
+  source_comparison?:ReturnType<typeof urls>;
+};

@@ -1256,3 +1256,61 @@ fixed edition and its correction check. The whole window is a live
 projection. Its `context` groups dated News Watch archive entries by
 month, including empty months. Temporal overlap carries no topical or
 causal claim and creates no graph edges or write capability.
+
+## Comparing product samples
+
+For the retained October 2026 release, the optional
+`/agent-watch/sources.json` projects changes in the shares of the same
+20 global request topics in the first-party API (excluding Claude Code),
+Claude Code and Claude.ai. Read the definition for each product. A pair
+of API messages, a sampled session window and a conversation are different
+units. Only compare the sign of the start-to-end movement within each
+product. These three samples have one provider.
+
+Follow `source_comparison` from discovery or a trend view. Dated links
+use `/agent-watch/sources[/SLUG]/m/YYYY-MM/6m[/topics][/rank][/split]`
+with the same lengths, languages and basis as the API trends. The order
+is based on the API. Select `/aligned` for three strict rises or three
+strict falls, `/split` for both signs, or `/flat` for the remaining complete
+rows with at least one tie. Omit this suffix for all topics. The response
+classifies before display rounding. With a missing peer it returns
+`incomplete`, suppresses three-way counts and still shows available
+observations. If the chosen topic leaves the filter, the return link
+opens the full list at that topic.
+
+The `breaks` field names the first observation after each disconnected
+segment. Claude Code has only partial April coverage. From August some
+background calls are excluded from the API sample. In September Claude
+Code changed its treatment of sessions crossing midnight. Changes across
+these breaks describe the published endpoints only. For citations the
+API detail links to each fixed pair and its check. Additional product
+samples have release and projection digests, source locators and credits.
+The comparison itself is a live reading.
+
+The optional Korea section matches O*NET activity 4.A.4.a.8.I03, not a
+global request category. It preserves April–September Claude.ai monthly
+shares and the second and third quarters of OpenAI Signals v3.0 work
+messages on personal plans. This context has its own dates and
+denominators. Do not average the months, subtract across providers or
+include these values in the direction filter.
+
+### Additional approvals
+
+The host calls `source_projection.source_editions` on reviewed topic
+bindings and pinned local extracts. Review each proposed edition and its
+source terms separately. Pass only independently approved bare digests
+under `code`, `chat` and `korea` to `source_bindings`. A caller must not
+use the candidate output as automatic approval. This produces optional
+`AGENT_WATCH_CODE`, `AGENT_WATCH_CHAT` and `AGENT_WATCH_KOREA` bindings
+and their corresponding `_REVIEW` fields. Replace the whole approved
+set atomically. No new binding is required for existing API views.
+
+Each grant covers the compact ordered JSON fields `topics`, `source`
+and `values`, with SHA-256 over `augnes.agent-watch.source.v1`, LF and
+the JSON. The two global arrays store basis points in month and roster
+order. Korea stores monthly basis points and quarterly thousandths of
+a percent separately. Reviewed input identities, projection identities
+and host approval must all agree. A new release or corrected API series
+requires a new review and updated identity checks. `hold` and
+`withdrawn` suppress a projection. API withdrawal takes precedence.
+This integration neither fetches upstream data nor authorizes publication.

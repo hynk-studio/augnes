@@ -571,3 +571,56 @@ test('one-month display matches the fixed pair even at three-place rounding boun
   assert.deepEqual(row.percent,fixed.values.percent);
   assert.equal(row.change_pp,fixed.values.change_pp);
 });
+
+const productPath='/agent-watch/sources';
+test('product views require separate authorization, retain parent holds and reject unknown paths', async () => {
+  const env=topics();
+  assert.equal((await json('/public-entry.json',env)).agent_watch.source_comparison,undefined);
+  assert.equal((await json('/explore.json?q=products',env)).agent_watch,undefined);
+  await read(productPath+'.json',env,404);
+  const raw=JSON.stringify({topics:env.AGENT_WATCH_TOPICS_REVIEW.slice(7),source:'code',values:[]});
+  const hash=createHash('sha256').update('augnes.agent-watch.source.v1\n'+raw).digest('hex');
+  const invalid={...env,AGENT_WATCH_CODE:raw,AGENT_WATCH_CODE_REVIEW:'sha256:'+hash};
+  const route=productPath+'/m/2026-10/1m/topics/split.json';
+  assert.equal((await json(route,invalid,503)).rows,undefined);
+  assert.equal((await json(route,{...invalid,AGENT_WATCH_REVIEW:'withdrawn'},410)).reusable,false);
+  assert.equal((await json(trends+'.json',invalid)).rows.length,20);
+  for (const suffix of ['/split','/m/2026-10/4m','/m/2026-10/1m/split/topics',
+    '/m/2026-10/1m/unknown','/m/2026-10/1m?basis=topics']) await read(productPath+suffix,invalid,404);
+});
+
+test('product classification uses exact separate denominators, sign conflicts outrank ties', async () => {
+  // Exercise the pure projection with isolated fixtures. No synthetic grant enters the reader.
+  const {code}=await bundleWebPlanning(path.join(webRoot,'src/agent-watch-sources.ts'),['workerd']);
+  const {compareSources}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const detailPath=trends+'/software-development/m/2026-10/1m';
+  const view=await json(detailPath+'.json',topics());
+  assert.equal(view.rows[0].direction,'down');
+  const product=(x,y)=>{
+    const values=Array.from({length:7},(_,j)=>{
+      const v=Array(20).fill(0);
+      v[17]=j===6?y:x;
+      v[0]=(j===6?9999:10000)-v[17];
+      return v;
+    });
+    return {state:'current',values};
+  };
+  const g={code:product(1,1),chat:product(10,11),korea:{state:'off'}};
+  const split=compareSources(view,g,'split');
+  assert.equal(split.rows[0].pattern,'split');
+  assert.equal(split.rows[0].code.direction,'flat');
+  assert.ok(split.board.html.endsWith('/split'));
+  const relative=await json(detailPath+'/topics.json',topics());
+  const small=compareSources(relative,g,'all').rows[0].code;
+  assert.equal(small.direction,'up');
+  assert.equal(small.change_pp,0);
+  const paired=compareSources(view,{...g,chat:product(5,4)},'split');
+  assert.equal(paired.rows[0].pattern,'flat');
+  assert.equal(paired.board.html,productPath+'/m/2026-10/1m');
+  const down=compareSources(view,{...g,chat:product(5,4),code:product(2,1)},'all');
+  assert.equal(down.rows[0].pattern,'aligned');
+  const partial=compareSources(view,{...g,code:{state:'hold'}},'split');
+  assert.equal(partial.rows[0].pattern,'incomplete');
+  assert.equal(partial.rows[0].code,undefined);
+  assert.deepEqual(partial.rows[0].api,split.rows[0].api);
+});
