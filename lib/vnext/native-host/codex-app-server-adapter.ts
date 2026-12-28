@@ -1798,6 +1798,7 @@ class CodexAppServerInvocationV01 {
   private readonly settledDeferred = deferredV01<void>();
   private readonly terminalDeferred = deferredV01<CodexTurnTerminalV01>();
   private readonly stopSignal = deferredV01<void>();
+  private resumeApprovals: DeferredV01<boolean> | null = null;
   private readonly now: () => string;
   private readonly startedAt: string;
   private transport: CodexStdioJsonRpcTransportV01 | null = null;
@@ -2499,6 +2500,7 @@ class CodexAppServerInvocationV01 {
     ) {
       throw this.reconciliationError("codex_resume_turn_state_unsupported");
     }
+    this.resumeApprovals = deferredV01<boolean>();
     const response = objectV01(
       await this.transport!.request(
         CURRENT_REQUIRED_APP_SERVER_METHODS_V01.thread_resume,
@@ -2538,6 +2540,7 @@ class CodexAppServerInvocationV01 {
         bounded_metadata: { resumed: true },
       });
     }
+    this.resumeApprovals.resolve(!terminal);
     this.observe("thread_resumed");
   }
 
@@ -3030,6 +3033,17 @@ class CodexAppServerInvocationV01 {
       turn_id: this.turnId!,
     };
     this.activeServerRequests.set(requestId, active);
+    // Restored IDs alone do not confirm the resumed thread. Register the
+    // request before waiting so a concurrent stop still tracks its resolution.
+    const cancel = () => this.approvalResponse(
+      active, method, params, approval, this.cancelledApprovalDecision(approval),
+    );
+    const stopping = () =>
+      this.stopRequest || this.control.cancellation_signal.aborted || this.terminalObserved || this.fatalError;
+    if (this.control.resume_binding) {
+      if (!this.resumeApprovals || stopping()) return cancel;
+      if (!await this.resumeApprovals.promise || stopping()) return cancel;
+    }
     // A server request can arrive in the same stdout chunk as turn/start's
     // response, before that response continuation has projected the turn into
     // the durable ledger. Admit the already adapter-validated turn binding
@@ -3041,16 +3055,14 @@ class CodexAppServerInvocationV01 {
       host_refs: this.currentHostRefs(),
       bounded_metadata: { approval_gate_observed: true },
     });
+    if (this.control.resume_binding && stopping()) return cancel;
     this.observe("approval_requested");
     const submitted = await this.awaitApprovalDecision(approval);
     return () => {
       // Promise.race can select an already queued approval even after stop.
       // Fingerprint and send only the decision still valid at the write.
-      const decision =
-        this.stopRequest || this.control.cancellation_signal.aborted || this.terminalObserved
-          ? this.cancelledApprovalDecision(approval)
-          : submitted;
-      return this.approvalResponse(active, method, params, approval, decision);
+      if (stopping()) return cancel();
+      return this.approvalResponse(active, method, params, approval, submitted);
     };
   }
 
@@ -3860,6 +3872,7 @@ class CodexAppServerInvocationV01 {
   private requestStop(request: NativeHostStopRequestV01): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
     this.stopRequest = request;
+    this.resumeApprovals?.resolve(false);
     this.stopSignal.resolve();
     this.stopPromise = this.stopInvocation(request);
     return this.stopPromise;
@@ -3955,6 +3968,7 @@ class CodexAppServerInvocationV01 {
     if (this.cleanupSettled) return;
     // Abandon any adapter-owned approval wait before transport teardown so a
     // disconnect cannot leave shutdown waiting forever on a server request.
+    this.resumeApprovals?.resolve(false);
     this.stopSignal.resolve();
     try {
       if (!this.transport) {

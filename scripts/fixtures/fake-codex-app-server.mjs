@@ -647,6 +647,18 @@ async function handle(message) {
       return;
     }
     if (message.method === "thread/resume") {
+      if (scenario === "resume_approval" || scenario === "resume_approval_drift") {
+        turnActive = true;
+        const result = threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "inProgress" });
+        if (scenario === "resume_approval_drift") result.sandbox.networkAccess = true;
+        const params = commandApprovalParams();
+        pendingApprovalRequestIds.add(approvalRequestId);
+        approvalRequestParams.set(approvalRequestId, params);
+        const request = { id: approvalRequestId, method: "item/commandExecution/requestApproval", params };
+        trace("resume_approval_batch", {});
+        process.stdout.write(JSON.stringify({ id: message.id, result }) + "\n" + JSON.stringify(request) + "\n");
+        return;
+      }
       if (scenario === "unconfirmed_resume_exit") return settleAndExit();
       if (scenario === "unconfirmed_resume_error") return respondError(message.id, -32000, "resume failed");
       if (scenario === "unconfirmed_resume_method") return respondError(message.id, -32601, "method unavailable");
