@@ -4,6 +4,7 @@ import sqlite3
 
 import catalog
 import coordinator
+import observation
 from editions import fingerprint, token
 from editorial import replay
 from model import check, digest, encode, normalize
@@ -45,7 +46,10 @@ def _pages(db, issue, spec, graph):
     if not offices:
         return None
     inbox = db.execute("SELECT inbox FROM offices WHERE name=?", (min(offices),)).fetchone()[0]
-    return catalog.project(inbox, bundle, digest(bundle), journal, digest(journal), graph)
+    pages = catalog.project(inbox, bundle, digest(bundle), journal, digest(journal), graph)
+    if pages and "observation" in bundle["context"]:
+        pages["observation"] = observation.project(bundle, pages)
+    return pages
 
 
 def advance(path, spec, expected, graph, previous=None):
@@ -122,8 +126,9 @@ def read(path, issue, graph):
         if pages is None:
             return "hold", None
         if row["outlook"]:
-            for page in pages.values():
-                page["citation"]["next_comparison"] = json.loads(row["outlook"])["status"]
+            status = json.loads(row["outlook"])["status"]
+            for name in catalog.PATHS:
+                pages[name]["citation"]["next_comparison"] = status
         return "available", pages
 
 
@@ -135,7 +140,10 @@ def response(path, issue, graph, url, method="GET", shell=None):
 
     if method not in ("GET", "HEAD"):
         return reply(405)
-    name = next((k for k, v in catalog.PATHS.items() if url in (v, v + ".json")), None)
+    route = url.removesuffix(".json")
+    name = next((k for k, v in catalog.PATHS.items() if route == v), None)
+    if route == observation.CURRENT or observation.PINNED.fullmatch(route):
+        name = "observation"
     if name is None:
         return reply(404)
     try:
@@ -148,7 +156,15 @@ def response(path, issue, graph, url, method="GET", shell=None):
             return reply(code, encode(dict(status=state, publication=False, simulation=True,
                                            usable=False, retry=code == 503)))
         from reading_room import unavailable
-        return reply(code, unavailable(state, url, shell), "text/html")
+        return reply(code, unavailable(state, "" if name == "observation" else url, shell), "text/html")
+    if name == "observation":
+        record = pages.get(name)
+        if not record or route not in (observation.CURRENT, observation.path(record)):
+            return reply(404)
+        if url.endswith(".json"):
+            return reply(200, encode(record))
+        from reading_room import render_observation
+        return reply(200, render_observation(record), "text/html", observation.path(record) + ".json")
     if url.endswith(".json"):
         return reply(200, encode(pages[name]))
     from reading_room import render

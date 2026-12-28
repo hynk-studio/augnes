@@ -735,3 +735,42 @@ head = result["checkpoint"]
   Watch actions remain outside immediate recall. Connected previews recheck
   their edition on return to the tab. Host enrollment and local access controls
   remain separate from the editorial checks.
+
+## A shared observation for HTML and JSON
+
+The local coordinator can expose one selected comparison without copying
+the private reading desk. A host opts in when preparing the initial reviewed
+spec for an issue. Without that selection the four private views still work,
+and the new paths return 404. This feature registers no public route.
+
+In the reviewed bundle, set `context.observation` to an object with exactly
+these fields. Use the source-audited CSV selection and independently checked
+description before pinning the spec.
+
+- `id` matches the bulletin's observation ID. `analysis_sha256` matches the
+  analysis in its registered source release. A replacement source needs its
+  own matching descriptor.
+- `file` identifies the packet artifact matching the original file digest.
+  `selector` describes how to find the rows. `records` holds the two CSV
+  data record numbers in month order, starting at one after the header.
+- `excludes`, `sampling`, `limits` and `recheck` are reader-facing text.
+  Check them, the row locations, attribution and source URLs during host
+  review. The local reader validates pins and structure. It cannot verify
+  the prose or reparse a remote CSV.
+
+Read `/agent-watch/observation` or `/agent-watch/observation.json` with the
+same `watch.py COORDINATOR latest ISSUE PATH` command as above. The HTML
+alternate points to `/agent-watch/observations/{id}/{record_sha256}.json`.
+Remove the last extension for that exact HTML. The reading digest covers
+the sorted compact UTF-8 object encoded by `model.encode`, excluding the
+digest itself. It includes the source, measurement conditions, analysis and
+editorial edition. Both ratios use the full pre-filter totals. Recompute
+from integer basis points before rounding for display.
+
+A pin is a condition on the current reading. Unknown and superseded pins
+never fall through to the new edition. Holds and withdrawals suppress both
+representations through the same checkpoint. A gap confined to the following
+month leaves the old pair and digest intact. Treat downloaded copies as
+frozen. The local simulation flags confer no publication authority. Keep
+private notes, the source baseline, drafts and simulated decisions outside
+this projection and outside the repository.

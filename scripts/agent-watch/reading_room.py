@@ -3,7 +3,9 @@ from html import escape
 import json
 from pathlib import Path
 
+import observation
 from catalog import PATHS
+from editions import token
 from model import check
 
 HERE = Path(__file__).parent
@@ -193,9 +195,83 @@ def edition_bar(c, current):
     {f'<aside>{outlook}</aside>' if outlook else ''}"""
 
 
+def render_observation(record, *, snapshot=None):
+    """A separate, script-optional reading with a JSON link bound to the same record."""
+    source, sample, values = record["source"], record["sample"], record["values"]
+    first, last = record["months"]
+    count = values["topic_count"]
+    pinned = observation.path(record)
+    alternate = pinned + ".json"
+    if snapshot is not None:
+        check(snapshot.endswith(".json") and token(snapshot[:-5]), "expected a sibling JSON file")
+        alternate = snapshot
+    check_link = "" if snapshot else f' data-check="{alternate}" data-record="{record["record_sha256"]}"'
+    script = "" if snapshot else (HERE / "reading-room.js").read_text(encoding="utf-8")
+    css = (HERE / "reading-room.css").read_text(encoding="utf-8")
+    state = "Fixed copy · cannot receive corrections or withdrawals" if snapshot else "Local review"
+    permalink = "" if snapshot else f'<a href="{pinned}">Link to this edition</a>'
+
+    def line(label, pair, delta, digits, delta_digits):
+        change_text = f"{delta:+.{delta_digits}f}".replace("-", "−")
+        return (f'<tr><th scope="row">{label}</th><td>{pct(pair[0], digits)}</td>'
+                f'<td>{pct(pair[1], digits)}</td><td>{change_text}</td></tr>')
+
+    def points(key):
+        return [n / 100 for n in values[key]]
+
+    rows = (line("Full sample", points("published_bp"), values["delta_bp"] / 100, 2, 3)
+            + line(f"Sum of {count} shares", points("displayed_total_bp"), values["total_delta_bp"] / 100, 2, 2)
+            + line(f"Within {count} topics", values["within_pct"], values["within_delta_pp"], 3, 3))
+    details = [
+        ("Observation ID", record["id"]), ("Reading SHA-256", record["record_sha256"]),
+        ("Edition SHA-256", record["edition_sha256"]), ("Analysis SHA-256", record["analysis_sha256"]),
+        ("Source revision", source["revision"]), ("File SHA-256", source["sha256"]),
+        ("File", source["file"]), ("Bytes", source["bytes"]), ("Published", source["published"]),
+        ("Received", source["received_at"]), ("Verified", source["verified_at"]),
+        ("Row selection", source["selector"]), ("Topic ID", sample["topic_id"]),
+        (source["record_unit"], f'{first} → {source["records"][0]}, {last} → {source["records"][1]}'),
+        ("Metric", sample["metric"]), ("Method", sample["method"]), ("Taxonomy", sample["taxonomy"]),
+        ("Original shares (bp)", " → ".join(map(str, values["published_bp"]))),
+        ("Published totals (bp)", " → ".join(map(str, values["displayed_total_bp"]))),
+        ("Units", values["units"]), ("Calculation", values["formula"]),
+    ]
+    trace = "".join(f'<dt>{escape(k)}</dt><dd>{escape(str(v)) if v is not None else "Unknown"}</dd>'
+                    for k, v in details)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+    <title>{escape(sample["label"])} · Agent Watch</title>
+    <link rel="alternate" type="application/json" href="{alternate}"><style>{css}</style></head>
+    <body class="aw-alone"><main><article class="aw aw-observation"{check_link}>
+    <div class="aw-mast"><strong>Augnes　/　Agent Watch</strong><span>Private preview · Edition {record["revision"]}</span></div>
+    <div class="aw-view" id="observation">
+    <p class="aw-kicker">{escape(source["series"])}　·　{first} → {last}</p>
+    <h1>{escape(sample["label"])}</h1>
+    <p>Unit of observation · {escape(sample["unit"])}. {escape(sample["sampling"])}</p>
+    <div class="aw-table" role="region" aria-label="Monthly shares" tabindex="0">
+    <table><caption>One sample, two denominators</caption>
+    <thead><tr><th scope="col">Measure</th><th scope="col">{first}</th><th scope="col">{last}</th>
+    <th scope="col">Δ (pp)</th></tr></thead><tbody>{rows}</tbody></table></div>
+    <p>Change in percentage points. {escape(values["change"])}.</p>
+    <aside>To get the last row, divide the first row by the second in each month and multiply by 100.
+    The sum stays fixed when you filter topics.</aside>
+    <div class="aw-related"><a href="{alternate}" type="application/json">Read this edition as JSON →</a>{permalink}</div>
+    <h2>What the sample covers</h2>
+    <p>{escape(sample["population"])} · {escape(sample["product"])} · {escape(sample["geo"])}
+    · {escape(sample["status"])} · Excludes {escape(sample["excludes"])}</p>
+    <p>Full sample · {escape(sample["denominator"])}<br>Within {count} topics · {escape(values["within_denominator"])}</p>
+    <p>{escape(record["limits"])}</p>
+    <h2>When to check again</h2><p>{escape(record["recheck"])}</p>
+    <h2>Evidence</h2><p>{escape(source["attribution"])}</p>
+    <div class="aw-related">{outside(source["release"],"Release note")}
+    {outside(source["definitions"],"Data dictionary")}{outside(source["original"],"Original CSV")}</div>
+    <details class="aw-trace"><summary>Source rows, calculation and identifiers</summary><dl>{trace}</dl></details>
+    <p class="aw-fine">{state} · Simulation only · Unpublished</p></div></article>
+    <p id="aw-verifying" hidden role="status">Checking this edition…</p></main><script>{script}</script></body></html>"""
+
+
 def unavailable(state, url, shell=None):
     """An inaccessible or withdrawn issue carries no article, figures or embedded snapshot."""
-    check(url in PATHS.values(), "unknown view")
+    check(url == "" or url in PATHS.values(), "unknown view")
     heading, copy = {
         "withdrawn": ("This issue was withdrawn", "Stop using earlier copies and figures from this issue."),
         "hold": ("This issue is under review", "Figures and related records are paused. Check again after review."),
@@ -219,6 +295,8 @@ def render(pages, key=None, shell=None, current=False):
     css = (HERE / "reading-room.css").read_text(encoding="utf-8")
     script = (HERE / "reading-room.js").read_text(encoding="utf-8")
     menu = "".join(f'<a href="{urls[k]}" data-view="{k}">{name}</a>' for k, name in NAMES.items())
+    if current and not single and "observation" in pages:
+        menu += f'<a href="{observation.path(pages["observation"])}">Compare denominators</a>'
     c = pages["overview"]["citation"]
     sections = []
     for k in views:

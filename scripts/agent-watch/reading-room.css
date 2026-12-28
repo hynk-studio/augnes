@@ -189,3 +189,20 @@
   .aw .aw-tools, .aw nav { display: none; }
   .aw .aw-view + .aw-view { break-before: page; }
 }
+
+.aw.aw-observation { max-width: 850px; }
+.aw-observation .aw-kicker { margin: 2.1em 0 .8em; }
+.aw-observation h1 { font-size: clamp(1.65rem, 4vw, 2.65rem); }
+.aw-observation h2 { font-size: 1.25rem; margin-top: 1.5em; }
+.aw-observation .aw-table { overflow-x: auto; }
+.aw-observation .aw-table:focus-visible { outline: 3px solid #b75c0b; }
+.aw-observation table { border-collapse: collapse; width: 100%; font-size: clamp(.76rem, 2.85vw, 1.06rem); }
+.aw-observation caption { text-align: left; font-weight: 650; padding: .9em 0 .6em; font-size: 1.12em; }
+.aw-observation :is(th, td) { padding: .75em .4em; border-bottom: 1px solid var(--line); text-align: right; }
+.aw-observation th:first-child { text-align: left; }
+.aw-observation thead { color: white; background: #212748; }
+.aw-observation tbody tr:last-child { color: var(--sea); background: #eff8f7; font-weight: 650; }
+.aw-observation :is(td, th[scope=col]) { white-space: nowrap; }
+.aw-observation .aw-related a { display: inline-block; padding: 10px 0; font-weight: 600; }
+.aw-observation dt { margin-top: 1em; font-weight: 600; }
+.aw-observation dd { margin: 0; font: .92em/1.55 ui-monospace, monospace; }

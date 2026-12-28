@@ -36,8 +36,11 @@
         const response = await fetch(root.dataset.check, {cache:'no-store', signal:timer.signal});
         const body = await response.json();
         if (attempt !== request) return;
-        if (!response.ok || body.citation?.edition_sha256 !== root.dataset.seal ||
-            (body.citation.next_comparison || '') !== root.dataset.outlook) {
+        const matches = root.dataset.record
+          ? body.record_sha256 === root.dataset.record
+          : body.citation?.edition_sha256 === root.dataset.seal &&
+            (body.citation?.next_comparison || '') === root.dataset.outlook;
+        if (!response.ok || !matches) {
           location.reload();
           return;
         }
