@@ -105,9 +105,15 @@ function record(steps:SourceRow[],breaks:Record<Product,boolean[]>) {
     cautions:current.filter(token=>crossed(token,last)),history};
 }
 
-function series(entries:Entry[],matrix:Matrix,grants:Grants,endIndex:number,basis:Basis) {
+// Construct each monthly product projection once. Every window still
+// uses only the prefix available through its own ending month.
+export function followHistory(entries:Entry[],matrix:Matrix,grants:Grants,endIndex:number,basis:Basis) {
+  const views=matrix.slice(0,endIndex+1).map((_,j)=>monthlySources(entries,matrix,grants,j,basis));
+  return (end:number)=>series(entries,matrix,grants,end,basis,views.slice(0,end+1));
+}
+
+function series(entries:Entry[],matrix:Matrix,grants:Grants,endIndex:number,basis:Basis,views:SourceView[]) {
   const pairs=matrix.slice(0,endIndex+1);
-  const views=pairs.map((_,j)=>monthlySources(entries,matrix,grants,j,basis));
   const boards=views.map(v=>new Map(v.rows.map(r=>[r.id,r])));
   const samples=(key:Product)=>{
     const vectors=key==='api'?[pairs[0]![0],...pairs.map(pair=>pair![1])]:
@@ -150,8 +156,8 @@ export function followups(entries:Entry[],matrix:Matrix,grants:Grants,request:No
   const index=entries.findIndex(e=>e.months[1]===end);
   if (!end || index<1) return;
   if (!available(matrix,index)) return 'hold' as const;
-  const main=series(entries,matrix,grants,index,basis);
-  const other=series(entries,matrix,grants,index,basis==='sample'?'topics':'sample');
+  const main=followHistory(entries,matrix,grants,index,basis)(index);
+  const other=followHistory(entries,matrix,grants,index,basis==='sample'?'topics':'sample')(index);
   const rows=main.rows.map((r,i)=>{
     const alternate=decisions(other.rows[i]);
     return {...r,alternate,sensitive:JSON.stringify(decisions(r))!==JSON.stringify(alternate)};

@@ -1,3 +1,4 @@
+import { watchRequest, watchEntry, watchlist, watchCheck } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
 import { highlightEntry, highlightRequest, highlights, type Highlights } from './agent-watch-highlights';
 import { createHash } from 'node:crypto';
@@ -132,7 +133,7 @@ export function agentWatchDiscovery(env:Environment,query='') {
   if (typeof result==='string' || !result.current.length) return;
   let subject=result.matrix?undefined:customer;
   let ending='';
-  let wantsTrends=false, wantsSources=false;
+  let wantsTrends=false, wantsSources=false, wantsList=false;
   let byRank=false;
   let feature:Highlights['filter']|undefined;
   let follow:Followups['filter']|undefined;
@@ -154,13 +155,14 @@ export function agentWatchDiscovery(env:Environment,query='') {
     if (['sustained','지속 변화'].includes(termsOnly)) follow='sustained';
     if (['unusual','unusual changes','이례적 변화'].includes(termsOnly)) follow='unusual';
     if (['brief','한 달 반전'].includes(termsOnly)) follow='brief';
+    wantsList=['watchlist','watch list','saved list','관심 목록','관심목록','관심','관심목록 보기'].includes(termsOnly);
     wantsTrends=!!result.matrix && words.some(term=>trendTerms.has(term));
     byRank=wantsTrends && words.some(term=>term.startsWith('rank') || term==='순위');
     wantsSources=words.some(term=>sourceTerms.has(term));
     const terms=words.filter(term=>!dates.includes(term) && !common.has(term) && !sourceTerms.has(term)
       && !(wantsSources && ['comparison','across','samples','변화'].includes(term))
       && !(wantsTrends && trendTerms.has(term)));
-    if (!feature && !follow && terms.length) {
+    if (!feature && !follow && !wantsList && terms.length) {
       const matches=searchable.filter(item=>(result.matrix || item.subject===customer) &&
         terms.every(term=>item.words.has(term)));
       if (!matches.length) return;
@@ -181,6 +183,8 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const end=ending.slice(3) || result.current.at(-1)!.months[1];
   const history=result.matrix && trendEntry(result.rows,result.matrix,end,'sample',subject,byRank?'rank':'change');
   const grants=sourceGrants(env);
+  const list=result.matrix && watchEntry(result.rows,result.matrix,grants,ending.slice(3) || undefined);
+  if (wantsList) return list?{title:'Agent Watch · Watchlist',...list}:undefined;
   const followLinks=result.matrix && followEntry(result.rows,result.matrix,grants,end,'sample',follow);
   if (follow) return followLinks?{title:'Agent Watch · Follow-ups',...followLinks}:undefined;
   const featureLinks=result.matrix && highlightEntry(result.rows,result.matrix,grants,end,'sample',feature);
@@ -191,7 +195,8 @@ export function agentWatchDiscovery(env:Environment,query='') {
   if (wantsTrends && history)
     return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...links};
   return {title,html,json:html+'.json',...(history?{trends:history}:{}),...links,
-    ...(!query && featureLinks?{highlights:featureLinks}:{}),...(!query && followLinks?{followups:followLinks}:{})};
+    ...(!query && featureLinks?{highlights:featureLinks}:{}),...(!query && followLinks?{followups:followLinks}:{}),
+    ...(!query && list?{watchlist:list}:{})};
 }
 
 function links(path:string,basis:Basis) {
@@ -357,6 +362,18 @@ export type Overview=ReturnType<typeof overview>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
+  const list=watchRequest(url.pathname);
+  if (list) {
+    const result=reviewed(env);
+    const {suffix,basis}=list;
+    const page=url.pathname.slice(0,url.pathname.length-suffix.length);
+    const view=typeof result==='string'?result:!result.matrix?
+      (env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off'):
+      list.check?watchCheck(result.rows,list):watchlist(result.rows,result.matrix,globalGrants(env),list);
+    const status=view==='withdrawn'?410:view==='hold'?503:typeof view==='string'?404:200;
+    const body=typeof view==='string'?notice('/agent-watch/watchlist',view,basis):view;
+    return {body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined};
+  }
   const feature=highlightRequest(url.pathname),follow=followRequest(url.pathname);
   if (feature || follow) {
     const result=reviewed(env);
@@ -364,7 +381,11 @@ export function lookup(env:Environment,url:URL,origin:string) {
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
     const read=(entries:Entry[],matrix:Matrix)=>{
       const grants=globalGrants(env);
-      if (follow) return followups(entries,matrix,grants,follow);
+      if (follow) {
+        const view=followups(entries,matrix,grants,follow);
+        if (!view || typeof view==='string') return view;
+        return {...view,watchlist:watchEntry(entries,matrix,grants,view.months.at(-1),basis)};
+      }
       const view=highlights(entries,matrix,grants,feature!);
       if (!view || typeof view==='string') return view;
       return {...view,followups:followEntry(entries,matrix,grants,view.months[2],basis)};

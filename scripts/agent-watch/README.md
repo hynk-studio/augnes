@@ -1400,3 +1400,50 @@ monthly evidence and the corresponding topic on the other denominator.
 Use `evidence` for source details and fixed API editions. A gap in a chart
 means a change in coverage or sampling. These labels describe a short
 reviewed history and do not measure significance or forecast demand.
+
+## Saving a topic watchlist
+
+`/agent-watch/watchlist` opens an example with customer support, education
+and software development from September through the latest reviewed
+common month. Choose one to twenty distinct slugs in display order, a
+checkpoint from June to October 2026 and either denominator. The route
+`/agent-watch/watchlist/m/2026-07/education+customer-support/topics.json`
+is an example. Drop `/topics` for the full sample. Replace `.json` with
+`.ko` for Korean HTML or omit it for English. The recipient exposes
+read-only links in public entry, Explore and monthly follow-ups. All
+three product samples and the complete comparison history must be
+available for the combined list.
+
+- Read `selected`, `since`, `basis` and `end` to restore context. Each
+  row includes its baseline evidence and all subsequent monthly updates,
+  including months without a new pick. The topic flags reflect any
+  qualifying month. Counts overlap. Runs may start before the checkpoint.
+  Follow an update's evidence to inspect the monthly product readings.
+- Compare endpoint shares within a product before rounding. A single
+  month or any sampling change **after** the checkpoint in that product
+  yields a null net change and direction. Gaps leave the other products
+  readable. A prior finding can remain on hold even when its latest
+  step is comparable.
+- Save `share` for the same checkpoint including the original pair
+  editions from April–May through the checkpoint. Each pin is a full
+  edition identifier in chronological order, separated by dots after
+  `/v/`. Basis changes and topic edits retain pins. Choosing a month
+  starts a fresh view. `advance` constructs a new pinned link through
+  the latest reviewed month. Opening a link never marks a month read.
+- Check `review.state` before interpreting `summary.corrected`. With
+  `untracked` there was no earlier edition to compare. The UI shows a
+  dash. The correction count is the number of replaced API pairs, even
+  if the topic percentage is identical. Only an explicit supersession
+  in the same pair constitutes a correction. Unknown and misplaced pins
+  fail closed.
+- The value-free `check` link under `/agent-watch/watchlist/check/m/`
+  only requires the reviewed API series and topic matrix. It is usable
+  when peer projections need renewed review. For each topic, follow
+  the namespaced check and current edition links before reusing figures.
+  This does not check supplier history or peer-product corrections.
+
+The share link reveals its selected topics to anyone who has it. The
+optional browser save holds one relative public path in local storage.
+Saving again replaces it. Clear removes that key. The server stores no
+personal watchlist. Plain links support selection, sharing and checks
+when scripts or persistent storage are unavailable.

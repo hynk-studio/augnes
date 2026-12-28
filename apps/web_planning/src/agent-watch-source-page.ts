@@ -26,7 +26,7 @@ function change(r:Row,k:Product,ko:boolean) {
 
 // Each line describes one product. Never connect through a sampling break.
 export function shareChart(d:Pick<SourceView,'months'|'breaks'> & {span:number},
-    r:Record<Product,Pick<Row['api'],'direction'|'percent'>|undefined>,key:Product,large=false) {
+    r:Record<Product,{direction:Row['api']['direction']|null;percent:number[]}|undefined>,key:Product,large=false) {
   const series=r[key];
   if (!series) return '';
   const v=series.percent, w=large?280:78, h=large?88:26;
@@ -40,7 +40,7 @@ export function shareChart(d:Pick<SourceView,'months'|'breaks'> & {span:number},
     previous=`x1="${x(i)}" y1="${y(i)}"`;
     return segment+`<circle cx="${x(i)}" cy="${y(i)}" r="${large?3.4:i===d.span?2.8:1.8}"/>`;
   });
-  return `<svg class="as-plot" aria-hidden="true" viewBox="0 0 ${w} ${h}" data-dir="${series.direction}">${points}</svg>`;
+  return `<svg class="as-plot" aria-hidden="true" viewBox="0 0 ${w} ${h}" data-dir="${series.direction??'none'}">${points}</svg>`;
 }
 
 function list(d:SourceView,ko:boolean) {

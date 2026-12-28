@@ -774,3 +774,121 @@ test('followups use only prior comparable steps, exact changes and distinct even
   assert.deepEqual([tiny.change_pp,tiny.prior_max_pp,tiny.unusual],[0,0,true]);
   assert.equal(tiny.prior_peak_index,2); // prior changes all display as zero
 });
+
+const watchPath='/agent-watch/watchlist';
+const watchPairs=pairs.slice(0,6);
+const junePins=watchPairs.slice(0,2).map(pinOf);
+const watchJune='/m/2026-06/customer-support+education/topics';
+const checkJune=watchPath+'/check'+watchJune+'/v/'+junePins.join('.');
+
+test('watchlists reject ambiguous selections and require both global product reviews', async () => {
+  const env=topics(watchPairs);
+  const blocked={...env,AGENT_WATCH_CHAT_REVIEW:'hold'};
+  const route=watchPath+watchJune+'.json';
+  await read(route,env,404);
+  for (const [input,status] of [[blocked,503],[{...env,AGENT_WATCH_CODE_REVIEW:'withdrawn'},410],
+    [{...blocked,AGENT_WATCH_REVIEW:'withdrawn'},410]]) {
+    const data=await json(route,input,status);
+    assert.equal(data.reusable,false);
+    assert.equal(data.rows,undefined);
+    assert.equal(data.sources,undefined);
+    assert.equal((await json('/public-entry.json',input)).agent_watch?.watchlist,undefined);
+  }
+  for (const suffix of ['/m/2026-05/education','/m/2026-11/education','/m/2026-06/',
+    '/m/2026-06/education+education','/m/2026-06/education+','/m/2026-06/education++research',
+    '/m/2026-06/education+missing','/m/2026-06/education%2Bresearch','/check'+watchJune,
+    watchJune+'/v/'+junePins[0],watchJune+'/v/'+junePins.join('.')+'.'+pinOf(watchPairs[2]),
+    watchJune+'/v/'+junePins.join('.').toUpperCase(),watchJune+'?since=2026-07'])
+    await read(watchPath+suffix,blocked,404);
+});
+
+test('saved API checks distinguish corrected pairs from unknown, held and withdrawn editions', async () => {
+  const check=checkJune+'.json';
+  const original=topics(watchPairs);
+  const current=await json(check,original);
+  assert.equal(current.schema,'augnes.agent-watch.watchlist-check.v1');
+  assert.equal(current.review.state,'current');
+  assert.deepEqual(current.review.pairs.map(r=>r.edition),junePins);
+  assert.equal(await html(check,original,200,'HEAD'),'');
+  assert.equal((await read(check,original,405,'POST')).headers.get('allow'),'GET, HEAD');
+  // A corrected May affects both adjacent comparisons, even if a selected topic is unchanged.
+  const revised=watchPairs.map((r,i)=>i>1?r:{...r,support:i?[45,72]:[21,45],supersedes:[pinOf(r)]});
+  const replacement=topics(revised);
+  const corrected=await json(check,replacement);
+  assert.equal(corrected.review.state,'corrected');
+  assert.deepEqual(corrected.review.pairs.map(p=>[p.month,p.checked,p.edition,p.state]),
+    junePins.map((pin,i)=>[monthList[i+1],pin,pinOf(revised[i]),'corrected']));
+  assert.doesNotMatch(JSON.stringify(corrected),/"(?:rows|percent|change_pp|values|pool|support)":/);
+  assert.equal((await json(corrected.refreshed.json,replacement)).review.state,'current');
+  for (const {slug,pairs:checks} of corrected.checks) for (const pair of checks) {
+    const notice=await json(pair.check.json,replacement);
+    assert.equal(notice.state,'corrected');
+    assert.equal(notice.months[1],pair.month);
+    assert.equal(notice.basis,'topics');
+    assert.ok(pair.current.json.startsWith('/agent-watch/'+slug+'/v/'));
+    assert.equal((await json(pair.current.json,replacement)).citation.json,pair.current.json);
+  }
+  const peerPaused={...replacement,AGENT_WATCH_CHAT_REVIEW:'hold'};
+  await read(corrected.board.json,peerPaused,503);
+  assert.deepEqual(await json(check,peerPaused),corrected);
+  for (const suffix of ['', '.ko']) await read(checkJune+suffix,replacement);
+  for (const pins of [junePins.toReversed(),[pinOf(watchPairs[3]),junePins[1]],['0'.repeat(64),junePins[1]]])
+    await read(check.replace(junePins.join('.'),pins.join('.')),replacement,404);
+  const paused=topics(watchPairs.map((r,i)=>i===0?held(r,i):r));
+  for (const [input,status] of [[paused,503],[{...original,...series(revised)},503],
+    [{...original,AGENT_WATCH_REVIEW:'withdrawn'},410]]) {
+    const data=await json(check,input,status);
+    assert.equal(data.reusable,false);
+    assert.equal(data.review,undefined);
+  }
+});
+
+test('watchlists replay intermediate changes, isolate sampling breaks and advance explicitly', async () => {
+  const {code}=await bundleWebPlanning(path.join(webRoot,'src/agent-watch-watchlist.ts'),['workerd']);
+  const {watchlist,watchRequest,watchReview}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+  const entries=watchPairs.map((r,i)=>({...r,months:monthList.slice(i,i+2),edition:pinOf(r)}));
+  const matrix=JSON.parse(topics(watchPairs).AGENT_WATCH_TOPICS).pairs;
+  const peer=sequence=>({state:'current',edition,values:sequence.map(n=>ids.map((_,i)=>i===17?n:i===0?10000-n:0))});
+  const grants={korea:{state:'off'},code:peer([50,51,50,51,52,49,48]),chat:peer([50,51,49,51,49,49,48])};
+  const view=url=>watchlist(entries,matrix,grants,watchRequest(url));
+  const route=watchPath+'/m/2026-06/software-development';
+  for (const bad of [route+'+software-development',route+'+missing',route+'/v/'+junePins[0]])
+    assert.equal(watchRequest(bad),undefined);
+  const d=view(route);
+  assert.equal(watchlist(entries,matrix.with(5,null),grants,watchRequest(route)),'hold');
+  assert.equal(d.review.state,'untracked');
+  assert.deepEqual(d.selected,['software-development']);
+  assert.equal(d.choices.find(s=>s.selected).links,undefined);
+  const saved=view(d.share.json);
+  assert.equal(saved.review.state,'current');
+  assert.deepEqual(saved.rows,d.rows);
+  const both=view(saved.choices.find(s=>s.slug==='customer-support').links.json);
+  assert.deepEqual(both.rows.map(r=>r.slug),['software-development','customer-support']);
+  assert.equal(both.review.state,'current');
+  assert.equal(both.choices.find(s=>s.slug==='customer-support').links.json,d.share.json);
+  const [row]=d.rows;
+  assert.deepEqual(row.updates.map(u=>u.month),monthList.slice(3,7));
+  assert.equal(row.updates[0].outcomes['reversed:chat:down'],'reversed');
+  assert.equal(row.updates[2].outcomes['reversed:chat:down'],'flat');
+  assert.deepEqual([d.summary.new,d.summary.sustained,d.summary.brief,d.summary.held],[1,1,1,1]);
+  assert.deepEqual(row.api.breaks,['2026-08']);
+  assert.deepEqual(row.code.breaks,['2026-09']);
+  for (const v of [row.api,row.code]) assert.deepEqual([v.change_pp,v.direction],[null,null]);
+  assert.equal(row.chat.change_pp,-0.01);
+  const sep=view(d.periods.find(p=>p.since==='2026-09').links.json);
+  assert.equal(sep.rows[0].api.change_pp,-0.1);
+  const adjusted=view(sep.bases.topics.json);
+  assert.equal(adjusted.rows[0].api.change_pp,0.472); // 0.473 if endpoints rounded first
+  const next=view(adjusted.advance.json);
+  assert.deepEqual([next.since,next.basis,next.review.state],['2026-10','topics','current']);
+  assert.deepEqual(next.rows[0].updates,[]);
+  assert.deepEqual([next.rows[0].api.change_pp,next.rows[0].api.direction],[null,null]);
+  assert.equal(next.summary.new+next.summary.sustained+next.summary.brief+next.summary.held,0);
+  const request=watchRequest(d.share.json);
+  const changed=entries.with(0,{...entries[0],edition:'e'.repeat(64),supersedes:[junePins[0]]});
+  assert.equal(watchlist(changed,matrix,grants,request).summary.corrected,1);
+  assert.equal(watchReview(entries.with(0,held(watchPairs[0],0)),request),'hold');
+  const unknown=watchRequest(d.share.json.replace(junePins[0],pinOf(watchPairs[3])));
+  assert.equal(watchReview(entries,unknown),'unknown');
+  assert.equal(watchlist(entries,matrix,grants,unknown),'unknown');
+});

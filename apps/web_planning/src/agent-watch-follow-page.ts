@@ -9,14 +9,14 @@ const products=['api','code','chat'] as const;
 type Product=typeof products[number];
 const names={api:'API',code:'Claude Code',chat:'Claude.ai'};
 
-function eventLabel(token:string,ko:boolean) {
+export function eventLabel(token:string,ko:boolean) {
   const [kind,k,sign]=token.split(':');
   if (kind==='widening') return ko?'엇갈림 확대':'Wider split';
   if (kind==='aligned') return k==='up'?(ko?'동반 상승':'All up'):(ko?'동반 하락':'All down');
   return names[k as Product]+(sign==='up'?(ko?' 상승 반전':' turned up'):(ko?' 하락 반전':' turned down'));
 }
 
-function labels(ko:boolean) {
+export function labels(ko:boolean) {
   return ko?{continued:'유지',reversed:'재반전',flat:'보합',mixed:'동반 종료',narrowed:'엇갈림 축소',break:'표집 변경으로 보류'}:
     {continued:'Continued',reversed:'Reversed again',flat:'Flat',mixed:'No longer aligned',narrowed:'Split narrowed',break:'Sampling break'};
 }
@@ -126,7 +126,7 @@ function item(d:Followups,r:Row,ko:boolean) {
     </details></article>`;
 }
 
-export function followPage(d:Followups,ko:boolean) {
+export function followPage(d:Followups & {watchlist?:Followups['current']},ko:boolean) {
   const t=(en:string,kr:string)=>ko?kr:en;
   const end=d.months.at(-1)!,lang=ko?'ko':'html';
   const namesByFilter=ko?{all:'전체',new:'신규',follow:'후속',sustained:'지속',unusual:'이례',brief:'단기'}:
@@ -148,6 +148,7 @@ export function followPage(d:Followups,ko:boolean) {
     t('No matches among comparable observations.','판정 가능한 관측 중 해당 주제가 없습니다.');
   const dates=d.months.slice(-2).map(m=>monthLabel(m,ko,false)).join(' → ');
   return `<h1>${t('Follow-ups','후속 관측')}</h1>
+    ${d.watchlist?`<a class="al-link" href="${d.watchlist[lang]}">${t('Watchlist','관심 목록')} →</a>`:''}
     ${monthControls(d,end,ko,true)}
     ${recap(d,ko)}
     <nav class="af-filters" aria-label="${t('Select topics','주제 선별')}">${buttons}</nav>
