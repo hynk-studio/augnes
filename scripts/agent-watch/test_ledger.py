@@ -35,6 +35,12 @@ def studies():
                       dict(first, project="B", marker=None, occurred_at="2023-02-02T00:00:00Z")])
 
 
+def reviewed(snapshot=None):
+    return dict(release_id=model.revision_digest(snapshot or model.normalize(studies())),
+                observed_from="2023-01-31T00:00:00Z", observed_until="2023-02-10T00:00:00Z",
+                evidence_sha256=model.digest("synthetic review"))
+
+
 QUESTION = dict(product="desk", geo="world", metric="requests", topic_id="r1",
                 start="2023-01", end="2023-02")
 
@@ -88,6 +94,27 @@ class LedgerTests(unittest.TestCase):
         self.add(dict(self.packet, available_at=None))
         with ledger.connect(self.path) as db:
             self.assertIsNone(ledger.snapshot(db, "example", lens="available"))
+
+    def test_receipt_bounds_known_observations(self):
+        for packet, last, early in [
+            (monthly(), "2023-02-01T09:00:00+09:00", "2023-02-01T08:59:59+09:00"),
+            (studies(), "2023-02-02T09:00:00+09:00", "2023-02-02T08:59:59.999999+09:00"),
+        ]:
+            with self.assertRaises(ValueError):
+                self.add(dict(packet, received_at=early, available_at=None))
+            self.assertEqual(self.add(dict(packet, received_at=last))["inserted"], packet["row_count"])
+
+    def test_observation_interval_is_independent_of_access_and_event_times(self):
+        snap = model.normalize(studies())
+        start, end = "2023-02-03T00:00:00Z", "2023-02-04T00:00:00Z"
+        bounds = dict(reviewed(snap), observed_from=start, observed_until=end)
+        self.assertEqual(model.activity(snap, start, end, coverage=bounds)["versions"], 0)
+        for bad in (None, {}, dict(bounds, release_id="f" * 64), dict(bounds, evidence_sha256=""),
+                    dict(bounds, observed_from=start.replace("00Z", "00.000001Z")),
+                    dict(bounds, observed_until="2023-02-04T08:59:59.999999+09:00"),
+                    dict(bounds, observed_until=snap["verified_at"])):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "hold"):
+                model.activity(snap, start, end, coverage=bad)
 
     def test_original_clocks_survive_normalization(self):
         p = studies()
@@ -166,16 +193,16 @@ class LedgerTests(unittest.TestCase):
         self.add(packet)
         with ledger.connect(self.path) as db:
             data = ledger.snapshot(db, "journal")
-        s = model.activity(data, "2023-02-02T00:00:00Z", "2023-02-03T00:00:00Z")
+        s = model.activity(data, "2023-02-02T00:00:00Z", "2023-02-03T00:00:00Z", coverage=reviewed(data))
         self.assertEqual((s["versions"], s["debuts"], s["tagged_debuts"], s["unclassified"]),
                          (2, 1, 0, 1))
         self.assertEqual(s["scope"], "recorded_versions_only")
         mixed = deepcopy(data)
         mixed["rows"][-1]["rule"] = "other"
         with self.assertRaisesRegex(ValueError, "mixed marker"):
-            model.activity(mixed, "2023-02-02T00:00:00Z", "2023-02-03T00:00:00Z")
+            model.activity(mixed, "2023-02-02T00:00:00Z", "2023-02-03T00:00:00Z", coverage=reviewed(mixed))
         self.assertEqual(model.activity(data, "2023-02-01T00:00:00Z",
-                                        "2023-02-02T00:00:00Z")["versions"], 1)
+                                        "2023-02-02T00:00:00Z", coverage=reviewed(data))["versions"], 1)
         for edit in (dict(version=3), dict(version=1), dict(occurred_at="2023-01-31T18:00:00Z")):
             bad = deepcopy(packet)
             bad["rows"][1].update(edit)

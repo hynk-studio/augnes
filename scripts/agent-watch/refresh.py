@@ -7,8 +7,8 @@ import re
 
 import ledger
 from changes import impact
-from model import (FIELDS, META, check, digest, encode, key, normalize, number, period,
-                   revision_digest, text, utc)
+from model import (FIELDS, META, check, check_observation, digest, encode, fact, key,
+                   normalize, number, period, revision_digest, text, utc)
 
 # Keep pending parts in the same SQLite transaction and backup as the confirmed releases.
 TABLES = (
@@ -145,15 +145,37 @@ def unique_object(items):
     return obj
 
 
-def assemble(spec, blobs, stamp):
+def first_receipts(db, spec, staged):
+    """Recover pending files' original clocks, even after retry, review or restore."""
+    if not staged:
+        return {}
+    h = spec["header"]
+    stamps = {}
+    plan = digest(spec)
+    for attempt in history(db, h["source"], h["revision"]):
+        if attempt["status"] not in ("waiting", "policy_review") or attempt["incoming"] != plan:
+            continue
+        for name in staged:
+            if attempt["received"].get(name) == spec["required"][name]:
+                stamps.setdefault(name, utc(attempt.get("received_at", attempt["checked_at"])))
+    check(stamps.keys() == staged.keys(), "missing staged receipt")
+    return stamps
+
+
+def assemble(spec, blobs, stamp, staged_at):
     rows = []
     for name in sorted(spec["required"]):
         body = blobs[name]
         check(sha(body) == spec["required"][name], "damaged pending part")
         chunk = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
         check(type(chunk) is list and chunk, "empty or invalid part")
+        if name in staged_at:
+            kind = spec["header"]["kind"]
+            for row in chunk:
+                check_observation(kind, fact(kind, row), staged_at[name])
         rows.extend(chunk)
-    packet = dict(spec["header"], rows=rows, received_at=stamp, verified_at=now())
+    completed = max(staged_at.get(name, stamp) for name in spec["required"])
+    packet = dict(spec["header"], rows=rows, received_at=completed, verified_at=now())
     snap = normalize(packet)
     if snap["kind"] == "monthly":
         keys = {key("monthly", r) for r in snap["rows"]}
@@ -172,6 +194,40 @@ def latest_spec(db, source, old):
     rows = db.execute("SELECT spec FROM batches WHERE source=? AND anchor=?",
                       (source, revision_digest(old)))
     return max((json.loads(r[0]) for r in rows), default=None, key=lambda s: s["header"]["sequence"])
+
+
+def available_alias(db, source, revision, as_of, floor, original_times):
+    """Resolve a later availability record without materializing another release."""
+    if version(db) == 1:
+        return None
+    best = None
+    for batch in db.execute("SELECT * FROM batches WHERE source=? AND state='identical'", (source,)):
+        if revision is not None and revision != batch["revision"]:
+            continue
+        spec = json.loads(batch["spec"])
+        check(validate(spec) == (source, batch["revision"]), "invalid alias identity")
+        h = spec["header"]
+        if h["sequence"] > floor and h["available_at"] and utc(h["available_at"]) <= as_of:
+            best = spec, batch["anchor"]
+            floor = h["sequence"]
+    if not best:
+        return None
+    spec, anchor = best
+    h = spec["header"]
+    accepted = [r for r in history(db, source, h["revision"]) if r["status"] == "identical"]
+    check(len(accepted) == 1 and accepted[0]["anchor"] == anchor and
+          accepted[0]["plan"] == digest(spec), "unconfirmed availability")
+    base = db.execute("SELECT revision FROM releases WHERE id=? AND source=?", (anchor, source)).fetchone()
+    check(base is not None, "missing alias source")
+    original = ledger.snapshot(db, source, revision=base["revision"], original_times=True)
+    normalized = normalize(original)
+    check(revision_digest(normalized) == anchor, "wrong availability anchor")
+    # This receipt verifies a manifest. It does not establish another file delivery.
+    raw = dict(h, rows=original["rows"], received_at=None, verified_at=accepted[0]["checked_at"])
+    snap = normalize(raw)
+    clocks = original if original_times else normalized
+    origin = {k: clocks[k] for k in ("revision", "available_at", "received_at", "verified_at")}
+    return dict(raw if original_times else snap, row_source=dict(origin, release_id=anchor))
 
 
 def receive(db, spec, parts, reviewed=None):
@@ -232,6 +288,8 @@ def receive(db, spec, parts, reviewed=None):
     # straight to the confirmed ledger without growing the DB by a temporary second copy.
     staged = dict(db.execute("SELECT name,body FROM parts WHERE source=? AND revision=?", ident))
     supplied = {k: parts[k] for k in required if parts.get(k) is not None}
+    if supplied:
+        event["received_at"] = stamp
 
     def save_pending():
         db.executemany("INSERT INTO parts VALUES(?,?,?,?)",
@@ -254,12 +312,16 @@ def receive(db, spec, parts, reviewed=None):
                            ["policy", challenge])
         event["reviewed_policy"] = challenge
     if alias:
+        try:
+            normalize(dict(h, rows=old["rows"], received_at=None, verified_at=stamp))
+        except (ValueError, OverflowError):
+            return reject("invalid_snapshot")
         anchor = revision_digest(old)
         set_state("identical", anchor)
         return receipt(db, dict(event, status="identical", anchor=anchor))
 
     try:
-        packet, snap = assemble(spec, supplied | staged, stamp)
+        packet, snap = assemble(spec, supplied | staged, stamp, first_receipts(db, spec, staged))
     except (KeyError, TypeError, ValueError, OverflowError):
         return reject("invalid_snapshot")
     anchor = revision_digest(snap)

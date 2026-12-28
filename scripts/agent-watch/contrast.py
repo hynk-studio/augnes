@@ -207,7 +207,7 @@ METHODS = {"topics": topics, "research": research, "regions": regions,
            "series": series, "paths": paths, "traffic": traffic, "views": views}
 
 
-def run(db, request):
+def run(db, request, *, coverage=None):
     check(isinstance(request, dict) and set(request) == {
         "kind", "source", "revision", "artifacts", "question", "data", "data_id"}, "invalid request")
     for name in ("source", "revision", "kind"):
@@ -223,7 +223,8 @@ def run(db, request):
         text(sha)
         check(len(sha) == 64 and set(sha) <= set("0123456789abcdef"), "invalid evidence digest")
     snap = ledger.require_snapshot(db, src, rev) if k in ("research", "topics") else None
-    result = METHODS[k](snap, q, data)
+    check(k == "research" or coverage is None, "unexpected coverage for this method")
+    result = research(snap, q, data, coverage=coverage) if k == "research" else METHODS[k](snap, q, data)
     axes = dict(zip(("topic", "action", "actor", "goal_set_by"), AXES[k]))
     record = dict(format=FORMAT, source=src, revision=rev, kind=k, axes=axes,
                   analysis="exploratory", question=q, question_id=digest([src, k, q]),

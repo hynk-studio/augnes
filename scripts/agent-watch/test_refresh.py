@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import ledger
-from model import digest, encode, key
+from model import activity, digest, encode, key
 import refresh
-from test_ledger import monthly, studies, QUESTION
+from test_ledger import monthly, reviewed, studies, QUESTION
 
 
 def delivery(packet, *, gaps=()):
@@ -93,6 +93,69 @@ class IntakeTests(unittest.TestCase):
         self.assertEqual([p["delta_bp"] for p in result["comparisons"]], [4, 2])
         with ledger.connect(self.path) as db:
             self.assertEqual(ledger.history(db, old["question_id"])[0]["answer"]["delta_bp"], 3)
+
+    def test_definition_change_takes_priority_over_value_correction(self):
+        self.load(edition(1))
+        revised = dict(self.b, method="new", value_bp=20)
+        result = self.load(edition(2, [self.a, revised]))
+        self.assertEqual(result["counts"], {"basis_change": 1})
+        self.assertEqual(result["events"][0]["fields"], ["method", "value_bp"])
+        self.assertEqual(result["comparisons"][0]["direction"], "hold")
+
+    def test_identical_has_its_own_access_clock_but_no_new_facts(self):
+        self.load(dict(edition(1), available_at=None))
+        spec, _ = delivery(edition(2))
+        accepted = self.send(spec, {})
+        self.assertEqual(accepted["status"], "identical")
+        self.assertEqual(self.send(spec, {})["status"], "repeat")
+        bad, _ = delivery(dict(edition(3), available_at="2023-01-31T00:00:00Z"))
+        self.assertEqual(self.send(bad, {})["reason"], "invalid_snapshot")
+        with ledger.connect(self.path) as db:
+            def available(**kw):
+                return ledger.snapshot(db, "example", lens="available", **kw)
+
+            self.assertIsNone(available(as_of="2023-12-31T23:59:59Z"))
+            found = available(as_of="2024-01-01T09:00:00+09:00")
+            self.assertEqual(found["revision"], "v2")
+            self.assertIsNone(found["received_at"])
+            self.assertEqual(found["verified_at"], accepted["checked_at"])
+            self.assertEqual(available(revision="v2"), found)
+            self.assertIsNone(available(revision="v1"))
+            self.assertIsNone(available(revision="v3"))
+            self.assertIsNone(ledger.snapshot(db, "example", revision="v2"))
+            self.assertEqual(ledger.snapshot(db, "example")["revision"], "v1")
+            self.assertEqual(ledger.verify(db)["facts"], 2)
+        self.load(edition(4, [self.a, self.b, self.c]))
+        with ledger.connect(self.path) as db:
+            self.assertEqual(ledger.snapshot(db, "example", lens="available")["revision"], "v4")
+            self.assertEqual(ledger.snapshot(db, "example", lens="available", revision="v2"), found)
+
+    def test_later_access_does_not_extend_original_coverage(self):
+        stamp = "2023-02-02T01:00:00.000000Z"
+        with patch.object(refresh, "now", return_value=stamp):
+            original = self.load(dict(studies(), available_at=None))
+        self.send(delivery(dict(studies(), revision="red", sequence=2))[0], {})
+        with ledger.connect(self.path) as db:
+            alias = ledger.snapshot(db, "journal", lens="available")
+            self.assertEqual(alias["row_source"]["received_at"], stamp)
+            self.assertEqual(alias["row_source"]["release_id"], original["anchor"])
+            proof = dict(reviewed(), release_id=original["anchor"])
+            start, end = "2023-02-01T00:00:00Z", "2023-02-02T00:00:00Z"
+            with self.assertRaisesRegex(ValueError, "invalid coverage"):
+                activity(alias, start, end, coverage=proof)
+            count = activity(alias, start, end, coverage=dict(proof, observed_until=end))
+            self.assertEqual(count["versions"], 1)
+
+    def test_pending_part_cannot_acquire_a_later_receipt_on_retry(self):
+        for data, early in ((monthly(), "2023-01-31T23:59:59.000000Z"),
+                            (studies(), "2023-02-01T23:59:59.000000Z")):
+            spec, parts = delivery(data)
+            with patch.object(refresh, "now", return_value=early):
+                self.assertEqual(self.send(spec, {"b": parts["b"]})["status"], "waiting")
+            self.assertEqual(self.send(spec, {"b": parts["b"]})["status"], "waiting")
+            self.assertEqual(self.send(spec, parts)["reason"], "invalid_snapshot")
+        with ledger.connect(self.path) as db:
+            self.assertEqual(ledger.verify(db)["facts"], 0)
 
     def test_identical_commits_and_changed_terms(self):
         self.load(edition(1))

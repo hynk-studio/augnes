@@ -109,6 +109,14 @@ def snapshot(db, source, *, revision=None, as_of=None, lens="verified", original
         sql += " AND " + lens + "_at<=?"
         args.append(utc(as_of))
     info = db.execute(sql + " ORDER BY sequence DESC LIMIT 1", args).fetchone()
+    if lens == "available":
+        # An accepted manifest can establish later access to exactly the same rows.
+        # Never backfill the earlier revision or change the verified-data timeline.
+        from refresh import available_alias
+        alias = available_alias(db, source, revision, utc(as_of),
+                                info["sequence"] if info else 0, original_times)
+        if alias:
+            return alias
     if not info:
         return None
     meta = json.loads(info["metadata"])

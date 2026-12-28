@@ -15,6 +15,7 @@ def read_json(path):
 
 def run(args):
     cmd, db = args.command, args.db
+    coverage = read_json(args.coverage) if getattr(args, "coverage", None) else None
     if cmd == "rehearse":
         import editorial
         return editorial.rehearsal(read_json(args.journal), args.expected)
@@ -50,12 +51,13 @@ def run(args):
             return impact.trace(conn, read_json(args.request))
         if cmd == "compare":
             import contrast
-            return contrast.run(conn, read_json(args.request))
+            return contrast.run(conn, read_json(args.request), coverage=coverage)
         if cmd in ("handoff", "resume"):
             import handoff
             if cmd == "handoff":
-                return handoff.export(conn, read_json(args.request), args.directory)
-            return handoff.resume(conn, read_json(args.bundle), Path(args.original).read_bytes())
+                return handoff.export(conn, read_json(args.request), args.directory, coverage=coverage)
+            return handoff.resume(conn, read_json(args.bundle), Path(args.original).read_bytes(),
+                                  coverage=coverage)
         if cmd == "receipts":
             return refresh.history(conn, args.source, args.revision)
         if cmd == "verify":
@@ -78,7 +80,7 @@ def run(args):
         if cmd == "pairs":
             return list(adjacent(snap))
         if cmd == "activity":
-            return activity(snap, args.start, args.end)
+            return activity(snap, args.start, args.end, coverage=coverage)
         raise ValueError("unknown command")
 
 
@@ -93,7 +95,9 @@ def main():
     restore.add_argument("archive")
     restore.add_argument("sha256")
     commands.add_parser("load").add_argument("packet")
-    commands.add_parser("compare").add_argument("request")
+    compare = commands.add_parser("compare")
+    compare.add_argument("request")
+    compare.add_argument("--coverage", help="reviewed coverage JSON for research only")
     commands.add_parser("trace").add_argument("request")
     rehearsal = commands.add_parser("rehearse")
     rehearsal.add_argument("journal")
@@ -104,6 +108,8 @@ def main():
     resume = commands.add_parser("resume")
     resume.add_argument("bundle")
     resume.add_argument("original")
+    for p in (handoff, resume):
+        p.add_argument("--coverage", required=True, help="reviewed activity coverage JSON")
     intake = commands.add_parser("refresh")
     intake.add_argument("manifest")
     intake.add_argument("--part", action="append", default=[], metavar="NAME=PATH")
@@ -125,6 +131,7 @@ def main():
         if cmd == "activity":
             p.add_argument("start")
             p.add_argument("end")
+            p.add_argument("--coverage", required=True, help="reviewed activity coverage JSON")
     diff = commands.add_parser("diff")
     diff.add_argument("source")
     diff.add_argument("before")

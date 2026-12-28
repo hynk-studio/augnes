@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from fractions import Fraction
 from math import comb
 
-from model import check, digest, number, text
+from model import check, digest, number, require_window, text
 
 
 def matched(n, hits, draws):
@@ -76,7 +76,7 @@ def compare_panels(counts, hits):
                 screening="hold" if reasons else "candidate", reasons=reasons)
 
 
-def research(snap, q, data):
+def research(snap, q, data, *, coverage=None):
     check(snap["kind"] == "activity" and isinstance(data, dict)
           and set(q) == {"start", "days", "markers", "primary", "rule"}, "invalid research query")
     number(q["days"], 2, 3660)
@@ -108,9 +108,10 @@ def research(snap, q, data):
     windows = {"main": (0, d, 2*d), "shift_minus": (-1, d-1, 2*d-1),
                "shift_plus": (1, d+1, 2*d+1), "cut_minus": (0, d-1, 2*d),
                "cut_plus": (0, d+1, 2*d)}
-    cutoff = min(snap[k] for k in ("available_at", "verified_at") if snap[k])
-    check((start + timedelta(days=2*d+1)).isoformat() <= cutoff[:10],
-          "sensitivity window extends beyond the pinned release")
+    # Check the union, including shifts on both ends, before emitting any comparison.
+    limits = [start + timedelta(days=i) for offsets in windows.values() for i in offsets]
+    require_window(snap, min(limits).isoformat() + "T00:00:00Z",
+                   max(limits).isoformat() + "T00:00:00Z", coverage)
     samples = {}
     for name, offsets in windows.items():
         limits = [(start + timedelta(days=j)).isoformat() for j in offsets]

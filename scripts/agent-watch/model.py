@@ -84,6 +84,18 @@ def fact(kind, raw):
     return row
 
 
+def cutoff(meta):
+    # Publication does not establish coverage. A file cannot contain a later observation.
+    return min(utc(meta[k]) for k in ("available_at", "received_at", "verified_at") if meta[k])
+
+
+def check_observation(kind, row, limit):
+    if kind == "activity":
+        check(row["occurred_at"] <= limit, "event after snapshot cutoff")
+    else:
+        check(row["month"] <= limit[:7], "future observation")
+
+
 def normalize(packet):
     """Validate a complete, already reviewed input. Do not infer missing times."""
     check(type(packet) is dict and packet.keys() == {*META, "rows"}, "unexpected snapshot fields")
@@ -108,7 +120,7 @@ def normalize(packet):
     if meta["received_at"]:
         check(meta["received_at"] <= meta["verified_at"], "verification precedes receipt")
 
-    cutoff = min(t for t in (meta["available_at"], meta["verified_at"]) if t)
+    limit = cutoff(meta)
     rows = sorted((fact(kind, r) for r in packet["rows"]), key=lambda r: key(kind, r))
     previous = None
     for row in rows:
@@ -120,9 +132,7 @@ def normalize(packet):
                   "incomplete version chain")
             if same:
                 check(previous["occurred_at"] <= row["occurred_at"], "reversed version times")
-            check(row["occurred_at"] <= cutoff, "event after snapshot cutoff")
-        else:
-            check(row["month"] <= cutoff[:7], "future observation")
+        check_observation(kind, row, limit)
         previous = row
     return {**meta, "rows": rows}
 
@@ -183,11 +193,30 @@ def adjacent(snapshot):
                    **comparison(a, b)}
 
 
-def activity(snapshot, start, end):
-    """UTC half-open interval. Only v1 is a debut, even in a later window."""
+def require_window(snapshot, start, end, coverage):
+    """Validate the reviewed interval independently of the event and release clocks."""
     check(snapshot["kind"] == "activity", "expected activity data")
+    check(type(coverage) is dict and set(coverage) == {
+        "release_id", "observed_from", "observed_until", "evidence_sha256"
+    }, "hold: reviewed activity coverage required")
+    # Identical-file availability is a view over the original rows, never an extension.
+    anchor = snapshot.get("row_source")
+    release = anchor["release_id"] if anchor else revision_digest(snapshot)
+    limit = min(cutoff(snapshot), cutoff(anchor)) if anchor else cutoff(snapshot)
+    check(coverage["release_id"] == release, "hold: coverage for another release")
+    proof = coverage["evidence_sha256"]
+    check(isinstance(proof, str) and re.fullmatch("[0-9a-f]{64}", proof),
+          "hold: missing coverage evidence digest")
+    lo, hi = utc(coverage["observed_from"]), utc(coverage["observed_until"])
+    check(lo < hi <= limit, "hold: invalid coverage interval")
     start, end = utc(start), utc(end)
-    check(start < end, "empty window")
+    check(lo <= start < end <= hi, "hold: window outside reviewed coverage")
+    return start, end
+
+
+def activity(snapshot, start, end, *, coverage=None):
+    """UTC half-open interval. Only v1 is a debut, even in a later window."""
+    start, end = require_window(snapshot, start, end, coverage)
     rows = [r for r in snapshot["rows"] if start <= r["occurred_at"] < end]
     first = [r for r in rows if r["version"] == 1]
     rules = sorted({r["rule"] for r in rows})

@@ -2,7 +2,7 @@
 from collections import Counter
 import json
 
-from model import comparison, digest, key, period
+from model import BASIS, comparison, digest, key, period
 
 
 def monthly(old, new, gaps, previous_gaps):
@@ -25,7 +25,9 @@ def monthly(old, new, gaps, previous_gaps):
         elif k in previous_gaps or (a and a["status"] == "missing"):
             kind = "late"
         elif a:
-            kind = "correction" if a["value_bp"] != b["value_bp"] else "basis_change"
+            # A changed value must not mask a simultaneous change of definition.
+            redefined = any(a[k] != b[k] for k in BASIS + ("coverage",))
+            kind = "basis_change" if redefined else "correction"
         elif k[-1] > last.get(k[:-1], horizon):
             kind = "new_period"
         else:

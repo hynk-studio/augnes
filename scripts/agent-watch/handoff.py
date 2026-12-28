@@ -5,7 +5,7 @@ import re
 import tempfile
 
 import ledger
-from model import (activity, check, digest, encode, key, period, revision_digest,
+from model import (BASIS, activity, check, digest, encode, key, period, revision_digest,
                    text, utc)
 
 FORMAT = "agent-watch.private.v1"
@@ -65,19 +65,19 @@ def monthly(snap, spec, start, end):
     return products
 
 
-def windows(snap, spec):
+def windows(snap, spec, *, coverage=None):
     start, split, end = (utc(spec[k]) for k in ("start", "split", "end"))
     points = [datetime.fromisoformat(t) for t in (start, split, end)]
     check(points[1] - points[0] == points[2] - points[1] and
           all(t.hour == t.minute == t.second == t.microsecond == 0 for t in points),
           "use equal windows ending at UTC midnight")
-    results = [activity(snap, start, split), activity(snap, split, end)]
+    results = [activity(snap, a, b, coverage=coverage) for a, b in ((start, split), (split, end))]
     check(results[0]["rule"] and results[0]["rule"] == results[1]["rule"],
           "missing or incompatible marker rules")
     return results
 
 
-def make_case(snap, kind, spec):
+def make_case(snap, kind, spec, *, coverage=None):
     check(snap["kind"] == kind, "wrong snapshot kind")
     case = dict(kind=kind, question=spec["question"], publisher=spec["publisher"],
                 reference=spec["reference"], limit=spec["limit"], import_trust=TRUST,
@@ -97,7 +97,8 @@ def make_case(snap, kind, spec):
                     "sample, unit, denominator or coverage changes.")
         scope = [r["question_id"] for r in rows]
     else:
-        case.update(rows=windows(snap, spec), procedure="recorded-versions-v1", marker=spec["marker"],
+        case.update(rows=windows(snap, spec, coverage=coverage), procedure="recorded-versions-v1",
+                    marker=spec["marker"],
                     next_check=spec["next_check"])
         scope = [spec["start"], spec["split"], spec["end"], spec["marker"]]
     case["question_id"] = digest([kind, snap["source"], spec["question"], scope])
@@ -105,14 +106,14 @@ def make_case(snap, kind, spec):
     return dict(case, result_id=digest(case))
 
 
-def build(db, request):
+def build(db, request, *, coverage=None):
     check(type(request) is dict and set(request) == {"monthly", "activity"}, "expected two cases")
     cases = {}
     for kind in ("monthly", "activity"):
         spec = request[kind]
         validate(kind, spec)
         snap = ledger.require_snapshot(db, spec["source"], spec["revision"])
-        cases[kind] = make_case(snap, kind, spec)
+        cases[kind] = make_case(snap, kind, spec, coverage=coverage)
     return dict(format=FORMAT, request=request, cases=cases)
 
 
@@ -183,9 +184,9 @@ def markdown(case):
         f"## {title}\n\n{parts[k]}" for title, k in fields) + "\n"
 
 
-def export(db, request, destination):
+def export(db, request, destination, *, coverage=None):
     from reader import page
-    bundle = build(db, request)
+    bundle = build(db, request, coverage=coverage)
     files = {kind + ".md": markdown(case) for kind, case in bundle["cases"].items()}
     files["observations.json"] = encode(bundle) + "\n"
     files["Agent-Watch.html"] = page(bundle["cases"])
@@ -212,10 +213,28 @@ def export(db, request, destination):
     return {name: ledger.file_hash(root / name) for name in files}
 
 
-def resume(db, bundle, original):
+def follow_up(saved, current):
+    """Distinguish a correction from a new measurement of the same series key."""
+    if not current["inputs"]:
+        return current  # Waiting for one or both months. Never bridge a gap.
+    before, after = saved["inputs"][-1], current["inputs"][0]
+    check(key("monthly", before) == key("monthly", after), "wrong overlap month")
+    changed = [k for k in BASIS if before[k] != after[k]]
+    if not changed:
+        return current
+    # Preserve the calculation within the new release without attributing it to the old question.
+    result = {k: v for k, v in current.items() if k not in ("label", "result_id")}
+    result.update(procedure="follow-up-basis-v1", prior_result_id=saved["result_id"],
+                  basis_changes=changed, within_release=dict(result_id=current["result_id"],
+                                                            answer=current["answer"]),
+                  answer=dict(direction="hold", delta_bp=None, reasons=["basis_changed", *changed]))
+    return dict(label=current["label"], result_id=digest(result), **result)
+
+
+def resume(db, bundle, original, *, coverage=None):
     """Rebuild against the pinned source before looking separately at any newer evidence."""
     check(type(bundle) is dict and bundle.get("format") == FORMAT, "wrong reading format")
-    expected = build(db, bundle["request"])
+    expected = build(db, bundle["request"], coverage=coverage)
     check(encode(bundle) == encode(expected), "reading copy differs from the ledger")
     matches = [case for case in expected["cases"].values() if markdown(case).encode() == original]
     check(len(matches) == 1, "use the unchanged Markdown attachment")
@@ -227,7 +246,8 @@ def resume(db, bundle, original):
         prior = monthly(latest, spec, case["start"], case["end"])
         update["changed_products"] = [a["label"] for a, b in zip(case["rows"], prior)
                                       if a["inputs"] != b["inputs"]]
-        update["next_rows"] = monthly(latest, spec, *case["next_period"])
+        targets = monthly(latest, spec, *case["next_period"])
+        update["next_rows"] = [follow_up(a, b) for a, b in zip(case["rows"], targets)]
     elif update["different_release"]:
         update["review"] = "Recheck the marker rule, versions and study coverage before comparison."
     return dict(saved=case, current=update, import_trust=TRUST)

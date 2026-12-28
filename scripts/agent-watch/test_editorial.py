@@ -69,6 +69,32 @@ class TraceTests(unittest.TestCase):
         self.assertNotEqual(by_key["retained", "b"]["after"], by_key["retained", "b"]["before"])
         self.assertEqual(by_key["published", "b"]["before"], by_key["published", "b"]["after"])
 
+    def test_hold_and_recovery_are_not_numerical_changes(self):
+        old, req = basket()
+        q = dict(req["question"], months=["2023-01", "2023-02"])
+        for patch in (dict(coverage="partial"), *(dict(status=s, value_bp=None)
+                      for s in ("missing", "withheld", "not_applicable"))):
+            new = deepcopy(old)
+            new.update(sequence=2, revision="red")
+            new["rows"][1].update(patch)
+            for a, b in ((old, new), (new, dict(old, sequence=3, revision="restored"))):
+                rows = impact.compare(a, b, q)["results"]
+                self.assertEqual(sum(x["status_changed"] for x in rows), 3)
+                self.assertFalse(any(x["direction_changed"] or x["displayed_value_changed"] for x in rows))
+
+    def test_redefined_topic_propagates_to_shared_denominator(self):
+        old, req = basket()
+        q = dict(req["question"], months=["2023-01", "2023-02"])
+        new = deepcopy(old)
+        new.update(sequence=2, revision="red")
+        for r in new["rows"][:2]:
+            r["label"] = "other"
+        new["rows"][1]["value_bp"] = 25
+        rows = impact.compare(old, new, q)["results"]
+        self.assertEqual(sum(x["basis_changed"] for x in rows), 3)
+        self.assertFalse(any(x["direction_changed"] or x["displayed_value_changed"]
+                             or x["status_changed"] for x in rows))
+
     def test_basis_hold_and_exact_reuse(self):
         old, req = basket()
         q = dict(req["question"], months=["2023-01", "2023-02"])

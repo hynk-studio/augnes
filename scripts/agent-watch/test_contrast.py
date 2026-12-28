@@ -10,7 +10,7 @@ import ledger
 from model import digest
 from panels import compare_panels, panel
 from routes import Move, Visit
-from test_ledger import monthly, studies
+from test_ledger import monthly, reviewed, studies
 
 
 def request(kind, query, data=None):
@@ -38,8 +38,9 @@ def table(cls, rows):
     return {"columns": list(cls._fields), "rows": [list(r) for r in rows]}
 
 
-def move(src, k, agree, other_match):
-    return Move(src, k, 2, agree, 1, other_match, 1, other_match, 1, 0, 0, 0, 0,
+def move(src, k, human, model, other_match):
+    agree = int(human == model)
+    return Move(src, k, 2, agree, 1, other_match, 1, other_match, 1, human, model, human, model,
                 1, agree, 0, 1, agree, 0)
 
 
@@ -134,19 +135,23 @@ class ComparisonTests(unittest.TestCase):
         data = {"A": dict(title=["x", "y"], latest=["x"], title_or_abs=["x", "y"]),
                 "B": dict(title=[], latest=[], title_or_abs=[])}
         with self.assertRaises(ValueError):
-            contrast.research(packet, q, data)
+            contrast.research(packet, q, data, coverage=reviewed(packet))
         packet["rows"][-1]["marker"] = 0
-        z = contrast.research(packet, q, data)
+        z = contrast.research(packet, q, data, coverage=reviewed(packet))
         self.assertEqual((z["assignments"], z["multiple"], z["untagged"]), (2, 1, 1))
         self.assertEqual(len(z["trials"]), 14)
         self.assertFalse(z["candidates_across_specs"])
+        for bounds in (None, dict(reviewed(packet), observed_from=q["start"] + "T00:00:00Z"),
+                       dict(reviewed(packet), observed_until="2023-02-05T00:00:00Z")):
+            with self.assertRaisesRegex(ValueError, "hold"):
+                contrast.research(packet, q, data, coverage=bounds)
         with self.assertRaises(ValueError):
-            contrast.research(packet, dict(q, days=20), data)
+            contrast.research(packet, dict(q, days=20), data, coverage=reviewed(packet))
         with self.assertRaises(ValueError):
-            contrast.research(packet, dict(q, rule="different"), data)
+            contrast.research(packet, dict(q, rule="different"), data, coverage=reviewed(packet))
         data["B"]["latest"] = ["x"]
         with self.assertRaises(ValueError):
-            contrast.research(packet, q, data)
+            contrast.research(packet, q, data, coverage=reviewed(packet))
 
     def test_same_panel_size_can_hide_turnover(self):
         packet = studies()
@@ -159,7 +164,8 @@ class ComparisonTests(unittest.TestCase):
                 events.append(dict(seed, group_id=group, project=key,
                                    occurred_at=f"2023-02-{day:02d}T00:00:00Z"))
                 data[key] = dict(title=["x"], title_or_abs=["x"], latest=["x"])
-        report = contrast.research(dict(packet, rows=events), q, data)
+        packet.update(rows=events, row_count=len(events))
+        report = contrast.research(packet, q, data, coverage=reviewed(packet))
         trials = {t["window"]: t for t in report["trials"] if t["field"] == "title"}
         a, b = trials["main"], trials["shift_plus"]
         self.assertEqual(a["panels"]["common"]["paired"], b["panels"]["common"]["paired"])
@@ -168,7 +174,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(a["fixed_across_windows"]["paired"], 1)
 
     def test_matched_subset_and_opposite_ranking(self):
-        v = [move(1, 4, 1, 1), move(1, 4, 1, 1), move(2, 130, 1, 0), move(2, 130, 0, 0)]
+        v = [move(1, 4, 0, 0, 1), move(1, 4, 0, 0, 1),
+             move(2, 130, 0, 0, 0), move(2, 130, 1, 2, 0)]
         q = dict(pool="main", available=5, exclusions={"direct": 1})
         r = contrast.run(None, request("paths", q, table(Move, v)))["result"]
         self.assertEqual(r["raw_vs_gap_reversals_by_min_k"], [[2, 101]])
@@ -179,6 +186,33 @@ class ComparisonTests(unittest.TestCase):
         v[0] = v[0]._replace(other=2)
         with self.assertRaises(ValueError):
             contrast.run(None, request("paths", q, table(Move, v)))
+
+    def test_first_moves_and_peer_counts_must_reconcile(self):
+        q = dict(pool="main", available=2, exclusions={})
+        a = move(1, 4, 0, 0, 1)
+        b = move(1, 4, 0, 1, 0)
+        for changes in (dict(match=0), dict(human_html=2), dict(human_html=2, model_html=2),
+                        dict(same_other=0, same_other_d=0), dict(same_other_d=0),
+                        dict(agreed=0), dict(hash_n=2), dict(people_moves=2, agreed=2, hh=0),
+                        dict(people_moves=2, agreed=1, hh=2)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                contrast.paths(None, q, table(Move, [a._replace(**changes), b]))
+        with self.assertRaises(ValueError):
+            contrast.paths(None, q, table(Move, [a, b._replace(model_html=0)]))
+        with self.assertRaises(ValueError):
+            contrast.paths(None, q, table(Move, [a._replace(k=2), b._replace(k=2, people_moves=2)]))
+
+    def test_inexact_html_preserves_list_identity(self):
+        q = dict(pool="main", available=1, exclusions={})
+        row = move(1, 3, 0, 1, 0)._replace(other=0, other_d=0, distance=-1, exact=0,
+                                         human_html=-1, model_html=4)
+        for other in (4, -1):
+            result = contrast.paths(None, q, table(Move, [row._replace(model_html=other)]))
+            self.assertEqual(result["all"]["same"], 0)
+            self.assertEqual(result["order"]["human_html"]["n"], 0)
+        for changes in (dict(match=1), dict(model_list=3), dict(human_html=-2), dict(exact=1)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                contrast.paths(None, q, table(Move, [row._replace(**changes)]))
 
     def test_views_and_clickstream_have_no_exposure_denominator(self):
         q = dict(project="paper", article="desk", access="all", agent="user",

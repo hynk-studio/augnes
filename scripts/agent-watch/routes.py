@@ -54,10 +54,16 @@ def repeat(rows):
     for kind in ("all", "one_per_hash"):
         v = [(r.people_moves, r.agreed, r.hh) if kind == "all"
              else (r.hash_n, r.hash_agreed, r.hash_hh) for r in rows]
-        for n, a, hh in v:
+        for row, (n, a, hh) in zip(rows, v):
             number(n, 1)
             number(a, 0, n)
-            number(hh, 0, n * (n - 1))
+            # All moves agreeing with the model agree with each other. None
+            # of them can contribute a pair with any remaining move.
+            matched = a * (a - 1)
+            # Evenly splitting the rest over k-1 links minimizes their matching pairs.
+            q, extra = divmod(n - a, row.k - 1)
+            minimum = matched + (row.k - 1) * q * (q - 1) + 2 * extra * q
+            number(hh, minimum, matched + (n - a) * (n - a - 1))
             check(hh % 2 == 0, "ordered pairs must be symmetric")
         for threshold in (2, 3, 5, 10):
             eligible = [(n, a, hh) for n, a, hh in v if n >= threshold]
@@ -80,19 +86,34 @@ def paths(snap, q, data):
     check(len(rows) + sum(q["exclusions"].values()) == q["available"], "incomplete task frame")
     starts = Counter(r.src for r in rows)
     distances = Counter((r.src, r.distance) for r in rows)
-    candidates = {}
+    choices = Counter((r.src, r.human_list) for r in rows)
+    by_distance = Counter((r.src, r.distance, r.human_list) for r in rows)
+    candidates, to_html, to_list = {}, {}, {}
     for r in rows:
-        check(r.k == candidates.setdefault(r.src, r.k), "candidate set size changed within start")
+        check(r.distance == -1 or r.distance >= 2, "expected indirect or unknown distance")
+        number(r.exact, 0, 1)
+        check((r.k, r.exact) == candidates.setdefault(r.src, (r.k, r.exact)),
+              "candidate frame changed within start")
+        for pos, html in ((r.human_list, r.human_html), (r.model_list, r.model_html)):
+            number(pos, 0, r.k - 1)
+            # Inexact HTML can omit a link (-1) or include extra links.
+            if r.exact:
+                number(html, 0, r.k - 1)
+            else:
+                number(html, -1)
+            check(to_html.setdefault((r.src, pos), html) == html and
+                  (html == -1 or to_list.setdefault((r.src, html), pos) == pos),
+                  "conflicting list and HTML positions")
+        check(r.match == (r.human_list == r.model_list), "first move disagrees with positions")
         check(r.other == starts[r.src] - 1 and r.other_d == distances[r.src, r.distance] - 1,
               "other-goal comparison includes self or omits peers")
-        number(r.same_other, 0, r.other)
-        number(r.same_other_d, 0, min(r.other_d, r.same_other))
-        check(r.same_other - r.same_other_d <= r.other - r.other_d, "invalid controls")
-        number(r.match, 0, 1)
-        number(r.exact, 0, 1)
-        if r.exact:
-            for pos in (r.human_html, r.model_html, r.human_list, r.model_list):
-                number(pos, 0, r.k - 1)
+        check(r.same_other == choices[r.src, r.model_list] - r.match and
+              r.same_other_d == by_distance[r.src, r.distance, r.model_list] - r.match,
+              "other-goal counts disagree with first moves")
+        check(r.match <= r.agreed <= r.people_moves - 1 + r.match,
+              "first move missing from attempts")
+        check(r.hash_agreed <= r.agreed and r.hash_n - r.hash_agreed <= r.people_moves - r.agreed
+              and r.hash_hh <= r.hh, "deduplicated attempts exceed full pool")
     order = {}
     exact = [r for r in rows if r.exact]
     for col in ("human_html", "model_html", "human_list", "model_list"):

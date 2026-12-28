@@ -24,8 +24,9 @@ directory is removed on exit.
   python3 -B - "$d" <<'PY'
 from pathlib import Path
 import json, sys
-from test_ledger import monthly, studies, QUESTION
-for name, obj in [("one", monthly()), ("two", studies()), ("question", QUESTION)]:
+from test_ledger import monthly, reviewed, studies, QUESTION
+for name, obj in [("one", monthly()), ("two", studies()), ("question", QUESTION),
+                  ("coverage", reviewed())]:
     (Path(sys.argv[1]) / name).write_text(json.dumps(obj), encoding="utf-8")
 PY
   db="$d/watch.db"
@@ -36,7 +37,7 @@ PY
   python3 -B watch.py "$db" show example --as-of 2023-03-02T00:00:00Z
   python3 -B watch.py "$db" show example --lens available --as-of 2023-03-02T00:00:00Z
   python3 -B watch.py "$db" assess example blue "$d/question" --threshold-bp 5
-  python3 -B watch.py "$db" activity journal 2023-02-02T00:00:00Z 2023-02-03T00:00:00Z
+  python3 -B watch.py "$db" activity journal 2023-02-02T00:00:00Z 2023-02-03T00:00:00Z --coverage "$d/coverage"
   python3 -B watch.py "$db" verify
   python3 -B watch.py "$db" backup "$d/copy.db" > "$d/receipt"
   sha=$(python3 -B -c 'import json,sys; print(json.load(sys.stdin)["sha256"])' < "$d/receipt")
@@ -68,6 +69,9 @@ establish authenticity or detect omitted inputs from a self-consistent subset.
   a known offset and at most six fractional digits. Leave uncertain instants
   unknown. `show SOURCE --original-times` preserves input offsets and precision.
   Comparisons use UTC. Repeated delivery preserves the first stored receipt.
+  Each event must fall at or before every known access, receipt and verification
+  clock. A month cannot follow the month of any such clock. The announcement
+  date does not establish availability or the last complete observation.
 - `monthly` keys are product, geography, metric, topic ID and month. Use
   `value_bp` for integer shares in basis points, including an observed zero.
   Missing, withheld and inapplicable values require `null` with their own status.
@@ -80,6 +84,28 @@ establish authenticity or detect omitted inputs from a self-consistent subset.
   debuts and revisions separate. Marker rules must agree in that window.
   An empty window cannot establish source coverage or zero underlying activity.
 
+## Reviewed activity interval
+
+Pass `--coverage FILE` to `activity`, `handoff`, `resume` and research
+comparisons. The file is a separate private JSON object. Keep it alongside
+the source evidence, including for replay of older reading copies.
+
+| Field | What the reviewer records |
+| --- | --- |
+| `release_id` | The data release digest returned as `id` by load, `anchor` by refresh or `release_id` in a pinned reading case. |
+| `observed_from` | First included UTC instant of the reviewed interval. |
+| `observed_until` | First excluded UTC instant. Use an explicit time zone for both bounds. |
+| `evidence_sha256` | Lowercase SHA-256 of the retained coverage evidence. |
+
+Review the provider's time span, gaps and the extraction before choosing a
+continuous interval. Use a narrower interval if needed. Verify the evidence
+hash independently and retain a trusted digest of the review file. The tool
+checks the digest format, release identity, clocks and bounds. It does not
+read external evidence or authenticate a review. Neither the last event nor
+the file date proves coverage. If coverage is unknown, leave the window on
+hold. An invalid or absent review stops the calculation before output. This
+check preserves the original ledger, question IDs and calculated file bytes.
+
 ## History and recovery
 
 `show`, `pairs` and `activity` accept `--revision`, `--as-of` (inclusive)
@@ -88,6 +114,13 @@ An unavailable revision returns `null`. `diff SOURCE BEFORE AFTER` counts
 added, absent and changed facts and lists changes by field. Field counts
 can overlap. A revision comparison alone says nothing about comparability
 between adjacent months.
+
+With `--lens available`, a confirmed identical-file revision can supply its
+own availability. In this view `row_source` identifies the original release
+and clocks. The top-level verification time is the manifest check. There is
+no inferred second delivery. Pass the original data release's coverage file.
+Both clocks constrain the window. Verified queries, stored results and
+citations still refer to the original rows.
 
 `assess SOURCE REVISION QUESTION_FILE` stores both inputs, release, procedure,
 threshold and answer. `history QUESTION_ID [--as-of TIME]` follows the same
@@ -161,6 +194,11 @@ PY
   invalid snapshot or conflicting declaration quarantines the attempt and
   preserves digest evidence. The previous release stays available. Correct a
   quarantined pending batch under a fresh revision and sequence.
+  At assembly each staged part is checked against its first matching receipt.
+  Older receipts that lack a separate intake time provide only their check
+  time as an upper bound. A retry or policy review cannot reset that clock.
+  If both the measured value and definition change, inspect the changed
+  fields under `basis_change` before interpreting the revision.
 - A manifest-only check can identify a `repeat` or an `identical` later commit
   when the required hashes, artifacts and gaps match. These and a `matched`
   legacy release produce no new comparisons. Rechecking a manifest establishes
@@ -185,7 +223,7 @@ PY
 
 ## Private reading and project handoff
 
-`watch.py DB handoff REQUEST NEW_DIRECTORY` reads two explicitly pinned
+`watch.py DB handoff REQUEST NEW_DIRECTORY --coverage FILE` reads two explicitly pinned
 revisions. A single small request describes both questions. Run this example
 from the repository root to prepare and resume the synthetic cases.
 
@@ -199,13 +237,15 @@ from the repository root to prepare and resume the synthetic cases.
 from pathlib import Path
 import json, sys
 from test_handoff import example, seed
+from test_ledger import reviewed
 folder = Path(sys.argv[1])
 seed(folder / "private.db")
+(folder / "coverage.json").write_text(json.dumps(reviewed()), encoding="utf-8")
 (folder / "request.json").write_text(json.dumps(example()), encoding="utf-8")
 PY
-  python3 -B watch.py "$d/private.db" handoff "$d/request.json" "$d/notes"
-  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/monthly.md"
-  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/activity.md"
+  python3 -B watch.py "$d/private.db" handoff "$d/request.json" "$d/notes" --coverage "$d/coverage.json"
+  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/monthly.md" --coverage "$d/coverage.json"
+  python3 -B watch.py "$d/private.db" resume "$d/notes/observations.json" "$d/notes/activity.md" --coverage "$d/coverage.json"
 )
 ```
 
@@ -240,7 +280,11 @@ The period travels in the text. No single observation timestamp is invented.
 line endings. It reconstructs both cases from pinned releases, checks the
 attachment and returns `saved` separately from `current`. For a monthly case,
 `current` includes product names with changed baseline inputs and a fresh
-answer or waiting state for the next pair. Reproduction confers no approval.
+answer or waiting state for the next pair. A change in the shared month's
+label, taxonomy, population, unit, denominator or method holds the original
+follow-up. Inspect `basis_changes` and `within_release` for the distinct
+calculation under the new definition. A value-only correction can proceed.
+The question ID identifies the request. Reproduction confers no approval.
 Keep an independent trusted digest to detect wholesale replacement.
 
 The optional browser check uses the repository's local recipient Worker,
@@ -310,7 +354,9 @@ Compare a preselected follow-up only on new observations.
   A break or unknown cell holds that series and dependent sums and ranks.
   The half-basis-point stress range assumes rounding to two decimal places
   in percent. It does not measure sampling error. Ranks use exact ratios.
-- `research` uses a pinned activity release. Data maps every project to the
+- `research` uses a pinned activity release and requires `--coverage FILE`
+  for the union of all windows, including both one-day shifts.
+  Data maps every project to the
   overlapping labels from its first title, latest title and first title or
   abstract. Reconcile the primary marker with the ledger. Supply a start
   date, number of days per half, marker names, primary key and ledger rule.
@@ -332,6 +378,10 @@ Compare a preselected follow-up only on new observations.
   often their first human move matched this model move. The distance variant
   also fixes shortest distance. Compute the mean of task-level rates on the
   eligible subset. HTML and list positions are zero-based archived order.
+  Exclude directly linked goals and report the exclusion count. Supply
+  distance -1 when unknown. The list positions must reproduce agreement
+  and other-goal counts. Inexact HTML may omit a candidate (-1) or include
+  extra links. Its ranks are excluded. Check task uniqueness upstream.
   Repeated attempts use ordered pairs of distinct paths per task. The second
   sensitivity uses the first valid path per anonymized key. No identity
   data is needed. Repeats cannot establish a later chance to choose again
@@ -371,9 +421,10 @@ names) and a `question` with the same fields as the topics question above,
 using **two** adjacent months. Supply the entire reviewed topic list. A
 published share depends on its own pair of cells. Every retained share in
 one product depends on every retained pair for that product. Compare
-`recalculated`, `displayed_value_changed` and `direction_changed` separately.
-Check both statuses before interpreting a change. A held series has no
-direction. The trace builds the baseline, checks both snapshots and reuses
+`recalculated`, `status_changed` and `basis_changed` separately. The flags
+`displayed_value_changed` and `direction_changed` require observed results
+on both sides and consistent definitions throughout the dependency set.
+A hold or recovery alone changes status. The trace checks both snapshots and reuses
 unchanged results within the run. It does not schedule incremental updates.
 
 `watch.py DB rehearse JOURNAL EXPECTED` verifies the canonical JSON digest

@@ -3,7 +3,7 @@ from fractions import Fraction
 
 import ledger
 from contrast import series_status, unique
-from model import check, digest, period, revision_digest, text
+from model import BASIS, check, digest, period, revision_digest, text
 
 
 def basket(rows, members, normalized):
@@ -63,6 +63,8 @@ def compare(old, new, q):
     for product in q["products"]:
         left, right = (grid(s, q, product) for s in (old, new))
         changed = {i for i in topics if left[i] != right[i]}
+        redefined = {i for i in changed if any(a and b and any(a[k] != b[k] for k in BASIS)
+                     for a, b in zip(left[i], right[i]))}
         for mode, members in (("published", topics), ("retained", topics - excluded)):
             scaled = mode == "retained"
             if scaled:
@@ -79,10 +81,15 @@ def compare(old, new, q):
                     after = calculate(right[topic], revised if scaled else basket(right, depends, False), ident)
                 else:
                     after = prior
+                basis_changed = bool(redefined & depends)
+                comparable = prior["status"] == after["status"] == "observed" and not basis_changed
+                display = comparable and prior["display_pct"] != after["display_pct"]
+                direction = comparable and prior["direction"] != after["direction"]
                 results.append(dict(series=series, question_id=ident, before=prior, after=after,
                                     recalculated=dirty, causes=sorted(changed & depends),
-                                    displayed_value_changed=prior.get("display_pct") != after.get("display_pct"),
-                                    direction_changed=prior.get("direction") != after.get("direction")))
+                                    status_changed=prior["status"] != after["status"],
+                                    basis_changed=basis_changed,
+                                    displayed_value_changed=display, direction_changed=direction))
     return dict(format="agent-watch.impact.v1", source=old["source"], before=revision_digest(old),
                 after=revision_digest(new), results=results)
 
