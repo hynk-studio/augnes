@@ -733,10 +733,13 @@ export const EvidencePackResultSchema = z
   })
   .passthrough();
 
+// URL resolution collapses dot segments, which can turn a lookup into a list.
+export const SessionTraceIdSchema = z.string().trim().min(1).refine(id => id !== "." && id !== "..");
+
 export const SessionTraceToolInputSchema = z
   .object({
     scope: WorkReadScopeSchema.optional(),
-    sessionId: z.string().trim().min(1).optional(),
+    sessionId: SessionTraceIdSchema.optional(),
     limit: StateRuntimeLimitSchema.optional(),
   })
   .strip();

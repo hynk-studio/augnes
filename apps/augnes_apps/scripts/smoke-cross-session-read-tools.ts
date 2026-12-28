@@ -236,15 +236,17 @@ try {
     false,
     "session trace input schema should reject out-of-range limits"
   );
+  const schema = tools.augnes_get_session_trace.inputSchema;
   for (const blank of ["", "  ", "\u3000"]) {
-    const schema = tools.augnes_get_session_trace.inputSchema;
     assert.equal(schema.safeParse({ scope: blank }).success, false);
-    assert.equal(schema.safeParse({ sessionId: blank }).success, false);
     await assert.rejects(runtime.getSessionTrace({ scope: blank }), /scope is required/);
-    await assert.rejects(runtime.getSessionTrace({ scope: "project:augnes", sessionId: blank }), /session_id/);
     await assert.rejects(runtime.getControlPacket(blank), /scope is required/);
   }
-  assert.equal(requestLog.length, 0, "blank filters must fail before sending a request");
+  for (const sessionId of ["", "  ", "\u3000", ".", " .. "]) {
+    assert.equal(schema.safeParse({ sessionId }).success, false);
+    await assert.rejects(runtime.getSessionTrace({ scope: "project:augnes", sessionId }), /session_id/);
+  }
+  assert.equal(requestLog.length, 0, "invalid filters must fail before sending a request");
 
   const verificationParsed = tools.augnes_get_verification_evidence_records.inputSchema.parse({
     scope: "project:augnes",
