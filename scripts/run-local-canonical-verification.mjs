@@ -1912,7 +1912,8 @@ function quickPhases() {
       command: process.execPath,
       args: ["scripts/test-local-canonical-verification-contract.mjs"],
       display: "node scripts/test-local-canonical-verification-contract.mjs",
-      timeoutMs: 60_000,
+      // The contract checks this against Authority and both serial controls.
+      timeoutMs: 120_000,
     }),
   ];
 }
