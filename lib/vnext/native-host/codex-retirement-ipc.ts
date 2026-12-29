@@ -5,6 +5,7 @@ import { performance } from "node:perf_hooks";
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
+import { reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
 import {
   bindLauncherContinuityV01, launchedServicePresentV01, launcherRegistrationGoneV01, launcherIdentityV01,
   type LauncherContinuityV01, type LauncherRegistrationV01,
@@ -112,6 +113,20 @@ export class CodexRetirementOwnersV01 {
   readonly #timeoutMs: number;
   #launchers?: ReturnType<typeof bindLauncherContinuityV01>;
 
+  readonly #attempted = new Set<string>();
+  #enrollment?: ReturnType<typeof reserveLauncherEnrollmentV01>;
+
+  /** Reserve the entire roster before launching any member. One attempt
+   * per slot, with no admission on a missing or incomplete prior cohort. */
+  static reserveLaunchers(slots: readonly string[], database: string, locations: EnrollmentLocationsV01,
+    mode: "provision" | "resume", timeoutMs?: number) {
+    const owners = new CodexRetirementOwnersV01(slots, timeoutMs);
+    const enrollment = reserveLauncherEnrollmentV01(locations, database, owners.#slots, mode);
+    owners.#launchers = bindLauncherContinuityV01(owners.#slots, database, enrollment.history);
+    owners.#enrollment = enrollment;
+    return owners;
+  }
+
   /** Opt-in, one dedicated service per detached launcher. A successor must
    * supply the previous private registrations and independently saved IDs. */
   static forLaunchers(slots: readonly string[], database: string, history: LauncherContinuityV01, timeoutMs?: number) {
@@ -121,7 +136,7 @@ export class CodexRetirementOwnersV01 {
   }
 
   launcherRegistrations(): readonly LauncherRegistrationV01[] {
-    if (!this.#launchers) unavailable();
+    if (!this.#launchers || (this.#enrollment && !this.#enrollment.current(true))) unavailable();
     return this.#slots.map(slot => this.#owners.get(slot)?.registration ?? unavailable());
   }
 
@@ -137,6 +152,12 @@ export class CodexRetirementOwnersV01 {
    * A lost channel, failed registration or kill request is not proof of exit. */
   async register(slot: string, child: ChildProcess) {
     const previous = this.#owners.get(slot);
+    if (this.#enrollment) {
+      // Even a first handle that is dead on arrival may have live descendants.
+      if (!this.#slots.includes(slot) || this.#attempted.has(slot)) unavailable();
+      this.#attempted.add(slot);
+      if (!this.#enrollment.current(false)) unavailable();
+    }
     if (!this.#slots.includes(slot) || !(child instanceof ChildProcess) || !live(child) ||
         (previous && previous.child.exitCode === null && previous.child.signalCode === null) ||
         [...this.#owners.values()].some(o => o.child === child)) unavailable();
@@ -154,6 +175,7 @@ export class CodexRetirementOwnersV01 {
       owner.registration = Object.freeze({
         slot, host, generation: owner.generation, scope: route.scope, launcher: child.pid!, service: pid,
       });
+      this.#enrollment?.record(owner.registration);
       owner.identity = launcherIdentityV01(owner.registration);
       return owner.identity;
     }
@@ -167,7 +189,8 @@ export class CodexRetirementOwnersV01 {
   snapshot() {
     const owners = this.#slots.map(slot => this.#owners.get(slot) ?? unavailable());
     const route = this.#launchers;
-    const current = () => (!route || route.clear()) && owners.every((o, i) =>
+    const current = () => (!route || route.clear()) &&
+      (!this.#enrollment || this.#enrollment.current(true)) && owners.every((o, i) =>
       o.identity && live(o.child) && this.#owners.get(this.#slots[i]!) === o &&
       (!route || (o.registration && launchedServicePresentV01(o.registration.launcher, o.registration.service))));
     if (!current()) unavailable();

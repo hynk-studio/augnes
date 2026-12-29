@@ -4,7 +4,7 @@ import { createCodexInteractiveRuntimePolicyForTestV01 } from "../../lib/vnext/n
 import { serveCodexRetirementOwnerV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
 import { LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
 import type { NativeHostInteractiveRuntimeV01 } from "../../types/vnext/native-host-adapter";
-import { runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
+import { reserveAndWait, runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
 
 // The fixture parent owns the fork, deadline and exit checks.
 assert(process.connected && process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE === "1");
@@ -35,8 +35,10 @@ function start(input: {
 if (process.argv[2] === "service") {
   runLaunchedFixture(__filename, process.argv[3]!, ({ input, registry }) =>
     start({ init: true, registry, mode: "withdrawn", target: input.target }));
+} else if (process.argv[2] === "interrupt") {
+  reserveAndWait(__filename);
 } else if (process.argv[2] === "successor") {
-  void runSuccessor(__filename, process.argv[3]!).finally(() => {
+  void runSuccessor(__filename).finally(() => {
     if (process.connected) process.disconnect?.();
   });
 } else {

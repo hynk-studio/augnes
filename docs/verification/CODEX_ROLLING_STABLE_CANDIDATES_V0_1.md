@@ -122,7 +122,8 @@ rounds. Keep the build on any unavailable or inconsistent observation.
   two sources. Require every old group and service PID to be absent before
   enrolling replacements. Obtain new identities and reassess all stores,
   ledgers and services. Channel loss never proves a prior owner has exited.
-- The caller owns durable enrollment and roster completeness. Missing or
+- With the caller-managed route the caller owns durable enrollment and
+  roster completeness. Missing or
   uncertain history, an interrupted handoff, an untracked owner or a service
   behind another fork must keep the build. This helper cannot detect a
   caller that omits an entire slot from both sources or falsely claims first
@@ -133,6 +134,53 @@ in an isolated fixture. The first supervisor drops its channel and stays to
 reap the old group. The test verifies a surviving service, a stalled service
 and service shutdown while the launcher still answers ownership requests.
 Only a complete fresh assessment can return a byte count for human review.
+
+### Durable enrollment across supervisor restarts
+
+For an isolated, trusted lifecycle owner, reserve the full service roster
+**before the first fork** with `CodexRetirementOwnersV01.reserveLaunchers`.
+Use a canonical database path, a fixed ordered list of expected slots and
+two dedicated absolute paths under trusted parents. Keep the inventory
+outside the ordinary registration backup. Neither location is a product
+database. No installed startup path selects this mode.
+
+1. Use `"provision"` once, only after independently establishing that the
+   installation has no prior owners. Both private directories must be new.
+   For every replacement use `"resume"`. The reservation checks the existing
+   generation, slot list, physical scope, service identities and old process
+   groups and PIDs before it allows the next supervisor to launch anything.
+2. A successful reservation persists an empty cohort first. Start one
+   detached launcher per slot. Register each handle once. A failed first
+   attempt consumes that slot even if the channel was already closed.
+   Never fork a replacement under the same reservation.
+3. Each successful registration persists private process coordinates in
+   the records directory. The separate SQLite inventory stores expected
+   identities and the record digest. Its directory holds one current
+   generation marker. An immediate transaction serializes writers. The
+   writer checks its predecessor and syncs the new record before committing
+   the inventory. No transaction spans an IPC wait.
+4. Read the complete set with `readLauncherEnrollmentV01` and include its
+   identities in the independent runtime inventory. Reassess using the
+   live owners. The snapshot rechecks both records and the current marker
+   across the observation rounds. A restored record grants no IPC channel,
+   service authority or cleanup permission.
+
+Any missing slot, split write, ambiguous generation or failed reservation
+keeps the build. Stop further launches for that roster. Preserve both
+locations and reconcile outstanding processes with the lifecycle owner.
+There is no time-based reset. Do not fall back to the caller-managed
+`forLaunchers` route or provision a new inventory on restart. Replaying
+both old files still fails against the current marker. Rolling back the
+trusted directory itself together with all local evidence, or omitting
+a service at initial enrollment, is outside the proof.
+
+The packaged UI starts a standalone server. Development via `next dev`
+introduces another worker that can be replaced. The HTTP bridge calls the UI
+and does not prove ownership of the UI service. Enrol the actual service
+instances. Keep the build when an intermediate fork or additional instance
+remains unverified. The integration fixture exercises a separate successor
+with no inherited IDs, interrupts a reservation before fork and injects
+a failed inventory commit after the record write.
 
 ## Run boundary
 
