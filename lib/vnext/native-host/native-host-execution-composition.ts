@@ -1,10 +1,32 @@
 import type { CodexFeasibilityWindowV01, CodexScopedTaskV01 } from "./codex-scoped-task";
-import type { NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
+import type { NativeHostAdapterV01, NativeHostInteractiveRuntimeV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
 import type { DirectNativeHostRoundTripDependenciesV01, NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
+
+export interface InteractiveTaskIdentityV01 {
+  readonly workspace_id: string;
+  readonly project_id: string;
+  readonly packet_id: string;
+  readonly packet_fingerprint: string;
+}
+
+export type InteractiveRuntimeRouteV01 =
+  | { kind: "start"; task: InteractiveTaskIdentityV01 }
+  | { kind: "resume"; runtime: NativeHostInteractiveRuntimeV01 };
+
+/** Supplied only at trusted host composition. A selection may narrow the
+ * executor within one contract. It cannot change the contract or grant access. */
+export interface InteractiveRuntimePolicyV01 {
+  bind(route: InteractiveRuntimeRouteV01, ordinary: NativeHostAdapterV01): {
+    readonly adapter: NativeHostAdapterV01;
+    /** Last check of new-task assignment under the admission write lock. */
+    readonly confirm_assignment?: () => void;
+  };
+}
 
 /** Compatibility input owned by this static host composition, never an HTTP,
  * persisted or environment-selectable execution extension. */
 export interface NativeHostExecutionCompositionOptionsV01 {
+  interactive_runtimes?: InteractiveRuntimePolicyV01;
   adapter_factory?: (scope?: CodexScopedTaskV01) => NativeHostAdapterV01;
   scoped_task?: Readonly<{ scope: CodexScopedTaskV01; window: CodexFeasibilityWindowV01 }>;
   timeout_ms?: number;
@@ -29,6 +51,7 @@ export interface NativeHostExecutionCompositionV01 {
   begin(mode: NativeHostRunModeV01): NativeHostExecutionAttemptV01 | undefined;
   assertReplayAllowed(attempt: NativeHostExecutionAttemptV01 | undefined): void;
   assertResumeAllowed(): void;
+  interactive_runtimes?: InteractiveRuntimePolicyV01;
   createAdapter(attempt?: NativeHostExecutionAttemptV01): NativeHostAdapterV01;
   currentAdapter(): NativeHostAdapterV01;
   roundTripDependencies(attempt?: NativeHostExecutionAttemptV01): Pick<DirectNativeHostRoundTripDependenciesV01, "scoped_task">;
@@ -43,9 +66,15 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
   defaults: NativeHostExecutionTimeoutsV01,
 ): { options: T; execution: NativeHostExecutionCompositionV01 } {
   if (input.scoped_task) {
+    if (input.interactive_runtimes) throw new Error("scoped_interactive_runtime_policy_refused");
     const options = Object.freeze({ ...input, scoped_task: Object.freeze({ ...input.scoped_task }) });
     const { composeCodexScopedLiveExecutionV01 } = require("./codex-live-host-composition") as typeof import("./codex-live-host-composition");
     return { options, execution: composeCodexScopedLiveExecutionV01(options, defaults) };
+  }
+  const interactive_runtimes = input.interactive_runtimes;
+  if (interactive_runtimes !== undefined) {
+    const { assertCodexInteractiveRuntimePolicyV01 } = require("./codex-interactive-runtime-policy") as typeof import("./codex-interactive-runtime-policy");
+    assertCodexInteractiveRuntimePolicyV01(interactive_runtimes);
   }
   const createAdapter = () => {
     const injected = input.adapter_factory?.(undefined);
@@ -63,6 +92,7 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
       begin: () => undefined,
       assertReplayAllowed: () => {},
       assertResumeAllowed: () => {},
+      interactive_runtimes,
       createAdapter,
       currentAdapter: createAdapter,
       roundTripDependencies: () => ({}),

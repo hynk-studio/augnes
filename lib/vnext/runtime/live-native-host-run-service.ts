@@ -1,6 +1,6 @@
 import {
   assertInteractiveRuntimeV01, createInteractiveOwnerV01, interactiveRecoveryBasisV01, interactiveRecoverySnapshotV01,
-  ownsInteractiveRunV01, type InteractiveOwnerV01,
+  ownsInteractiveRunV01, recordedInteractiveRuntimeV01, type InteractiveOwnerV01,
 } from "./live-interactive-owner";
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import type Database from "better-sqlite3";
@@ -1396,6 +1396,7 @@ export class LiveNativeHostRunServiceV01 {
       },
       resume_binding: binding,
       resume_existing: true,
+      recovery_runtime: mode === "interactive" ? recordedInteractiveRuntimeV01(run) : undefined,
       interactive_recovery_snapshot: mode === "interactive" ? interactiveRecoverySnapshotV01(run) : undefined,
       controller_generation:
         numberMetadataV01(run.metadata.controller_generation) + 1,
@@ -1426,6 +1427,7 @@ export class LiveNativeHostRunServiceV01 {
     resume_binding: NativeHostResumeBindingV01 | null;
     resume_existing: boolean;
     interactive_recovery_snapshot?: string;
+    recovery_runtime?: InteractiveOwnerV01["runtime"];
     controller_generation?: number;
     pre_admitted_run_claim?: {
       claim: PreparedNativeHostRunClaimV01;
@@ -1440,7 +1442,37 @@ export class LiveNativeHostRunServiceV01 {
     const key = projectKeyV01(input.config);
     const pending = this.controllers.get(key);
     if (pending && !pending.completionSettled) refuseV01("live_host_start_conflict", 409);
-    const delegate = this.execution.createAdapter(input.execution_attempt);
+    const ordinary = this.execution.createAdapter(input.execution_attempt);
+    const policy = input.mode === "interactive" ? this.execution.interactive_runtimes : undefined;
+    let delegate = ordinary;
+    let selectedPacket: { packet_id: string; packet_fingerprint: string } | undefined;
+    let confirmAssignment: (() => void) | undefined;
+    if (policy) {
+      if (input.resume_existing) {
+        // Only authenticated, verified ledger state can name a recovery build.
+        if (!input.recovery_runtime) refuseV01("live_host_runtime_recovery_incompatible", 409);
+        delegate = policy.bind({ kind: "resume", runtime: input.recovery_runtime }, ordinary).adapter;
+      } else {
+        const packet = this.currentPacketIdentity(input.config);
+        if (!packet) refuseV01("live_host_runtime_packet_unavailable", 409);
+        selectedPacket = packet;
+        const task = Object.freeze({ workspace_id: input.config.workspace_id, project_id: input.config.project_id, ...packet });
+        const choice = policy.bind({ kind: "start", task }, ordinary);
+        delegate = choice.adapter;
+        confirmAssignment = choice.confirm_assignment;
+      }
+      if (!delegate.interactive_runtime ||
+          delegate.adapter_version !== ordinary.adapter_version ||
+          delegate.capability_version !== ordinary.capability_version ||
+          delegate.execution_profile !== ordinary.execution_profile ||
+          delegate.provider_egress !== ordinary.provider_egress ||
+          delegate.required_local_delivery_check !== ordinary.required_local_delivery_check ||
+          delegate.resume_capability?.binding_version !== ordinary.resume_capability?.binding_version ||
+          delegate.resume_capability?.resumable_after_detach !== true ||
+          ordinary.resume_capability?.resumable_after_detach !== true) {
+        refuseV01("live_host_runtime_contract_mismatch", 409);
+      }
+    }
     const owner = input.mode === "interactive" && !this.options.scoped_task
       ? createInteractiveOwnerV01(input.config.database_path, {
           controller_generation: input.controller_generation ?? 1,
@@ -1495,6 +1527,8 @@ export class LiveNativeHostRunServiceV01 {
         resume_binding: input.resume_binding,
         resume_existing_run: input.resume_existing,
         interactive_owner: owner,
+        interactive_start_packet: selectedPacket,
+        confirm_interactive_assignment: confirmAssignment,
         interactive_recovery_snapshot: input.interactive_recovery_snapshot,
         live_host_egress_authorized:
           input.mode === "interactive" || input.mode === "repository_attachment",

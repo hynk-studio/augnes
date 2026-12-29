@@ -5,6 +5,32 @@ Phase 5 of CDX4 is a manual, bounded candidate pipeline. Its owner is
 `scripts/run-codex-rolling-stable-candidate.ts`. It is separate from the
 checked-in qualified-runtime registry and production selection.
 
+## Assignment after qualification
+
+A probe or canary cannot enter ordinary execution. The default host continues
+to use the production pin. To opt in at trusted host composition, pass the
+result of `createCodexInteractiveRuntimePolicyV01` to the live service as
+`interactive_runtimes`. There is no HTTP, environment or automatic latest
+selector. No alternate production adapter is installed by this change.
+
+- `for_new_task` reads an exact assignment keyed by workspace, project, packet
+  ID and fingerprint. Return null for the pin, or the exact registry ID of a
+  newer reviewed, qualified build. Keep the lookup synchronous and read-only.
+  Admission checks the same packet and assignment again after preflight.
+- `retained_adapter` returns a stable, already authorized adapter instance for
+  a non-default build. Each executor owns its isolation, executable checks and
+  launch authority. Neither lookup can supply a path, install or start a build.
+  Missing material or incompatible contracts stop admission without fallback.
+- Withdraw new assignments by returning null. Preserve the original binding
+  across service restarts and pin changes. Recovery resolves the recorded build
+  and checks current eligibility. Revocation, expiry, a failed security floor
+  or removal of direct native support also block recovery.
+- Automatic store pressure preserves the pin and reviewed ordinary builds.
+  `assessInteractiveRuntimeRetentionV01` checks one database across all projects.
+  Retain unresolved builds. A review result allows an operator to examine
+  other databases, active hosts, the pin and rollback obligations before a
+  separately authorized retirement. It never removes a file or grants execution.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to
