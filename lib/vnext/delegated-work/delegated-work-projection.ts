@@ -277,7 +277,9 @@ export function buildDelegatedWorkProjectionV01(
         stage === "waiting_for_approval"
           ? boundedTextV01(pending?.public_reason) ??
             "Codex needs your decision before it can continue."
-          : boundedTextV01(input.live_run.public_reason),
+          : input.live_run.public_reason === "live_host_owner_unconfirmed"
+            ? "Resume first checks whether the original runtime has released this work."
+            : boundedTextV01(input.live_run.public_reason),
       reconciliation_required:
         input.live_run.reconciliation_required || stage === "resume_required",
       last_observed_at: run.updated_at,
@@ -715,6 +717,12 @@ function stageCopyV01(
         situation: "Augnes is waiting for the admitted Codex work to stop cleanly.",
       };
     case "resume_required":
+      if (live.public_reason === "live_host_owner_unconfirmed") {
+        return {
+          label: "Owner unconfirmed",
+          situation: "This work may still be running. Return to the original runtime to control it.",
+        };
+      }
       return {
         label: "Interrupted",
         situation: eligibility?.summary ??

@@ -8144,6 +8144,8 @@ async function assertLiveCodexAppServerLifecycleOnClonesV01(input: {
     input,
   );
   await assertLiveCodexCancellationSettlementOnCloneV01(input);
+  pass("live_codex_observer_preserves_original_approval_and_cancel_authority");
+  reject("live_codex_observer_cannot_approve_decline_cancel_or_resume_pending_run");
   await assertLiveCodexTimeoutSettlementOnCloneV01(input);
   try {
     await assertLiveCodexRuntimeShutdownAndDescendantCleanupOnCloneV01(input);
@@ -8617,6 +8619,84 @@ async function assertLiveCodexPublicSafeCommandPersistenceOnCloneV01(input: {
   pass("live_codex_raw_command_fingerprint_uses_unredacted_ephemeral_material");
 }
 
+async function assertPendingRunObserverIsolationV01(input: {
+  config: VNextLocalOperatorPilotConfigV01;
+  environment: NodeJS.ProcessEnv;
+  clock: ManualClock;
+  secretSource: DeterministicSecretSource;
+  jar: RouteCookieJar;
+  owner: LiveNativeHostRunServiceV01;
+  projection: LiveNativeHostRunProjectionV01;
+}): Promise<void> {
+  const { config, environment, clock, jar, owner, projection } = input;
+  const { run_ref, control_revision, pending_approval } = projection;
+  assert(run_ref && pending_approval);
+  const before = readHostRunStateFromConfigV01(config, run_ref);
+  assert.equal(before.status, "waiting_for_approval");
+  assert.equal(before.metadata.control_revision, control_revision);
+  assert.equal(pending_approval.control_revision, control_revision);
+  const contract = owner.readCapabilityContractV01();
+  let invocations = 0;
+  const observer = new LiveNativeHostRunServiceV01({
+    now: () => clock.now(),
+    timeout_ms: contract.timeout_ms,
+    stop_settle_timeout_ms: contract.stop_settle_timeout_ms,
+    adapter_factory: () => ({
+      ...createCodexAppServerAdapterV01(),
+      invoke() {
+        invocations += 1;
+        throw new Error("observer_must_not_invoke_adapter");
+      },
+    }),
+  });
+  const options = {
+    environment, clock, secret_source: input.secretSource, live_service: observer,
+  };
+  const get = createVNextOperatorHostRoundTripReadHandlerV01(options);
+  const post = createVNextOperatorHostRoundTripHandlerV01(options);
+  const route = "/api/vnext/operator/host-round-trip";
+  const assertUnchanged = (action: string) => {
+    assert.equal(invocations, 0, action);
+    assert.deepEqual(readHostRunStateFromConfigV01(config, run_ref), before, action);
+  };
+  try {
+    assert.deepEqual(observer.readCapabilityContractV01(), contract);
+    for (const method of ["GET", "POST"] as const) {
+      const response = method === "GET"
+        ? await get(routeRequest(route, { method, jar }))
+        : await post(routeRequest(route, { method, jar, body: { action: "start_live" } }));
+      assert.equal(response.status, 200);
+      if (method === "POST") jar.absorb(response);
+      const body = await publicJson(response);
+      assert.equal(body.status, method === "GET" ? "projection" : "exact_replay");
+      const live = projectionFromRouteBodyV01(body);
+      assert.equal(live.run_ref, run_ref);
+      assert.equal(live.control_revision, control_revision);
+      assert.equal(live.status, "paused");
+      assert.equal(live.reconciliation_required, true);
+      assert.equal(live.public_reason, "live_host_owner_unconfirmed");
+      assert.equal(live.pending_approval, null);
+      assert.equal(body.delegated_work_projection_status, "available");
+      assert.equal(delegatedProjectionFromRouteBodyV01(body).pending_approval, null);
+      assertUnchanged(method);
+    }
+    for (const action of ["approve_once", "decline", "cancel", "resume"]) {
+      const body = {
+        action, run_ref, control_revision,
+        ...(action === "approve_once" || action === "decline"
+          ? { approval_ref: pending_approval.approval_ref }
+          : {}),
+      };
+      const response = await post(routeRequest(route, { method: "POST", jar, body }));
+      assert.equal(response.status, 409, action);
+      assertUnchanged(action);
+    }
+  } finally {
+    await observer.shutdown();
+  }
+  assert.deepEqual(owner.read(config), projection);
+}
+
 async function assertLiveCodexGoldenApprovalOnCloneV01(input: {
   environment: NodeJS.ProcessEnv;
   jar: RouteCookieJar;
@@ -8637,10 +8717,11 @@ async function assertLiveCodexGoldenApprovalOnCloneV01(input: {
         now: () => clock.now(),
       });
       const forcedProjectionReads = { count: 0 };
+      const secretSource = new DeterministicSecretSource();
       const post = createVNextOperatorHostRoundTripHandlerV01({
         environment,
         clock,
-        secret_source: new DeterministicSecretSource(),
+        secret_source: secretSource,
         live_service: harness.service,
         read_delegated_projection:
           forcedDelegatedProjectionFailureReaderV01(
@@ -8885,6 +8966,9 @@ async function assertLiveCodexGoldenApprovalOnCloneV01(input: {
         );
         assert.equal(unavailableReadCount.count, 1);
 
+        await assertPendingRunObserverIsolationV01({
+          config, environment, clock, secretSource, jar, owner: harness.service, projection,
+        });
         const approval = projection.pending_approval;
         const staleApprovalJar = cloneRouteCookieJarV01(jar);
         const approvalCookieBefore = jar.header();
@@ -10191,6 +10275,9 @@ async function assertLiveCodexCancellationSettlementOnCloneV01(input: {
           );
         }
         assert(projection.run_ref);
+        await assertPendingRunObserverIsolationV01({
+          config, environment, clock, secretSource, jar, owner: harness.service, projection,
+        });
         const cancellationRequestRevision = projection.control_revision;
         const projectionReadsBeforeOperationalFailure =
           forcedProjectionReads.count;

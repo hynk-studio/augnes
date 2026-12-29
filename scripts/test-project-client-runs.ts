@@ -1,3 +1,4 @@
+import { interactiveRecoveryBasisV01 } from "../lib/vnext/runtime/live-interactive-owner";
 import { NativeHostReconciliationRequiredErrorV01 } from "../lib/vnext/native-host/native-host-contract";
 import { readProjectWorkBindingV01 } from "../lib/vnext/runtime/project-work-binding";
 import { recordWorkExpectationMaterial } from "../lib/vnext/runtime/work-expectation";
@@ -125,6 +126,17 @@ void (async () => {
     await route(a, { action: "approve_once", run_ref: aRequest.run_id, approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision });
     assert.equal((await decisionPromise).decision, "approve_once");
     await invocations.get(a.config.project_id)!.control.lifecycle_sink!.report_event({ event_id: "native-host-event:a-approval-resolved", run_id: aRequest.run_id, state: "running", event_kind: "approval_resolved", observed_at: at, coverage: "observed", host_refs: [hostRef("host_thread", aRequest), hostRef("host_turn", aRequest)], bounded_metadata: { approval_id: approval.approval_id, approval_fingerprint: approval.idempotency_fingerprint } });
+    // Disconnect before a second request receives a decision. A new owner
+    // must wait for that exact request and cannot renew its authority.
+    const outstanding = {
+      ...approval, approval_id: "native-host-approval:unanswered",
+      idempotency_fingerprint: `sha256:${"2".repeat(64)}`,
+      expires_at: "2026-08-01T00:03:20.000Z",
+    };
+    const oldSink = invocations.get(a.config.project_id)!.control.lifecycle_sink!;
+    void oldSink.request_approval(outstanding);
+    const prior = service.read(a.config).pending_approval!;
+    assert.equal(prior.approval_ref, outstanding.approval_id);
     disconnect.add(a.config.project_id); gates.get(a.config.project_id)!.release();
     await until(a.config, value => value.status === "paused");
     // Wait for the existing lifecycle owner to release the stopped invocation.
@@ -136,10 +148,53 @@ void (async () => {
     assert.equal((await route(a)).live_run.status, "paused");
     assert.equal((await route(b)).live_run.status, "running");
     const paused = service.read(a.config); gates.set(a.config.project_id, barrier());
+    const detached = readAutonomyRunLedgerRecord(aRequest.run_id, { db })!;
+    assert.equal(interactiveRecoveryBasisV01(detached, databasePath), "adapter_settled");
+    for (const changed of [
+      { interactive_owner: null }, { interactive_owner_released: "unknown" },
+      { controller_generation: 42 }, { control_revision: paused.control_revision + 1 },
+      { host_turn_ref: null }, { terminal_receipt_persisted: true },
+      { cancellation_requested: true }, { pending_approval: { decision_submitted: true } },
+    ]) {
+      assert.equal(interactiveRecoveryBasisV01({
+        ...detached, metadata: { ...detached.metadata, ...changed },
+      }, databasePath), null);
+    }
     const resumed = await route(a, { action: "resume", run_ref: aRequest.run_id, control_revision: paused.control_revision });
     assert.equal(resumed.live_run.run_ref, aRequest.run_id);
     assert(invocations.get(a.config.project_id)!.control.resume_binding);
     await event(a.config.project_id, 5);
+    const adopted = readAutonomyRunLedgerRecord(aRequest.run_id, { db })!;
+    assert.equal(adopted.metadata.controller_generation, 2);
+    assert.equal(adopted.metadata.interactive_owner_released, null);
+    assert.deepEqual(adopted.budget_snapshot, detached.budget_snapshot);
+    assert.deepEqual(adopted.events.filter(e => e.event_type === "run_resumed")
+      .map(e => e.payload.recovery_basis), ["adapter_settled"]);
+    assert.equal(service.read(a.config).pending_approval, null);
+    const newSink = invocations.get(a.config.project_id)!.control.lifecycle_sink!;
+    await assert.rejects(newSink.request_approval(approval), /live_host_approval_decision_conflict/);
+    const observed = {
+      ...outstanding, issued_at: "2026-08-01T00:00:21.000Z", expires_at: "2026-08-01T00:03:21.000Z",
+    };
+    await assert.rejects(newSink.request_approval({ ...observed, command_summary: "Changed scope" }), /live_host_approval_conflict/);
+    await assert.rejects(newSink.request_approval({ ...observed, issued_at: outstanding.expires_at }), /live_host_approval_expired/);
+    const reissued = newSink.request_approval(observed);
+    const current = service.read(a.config).pending_approval!;
+    assert.equal(current.approval_ref, prior.approval_ref);
+    assert.equal(current.expires_at, outstanding.expires_at);
+    assert(current.control_revision > prior.control_revision);
+    await assert.rejects(service.decide({
+      config: a.config, credential: a.credential, run_ref: aRequest.run_id,
+      approval_ref: prior.approval_ref, decision: "decline", control_revision: prior.control_revision, clock,
+    }), /live_host_control_revision_conflict/);
+    await route(a, { action: "decline", run_ref: aRequest.run_id, approval_ref: current.approval_ref, control_revision: current.control_revision });
+    assert.equal((await reissued).decision, "decline");
+    await newSink.report_event({
+      event_id: "native-host-event:a-second-resolved", run_id: aRequest.run_id,
+      state: "running", event_kind: "approval_resolved", observed_at: at, coverage: "observed",
+      host_refs: [hostRef("host_thread", aRequest), hostRef("host_turn", aRequest)],
+      bounded_metadata: { approval_id: outstanding.approval_id, approval_fingerprint: outstanding.idempotency_fingerprint },
+    });
     const aProjection = service.read(a.config);
     await assert.rejects(service.cancel({ config: a.config, credential: a.credential, run_ref: aRequest.run_id, control_revision: aProjection.control_revision - 1, clock }), /live_host_control_revision_conflict/);
     const movedRoot = `${a.projectRoot}-moved`; renameSync(a.projectRoot, movedRoot);
@@ -161,6 +216,6 @@ void (async () => {
     assert.equal(readAutonomyRunLedgerRecord(aRequest.run_id, { db })!.scope, a.config.project_id);
     assert.equal(readAutonomyRunLedgerRecord(startedB.projection.run_ref!, { db })!.scope, b.config.project_id);
     assert.equal(opened, closed);
-    console.log(JSON.stringify({ test: "project-client-runs", status: "pass", mode: "interactive", adapter: "deterministic_zero_model", overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 cancelA B4", inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
+    console.log(JSON.stringify({ test: "project-client-runs", status: "pass", mode: "interactive", adapter: "deterministic_zero_model", overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
   } finally { for (const gate of gates.values()) gate.release(); await service?.shutdown(); db.close(); rmSync(root, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

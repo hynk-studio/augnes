@@ -1,3 +1,7 @@
+import {
+  confirmInteractiveRecoveryV01, interactiveOwnerMetadataV01, interactiveReleaseV01, ownsInteractiveRunV01,
+  type InteractiveOwnerV01,
+} from "./live-interactive-owner";
 import { handoffEntries } from "../work-handoff";
 import { statelessTerminalEntries } from "../stateless-work";
 import { statelessUnresolvedEntries } from "./stateless-review-disposition";
@@ -295,6 +299,8 @@ export interface DirectNativeHostRoundTripDependenciesV01 {
   lifecycle_mode?: "synchronous" | "managed_live";
   resume_binding?: NativeHostResumeBindingV01 | null;
   resume_existing_run?: boolean;
+  interactive_owner?: InteractiveOwnerV01;
+  interactive_recovery_snapshot?: string;
   live_host_egress_authorized?: boolean;
   pre_admitted_run_claim?: {
     claim: PreparedNativeHostRunClaimV01;
@@ -742,6 +748,15 @@ export async function runDirectNativeHostRoundTripV01(
     refuse("direct_host_repository_delegation_context_invalid");
   }
   const managedLive = dependencies.lifecycle_mode === "managed_live";
+  const interactiveOwner = dependencies.interactive_owner;
+  if (interactiveOwner && (!managedLive || input.mode !== "interactive" || dependencies.scoped_task)) {
+    refuse("direct_host_run_conflict", 409);
+  }
+  if (input.mode === "interactive" && (dependencies.resume_existing_run || dependencies.resume_binding) &&
+      (!interactiveOwner || !input.operator_mutation || !dependencies.resume_binding ||
+       !dependencies.resume_existing_run || !dependencies.interactive_recovery_snapshot)) {
+    refuse("direct_host_run_conflict", 409);
+  }
   const preAdmitted = dependencies.pre_admitted_run_claim ?? null;
   const preAdmittedResume =
     dependencies.pre_admitted_repository_resume_claim ?? null;
@@ -948,6 +963,9 @@ export async function runDirectNativeHostRoundTripV01(
       run_id: identity.run_id,
     });
     if (existingReceipt) {
+      // Another controller may have finalized while this launch was being
+      // admitted. A replay cannot resolve a live controller's ownership waiter.
+      if (interactiveOwner) refuse("direct_host_run_conflict", 409);
       assertReceiptBindsAdmission(existingReceipt, admitted, identity.run_id);
       db.exec("COMMIT");
       return settleRoundTripResultV01(
@@ -991,7 +1009,9 @@ export async function runDirectNativeHostRoundTripV01(
       } else if (
         dependencies.resume_existing_run === true &&
         managedLive &&
-        existingRun.status === "paused" &&
+        (existingRun.status === "paused" || !!interactiveOwner) &&
+        existingRun.metadata.invocation_origin === input.mode &&
+        existingRun.metadata.control_revision === dependencies.resume_binding?.control_revision &&
         existingRun.metadata.packet_id === admitted.packet.packet_id &&
         existingRun.metadata.packet_fingerprint ===
           admitted.packet.integrity.fingerprint &&
@@ -999,8 +1019,20 @@ export async function runDirectNativeHostRoundTripV01(
           admitted.root_scope.root_fingerprint &&
         dependencies.resume_binding
       ) {
+        if (interactiveOwner && (
+          existingRun.metadata.adapter_version !== adapter.adapter_version ||
+          existingRun.metadata.capability_version !== adapter.capability_version ||
+          existingRun.metadata.adapter_execution_profile !== adapter.execution_profile ||
+          existingRun.metadata.adapter_provider_egress !== adapter.provider_egress
+        )) refuse("direct_host_run_conflict", 409);
+        const recovery = interactiveOwner ? confirmInteractiveRecoveryV01(
+          existingRun, input.config.database_path, interactiveOwner,
+          dependencies.interactive_recovery_snapshot, dependencies.resume_binding,
+        ) : null;
         resumeManagedLiveRunInsideTransactionV01(db, {
           run: existingRun,
+          interactive_owner: interactiveOwner,
+          recovery,
           observed_at: startedAt,
         });
         db.exec("COMMIT");
@@ -1008,6 +1040,9 @@ export async function runDirectNativeHostRoundTripV01(
         refuse("direct_host_run_conflict", 409);
       }
     } else {
+      if (dependencies.resume_existing_run || dependencies.resume_binding) {
+        refuse("direct_host_run_conflict", 409);
+      }
       if (preAdmitted || preAdmittedResume) {
         refuse("direct_host_pre_admitted_run_claim_missing", 409);
       }
@@ -1033,6 +1068,7 @@ export async function runDirectNativeHostRoundTripV01(
         started_at: startedAt,
         adapter,
         lifecycle_mode: dependencies.lifecycle_mode ?? "synchronous",
+        interactive_owner: interactiveOwner,
       });
       db.exec("COMMIT");
     }
@@ -1126,6 +1162,8 @@ export async function runDirectNativeHostRoundTripV01(
         admission: admitted,
         observed_at: strictTimestamp(now()),
         reason: error.code,
+        interactive_owner: interactiveOwner,
+        adapter_settled: error instanceof NativeHostReconciliationRequiredErrorV01,
       });
       throw new DirectNativeHostRoundTripErrorV01(
         error instanceof NativeHostReconciliationRequiredErrorV01
@@ -1227,6 +1265,7 @@ export async function runDirectNativeHostRoundTripV01(
       admitted,
       false,
       terminalStopAbandonsPendingApproval,
+      interactiveOwner,
     );
     const current = readAutonomyRunLedgerRecord(identity.run_id, { db });
     const step = current?.steps[0];
@@ -1571,6 +1610,7 @@ function revalidateRunBeforeFinalization(
   admission: PersistedHostPacketAdmissionV01,
   allowPaused = false,
   allowPendingApproval = false,
+  owner?: InteractiveOwnerV01,
 ): void {
   const run = readAutonomyRunLedgerRecord(runId, { db });
   if (
@@ -1582,6 +1622,7 @@ function revalidateRunBeforeFinalization(
       "cancelling",
       ...(allowPaused ? ["paused"] : []),
     ].includes(run.status) ||
+    (owner && !ownsInteractiveRunV01(run, owner)) ||
     (!allowPendingApproval && run.metadata.pending_approval != null) ||
     run.metadata.packet_id !== admission.packet.packet_id ||
     run.metadata.packet_fingerprint !== admission.packet.integrity.fingerprint ||
@@ -1673,6 +1714,8 @@ function markRunStopUnconfirmedV01(
     admission: PersistedHostPacketAdmissionV01;
     observed_at: string;
     reason: string;
+    interactive_owner?: InteractiveOwnerV01;
+    adapter_settled: boolean;
   },
 ): void {
   db.exec("BEGIN IMMEDIATE");
@@ -1683,6 +1726,7 @@ function markRunStopUnconfirmedV01(
       input.admission,
       true,
       true,
+      input.interactive_owner,
     );
     const current = readAutonomyRunLedgerRecord(input.run_id, { db });
     const step = current?.steps[0];
@@ -1711,6 +1755,11 @@ function markRunStopUnconfirmedV01(
         stop_reason: "native_host_stop_unconfirmed",
         metadata: {
           ...current.metadata,
+          // invokeAdapterBounded propagates reconciliation only after local
+          // settlement. A stop timeout or failed settlement conveys no release.
+          ...(input.interactive_owner && input.adapter_settled
+            ? { interactive_owner_released: interactiveReleaseV01(current) }
+            : {}),
           stop_settlement_confirmed: false,
           terminal_receipt_persisted: false,
           reconciliation_required: true,
@@ -1944,6 +1993,7 @@ function createRunLedgerRecord(
     adapter: NativeHostAdapterV01;
     lifecycle_mode: "synchronous" | "managed_live";
     initial_claim_only?: boolean;
+    interactive_owner?: InteractiveOwnerV01;
   },
 ): void {
   const packet = input.admission.packet;
@@ -2067,6 +2117,7 @@ function createRunLedgerRecord(
       absolute_root_persisted_in_ledger: false,
       lifecycle_mode: input.lifecycle_mode,
       control_revision: managedLive ? 1 : 0,
+      ...(input.interactive_owner ? interactiveOwnerMetadataV01(input.run_id, input.interactive_owner) : {}),
       reconciliation_required: false,
       terminal_receipt_persisted: false,
       approval_requests: [],
@@ -2304,7 +2355,12 @@ function assertBoundedHostContractV01(input: {
 
 function resumeManagedLiveRunInsideTransactionV01(
   db: Database.Database,
-  input: { run: AutonomyRunRecord; observed_at: string },
+  input: {
+    run: AutonomyRunRecord;
+    observed_at: string;
+    interactive_owner?: InteractiveOwnerV01;
+    recovery: "adapter_settled" | "process_group_exited" | null;
+  },
 ): void {
   const step = input.run.steps[0];
   if (!step || isTerminalRunnerStatus(input.run.status)) {
@@ -2336,6 +2392,7 @@ function resumeManagedLiveRunInsideTransactionV01(
           (typeof input.run.metadata.controller_generation === "number"
             ? input.run.metadata.controller_generation
             : 0) + 1,
+        ...(input.interactive_owner ? interactiveOwnerMetadataV01(input.run.run_id, input.interactive_owner) : {}),
         reconciliation_required: false,
         terminal_receipt_persisted: false,
       },
@@ -2348,7 +2405,8 @@ function resumeManagedLiveRunInsideTransactionV01(
       event_type: "run_resumed",
       status: "starting",
       message: "Known live native-host run entered bounded reconnect.",
-      payload: { control_revision: controlRevision, automatic_retry: false },
+      payload: { control_revision: controlRevision, automatic_retry: false,
+        ...(input.recovery ? { recovery_basis: input.recovery } : {}) },
       created_at: input.observed_at,
     }),
     { db },
