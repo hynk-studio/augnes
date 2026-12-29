@@ -1,3 +1,5 @@
+import { createCodexInteractiveRuntimePolicyV01, createCodexInteractiveRuntimePolicyForTestV01 } from "../lib/vnext/native-host/codex-interactive-runtime-policy";
+import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
@@ -66,6 +68,7 @@ async function main(): Promise<void> {
   await testSelectionPoliciesAndLanes();
   await testConcurrencyAndRecovery();
   await testRetentionAndImmediateRevalidation();
+  await testInteractiveRotation();
   assert.deepEqual(calls, { provider: 0, repository_task: 0, strict_bootstrap: 0 });
   console.log(JSON.stringify({
     passed: true,
@@ -81,6 +84,7 @@ async function main(): Promise<void> {
     archive_safety: "passed",
     pinned_exact: "passed",
     latest_qualified_numeric: "passed",
+    interactive_rotation: "qualified_only_with_retention",
     interactive_runtime_identity: "build_profile_and_lane_bound",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
@@ -859,6 +863,81 @@ async function testConcurrencyAndRecovery(): Promise<void> {
   );
   assert.deepEqual(readdirSync(path.join(interruptedRoot, "staging")), []);
   assert.deepEqual(readdirSync(path.join(interruptedRoot, "locks")), []);
+}
+
+async function testInteractiveRotation(): Promise<void> {
+  const root = rootFor("interactive-rotation");
+  const [unused, stable, rollback, offered] = [81, 82, 83, 84].map(index => fixtureArtifact(`0.${index}.0`, index));
+  // Synthetic store bytes only. Reuse the shape of the reviewed evidence,
+  // without modifying the source registry or selecting a production executable.
+  offered!.artifact.qualification_evidence = structuredClone(
+    CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a => a.version === "0.153.4")!.qualification_evidence,
+  );
+  const fixtures = [unused!, stable!, rollback!, offered!];
+  const registry = registryWith(fixtures.map(f => f.artifact), stable!.artifact.entry_id);
+  const installed = [];
+  for (const fixture of fixtures) installed.push(await stage(root, fixture, registry));
+  const pin = installed[1]!, active = installed[3]!;
+  const identity = codexInteractiveRuntimeV01(active.qualified_runtime_selection);
+  const ordinary = {
+    ...createDeterministicCodexAdapterV01(), interactive_runtime: codexInteractiveRuntimeV01(pin.qualified_runtime_selection),
+    resume_capability: { binding_version: "native_host_resume_binding.v0.1", resumable_after_detach: true } as const,
+  };
+  const retained = { ...ordinary, interactive_runtime: identity };
+  const task = { workspace_id: "w", project_id: "p", packet_id: "task", packet_fingerprint: "exact" };
+  const policy = (manifest: typeof registry, id: string) => createCodexInteractiveRuntimePolicyForTestV01({
+    for_new_task: () => id,
+    retained_adapter: entry => entry === offered!.artifact.entry_id ? retained : undefined,
+  }, manifest);
+  const start = { kind: "start", task } as const;
+  const resume = { kind: "resume", runtime: identity } as const;
+  // A successful probe, historical qualification or raw version string
+  // never lets the source registry hand off to an unreviewed adapter.
+  for (const id of ["codex-rust-v0.153.2-darwin-arm64", "codex-rust-v0.152.1-darwin-arm64", "0.180.0"]) {
+    const source = createCodexInteractiveRuntimePolicyV01({
+      for_new_task: () => id, retained_adapter() { throw new Error("unexpected handoff"); },
+    });
+    assert.throws(() => source.bind(start, ordinary), /live_host_runtime_unavailable/);
+  }
+  const offer = policy(registry, offered!.artifact.entry_id);
+  assert.deepEqual(offer.bind(start, ordinary).adapter.interactive_runtime, identity);
+  assert.deepEqual(offer.bind(resume, ordinary).adapter.interactive_runtime, identity);
+  for (const id of ["missing", unused!.artifact.entry_id, rollback!.artifact.entry_id]) {
+    assert.throws(() => policy(registry, id).bind(start, ordinary), /live_host_runtime_unavailable/);
+  }
+  for (const mutation of ["revoked", "expired", "floor", "no-direct", "candidate", "substitute"]) {
+    const manifest = structuredClone(registry);
+    const target = manifest.artifacts[3]!;
+    if (mutation === "revoked") target.revocation = {
+      revoked_at: "2026-09-03T00:00:00.000Z", reason: "fixture", evidence_refs: ["test:revocation"],
+    };
+    if (mutation === "expired") target.not_after = "2020-09-03T00:00:00.000Z";
+    if (mutation === "floor") target.security_floor = { floor_id: "test-floor", evaluation: "unsatisfied", evidence_refs: ["test:floor"] };
+    if (mutation === "no-direct") target.admitted_discovery_launch_shapes = target.admitted_discovery_launch_shapes.filter(e => e.shape !== "direct_native");
+    if (mutation === "candidate") {
+      target.lanes = { ...target.lanes, ordinary_chatgpt_auth: { ...target.lanes.ordinary_chatgpt_auth, status: "candidate", qualified_at: null } };
+      target.qualification_evidence = candidateEvidenceFixtureV01();
+    }
+    if (mutation === "substitute") target.native_executable_sha256 = sha256(Buffer.from("substitute"));
+    const changed = policy(manifest, target.entry_id);
+    assert.throws(() => changed.bind(start, ordinary), /live_host_runtime_unavailable/, mutation);
+    assert.throws(() => changed.bind(resume, ordinary), /live_host_runtime_unavailable/, mutation);
+  }
+  // Retention protects the pin, an unrelated rollback and the reviewed build
+  // even under pressure and when new starts have reverted to the pin.
+  recordCodexManagedRuntimeLastKnownGoodV01({ root, selection: installed[2]! });
+  recordCodexManagedRuntimeLastKnownGoodV01({ root, selection: pin });
+  const old = new Date("2025-01-01T00:00:00.000Z");
+  for (const fixture of fixtures) {
+    const dir = codexManagedRuntimeArtifactDirectoryForTestV01(root, fixture.artifact);
+    chmodSync(dir, 0o700); utimesSync(dir, old, old); chmodSync(dir, 0o555);
+  }
+  const result = enforceCodexManagedRuntimeRetentionForTestV01({
+    root, active: pin, observed_at: "2026-09-03T12:00:00.000Z", dependencies: dependencies(registry),
+  });
+  assert.deepEqual(result.removed_entry_ids, [unused!.artifact.entry_id]);
+  assert.deepEqual(new Set(result.protected_entry_ids), new Set(fixtures.slice(1).map(f => f.artifact.entry_id)));
+  assertCodexManagedRuntimeSelectionUnchangedForTestV01(active, { root, dependencies: dependencies(registry) });
 }
 
 async function testRetentionAndImmediateRevalidation(): Promise<void> {

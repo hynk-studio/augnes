@@ -301,6 +301,8 @@ export interface DirectNativeHostRoundTripDependenciesV01 {
   resume_existing_run?: boolean;
   interactive_owner?: InteractiveOwnerV01;
   interactive_recovery_snapshot?: string;
+  confirm_interactive_assignment?: () => void;
+  interactive_start_packet?: Readonly<{ packet_id: string; packet_fingerprint: string }>;
   live_host_egress_authorized?: boolean;
   pre_admitted_run_claim?: {
     claim: PreparedNativeHostRunClaimV01;
@@ -983,6 +985,13 @@ export async function runDirectNativeHostRoundTripV01(
         dependencies.proposal_admission,
       );
     }
+    const selectedPacket = dependencies.interactive_start_packet;
+    if (selectedPacket && (!interactiveOwner || dependencies.resume_binding ||
+        selectedPacket.packet_id !== admitted.packet.packet_id ||
+        selectedPacket.packet_fingerprint !== admitted.packet.integrity.fingerprint)) {
+      refuse("direct_host_runtime_packet_changed", 409);
+    }
+    if (selectedPacket) dependencies.confirm_interactive_assignment?.();
     if (interactiveOwner) assertInteractiveRuntimeV01(interactiveOwner, adapter);
     const existingRun = readAutonomyRunLedgerRecord(identity.run_id, { db });
     if (existingRun) {

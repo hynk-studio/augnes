@@ -13,7 +13,10 @@ import {
   insertVNextCoreRecordV01,
 } from "../lib/vnext/persistence/durable-semantic-store";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
-import { interactiveOwnerMetadataV01 } from "../lib/vnext/runtime/live-interactive-owner";
+import {
+  assessInteractiveRuntimeRetentionV01, interactiveOwnerMetadataV01,
+} from "../lib/vnext/runtime/live-interactive-owner";
+import type { NativeHostInteractiveRuntimeV01 } from "../types/vnext/native-host-adapter";
 import {
   createRunReceiptFingerprintV01,
   deriveRunReceiptIdV01,
@@ -130,7 +133,44 @@ async function main(): Promise<void> {
       assert.deepEqual(claimedRun.get(claimedId), before);
       assert.deepEqual(claimedEvents.all(claimedId), []);
     }
+    const build = { version: "1.2.3", fingerprint: `sha256:${"c".repeat(64)}` };
+    const other = { ...build, fingerprint: `sha256:${"d".repeat(64)}` };
+    const disposition = (runtime = build) => assessInteractiveRuntimeRetentionV01(database, runtime).disposition;
+    assert.equal(disposition(), "retain", "a legacy claim has no verified build");
     database.prepare("DELETE FROM autonomy_runs WHERE run_id = ?").run(claimedId);
+
+    // Use the admitted receipt and roll back the isolated assessment fixtures
+    // before exercising the original startup and replay matrix.
+    database.exec("SAVEPOINT retention");
+    const shared = {
+      workspaceId: project.workspace_id, projectId: project.project_id,
+      packetId: packet.packet_id, packetFingerprint: packet.integrity.fingerprint,
+      claimedInteractive: true, runtime: build,
+    };
+    seedRun(database, {
+      ...shared, runId: receipt.run_id, status: "completed",
+      receipt: { id: receipt.receipt_id, fingerprint: receipt.integrity.fingerprint },
+    });
+    const changes = database.prepare("SELECT total_changes() AS n");
+    const settled = changes.get();
+    assert.equal(disposition(), "review");
+    assert.deepEqual(changes.get(), settled);
+    seedRun(database, {
+      ...shared, runId: claimedId, projectId: "project:second", status: "paused", receipt: null,
+    });
+    assert.equal(disposition(), "retain", "another project's paused owner still needs this build");
+    assert.equal(disposition(other), "review", "same label with another fingerprint is independent");
+    database.prepare(`UPDATE autonomy_runs SET metadata_json = json_set(metadata_json,
+      '$.interactive_owner.runtime.fingerprint', ?) WHERE run_id = ?`).run(other.fingerprint, claimedId);
+    assert.equal(disposition(), "retain", "a modified claim cannot clear its original build");
+    database.prepare("DELETE FROM autonomy_runs WHERE run_id = ?").run(claimedId);
+    assert.equal(disposition(), "review");
+    const duplicate = buildSemanticReviewLoopRunReceiptFixture(project, packet, {
+      timeline_anchor_at: "2026-07-11T02:00:00.000Z",
+    });
+    assert.equal(admitStructuredRunReceiptV01(database, duplicate).status, "inserted");
+    assert.equal(disposition(), "retain", "two receipts name the same run");
+    database.exec("ROLLBACK TO retention; RELEASE retention");
 
     for (const status of actualStatuses) {
       const runId = status === "completed"
@@ -312,6 +352,7 @@ async function main(): Promise<void> {
       terminal_states_preserved: true,
       waiting_approval_preserved: true,
       claimed_interactive_run_preserved_across_restarts: true,
+      local_runtime_retention_assessment: "passed",
       exact_receipt_replay_reused: true,
       conflicting_receipt_refused: true,
       active_host_runs_review_needed: 4,
@@ -345,6 +386,7 @@ function seedRun(
     packetFingerprint: string;
     receipt: null | { id: string; fingerprint: string };
     claimedInteractive?: boolean;
+    runtime?: NativeHostInteractiveRuntimeV01;
   },
 ): void {
   const active = ["starting", "running", "cancelling", "cancel_requested"].includes(input.status);
@@ -354,12 +396,14 @@ function seedRun(
     work_id: "work:restart-reconciliation",
     packet_id: input.packetId,
     packet_fingerprint: input.packetFingerprint,
-    lifecycle_mode: active ? "managed_live" : "deterministic_local",
+    lifecycle_mode: active || input.claimedInteractive ? "managed_live" : "deterministic_local",
     ...(input.claimedInteractive ? {
       invocation_origin: "interactive",
       control_revision: 7,
-      terminal_receipt_persisted: false,
+      terminal_receipt_persisted: !!input.receipt,
+      ...(input.runtime ? { reconciliation_required: !input.receipt, host_cli_version: input.runtime.version } : {}),
       ...interactiveOwnerMetadataV01(input.runId, {
+        ...(input.runtime ? { runtime: input.runtime } : {}),
         invocation: "00000000-0000-4000-8000-000000000001",
         controller_generation: 1,
         runtime_instance_fingerprint: `sha256:${"a".repeat(64)}`,

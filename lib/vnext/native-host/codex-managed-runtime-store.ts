@@ -680,6 +680,22 @@ export function enforceCodexManagedRuntimeRetentionV01(input: {
   });
 }
 
+/** All hosts see this same durable set, even after a restart or withdrawal
+ * from new starts. Only the current pin and fully reviewed ordinary builds
+ * can be routed. Keeping bytes is independent of continuing launch eligibility. */
+export function retainsCodexInteractiveBuildV01(
+  registry: CodexQualifiedRuntimeRegistryV01, artifact: CodexQualifiedRuntimeArtifactV01,
+): boolean {
+  return artifact.entry_id === registry.production_selection.entry_id ||
+    artifact.qualification_evidence.kind === "reviewed_exact_ordinary_qualified_v0_1";
+}
+
+export function newerCodexInteractiveBuildV01(
+  artifact: CodexQualifiedRuntimeArtifactV01, pinned: CodexQualifiedRuntimeArtifactV01,
+): boolean {
+  return compareSemverV01(artifact.version, pinned.version) > 0;
+}
+
 function enforceRetentionV01(input: {
   root: string;
   active: CodexManagedRuntimeSelectionV01;
@@ -731,6 +747,14 @@ function enforceRetentionV01(input: {
       const counterpart = path.join(artifactsDirectory, artifactKeyV01(input.active.qualified_runtime_selection.artifact, scoped));
       if (existsSync(counterpart)) protectedDirectories.add(counterpart);
     }
+  }
+  // Protect by canonical artifact directory before BOTH removal paths,
+  // including unreadable size. A single DB or service cannot authorize eviction.
+  for (const artifact of input.registry.artifacts) {
+    if (!retainsCodexInteractiveBuildV01(input.registry, artifact)) continue;
+    const directory = path.join(artifactsDirectory, artifactKeyV01(artifact));
+    protectedDirectories.add(directory);
+    if (existsSync(directory)) protectedIds.add(artifact.entry_id);
   }
   const entries = readdirSync(artifactsDirectory)
     .map((name) => {

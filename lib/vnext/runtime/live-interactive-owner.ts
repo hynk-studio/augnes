@@ -2,7 +2,10 @@ import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
+import type Database from "better-sqlite3";
 import type { AutonomyRunSummary } from "@/types/autonomy-runner-execution";
+import type { RunReceiptV01 } from "@/types/vnext/run-receipt";
+import { validateRunReceiptV01 } from "../run-receipt";
 import type {
   NativeHostAdapterV01, NativeHostInteractiveRuntimeV01, NativeHostResumeBindingV01,
 } from "@/types/vnext/native-host-adapter";
@@ -119,7 +122,9 @@ export function interactiveOwnerMetadataV01(runId: string, owner: InteractiveOwn
   };
 }
 
-function recordedOwner(run: AutonomyRunSummary): InteractiveOwnerV01 | null {
+type OwnerRecord = Pick<AutonomyRunSummary, "run_id" | "metadata">;
+
+function recordedOwner(run: OwnerRecord): InteractiveOwnerV01 | null {
   const m = run.metadata;
   const owner = m.interactive_owner as InteractiveOwnerV01 | undefined;
   return m.lifecycle_mode === "managed_live" && m.invocation_origin === "interactive" &&
@@ -132,6 +137,65 @@ function recordedOwner(run: AutonomyRunSummary): InteractiveOwnerV01 | null {
     owner.controller_generation === m.controller_generation &&
     owner.runtime_instance_fingerprint === m.runtime_instance_fingerprint &&
     owner.runtime_generation_fingerprint === m.runtime_generation_fingerprint ? owner : null;
+}
+
+export function recordedInteractiveRuntimeV01(run: OwnerRecord): NativeHostInteractiveRuntimeV01 | undefined {
+  try {
+    const selected = recordedOwner(run)?.runtime;
+    return selected ? snapshotRuntime(selected) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** One read snapshot across all projects in this database. Review is local
+ * evidence only. It grants no deletion and cannot exclude another database,
+ * a later admission, a production pin or a rollback obligation. */
+export function assessInteractiveRuntimeRetentionV01(
+  db: Database.Database, runtime: NativeHostInteractiveRuntimeV01,
+): Readonly<{ disposition: "retain" | "review" }> {
+  const retain = { disposition: "retain" } as const;
+  try {
+    const target = snapshotRuntime(runtime);
+    // A recent-run limit can hide an older paused owner. Conflicting receipt
+    // replays leave the join empty, so they cannot establish settlement.
+    const rows = db.prepare<[], {
+      run_id: string; scope: string; status: string; metadata_json: string; payload_json: string | null;
+    }>(`WITH unique_receipts AS (
+        SELECT json_extract(payload_json, '$.run_id') AS run_id, MIN(record_id) AS receipt_id
+        FROM vnext_core_records WHERE record_kind = 'run_receipt'
+        GROUP BY 1 HAVING count(*) = 1
+      )
+      SELECT r.run_id, r.scope, r.status, r.metadata_json, c.payload_json
+      FROM autonomy_runs r LEFT JOIN unique_receipts u ON u.run_id = r.run_id
+      LEFT JOIN vnext_core_records c ON c.record_kind = 'run_receipt' AND c.record_id = u.receipt_id
+        AND c.record_id = json_extract(r.metadata_json, '$.run_receipt_id')
+        AND c.project_id = r.scope AND c.workspace_id = json_extract(r.metadata_json, '$.workspace_id')
+        AND c.fingerprint = json_extract(r.metadata_json, '$.run_receipt_fingerprint')
+      WHERE json_type(r.metadata_json) <> 'object' OR json_type(r.metadata_json, '$.interactive_owner') IS NOT NULL
+        OR (json_extract(r.metadata_json, '$.lifecycle_mode') = 'managed_live'
+          AND coalesce(json_extract(r.metadata_json, '$.invocation_origin'), 'interactive') = 'interactive')`);
+    for (const row of rows.iterate()) {
+      const m = JSON.parse(row.metadata_json);
+      const owner = recordedInteractiveRuntimeV01({ run_id: row.run_id, metadata: m });
+      if (!owner || m.project_id !== row.scope ||
+          (m.host_cli_version != null && m.host_cli_version !== owner.version)) return retain;
+      if (owner.fingerprint !== target.fingerprint) continue;
+      if (owner.version !== target.version || m.terminal_receipt_persisted !== true ||
+          m.reconciliation_required !== false || m.pending_approval != null || !row.payload_json ||
+          !["completed", "blocked", "cancelled", "timed_out", "failed"].includes(row.status)) return retain;
+      const receipt: RunReceiptV01 = JSON.parse(row.payload_json);
+      if (validateRunReceiptV01(receipt).status !== "valid" || receipt.run_id !== row.run_id ||
+          receipt.workspace_id !== m.workspace_id || receipt.project_id !== row.scope ||
+          receipt.receipt_id !== m.run_receipt_id || receipt.integrity.fingerprint !== m.run_receipt_fingerprint ||
+          receipt.task_context_packet_ref?.external_id !== m.packet_id ||
+          receipt.task_context_packet_ref?.source_ref !== m.packet_fingerprint ||
+          receipt.execution.status !== (row.status === "timed_out" ? "cancelled" : row.status)) return retain;
+    }
+    return { disposition: "review" };
+  } catch {
+    return retain;
+  }
 }
 
 export function ownsInteractiveRunV01(run: AutonomyRunSummary, owner: InteractiveOwnerV01): boolean {
