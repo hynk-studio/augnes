@@ -31,6 +31,38 @@ selector. No alternate production adapter is installed by this change.
   other databases, active hosts, the pin and rollback obligations before a
   separately authorized retirement. It never removes a file or grants execution.
 
+### Retirement review for a shared ordinary store
+
+Before withdrawing a build, enrol the physical databases and stores with
+`bindRetirementLocationV01` and record each service's
+`retirementHostFingerprint` in an independently maintained inventory. A new
+service generation requires a new enrolment. Never reconstruct the expected
+list from the hosts that happen to respond.
+
+Set `recovery_only` to the exact withdrawn identities when composing each
+replacement service. Keep their executors available for recovery. A stale
+packet assignment cannot override this fence. A service restricted to the
+fixed pin can only assign that pin. Unknown injected executors fail closed.
+
+Call `assessCodexRuntimeRetirementV01` from trusted maintenance code with
+the target identity, entry ID, inventory and live service objects. This
+synchronous review checks locally accessible files and service instances in
+the same process. Remote or unobserved owners remain outstanding. The caller
+owns completeness across installations. Do not run full artifact reads on a
+request path. No host discovery, network operation, CLI probe or file removal
+is part of the assessment.
+
+- Retain if any owner can assign or is using the target, any ledger is
+  unresolved, a source changes during collection, or the ordinary production
+  pin and its independent recorded fallback cannot both be verified.
+- A review result measures the logical bytes of each target's ordinary files.
+  It grants no authority to retire a build. It does not measure reclaimed disk
+  blocks, cover other lanes or prove that a host will stay idle. Recheck all
+  owners and stores before any separately authorized change.
+- `scripts/test-project-client-runs.ts` exercises withdrawal, recovery and
+  reversible quarantine with two local services, a delayed database copy and
+  a disposable synthetic store. It never touches the installed runtime.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

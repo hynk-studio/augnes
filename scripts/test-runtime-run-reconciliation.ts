@@ -137,6 +137,8 @@ async function main(): Promise<void> {
     const other = { ...build, fingerprint: `sha256:${"d".repeat(64)}` };
     const disposition = (runtime = build) => assessInteractiveRuntimeRetentionV01(database, runtime).disposition;
     assert.equal(disposition(), "retain", "a legacy claim has no verified build");
+    database.prepare("UPDATE autonomy_runs SET status = 'paused', metadata_json = '{}' WHERE run_id = ?").run(claimedId);
+    assert.equal(disposition(), "retain", "missing metadata cannot hide a paused direct host run");
     database.prepare("DELETE FROM autonomy_runs WHERE run_id = ?").run(claimedId);
 
     // Use the admitted receipt and roll back the isolated assessment fixtures

@@ -173,8 +173,12 @@ export function assessInteractiveRuntimeRetentionV01(
         AND c.project_id = r.scope AND c.workspace_id = json_extract(r.metadata_json, '$.workspace_id')
         AND c.fingerprint = json_extract(r.metadata_json, '$.run_receipt_fingerprint')
       WHERE json_type(r.metadata_json) <> 'object' OR json_type(r.metadata_json, '$.interactive_owner') IS NOT NULL
+        OR (r.autonomy_contract_ref = 'direct_native_host_round_trip.v0.1'
+          AND coalesce(json_extract(r.metadata_json, '$.lifecycle_mode'), '') NOT IN ('synchronous', 'managed_live'))
         OR (json_extract(r.metadata_json, '$.lifecycle_mode') = 'managed_live'
-          AND coalesce(json_extract(r.metadata_json, '$.invocation_origin'), 'interactive') = 'interactive')`);
+          AND (coalesce(json_extract(r.metadata_json, '$.invocation_origin'), '') NOT IN ('policy_triggered','repository_attachment')
+            OR r.status NOT IN ('completed','blocked','failed','cancelled','timed_out')
+            OR coalesce(json_type(r.metadata_json,'$.reconciliation_required'), '') <> 'false'))`);
     for (const row of rows.iterate()) {
       const m = JSON.parse(row.metadata_json);
       const owner = recordedInteractiveRuntimeV01({ run_id: row.run_id, metadata: m });

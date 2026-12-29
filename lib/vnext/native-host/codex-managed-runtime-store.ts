@@ -23,6 +23,7 @@ import {
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
+import type { NativeHostInteractiveRuntimeV01 } from "@/types/vnext/native-host-adapter";
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   getCodexReviewedRuntimeArtifactV01,
@@ -696,6 +697,106 @@ export function newerCodexInteractiveBuildV01(
   return compareSemverV01(artifact.version, pinned.version) > 0;
 }
 
+export type CodexRetirementStoreV01 = Readonly<{
+  target: NativeHostInteractiveRuntimeV01;
+  pin: NativeHostInteractiveRuntimeV01;
+  rollback: NativeHostInteractiveRuntimeV01;
+  target_bytes: number;
+  evidence_fingerprint: string;
+}>;
+
+/** Local evidence only. Neither this result nor its byte count authorizes
+ * removal or proves that a retained executor is currently available. */
+export function inspectCodexRetirementStoreV01(input: {
+  root: string; entry_id: string;
+}): CodexRetirementStoreV01 {
+  return inspectRetirementStoreV01(input.root, input.entry_id, new Date().toISOString(),
+    CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, {
+      platform: process.platform, architecture: process.arch, inspect_native: inspectNativeV01,
+    });
+}
+
+export function inspectCodexRetirementStoreForTestV01(input: {
+  root: string; entry_id: string; observed_at: string; dependencies: StoreTestDependenciesV01;
+}): CodexRetirementStoreV01 {
+  requireTestModeV01();
+  return inspectRetirementStoreV01(input.root, input.entry_id, input.observed_at,
+    registryForTestV01(input.dependencies.registry), input.dependencies);
+}
+
+function inspectRetirementStoreV01(
+  root: string, entryId: string, observedAt: string, registry: CodexQualifiedRuntimeRegistryV01,
+  dependencies: Omit<StoreValidationDependenciesV01, "read_cli_version">,
+): CodexRetirementStoreV01 {
+  try {
+    const now = parseStrictIsoTimestampV01(observedAt);
+    const managed = assertStoreRootV01(root);
+    const artifacts = assertArtifactsRootV01(root);
+    if (now === null || !managed || !artifacts || registry.production_selection.lane !== "ordinary_chatgpt_auth")
+      throw new Error();
+    // Detect replacement or mutation through the entire read, including
+    // concurrent last-known-good publication. Do not expose paths or inodes.
+    const stamps = new Map<string, { stamp: string; maxBytes?: number }>();
+    function witness(filename: string, maxBytes?: number) {
+      const st = lstatSync(filename, { bigint: true });
+      if (realpathSync.native(filename) !== filename || !st.ino ||
+          (maxBytes === undefined ? !st.isDirectory() :
+            !st.isFile() || Number(st.nlink) !== 1 || st.size > BigInt(maxBytes))) throw new Error();
+      const stamp = [st.dev, st.ino, st.mode, st.nlink, st.size, st.ctimeNs, st.mtimeNs].join(":");
+      const before = stamps.get(filename);
+      if (before && before.stamp !== stamp) throw new Error();
+      if (!before) stamps.set(filename, { stamp, maxBytes });
+      return Number(st.size);
+    }
+    witness(managed);
+    witness(artifacts);
+    witness(path.join(managed, "state"));
+    witness(path.join(managed, "state", "last-known-good.json"), 64 * 1024);
+    const record = readLastKnownGoodStateV01(root, true);
+    // An in-progress promotion, an ambiguous history or a missing independent
+    // ordinary fallback cannot support retirement review.
+    if (!record || record.lane !== "ordinary_chatgpt_auth" ||
+        record.registry_entry_id !== registry.production_selection.entry_id ||
+        !record.rollback_registry_entry_id || record.rollback_registry_entry_id === record.registry_entry_id ||
+        parseStrictIsoTimestampV01(record.observed_at)! > now) throw new Error();
+    function inspect(id: string) {
+      const selection = selectCodexQualifiedRuntimeEntryV01({
+        registry, entry_id: id, lane: "ordinary_chatgpt_auth", observed_at: observedAt,
+      });
+      if (!supportsManagedRuntimeTargetV01(selection, dependencies.platform, dependencies.architecture))
+        throw new Error();
+      const dir = artifactDirectoryV01(root, selection.artifact);
+      witness(dir);
+      witness(path.join(dir, "bin"));
+      const bytes = witness(path.join(dir, STORE_MANIFEST_NAME_V01), 64 * 1024) +
+        witness(path.join(dir, STORE_NATIVE_RELATIVE_PATH_V01), MAX_DECOMPRESSED_ARCHIVE_BYTES_V01);
+      const stored = inspectStoredArtifactV01(root, selection, dependencies, false, null);
+      return { identity: codexInteractiveRuntimeV01(selection), manifest: stored.store_manifest_fingerprint,
+        native: selection.artifact.native_executable_sha256, bytes };
+    }
+    const pin = inspect(record.registry_entry_id);
+    const rollback = inspect(record.rollback_registry_entry_id);
+    if (pin.manifest !== record.store_manifest_fingerprint ||
+        rollback.manifest !== record.rollback_store_manifest_fingerprint || pin.native === rollback.native)
+      throw new Error();
+    const target = entryId === record.registry_entry_id ? pin :
+      entryId === record.rollback_registry_entry_id ? rollback : inspect(entryId);
+    if (target !== pin && target !== rollback && (target.native === pin.native || target.native === rollback.native))
+      throw new Error();
+    for (const [file, first] of stamps) witness(file, first.maxBytes);
+    if (readLastKnownGoodStateV01(root, true)?.fingerprint !== record.fingerprint) throw new Error();
+    return Object.freeze({
+      target: target.identity, pin: pin.identity, rollback: rollback.identity, target_bytes: target.bytes,
+      evidence_fingerprint: createProtocolSha256V01(canonicalizeProtocolValueV01({
+        schema: "codex_retirement_store.v1", pin, rollback, target, state: record.fingerprint,
+        files: [...stamps.values()],
+      })),
+    });
+  } catch {
+    throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_retirement_unverified");
+  }
+}
+
 function enforceRetentionV01(input: {
   root: string;
   active: CodexManagedRuntimeSelectionV01;
@@ -932,6 +1033,21 @@ function validateStoredArtifactV01(
   dependencies: StoreValidationDependenciesV01,
   scopedCodeMode = false,
 ): CodexManagedRuntimeSelectionV01 {
+  return inspectStoredArtifactV01(root, selection, dependencies, scopedCodeMode, native => {
+    if (dependencies.read_cli_version(native) !== selection.artifact.version)
+      throw new CodexManagedRuntimeVersionErrorV01("codex_managed_runtime_native_identity_mismatch");
+  });
+}
+
+// Retirement inspects the same sealed bytes without executing them. All
+// launch, staging and retention paths still require the exact version probe.
+function inspectStoredArtifactV01(
+  root: string,
+  selection: CodexQualifiedRuntimeSelectionV01,
+  dependencies: Pick<StoreValidationDependenciesV01, "inspect_native">,
+  scopedCodeMode: boolean,
+  probe: ((native: string) => void) | null,
+): CodexManagedRuntimeSelectionV01 {
   if (scopedCodeMode && (selection.lane !== "ordinary_chatgpt_auth" || !supportsScopedCodeModeV01(selection.artifact)))
     throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_runtime_mismatch");
   assertManagedDirectNativeAdmittedV01(selection);
@@ -990,9 +1106,9 @@ function validateStoredArtifactV01(
       realpathSync.native(manifestPath) !== manifestPath ||
       !isPhysicalChildV01(artifactsDirectory, manifestPath)
     ) throw new Error();
-    const manifest = parseStoreManifestV01(
-      readFileSync(manifestPath, "utf8"),
-    );
+    const rawManifest = readFileSync(manifestPath, "utf8");
+    const manifest = parseStoreManifestV01(rawManifest);
+    if (probe === null && rawManifest !== `${canonicalizeProtocolValueV01(manifest)}\n`) throw new Error();
     const expectedIdentity = storeArtifactIdentityV01(selection.artifact);
     if (
       manifest.store_schema_version !== (scopedCodeMode ? SCOPED_STORE_SCHEMA_V01 : CODEX_MANAGED_RUNTIME_STORE_SCHEMA_VERSION_V01) ||
@@ -1003,8 +1119,7 @@ function validateStoredArtifactV01(
       sha256FileV01(nativeExecutable) !== selection.artifact.native_executable_sha256 ||
       !dependencies.inspect_native(nativeExecutable, selection.artifact)
     ) throw new Error();
-    if (dependencies.read_cli_version(nativeExecutable) !== selection.artifact.version)
-      throw new CodexManagedRuntimeVersionErrorV01("codex_managed_runtime_native_identity_mismatch");
+    probe?.(nativeExecutable);
     if (scopedCodeMode) assertStoredCodeModeHostV01(directory, selection.artifact, 0o555);
     return Object.freeze({
       policy_version: CODEX_MANAGED_RUNTIME_SELECTION_POLICY_VERSION_V01,
@@ -1863,7 +1978,9 @@ function readEligibleLastKnownGoodV01(input: {
   }
 }
 
-function readLastKnownGoodStateV01(root: string): null | {
+function readLastKnownGoodStateV01(root: string, requireCanonical = false): null | {
+  observed_at: string;
+  fingerprint: string;
   lane: CodexRuntimeLaneV01;
   registry_entry_id: string;
   store_manifest_fingerprint: string;
@@ -1871,12 +1988,9 @@ function readLastKnownGoodStateV01(root: string): null | {
   rollback_store_manifest_fingerprint: string | null;
 } {
   try {
-    const record = JSON.parse(
-      readFileSync(
-        storePathV01(root, "state", "last-known-good.json"),
-        "utf8",
-      ),
-    ) as Record<string, unknown>;
+    const raw = readFileSync(storePathV01(root, "state", "last-known-good.json"), "utf8");
+    const record = JSON.parse(raw) as Record<string, unknown>;
+    if (requireCanonical && raw !== `${canonicalizeProtocolValueV01(record)}\n`) return null;
     if (
       canonicalizeProtocolValueV01(Object.keys(record).sort()) !==
         canonicalizeProtocolValueV01([
@@ -1915,6 +2029,8 @@ function readLastKnownGoodStateV01(root: string): null | {
       )
     ) return null;
     return {
+      observed_at: record.observed_at,
+      fingerprint,
       lane: record.lane,
       registry_entry_id: record.registry_entry_id,
       store_manifest_fingerprint: record.store_manifest_fingerprint,

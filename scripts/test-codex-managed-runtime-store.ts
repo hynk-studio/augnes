@@ -1,7 +1,7 @@
 import { createCodexInteractiveRuntimePolicyV01, createCodexInteractiveRuntimePolicyForTestV01 } from "../lib/vnext/native-host/codex-interactive-runtime-policy";
 import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { archiveFrom, fixtureArtifact, sha256, tarMember, type FixtureArtifact } from "./fixtures/codex-runtime-archive";
 import {
   chmodSync,
   existsSync,
@@ -20,7 +20,6 @@ import {
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
 
 import {
   CODEX_MANAGED_RUNTIME_RETENTION_V01,
@@ -50,12 +49,6 @@ const temporaryRoot = realpathSync.native(
   mkdtempSync(path.join(os.tmpdir(), "augnes-codex-store-test-")),
 );
 const calls = { provider: 0, repository_task: 0, strict_bootstrap: 0 };
-
-interface FixtureArtifact {
-  artifact: CodexQualifiedRuntimeArtifactV01;
-  archive: Buffer;
-  native: Buffer;
-}
 
 async function main(): Promise<void> {
  try {
@@ -1101,27 +1094,6 @@ async function testRetentionBounds(
   assert.equal(existsSync(oversizedDirectory), false);
 }
 
-function fixtureArtifact(version: string, index: number): FixtureArtifact {
-  const native = Buffer.from(`fixture-native:${version}:${index}\n`);
-  const archive = archiveFrom([tarMember("codex-aarch64-apple-darwin", native)]);
-  const artifact = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts[0]!) as CodexQualifiedRuntimeArtifactV01;
-  artifact.entry_id = `codex-rust-v${version}-darwin-arm64-${index}`;
-  artifact.version = version;
-  artifact.release_tag = `rust-v${version}`;
-  artifact.tagged_source_commit = index.toString(16).padStart(40, "0").slice(-40);
-  artifact.official_release = { repository: "openai/codex", release_id: 400_000_000 + index, url: `https://github.com/openai/codex/releases/tag/rust-v${version}` };
-  artifact.qualified_provenance_asset = {
-    ...artifact.qualified_provenance_asset,
-    asset_id: 600_000_000 + index,
-    size_bytes: archive.length,
-    digest: sha256(archive),
-  };
-  artifact.native_executable_sha256 = sha256(native);
-  (artifact.lanes.ordinary_chatgpt_auth as any).qualified_at =
-    "2026-09-03T01:17:35.000Z";
-  return { artifact, archive, native };
-}
-
 function candidateEvidenceFixtureV01(): CodexQualifiedRuntimeArtifactV01["qualification_evidence"] {
   return structuredClone(
     CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(
@@ -1223,53 +1195,6 @@ function select(
     observed_at: "2026-09-03T12:00:00.000Z",
     dependencies: dependencies(registry),
   });
-}
-
-function tarMember(
-  name: string,
-  bytes: Buffer,
-  mode = 0o755,
-  type = "0",
-  declaredSize = bytes.length,
-): { name: string; bytes: Buffer; mode: number; type: string; declaredSize: number } {
-  return { name, bytes, mode, type, declaredSize };
-}
-
-function archiveFrom(entries: ReturnType<typeof tarMember>[]): Buffer {
-  const blocks: Buffer[] = [];
-  for (const entry of entries) {
-    const header = Buffer.alloc(512);
-    writeTarString(header, 0, 100, entry.name);
-    writeTarOctal(header, 100, 8, entry.mode);
-    writeTarOctal(header, 108, 8, 0);
-    writeTarOctal(header, 116, 8, 0);
-    writeTarOctal(header, 124, 12, entry.declaredSize);
-    writeTarOctal(header, 136, 12, 0);
-    header.fill(0x20, 148, 156);
-    header.write(entry.type, 156, 1, "ascii");
-    header.write("ustar\0", 257, 6, "ascii");
-    header.write("00", 263, 2, "ascii");
-    const checksum = [...header].reduce((sum, byte) => sum + byte, 0);
-    const checksumText = checksum.toString(8).padStart(6, "0");
-    header.write(checksumText, 148, 6, "ascii");
-    header[154] = 0;
-    header[155] = 0x20;
-    blocks.push(header, entry.bytes, Buffer.alloc((512 - (entry.bytes.length % 512)) % 512));
-  }
-  blocks.push(Buffer.alloc(1024));
-  return gzipSync(Buffer.concat(blocks), { level: 6 });
-}
-
-function writeTarString(target: Buffer, offset: number, length: number, value: string): void {
-  target.write(value, offset, Math.min(length, Buffer.byteLength(value)), "ascii");
-}
-
-function writeTarOctal(target: Buffer, offset: number, length: number, value: number): void {
-  target.write(`${value.toString(8).padStart(length - 1, "0")}\0`, offset, length, "ascii");
-}
-
-function sha256(value: Buffer): string {
-  return `sha256:${createHash("sha256").update(value).digest("hex")}`;
 }
 
 function rootFor(name: string): string {

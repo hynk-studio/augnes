@@ -228,6 +228,11 @@ export class LiveNativeHostRunServiceV01 {
   private readonly now: () => string;
   private readonly runtimeInstanceFingerprint: string;
   private readonly runtimeGenerationFingerprint: string;
+  // Multiple services can share a supervisor. A new service needs a new slot
+  // in the trusted inventory, even if the supervisor generation did not change.
+  readonly #retirementHostFingerprint: string;
+  get retirementHostFingerprint() { return this.#retirementHostFingerprint; }
+  private admissions = 0;
 
   constructor(private readonly options: LiveNativeHostRunServiceOptionsV01 = {}) {
     const composed = composeNativeHostExecutionV01(options, {
@@ -245,6 +250,32 @@ export class LiveNativeHostRunServiceV01 {
     this.runtimeGenerationFingerprint = options.runtime_generation_fingerprint ??
       supervised?.runtime_generation_fingerprint ??
       createProtocolSha256V01(`live-native-host-generation:${randomUUID()}`);
+    this.#retirementHostFingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
+      instance: this.runtimeInstanceFingerprint, generation: this.runtimeGenerationFingerprint,
+      service: randomUUID(),
+    }));
+  }
+
+  /** Synchronous local evidence only. Never construct an adapter or inspect
+   * caller credentials. Include pre-admission controllers lacking a run ID. */
+  observeInteractiveRetirementV01(runtime: NonNullable<InteractiveOwnerV01["runtime"]>, challenge: string) {
+    const evidence = {
+      host: this.#retirementHostFingerprint, challenge, admissions: this.admissions,
+      target: runtime.fingerprint,
+    };
+    for (const controller of this.controllers.values()) {
+      if (!controller.completionSettled && controller.mayUseRuntime(runtime.fingerprint))
+        return { ...evidence, state: "in_use" as const };
+    }
+    try {
+      const policy = this.execution.interactive_runtimes;
+      if (policy) return { ...evidence, pin: policy.pin.fingerprint,
+        state: policy.recoveryOnly(runtime) ? "withdrawn" as const : "assignable" as const };
+      const fixed = this.execution.fixedInteractivePin?.();
+      if (fixed) return { ...evidence, pin: fixed.fingerprint,
+        state: fixed.fingerprint === runtime.fingerprint ? "assignable" as const : "withdrawn" as const };
+    } catch { /* An unverifiable binding cannot prove withdrawal. */ }
+    return { ...evidence, state: "unknown" as const };
   }
 
   readRepositoryControllerObservationV01(
@@ -1502,6 +1533,7 @@ export class LiveNativeHostRunServiceV01 {
         input.pre_admitted_run_claim?.claim.run_id ??
         null,
     });
+    this.admissions++;
     this.controllers.set(key, controller);
     controller.completion = runDirectNativeHostRoundTripV01(
       db,
@@ -1867,6 +1899,11 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
   completionSettled = false;
   sessionAdmission: VNextLocalOperatorSessionMutationAdmissionV01 | null = null;
   request: NativeHostRequestV01 | null = null;
+  mayUseRuntime(fingerprint: string): boolean {
+    const selected = this.input.owner?.runtime;
+    return !selected || selected.fingerprint === fingerprint;
+  }
+
   private ownershipAccepted = false;
   private readonly pending = new Map<
     string,

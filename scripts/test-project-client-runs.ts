@@ -1,6 +1,7 @@
 import { createCodexInteractiveRuntimePolicyForTestV01 } from "../lib/vnext/native-host/codex-interactive-runtime-policy";
-import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectCodexQualifiedRuntimeEntryV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+import { selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { codexInteractiveRuntimeV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
+import { retirementRehearsal, releaseRetirementFixtures } from "./fixtures/codex-retirement-rehearsal";
 import type { InteractiveTaskIdentityV01 } from "../lib/vnext/native-host/native-host-execution-composition";
 import { assessInteractiveRuntimeRetentionV01, interactiveRecoveryBasisV01 } from "../lib/vnext/runtime/live-interactive-owner";
 import { NativeHostReconciliationRequiredErrorV01 } from "../lib/vnext/native-host/native-host-contract";
@@ -26,6 +27,7 @@ import { readAutonomyRunLedgerRecord } from "../lib/autonomy/runner-ledger";
 import type { NativeHostAdapterV01, NativeHostInvocationControlV01, NativeHostRequestV01 } from "../types/vnext/native-host-adapter";
 import type { ExternalRefV01 } from "../types/vnext/external-ref";
 
+const previousMode = process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE;
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-client-runs-")));
 const databasePath = path.join(root, "workspace.db");
 const at = "2026-08-01T00:00:20.000Z";
@@ -285,17 +287,15 @@ void (async () => {
     assert.equal(readAutonomyRunLedgerRecord(aRequest.run_id, { db })!.scope, a.config.project_id);
     assert.equal(readAutonomyRunLedgerRecord(startedB.projection.run_ref!, { db })!.scope, b.config.project_id);
     assert.equal(opened, closed);
-    // Deterministic rotation using two real registry identities. Only the
-    // in-memory fixture pins 0.152.1. The repository still pins 0.153.4.
+    // The disposable fixture binds the same identities to adapters, ledger
+    // claims and sealed store bytes. No production registry changes.
+    process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = "1";
     const c = project("C"), d = project("D");
-    const registry = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01);
-    const defaultId = registry.artifacts.find(item => item.version === "0.152.1")!.entry_id;
-    const offeredId = registry.production_selection.entry_id;
-    const fixture = { ...registry, production_selection: { ...registry.production_selection, entry_id: defaultId } };
-    const identity = (entry_id: string) => codexInteractiveRuntimeV01(
-      selectCodexQualifiedRuntimeEntryV01({ entry_id, lane: "ordinary_chatgpt_auth" }),
-    );
-    const stable = identity(defaultId), offered = identity(offeredId);
+    const lab = await retirementRehearsal(root, db);
+    const { registry: fixture, offeredId, pinned: stable, runtime: offered } = lab;
+    const productionPin = codexInteractiveRuntimeV01(selectPinnedCodexQualifiedRuntimeV01());
+    assert.equal(fresh.observeInteractiveRetirementV01(productionPin, "check").state, "assignable");
+    assert.equal(fresh.observeInteractiveRetirementV01(offered, "check").state, "withdrawn");
     const routed: string[] = [];
     function bound(runtime: typeof stable): NativeHostAdapterV01 {
       return {
@@ -318,28 +318,31 @@ void (async () => {
       if (removeDuringPreflight) queueMicrotask(() => { available = false; });
       return offer ? offeredId : null;
     };
-    function host() {
+    function host(recovery_only: (typeof offered)[] = []) {
       const retained = bound(offered);
-      const key = "AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE";
-      const priorMode = process.env[key];
-      try {
-        process.env[key] = "1";
-        return new LiveNativeHostRunServiceV01({
-          adapter_factory: () => bound(stable),
-          interactive_runtimes: createCodexInteractiveRuntimePolicyForTestV01({
-            for_new_task,
-            retained_adapter(id) { assert.equal(id, offeredId); return available ? retained : undefined; },
-          }, fixture),
-          open_database: openDatabase, now: () => at, timeout_ms: 20_000,
-        });
-      } finally {
-        if (priorMode === undefined) delete process.env[key]; else process.env[key] = priorMode;
-      }
+      return new LiveNativeHostRunServiceV01({
+        adapter_factory: () => bound(stable),
+        interactive_runtimes: createCodexInteractiveRuntimePolicyForTestV01({
+          for_new_task, recovery_only,
+          retained_adapter(id) { assert.equal(id, offeredId); return available ? retained : undefined; },
+        }, fixture),
+        open_database: openDatabase, now: () => at, timeout_ms: 20_000,
+      });
     }
     assert.throws(() => new LiveNativeHostRunServiceV01({
-      interactive_runtimes: { bind() { throw new Error("unexpected route"); } },
+      interactive_runtimes: { pin: stable, recoveryOnly: () => true, bind() { throw new Error("unexpected route"); } },
     }), /live_host_runtime_unavailable/);
+    const state = () => service!.observeInteractiveRetirementV01(offered, "check").state;
+    service = host([offered]);
+    // Even an obsolete explicit assignment cannot reopen a withdrawn build.
+    withdrawDuringPreflight = false;
+    await assert.rejects(start(c), /live_host_runtime_unavailable/);
+    assert.equal(service.read(c.config).run_ref, null);
+    assert.deepEqual(routed, []);
+    await service.shutdown();
+    withdrawDuringPreflight = true;
     service = host();
+    assert.equal(state(), "assignable");
     await assert.rejects(start(c), /live_host_runtime_unavailable/);
     assert.equal(service.read(c.config).run_ref, null);
     assert.deepEqual(routed, []);
@@ -356,6 +359,7 @@ void (async () => {
     const retention = () => assessInteractiveRuntimeRetentionV01(db, offered).disposition;
     assert.equal(retention(), "retain");
     offer = false;
+    assert.equal(state(), "in_use");
     const priorSelections = selections;
     const replayC = await start(c);
     assert.equal(replayC.status, "exact_replay");
@@ -380,13 +384,24 @@ void (async () => {
     const resumeC = () => service!.resume({ config: c.config, credential: c.credential,
       run_ref: cRun, control_revision: pausedC.control_revision, clock });
     const beforeRecovery = selections;
-    service = host();
+    await lab.capture();
+    const peer = host([offered]);
+    assert.equal(lab.assess(lab.register([peer, service])).reason, "new_assignments_possible");
+    const fence = [offered];
+    service = host(fence);
+    fence.length = 0;
+    assert.equal(state(), "withdrawn");
+    const inventory = lab.register([peer, service]);
+    assert.equal(lab.assess({ ...inventory, hosts: [fresh, service] }).reason, "host_unavailable");
+    assert.equal(lab.assess(inventory).reason, "database_in_use_or_unknown");
     available = false;
     await assert.rejects(resumeC(), /live_host_runtime_unavailable/);
     assert.deepEqual(readAutonomyRunLedgerRecord(cRun, { db }), old);
     available = true;
     const recovered = await resumeC();
     assert.equal(recovered.projection.run_ref, cRun);
+    assert.equal(lab.assess(inventory).reason, "host_in_use");
+    assert.equal(state(), "in_use");
     assert.equal(selections, beforeRecovery);
     assert.deepEqual(routed, [offered.version, stable.version, offered.version]);
     assert.deepEqual(readAutonomyRunLedgerRecord(cRun, { db })!.budget_snapshot, old.budget_snapshot);
@@ -397,7 +412,18 @@ void (async () => {
     await until(c.config, value => value.status === "completed");
     await service.shutdown();
     assert.equal(retention(), "review");
+    // A local clear cannot outrun a second enrolled ledger's paused copy.
+    assert.equal(lab.assess(inventory).reason, "database_in_use_or_unknown");
+    await lab.capture();
+    const retirement = lab.finish(inventory);
+    await peer.shutdown();
+    assert.equal(state(), "withdrawn");
     assert.equal(opened, closed);
-    console.log(JSON.stringify({ test: "project-client-runs", routed, withdrawal_before_commit_refused: true, removal_before_commit_refused: true, retained_after_restart: true, cleanup_review_after_settlement: true, status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
-  } finally { for (const gate of gates.values()) gate.release(); await service?.shutdown(); db.close(); rmSync(root, { recursive: true, force: true }); }
+    console.log(JSON.stringify({ test: "project-client-runs", retirement, routed, withdrawal_before_commit_refused: true, removal_before_commit_refused: true, retained_after_restart: true, recovered_under_withdrawal_fence: true, cleanup_review_after_settlement: true, status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
+  } finally {
+    if (previousMode === undefined) delete process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE;
+    else process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = previousMode;
+    for (const gate of gates.values()) gate.release();
+    await service?.shutdown(); db.close(); releaseRetirementFixtures(root); rmSync(root, { recursive: true, force: true });
+  }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -16,6 +16,9 @@ export type InteractiveRuntimeRouteV01 =
 /** Supplied only at trusted host composition. A selection may narrow the
  * executor within one contract. It cannot change the contract or grant access. */
 export interface InteractiveRuntimePolicyV01 {
+  /** Read the actual assignment fence without consulting a task or an executor. */
+  recoveryOnly(runtime: NativeHostInteractiveRuntimeV01): boolean;
+  readonly pin: NativeHostInteractiveRuntimeV01;
   bind(route: InteractiveRuntimeRouteV01, ordinary: NativeHostAdapterV01): {
     readonly adapter: NativeHostAdapterV01;
     /** Last check of new-task assignment under the admission write lock. */
@@ -52,6 +55,7 @@ export interface NativeHostExecutionCompositionV01 {
   assertReplayAllowed(attempt: NativeHostExecutionAttemptV01 | undefined): void;
   assertResumeAllowed(): void;
   interactive_runtimes?: InteractiveRuntimePolicyV01;
+  fixedInteractivePin?(): NativeHostInteractiveRuntimeV01 | undefined;
   createAdapter(attempt?: NativeHostExecutionAttemptV01): NativeHostAdapterV01;
   currentAdapter(): NativeHostAdapterV01;
   roundTripDependencies(attempt?: NativeHostExecutionAttemptV01): Pick<DirectNativeHostRoundTripDependenciesV01, "scoped_task">;
@@ -93,6 +97,12 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
       assertReplayAllowed: () => {},
       assertResumeAllowed: () => {},
       interactive_runtimes,
+      fixedInteractivePin() {
+        if (interactive_runtimes || input.adapter_factory) return undefined;
+        const { selectPinnedCodexQualifiedRuntimeV01 } = require("./codex-qualified-runtime-registry") as typeof import("./codex-qualified-runtime-registry");
+        const { codexInteractiveRuntimeV01 } = require("./codex-managed-runtime-store") as typeof import("./codex-managed-runtime-store");
+        return codexInteractiveRuntimeV01(selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" }));
+      },
       createAdapter,
       currentAdapter: createAdapter,
       roundTripDependencies: () => ({}),

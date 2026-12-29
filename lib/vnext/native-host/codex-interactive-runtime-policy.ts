@@ -15,6 +15,8 @@ import {
  * Adapters must already own their isolated resources and launch authority.
  * Neither lookup may install, launch, change configuration or acquire credentials. */
 interface CodexInteractiveBindingsV01 {
+  /** Exact builds withdrawn from all new work for this service generation. */
+  recovery_only?: readonly NativeHostInteractiveRuntimeV01[];
   for_new_task(task: InteractiveTaskIdentityV01): string | null;
   retained_adapter(entry_id: string): NativeHostAdapterV01 | undefined;
 }
@@ -62,14 +64,26 @@ function compose(
     });
     return matches.length === 1 ? matches[0]!.entry_id : refuse();
   }
+  // Snapshot the fence. A later edit of the caller's list cannot reopen it.
+  const withdrawn = new Set((bindings.recovery_only ?? []).map(runtime => {
+    const id = recover(runtime);
+    if (id === pin) refuse();
+    return id;
+  }));
   function assign(task: InteractiveTaskIdentityV01) {
     const requested = for_new_task(task);
     if (requested === null || requested === pin) return pin;
     const target = registry.artifacts.find(artifact => artifact.entry_id === requested);
-    if (!target || !newerCodexInteractiveBuildV01(target, pinned)) refuse();
+    if (!target || withdrawn.has(target.entry_id) || !newerCodexInteractiveBuildV01(target, pinned)) refuse();
     return target.entry_id;
   }
   const policy: InteractiveRuntimePolicyV01 = {
+    get pin() { return resolve(pin); },
+    recoveryOnly(runtime) {
+      const id = recover(runtime);
+      const artifact = registry.artifacts.find(entry => entry.entry_id === id)!;
+      return id !== pin && (withdrawn.has(id) || !newerCodexInteractiveBuildV01(artifact, pinned));
+    },
     bind(route, ordinary) {
       // Reconstruct after restart. New-start withdrawal never substitutes a
       // different executor or disables the original build's recovery route.
