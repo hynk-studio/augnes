@@ -194,7 +194,15 @@ if (process.argv[2] === "--physical-control") {
 
     const witness = { after: { source: observePureContractSource(root), loader: observePureContractLoader(root, environment), dependencies: focused[0] }, environment: { AUGNES_CANONICAL_TEMP_ROOT: path.join(owner.root, "never-created") } };
     const declaration = ['/// <reference types="next" />','/// <reference types="next/image-types/global" />','import "./.next/types/routes.d.ts";','import "./.next/types/root-params.d.ts";',"","// NOTE: This file should not be edited","// see https://nextjs.org/docs/app/api-reference/config/typescript for more information.",""].join("\n");
-    const start = new Date().toISOString(); write(path.join(root, "next-env.d.ts"), declaration); const end = new Date().toISOString();
+    // Measure the whole disposable producer, including its launch and settlement.
+    // A synchronous write alone can be shorter than the filesystem clock tick.
+    const start = new Date().toISOString();
+    await run(process.execPath, [
+      "--eval",
+      'require("node:fs").writeFileSync("next-env.d.ts", process.argv[1], { mode: 0o600 });',
+      declaration,
+    ]);
+    const end = new Date().toISOString();
     // Structural reader controls. These records model registered fields; the
     // connected capture separately records real Next producers and phases.
     const invocation = "a".repeat(32), environmentFingerprint = digest(environment);
@@ -211,6 +219,16 @@ if (process.argv[2] === "--physical-control") {
     const stockFile = path.join(owner.root, "stock.json"); write(stockFile, { root, witness, receipt, web: focused[1] });
     await run(process.execPath, [fileURLToPath(import.meta.url), "--stock-control", stockFile], repository);
     const changedReceipt = mutate => { const value = structuredClone(receipt); mutate(value, value.phases[0]); return finalizeReceipt(value); };
+    // Keep both intervals well formed. Only the declaration falls outside them.
+    for (const time of [Date.parse(start) - 1, Date.parse(end) + 1]) {
+      const outside = changedReceipt((r, p) => {
+        const instant = new Date(time).toISOString();
+        r.run.started_at = r.run.finished_at = instant;
+        p.started_at = p.finished_at = instant;
+      });
+      assert.throws(() => inspectCurrentIntegrationBudgetInputs(root, witness, outside),
+        { code: "revision_fixture_budget_invalid" });
+    }
     inspectCurrentIntegrationBudgetInputs(root, witness, changedReceipt((r, p) => { p.status = "failure"; p.exit_status = 1; p.failure_code = "phase_failed"; }));
     for (const mutate of [
       (r,p) => { p.finished_at = "2000-01-01T00:00:00Z"; },
