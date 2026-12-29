@@ -368,47 +368,67 @@ automation and other processes remain outside this live-work decision.
 
 ### Coordinate a reversible pause across enrolled applications
 
-On Linux or macOS, opt in as a complete roster. Keep external ingress
-under the lifecycle supervisor's control and keep existing controls
-reachable. Use the same recoverable enrollment and one-time startup
-sequence with these changes.
+On Linux or macOS, opt in as a complete roster. The supervisor owns
+admission at each enrolled application's request boundary. Keep existing
+controls reachable throughout. Use the recoverable startup sequence with
+these changes.
 
-1. Fork each launcher with `--codex-coordinated-start-v1`
-   first, `execArgv: []`, its own detached group and
+1. Fork each launcher with `--codex-coordinated-start-v1` first,
+   `execArgv: []`, its own detached group and
    `stdio: ["pipe", "pipe", "pipe", "ipc", "pipe"]`. The launcher passes
    fd 4 directly to the service and closes its copy. The supervisor
    exclusively owns the opposite endpoint. The observation relay and
    one-shot stdin retain their separate roles.
-2. In each service use `startCoordinatedCodexApplicationV01(options)`.
-   The startup frame binds the selected mode. Bind the same readiness
-   predicate and confirm each participant through the original supervisor.
-   The channel is private to trusted code. Its identity digest correlates
-   the enrolled host, generation and process pair.
-3. Pause upstream admission of new work. Await
-   `owners.beginRosterDrain()` once. Examine `initial`, then await
-   `inspect()` on that handle for fresh observations. Both report an
-   aggregate status and ordered slot results. An incomplete roster, stale
-   handle, lost reply or uncertain owner cannot produce a positive result.
-   Never infer completion from readiness or from a previous sample.
-4. While any member is `draining`, allow its authorized controls and
-   wait for settlement. Only a complete current round can report
-   `drained`. Keep the separate process and durable inventory checks.
-   There is no distributed seal, shutdown or version replacement here.
-5. To abandon the change, await `abort()` on the same handle. It checks
-   all participants before reopening. Require `reopened` and a fresh
-   positive roster readiness check before releasing upstream admission.
-   An unanswered command may have taken effect. Inspect the existing
-   cycle without resending commands or startup permits. A broken control
-   channel closes new admission at that service. Preserve the running
-   build and reconcile unavailable or mixed owners through the existing
-   lifecycle procedures.
+2. In each trusted service use
+   `startCoordinatedCodexApplicationV01(options, { database, locations, slots })`
+   with the supervisor's exact enrollment database, private locations and
+   ordered slots. The service needs read access to the enrollment. The
+   coordinated startup digest uses v2 so an older service cannot accept
+   this permit. Register the entire roster, then permit each member once.
+   Let each service bind its unconfirmed receipt and install the readiness
+   predicate before the next intent write. A missing or inconsistent
+   binding refuses startup. Never reissue a permit.
+3. Every reservation starts closed, including resume and recovery.
+   Readiness probes alone leave this unchanged. To admit new work, await
+   `owners.openRosterAdmission()` and require `true`. The supervisor probes
+   every handler afresh, checks the original process pairs and channels,
+   then commits one open revision for all slots. Keep any upstream
+   listener closed to new work until this succeeds.
+4. Await `owners.beginRosterDrain()` once. It invalidates pending opens and
+   commits closure before sending the first pause. Examine `initial` and
+   use `inspect()` on that handle for fresh, ordered results. Allow existing
+   authorized controls while work settles. Only a complete current round
+   can report `drained`. Keep the separate process and durable inventory
+   checks. There is no distributed seal, shutdown or version change.
+5. To abandon a change, await `abort()` on the same handle. This preflights
+   all participants. A member might reopen locally before another receives
+   the command. External admission stays closed even after `reopened`.
+   For a missing reply, inspect the same cycle without resending. Only
+   after confirmed `reopened` may the supervisor explicitly open admission
+   again. A successor starts a fresh enrollment after the existing
+   predecessor checks. It cannot inherit the handle or an open revision.
 
-Requests reach distinct processes at different times. A member can
-already have reopened while the aggregate is still on hold. This is why
-the upstream gate must cover the entire operation. The handle lives only
-in the original supervisor. A successor cannot adopt it. The test runs
-two local HTTP servers using the real live route handlers and disposable
-sessions. It does not configure the installed supervisor or public ingress.
+Each work request captures the local epoch and shared revision before
+reading the body and checks them again at admission. The operator live
+start, resume, empty-body compatibility round trip and repository work
+entries use this gate. Reads, approval decisions and cancellation retain
+their ordinary authentication and original controller. Already admitted
+work may finish. A request check and a project commit use separate
+databases, so always wait for drain completion before further action.
+
+Missing or inconsistent evidence refuses new work. Observed loss of a
+lifecycle channel closes the local gate and prompts the supervisor to
+close the shared revision. If publishing a transition fails, the
+supervisor disconnects the cohort's lifecycle sockets to keep a restored
+old revision from reviving it. Preserve the running build on uncertainty.
+Process and socket failure detection takes time.
+
+The checks use local HTTP listeners, disposable sessions and a replacement
+supervisor. The gate requires trusted local enrollment storage and adds
+synchronous reads to request handling. It does not configure public
+network ingress, cover independent services or change the installed
+supervisor.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

@@ -2,7 +2,7 @@ import { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 
 // A request can be reading its body when a drain starts and ends. Reopening
 // always creates a new admission epoch. No request or ticket is serialized.
-export type LiveAdmissionV01 = { check(): void; finish(): void };
+export type LiveAdmissionV01 = { check(): void; checkCoordinated?: () => void; finish(): void };
 
 function refused(): never {
   throw new LiveNativeHostRunServiceErrorV01("live_host_draining", 503);
@@ -16,7 +16,10 @@ export class LiveHostDrainV01 {
   #controllers = 0;
   #uncertain = false;
 
-  constructor(private readonly current: () => boolean) {}
+  constructor(
+    private readonly current: () => boolean,
+    private readonly external?: () => string | null,
+  ) {}
 
   accepting() {
     return !!this.#open && !this.#uncertain && this.current();
@@ -26,10 +29,14 @@ export class LiveHostDrainV01 {
   // Reads and control operations keep their original authorization checks.
   request(): LiveAdmissionV01 {
     const epoch = this.current() ? this.#open : null;
-    const ticket = {
-      check: () => {
-        if (!this.#requests.has(ticket) || epoch !== this.#open || !this.accepting()) refused();
-      },
+    const revision = this.external?.();
+    const check = () => {
+      if (!this.#requests.has(ticket) || epoch !== this.#open || !this.accepting() ||
+          revision === null || (this.external && revision !== this.external())) refused();
+    };
+    const ticket: LiveAdmissionV01 = {
+      check,
+      checkCoordinated: this.external && check,
       finish: () => { this.#requests.delete(ticket); },
     };
     this.#requests.add(ticket);

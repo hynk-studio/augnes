@@ -7,9 +7,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { CodexRetirementOwnersV01 as Owners } from "../../lib/vnext/native-host/codex-retirement-ipc";
 import { launcherGroupGoneV01, launcherRegistrationGoneV01 } from "../../lib/vnext/native-host/codex-retirement-launchers";
 import { assessCodexProcessRetirementForTestV01 as assess } from "../../lib/vnext/native-host/codex-runtime-retirement";
-import { readLauncherEnrollmentV01 as read } from "../../lib/vnext/native-host/codex-retirement-enrollment";
+import { readLauncherEnrollmentV01 as read, type EnrolledAdmissionScopeV01 } from "../../lib/vnext/native-host/codex-retirement-enrollment";
 import { checkChangedHistory, checkPartial, copies, interruptSupervisor, locations } from "./codex-retirement-enrollment";
 import { checkEnrolledStart } from "./codex-enrolled-start";
+import { checkIngressRestart } from "./codex-ingress-restart";
 import { checkRosterDrain } from "./codex-roster-drain";
 import { interruptAdmission, verifyRecovery } from "./codex-retirement-recovery";
 
@@ -33,10 +34,11 @@ function environment(file: string): NodeJS.ProcessEnv {
 // group. The fixture's stop file is outside the observation protocol.
 export async function withLauncher(file: string, prefix: string, body: (
   child: ReturnType<typeof fork>, checkOwnership: () => Promise<void>,
-) => Promise<void>, gated: boolean | "coordinated" = false, timeoutMs = 10_000) {
+) => Promise<void>, gated: boolean | "coordinated" = false, timeoutMs = 10_000, ingress?: EnrolledAdmissionScopeV01) {
+  if (gated === "coordinated") assert(ingress);
   const token = randomUUID();
   const child = fork(path.resolve("scripts/runtime-child-launcher.mjs"),
-    gated === "coordinated" ? ["--codex-coordinated-start-v1", file, "coordinated", prefix, String(timeoutMs)] :
+    gated === "coordinated" ? ["--codex-coordinated-start-v1", file, "coordinated", prefix, String(timeoutMs), JSON.stringify(ingress)] :
     gated ? ["--codex-enrolled-start-v1", file, "gated", prefix, String(timeoutMs)] :
       ["--codex-retirement-ipc-v1", file, "service", prefix], {
       detached: true, execArgv: [], stdio: gated === "coordinated" ? ["pipe", "pipe", "pipe", "ipc", "pipe"] :
@@ -225,6 +227,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
     const recovery = await verifyRecovery(file, signer.privateKey, input, offline, bytes, withLauncher);
     const startup = await checkEnrolledStart(file, database, withLauncher, publicKey);
     const coordination = await checkRosterDrain(file, database, withLauncher, publicKey);
+    const restart = await checkIngressRestart(file, database, withLauncher, publicKey);
     await interruptSupervisor(file, database, environment(file));
     return { supported: true, durable: {
       disk_only_restart: true, reprovision_refused: true, partial_held: true, smaller_roster_held: true,
@@ -232,7 +235,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
       split_write_held: true, missing_record_held: true, missing_inventory_held: true,
       corrupt_record_held: true, previous_inventory_held: true, mid_round_replay_held: true,
       second_writer_held: true, killed_after_reservation_held: true, replay_after_kill_held: true,
-    }, recovery, startup, coordination, launcher_count: 6 + startup.launcher_count + coordination.servers, separate_successor: true, survivor_confirmed: true,
+    }, recovery, startup, coordination, restart, launcher_count: 6 + startup.launcher_count + coordination.servers + restart.servers, separate_successor: true, survivor_confirmed: true,
       missing_history_refused: true, relabeled_history_refused: true, changed_group_refused: true, wrong_database_refused: true,
       prior_group_held: true, live_pid_held: true, old_identity_held: true,
       live_launcher_stalled_service_held: true, live_launcher_service_shutdown_held: true,

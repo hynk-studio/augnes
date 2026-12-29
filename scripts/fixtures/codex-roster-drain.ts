@@ -34,7 +34,12 @@ export async function checkRosterDrain(file: string, database: string, launch: t
   const dirs = locations(prefix);
   const owners = Owners.reserveLaunchers(["ui", "peer"], database, { ...dirs, recoveryPublicKey }, "provision", 700);
   const db = new Database(database, { readonly: true, fileMustExist: true });
-  try { for (const leaf of [a, b]) await db.backup(leaf + ".db"); } finally { db.close(); }
+  const scope = { database, locations: dirs, slots: ["ui", "peer"] };
+  try {
+    for (const leaf of [a, b]) {
+      for (const suffix of ["", ".fresh", ".partial"]) await db.backup(leaf + suffix + ".db");
+    }
+  } finally { db.close(); }
   async function both(name: string, signal?: string) {
     if (signal) for (const leaf of [a, b]) writeFileSync(leaf + "." + signal, "");
     const deadline = performance.now() + 3_000;
@@ -49,19 +54,33 @@ export async function checkRosterDrain(file: string, database: string, launch: t
     await launch(file, b, async (right, ownership) => {
       await owners.register("peer", right);
       await owners.permitLaunch("ui");
+      // Let the first service pin its enrollment before the next intent write.
+      const deadline = performance.now() + 3_000;
+      while (!existsSync(a + ".online")) {
+        assert(performance.now() < deadline, "first application online");
+        await delay(10);
+      }
       await owners.permitLaunch("peer");
       await both("online");
       assert(await owners.checkLaunchReadiness("ui"));
       await assert.rejects(owners.beginRosterDrain());
       assert(await owners.checkRosterReadiness());
       const record = path.join(dirs.records, "registrations.json");
-      const stored = readFileSync(record);
+      const checkpoint = () => JSON.parse(readFileSync(record, "utf8"));
+      const stored = checkpoint();
+      await both("closed", "probeclosed");
+      writeFileSync(b + ".busy", "");
+      assert.equal(await owners.openRosterAdmission(), false);
+      renameSync(b + ".busy", b + ".available");
+      assert(await owners.openRosterAdmission());
+      assert.equal(checkpoint().ingressOpen, true);
       await both("active", "startwork");
       const socket = right.stdio[4];
       assert(socket instanceof Socket);
-      const stale = owners.checkRosterReadiness();
+      const stale = owners.openRosterAdmission();
       const { result: handle, bytes } = await loseReply(socket, () => owners.beginRosterDrain());
       assert.equal(await stale, false);
+      assert.equal(checkpoint().ingressOpen, undefined);
       assert.equal(handle.initial.status, "hold");
       assert.deepEqual(handle.initial.slots.map(s => s.status), ["draining", "hold"]);
       await assert.rejects(owners.beginRosterDrain());
@@ -85,32 +104,68 @@ export async function checkRosterDrain(file: string, database: string, launch: t
       assert.equal((await handle.inspect()).status, "drained");
       assert.equal((await handle.abort()).status, "reopened");
       assert(await owners.checkRosterReadiness());
+      await both("blocked", "localonly");
+      assert(await owners.openRosterAdmission());
       await both("verified", "reopened");
+      await both("prepared");
       const retry = await owners.beginRosterDrain();
       const recovery = await loseReply(socket, () => retry.abort(), true);
       assert.equal(recovery.result.status, "hold");
       assert.equal(await owners.checkRosterReadiness(), false);
+      assert.equal(await owners.openRosterAdmission(), false);
+      assert.match(recovery.bytes.toString(), / abort reopened\n$/u);
+      await both("skewheld", "skew");
       assert.equal((await retry.inspect()).status, "reopened");
       assert(await owners.checkRosterReadiness());
+      assert(await owners.openRosterAdmission());
+      await both("positive", "restored");
       const next = await owners.beginRosterDrain();
       assert.equal(next.initial.status, "drained");
       assert.equal((await handle.abort()).status, "hold");
-      assert.match(recovery.bytes.toString(), / abort reopened\n$/u);
       socket.write(recovery.bytes.toString().replace("abort reopened", "abort"));
       assert.equal((await next.inspect()).status, "drained");
-      socket.destroy();
+      // Deliver abort to A, break B's channel before its abort is sent.
+      const first = left.stdio[4];
+      assert(first instanceof Socket);
+      let replies = "", dropped = 0;
+      const capture = (chunk: Buffer) => { replies += chunk.toString(); };
+      first.on("data", capture);
+      const write = socket.write;
+      socket.write = new Proxy(write, {
+        apply(target, receiver, args) {
+          if (String(args[0]).endsWith(" abort\n")) {
+            dropped++;
+            socket.destroy();
+            return false;
+          }
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+      try { assert.equal((await next.abort()).status, "hold"); }
+      finally { first.off("data", capture); socket.write = write; }
+      assert.equal(dropped, 1);
+      assert.match(replies, / abort reopened\n$/u);
       await ownership();
       assert.equal((await next.inspect()).status, "hold");
       assert.equal((await next.abort()).status, "hold");
       assert.equal(await owners.checkRosterReadiness(), false);
+      assert.equal(await owners.openRosterAdmission(), false);
+      await assert.rejects(owners.beginRosterDrain());
       await both("held", "lost");
-      assert.deepEqual(readFileSync(record), stored);
+      const finalState = checkpoint();
+      assert.equal(finalState.ingressOpen, undefined);
+      assert.equal(finalState.epoch, stored.epoch);
+      assert.deepEqual(finalState.registrations, stored.registrations);
+      assert.deepEqual(finalState.startup, stored.startup);
+      assert.notEqual(finalState.recovery.revision, stored.recovery.revision);
       assert.equal(left.listenerCount("message") + right.listenerCount("message"), 0);
-    }, "coordinated");
-  }, "coordinated");
+    }, "coordinated", 10_000, scope);
+  }, "coordinated", 10_000, scope);
   return {
     servers: 2, incomplete_held: true, stale_readiness_held: true, lost_ack_held: true,
     fresh_inspect_without_reissue: true, overlapping_commands_held: true,
+    initially_closed: true, delayed_body_held: true, busy_member_held: true, local_reopen_held: true, http_approve_and_cancel: true,
+    lost_ack_fresh_starts: 0, recovered_fresh_starts: 2, partial_abort_fresh_starts: 0,
     http_starts_fenced: true, isolated_cancel_and_completion: true, late_reply_ignored: true,
     missing_enrollment_held: true, abort_same_owners: true, exact_replay_without_duplicate: true,
     lost_abort_ack_held_until_inspection: true, stale_abort_held: true, lost_channel_held_with_live_servers: true, receipts_unchanged: true,

@@ -15,7 +15,10 @@ import {
   reserveEnrolledLiveHostV01, type LiveNativeHostRunServiceOptionsV01,
 } from "../runtime/live-native-host-run-service";
 import type { LaunchRecoveryApprovalV01 } from "./codex-retirement-recovery";
-import { recoverLauncherEnrollmentV01, reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
+import {
+  bindEnrolledAdmissionV01, recoverLauncherEnrollmentV01, reserveLauncherEnrollmentV01,
+  type EnrolledAdmissionScopeV01, type EnrollmentLocationsV01,
+} from "./codex-retirement-enrollment";
 import {
   bindLauncherContinuityV01, launchedServicePresentV01, launcherRegistrationGoneV01, launcherIdentityV01,
   type LauncherContinuityV01, type LauncherRegistrationV01,
@@ -115,27 +118,35 @@ export async function startEnrolledCodexApplicationV01(options: LiveNativeHostRu
 }
 
 /** Opt in to the supervisor's separate inherited lifecycle socket. */
-export function startCoordinatedCodexApplicationV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000) {
-  return startService(options, timeoutMs, true, true);
+export function startCoordinatedCodexApplicationV01(
+  options: LiveNativeHostRunServiceOptionsV01, scope: EnrolledAdmissionScopeV01, timeoutMs = 10_000,
+) {
+  if (!scope || typeof scope !== "object") unavailable();
+  return startService(options, timeoutMs, true, scope);
 }
 
-async function startService(options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean, coordinated = false): Promise<LiveNativeHostRunServiceV01> {
+async function startService(
+  options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean, scope?: EnrolledAdmissionScopeV01,
+): Promise<LiveNativeHostRunServiceV01> {
   if (serving || globalThis.__augnesEnrolledLiveHostV01) unavailable();
   let released: EnrolledService | undefined;
+  let admission: (() => string | null) | undefined;
   const work = application ? new LiveHostDrainV01(() => {
     try { return !!released && getLiveNativeHostRunServiceV01() === released; }
     catch { return false; }
-  }) : undefined;
+  }, scope ? () => admission?.() ?? null : undefined) : undefined;
   if (work) reserveEnrolledLiveHostV01(() => released?.dispatchTarget(), work);
   const service = new EnrolledService(options, work);
   try {
     const generation = serve(service);
-    await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs, coordinated);
-    if (coordinated && work) {
-      service.closeDrain = serveApplicationDrainV01(work, {
+    await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs, !!scope);
+    if (scope && work) {
+      const row = {
         host: service.retirementHostFingerprint, generation: generation() ?? unavailable(),
         launcher: process.ppid, service: process.pid,
-      });
+      };
+      admission = bindEnrolledAdmissionV01(scope, row);
+      service.closeDrain = serveApplicationDrainV01(work, row);
     }
     if (application) {
       if (globalThis.__augnesLiveNativeHostRunServiceV01 !== undefined) unavailable();
@@ -335,7 +346,9 @@ export class CodexRetirementOwnersV01 {
         slot, host, generation: owner.generation, scope: route.scope, launcher: child.pid!, service: pid,
       });
       if (child.spawnargs[2] === coordinatedStartV01 && this.#enrollment?.recoverable) {
-        owner.drain = connectApplicationDrainV01(child.stdio[4], owner.registration);
+        const lost = () => { this.#closeAdmission(); };
+        owner.drain = connectApplicationDrainV01(child.stdio[4], owner.registration, lost);
+        child.once("disconnect", lost);
       }
       if (this.#enrollment?.recoverable) return owner;
       this.#enrollment?.record(owner.registration);
@@ -390,10 +403,53 @@ export class CodexRetirementOwnersV01 {
   readonly #acknowledged = new Set<Owner>();
   #drains?: ReturnType<typeof coordinateApplicationDrainsV01>;
 
+  #opening = false;
+  #admitted = false;
+  #attempt = 0;
+
+  #publishAdmission(open: boolean) {
+    try {
+      this.#enrollment!.setAdmission(open);
+      this.#admitted = open;
+      return true;
+    } catch {
+      // A temporarily unreadable ledger may become readable again with
+      // its old open revision. Permanently fence this cohort at fd 4 too.
+      this.#admitted = false;
+      for (const owner of this.#owners.values()) owner.drain?.disconnect();
+      return false;
+    }
+  }
+
+  #closeAdmission() {
+    this.#attempt++;
+    return !this.#admitted || this.#publishAdmission(false);
+  }
+
+  /** Explicit transition only. Re-probe all local handlers, then publish
+   * one revision for the whole enrollment. Never reuse a previous sample. */
+  async openRosterAdmission() {
+    const enrollment = this.#enrollment;
+    const eligible = () => this.#issued.size === this.#slots.length &&
+      (!this.#drains || this.#drains.accepting()) &&
+      this.#slots.every(slot => this.#owners.get(slot)?.drain?.connected());
+    if (!enrollment?.recoverable || this.#opening || !eligible()) return false;
+    const attempt = this.#attempt;
+    this.#opening = true;
+    try {
+      if (!await this.#probe(this.#slots) || this.#attempt !== attempt || !eligible() ||
+          !this.snapshot().current()) return false;
+      return this.#publishAdmission(true);
+    } catch { return false; }
+    finally { this.#opening = false; }
+  }
+
   /** Only the original lifecycle supervisor can act on the complete,
    * registered roster. A busy handler can still participate in a drain. */
   async beginRosterDrain() {
     if (!this.#enrollment?.recoverable || this.#acknowledged.size !== this.#slots.length) unavailable();
+    // Commit closure before even the first member can receive a command.
+    if (!this.#closeAdmission()) unavailable();
     if (!this.#drains) {
       const cohort = this.snapshot();
       const members = this.#slots.map(slot => this.#owners.get(slot)?.drain ?? unavailable());

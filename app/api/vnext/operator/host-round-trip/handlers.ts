@@ -83,6 +83,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
       const config = resolveVNextLocalReviewConfigV01({ environment, credential, clock: options.clock });
 
       if (Object.keys(body).length === 0) {
+        incoming?.checkCoordinated?.();
         db = openDatabase(config);
         const result = await runDirectNativeHostRoundTripV01(
           db,
@@ -96,6 +97,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
             },
           },
           {
+            confirm_live_admission: incoming?.checkCoordinated,
             adapter: options.adapter,
             timeout_ms: options.timeout_ms,
             now: () => nowV01(options.clock),

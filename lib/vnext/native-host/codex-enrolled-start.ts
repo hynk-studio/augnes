@@ -7,7 +7,7 @@ import type { LauncherRegistrationV01 } from "./codex-retirement-launchers";
 // inherited socket. An observation channel cannot deliver this frame.
 export function launchFrameV01(row: Pick<LauncherRegistrationV01, "host" | "generation" | "launcher" | "service">, coordinated = false) {
   return createProtocolSha256V01(JSON.stringify([
-    coordinated ? "augnes.codex.coordinated-start.v1" : "augnes.codex.enrolled-start.v1",
+    coordinated ? "augnes.codex.coordinated-start.v2" : "augnes.codex.enrolled-start.v1",
     row.host, row.generation, row.launcher, row.service,
   ]));
 }

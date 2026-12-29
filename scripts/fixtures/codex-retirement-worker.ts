@@ -5,7 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { bindEnrolledServiceReadinessV01, serveCodexRetirementOwnerV01, startCoordinatedCodexApplicationV01, startEnrolledCodexApplicationV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
 import { getLiveNativeHostRunServiceV01, LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
 import type { NativeHostInteractiveRuntimeV01 } from "../../types/vnext/native-host-adapter";
-import { reserveAndWait, runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
+import { runIngressPredecessor } from "./codex-ingress-restart";
+import { reserveAndWait, runLaunchedFixture, runSuccessor, withLauncher } from "./codex-retirement-supervision";
 
 // The fixture parent owns the fork, deadline and exit checks.
 assert(process.connected && process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE === "1");
@@ -39,8 +40,9 @@ async function gatedService(prefix: string, timeout: number) {
   const coordinated = process.argv[2] === "coordinated";
   const routes = coordinated ? (await import("./codex-drain-server")).drainServerFixture(prefix) : prefix.endsWith(".gate")
     ? (await import("./codex-enrolled-routes")).applicationFixture(prefix) : undefined;
-  const pending = routes
-    ? (coordinated ? startCoordinatedCodexApplicationV01 : startEnrolledCodexApplicationV01)(routes.options, timeout)
+  const pending = coordinated && routes
+    ? startCoordinatedCodexApplicationV01(routes.options, JSON.parse(process.argv[5]!), timeout)
+    : routes ? startEnrolledCodexApplicationV01(routes.options, timeout)
     : startEnrolledCodexServiceV01({ open_database: forbidden, adapter_factory: forbidden }, timeout);
   const held = () => assert.throws(() => getLiveNativeHostRunServiceV01(),
     { code: "live_host_dispatch_unavailable", status: 503 });
@@ -84,7 +86,11 @@ async function gatedService(prefix: string, timeout: number) {
   }
 }
 
-if (process.argv[2] === "gated" || process.argv[2] === "coordinated") {
+if (process.argv[2] === "ingress-predecessor") {
+  void runIngressPredecessor(__filename, process.argv[3]!, process.argv[4]!, withLauncher).finally(() => {
+    if (process.connected) process.disconnect?.();
+  });
+} else if (process.argv[2] === "gated" || process.argv[2] === "coordinated") {
   void gatedService(process.argv[3]!, Number(process.argv[4]));
 } else if (process.argv[2] === "service") {
   runLaunchedFixture(__filename, process.argv[3]!, ({ input, registry }) =>

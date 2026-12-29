@@ -81,15 +81,19 @@ export function serveApplicationDrainV01(work: LiveHostDrainV01, row: Binding) {
 }
 
 /** Supervisor end. A late reply cannot satisfy a new inspection. */
-export function connectApplicationDrainV01(channel: unknown, row: LauncherRegistrationV01) {
+export function connectApplicationDrainV01(channel: unknown, row: LauncherRegistrationV01, onLoss: () => void) {
   if (!(channel instanceof Socket) || !connected(channel)) throw new Error("drain_channel_unavailable");
   const socket = channel;
   const binding = launchFrameV01(row, true);
   let waiter: ((line?: string) => void) | undefined;
-  receive(socket, line => waiter?.(line), () => waiter?.());
+  receive(socket, line => waiter?.(line), () => {
+    waiter?.();
+    onLoss();
+  });
   return {
     slot: row.slot,
     connected: () => connected(socket),
+    disconnect: () => { socket.destroy(); },
     ask(cycle: number, action: Action, timeoutMs: number) {
       const request = [binding, cycle, randomUUID(), action].join(" ");
       const deadline = performance.now() + timeoutMs;

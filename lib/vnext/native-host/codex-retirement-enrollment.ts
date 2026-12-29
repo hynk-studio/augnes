@@ -20,11 +20,17 @@ import {
  * is an application database or part of an ordinary runtime backup. */
 export type EnrollmentLocationsV01 = Readonly<{ inventory: string; records: string; recoveryPublicKey?: string }>;
 
+export type EnrolledAdmissionScopeV01 = Readonly<{
+  database: string; locations: EnrollmentLocationsV01; slots: readonly string[];
+}>;
+
 type Receipt = "unissued" | "unconfirmed" | "acknowledged";
 type Checkpoint = {
   epoch: string; registrations: readonly Registration[]; recovery?: LaunchRecoveryV01;
   // Indexed by the bound slot order, independent of registration order.
   startup?: readonly Receipt[];
+  // All old records and every newly reserved cohort start closed.
+  ingressOpen?: true;
 };
 const markerId = (state: Checkpoint) => state.recovery?.revision ?? state.epoch;
 const occupants = (state: Checkpoint) => [...state.registrations, ...(state.recovery?.pending ?? [])];
@@ -129,6 +135,9 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
         value.startup.every(r => r === "unissued" || r === "unconfirmed" || r === "acknowledged") &&
         value.startup.some(r => r !== "unissued"));
     }
+    if (value.ingressOpen !== undefined) {
+      requireState(value.ingressOpen === true && value.startup?.every(r => r === "acknowledged"));
+    }
     physical(marker(markerId(value)));
     validate(occupants(value));
     const saved = db.prepare("SELECT evidence FROM enrollment WHERE id = 1").pluck().get();
@@ -165,6 +174,32 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
     return observeInterruptedLaunchV01(value.recovery, value.registrations, slots.length, evidence(value));
   }
   return { access, load, save, complete, evidence, inspect };
+}
+
+/** Read-only binding in a coordinated service. The original startup
+ * permit, process pair, enrollment and epoch must all agree. A revision
+ * captured at request entry cannot survive a close and later reopen. */
+export function bindEnrolledAdmissionV01(
+  scope: EnrolledAdmissionScopeV01, row: Pick<Registration, "host" | "generation" | "launcher" | "service">,
+) {
+  const slots = [...scope.slots];
+  const s = store(scope.locations, scope.database, slots, false);
+  const initial = s.access(false, s.load);
+  const member = initial.registrations.find(r => r.launcher === row.launcher && r.service === row.service &&
+    r.host === row.host && r.generation === row.generation);
+  const attached = () => process.connected && process.ppid === row.launcher && process.pid === row.service;
+  requireState(attached() && member && initial.recovery && initial.startup &&
+    initial.startup[slots.indexOf(member.slot)] === "unconfirmed");
+  const supervisor = initial.recovery.supervisor;
+  return (): string | null => {
+    try {
+      const state = s.access(false, s.load);
+      if (!attached() || state.epoch !== initial.epoch || !state.ingressOpen ||
+          state.recovery?.supervisor !== supervisor) return null;
+      process.kill(supervisor, 0); // Absence veto only. A PID cannot grant admission.
+      return state.recovery.revision;
+    } catch { return null; }
+  };
 }
 
 /** Read only the last complete, independently matched cohort. No liveness
@@ -303,6 +338,20 @@ function reserve(
     recoverable: !!checkpoint.recovery,
     intent(registration: Registration) { recordStartup(registration, "unconfirmed"); },
     acknowledge(registration: Registration) { recordStartup(registration, "acknowledged"); },
+    setAdmission(open: boolean) {
+      checkpoint = s.access(true, db => {
+        verify(db);
+        const { recovery } = checkpoint;
+        requireState(recovery && recovery.supervisor === process.pid && !recovery.pending.length &&
+          checkpoint.startup?.every(r => r === "acknowledged"));
+        if (open === !!checkpoint.ingressOpen) return checkpoint;
+        const next: Checkpoint = { ...checkpoint, recovery: { ...recovery, revision: randomUUID() } };
+        if (open) next.ingressOpen = true;
+        else delete next.ingressOpen;
+        s.save(db, next, recovery.revision);
+        return next;
+      });
+    },
     current(complete: boolean) {
       if (complete && checkpoint.registrations.length !== slots.length) return false;
       try { s.access(false, verify); return true; } catch { return false; }

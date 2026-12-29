@@ -31,9 +31,8 @@ export function createDrainControlFixture() {
     },
   });
 
-  async function verify(host: Service, request: (body: Record<string, unknown> | undefined, cookie: string) => Request,
-    cookie: string, run: string, deadline: number) {
-    const { task, control, result } = active;
+  async function reportRunning(run: string) {
+    const { task, control } = active;
     const sink = control.lifecycle_sink!;
     const now = () => new Date().toISOString();
     const ref = (kind: string): ExternalRefV01 => ({
@@ -42,33 +41,10 @@ export function createDrainControlFixture() {
       compatibility_namespace: "client-runs-test.v0.1",
     });
     const host_refs = [ref("host_thread"), ref("host_turn")];
-    const route = async (body?: Record<string, unknown>) => {
-      const response = await (body ? POST : GET)(request(body, cookie));
-      const value = await response.json();
-      assert.equal(response.status, 200, value.error_code);
-      assert.equal(value.live_run.run_ref, run);
-      if (body) {
-        const rotated = response.headers.get("set-cookie")?.split(";")[0];
-        assert(rotated && rotated !== cookie, "control should rotate the operator nonce");
-        cookie = rotated;
-      }
-      return value.live_run;
-    };
-    try {
-      assert.equal(task.run_id, run);
-      await sink.report_event({ event_id: "native-host-event:drain-running", run_id: run, state: "running",
-        event_kind: "thread_status_changed", observed_at: now(), coverage: "observed", host_refs, bounded_metadata: {} });
-      const drain = beginEnrolledApplicationDrainV01(host);
-      assert.equal(drain.inspect().status, "draining");
-      const live = await route();
-      assert.equal(live.status, "running");
-      for (const body of [{ action: "start_live" }, { action: "resume", run_ref: run, control_revision: live.control_revision }]) {
-        const response = await POST(request(body, cookie));
-        assert.equal(response.status, 503);
-        assert.equal((await response.json()).error_code, "live_host_draining");
-        assert(!response.headers.has("set-cookie"));
-      }
-
+    assert.equal(task.run_id, run);
+    await sink.report_event({ event_id: "native-host-event:drain-running", run_id: run, state: "running",
+      event_kind: "thread_status_changed", observed_at: now(), coverage: "observed", host_refs, bounded_metadata: {} });
+    return async function approve(route: (body?: Record<string, unknown>) => Promise<ReturnType<Service["read"]>>) {
       const approval_id = "native-host-approval:drain", fingerprint = "sha256:" + "3".repeat(64);
       const decision = sink.request_approval({
         approval_version: "native_host_approval.v0.1", approval_id, idempotency_fingerprint: fingerprint,
@@ -83,6 +59,7 @@ export function createDrainControlFixture() {
       });
       const waiting = await route();
       assert.equal(waiting.status, "waiting_for_approval");
+      assert(waiting.pending_approval);
       assert.equal(waiting.pending_approval.approval_ref, approval_id);
       await route({ action: "approve_once", run_ref: run, approval_ref: approval_id,
         control_revision: waiting.pending_approval.control_revision });
@@ -90,6 +67,38 @@ export function createDrainControlFixture() {
       await sink.report_event({ event_id: "native-host-event:drain-resolved", run_id: run, state: "running",
         event_kind: "approval_resolved", observed_at: now(), coverage: "observed", host_refs,
         bounded_metadata: { approval_id, approval_fingerprint: fingerprint } });
+    };
+  }
+
+  async function verify(host: Service, request: (body: Record<string, unknown> | undefined, cookie: string) => Request,
+    cookie: string, run: string, deadline: number) {
+    const { control, result } = active;
+    const route = async (body?: Record<string, unknown>) => {
+      const response = await (body ? POST : GET)(request(body, cookie));
+      const value = await response.json();
+      assert.equal(response.status, 200, value.error_code);
+      assert.equal(value.live_run.run_ref, run);
+      if (body) {
+        const rotated = response.headers.get("set-cookie")?.split(";")[0];
+        assert(rotated && rotated !== cookie, "control should rotate the operator nonce");
+        cookie = rotated;
+      }
+      return value.live_run;
+    };
+    try {
+      const approve = await reportRunning(run);
+      const drain = beginEnrolledApplicationDrainV01(host);
+      assert.equal(drain.inspect().status, "draining");
+      const live = await route();
+      assert.equal(live.status, "running");
+      for (const body of [{ action: "start_live" }, { action: "resume", run_ref: run, control_revision: live.control_revision }]) {
+        const response = await POST(request(body, cookie));
+        assert.equal(response.status, 503);
+        assert.equal((await response.json()).error_code, "live_host_draining");
+        assert(!response.headers.has("set-cookie"));
+      }
+
+      await approve(route);
       const running = await route();
       assert.equal(running.status, "running");
       assert(!control.cancellation_signal.aborted);
@@ -117,7 +126,7 @@ export function createDrainControlFixture() {
     }
   }
   return {
-    adapter_factory, verify, invocations,
+    adapter_factory, verify, invocations, reportRunning,
     get active() { return active; },
     release() { stopped.resolve(); cleanup.resolve(); },
   };
