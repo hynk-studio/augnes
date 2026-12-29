@@ -52,7 +52,8 @@ function ownedGroup(): number | null {
   const root = Number(process.env.AUGNES_RUNTIME_CHILD_ROOT_PID);
   if (!Number.isSafeInteger(root) || root <= 1) return null;
   const observed = spawnSync("/bin/ps", ["-p", String(process.pid), "-o", "pgid="], {
-    encoding: "utf8", timeout: 1_000, maxBuffer: 4096, env: { LC_ALL: "C" },
+    encoding: "utf8", timeout: 1_000, maxBuffer: 4096,
+    env: { LC_ALL: "C", NODE_ENV: process.env.NODE_ENV },
   });
   return observed.status === 0 && observed.stdout?.trim() === String(root) &&
     groupState(root) === "present" ? root : null;
