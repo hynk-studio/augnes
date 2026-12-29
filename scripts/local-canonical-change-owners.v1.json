@@ -501,7 +501,7 @@
           ],
           "blobs": {
             "scripts/fixtures/local-canonical-companion-matrix-integration.mjs": "00fa015e980591471e355576153ec34b6d70ff9d",
-            "scripts/fixtures/local-canonical-failed-integration-maintenance.mjs": "1f5da2686f9c76b76900b55e8c4e980a1ad98123",
+            "scripts/fixtures/local-canonical-failed-integration-maintenance.mjs": "57989265170ad45fd101f0e1e5acb32451e196d2",
             "scripts/fixtures/local-canonical-maintenance-reader.mjs": "03ffc75cc6a56dfa91b0db731502daeef039cfe4",
             "scripts/fixtures/local-canonical-ordinary-watchdog-integration.mjs": "46e2dfcaf0e72877707e3ac2d0b31248cf675b89",
             "scripts/test-local-canonical-initial-preparation.mjs": "3af99c9ce3234310474da5eb1a1e2e9ecfd07b3e"

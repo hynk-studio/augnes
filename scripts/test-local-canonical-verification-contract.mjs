@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
-import { CLOSEOUT_EXECUTION_BUDGETS } from "./local-canonical-closeout-budgets.mjs";
+import ts from "typescript";
 import { WEB_PLANNING_D1_SEGMENTS, WEB_PLANNING_D1_TIMEOUTS } from "./web-planning-check-group.mjs";
 import { readImprovementOwnerRegistration } from "./local-canonical-improvement.mjs";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
@@ -1870,14 +1870,44 @@ const verificationControls = [
     timeoutMs: 20_000,
   },
 ];
+// Read the live registration without running the suite or involving the
+// historical reader, which only accepts the reconstructed 30 s registration.
+function authorityContractLimit(source, script) {
+  const tree = ts.createSourceFile("suite.mjs", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  assert.equal(tree.parseDiagnostics.length, 0);
+  const matches = [];
+  function visit(node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "rootNode" &&
+        node.arguments.some(arg => ts.isStringLiteral(arg) && arg.text === script)) matches.push(node);
+    ts.forEachChild(node, visit);
+  }
+  visit(tree);
+  assert.equal(matches.length, 1, "expected one verification contract registration");
+  const [call] = matches;
+  assert.equal(call.arguments.length, 1);
+  const entry = call.parent.parent;
+  assert(ts.isSpreadAssignment(call.parent) && ts.isObjectLiteralExpression(entry));
+  const suite = entry.parent.parent;
+  assert(ts.isArrayLiteralExpression(entry.parent) && ts.isPropertyAssignment(suite) &&
+    suite.name.getText(tree) === "authority" && suite.parent.parent.name?.getText(tree) === "suites");
+  // An extra spread or computed property could override the command or limit.
+  const properties = entry.properties.filter(p => p !== call.parent);
+  assert(properties.every(p => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name)));
+  assert.deepEqual(properties.map(p => p.name.text).sort(), ["label", "timeoutMs"]);
+  const limit = properties.find(p => p.name.text === "timeoutMs");
+  assert(ts.isNumericLiteral(limit.initializer) && limit.pos > call.pos);
+  return Number(limit.initializer.text);
+}
+
 const quickContracts = buildPhasePlan({ mode: "quick" })
   .filter(phase => phase.id === "local-canonical-contract");
 assert.equal(quickContracts.length, 1);
-const contractMs = CLOSEOUT_EXECUTION_BUDGETS.verificationContractMs;
-assert.equal(quickContracts[0].timeoutMs, contractMs);
+const [quickContract] = quickContracts;
+assert.equal(quickContract.command, process.execPath);
+assert.deepEqual(quickContract.args, ["scripts/test-local-canonical-verification-contract.mjs"]);
+const contractMs = authorityContractLimit(canonicalSuite, quickContract.args[0]);
+assert.equal(quickContract.timeoutMs, contractMs);
 assert.equal(contractMs, 120_000);
-assert.match(canonicalSuite,
-  /\.\.\.rootNode\(\s*"scripts\/test-local-canonical-verification-contract\.mjs",?\s*\),\s*timeoutMs: CLOSEOUT_EXECUTION_BUDGETS\.verificationContractMs,/u);
 const serialMs = verificationControls.reduce((total, control) => total + control.timeoutMs, 0);
 assert(contractMs > serialMs + verificationControls.length *
   (DEFAULT_CANONICAL_TERM_GRACE_MS + DEFAULT_CANONICAL_KILL_GRACE_MS),

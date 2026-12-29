@@ -1,9 +1,7 @@
-// Adopted orchestration limits for the live verification harnesses.
+// Adopted orchestration limits for the live executor and receipt harnesses.
 // Product deadlines, intentional timeout scenarios and lifecycle safeguards
 // remain owned by their existing registrations.
 export const CLOSEOUT_EXECUTION_BUDGETS = Object.freeze({
-  // Cover both serial controls (60 s + 20 s), setup and child cleanup.
-  verificationContractMs: 120_000,
   executorHarnessMs: 120_000,
   receiptHarnessMs: 90_000,
   authorityPhaseMs: 21_600_000,
