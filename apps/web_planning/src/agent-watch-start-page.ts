@@ -1,8 +1,8 @@
 import type { Environment } from './access';
 import { publicOrigin } from './recipient-origins';
-import { deltaLabel, type FrontPage } from './agent-watch';
+import { deltaLabel, type Directory, type Observation } from './agent-watch';
 import type { ModelAccess } from './agent-watch-models';
-import { interval } from './agent-watch-timeline';
+import { interval, monthLabel } from './agent-watch-timeline';
 import { citationBox } from './agent-watch-share';
 import { escape } from './page';
 
@@ -73,10 +73,12 @@ export const findScript=String.raw`{
   }
 }`;
 
-export function frontPage(d:FrontPage,ko:boolean) {
+function topicBoard(d:Directory,ko:boolean) {
+  if (!d.filters || !d.months || !d.topics || !d.use) return '';
+  const filters=d.filters;
   const t=local(ko), lang=ko?'ko':'html', unit=ko?'%p':' pp';
   const name=(row:{en:string;ko:string})=>escape(ko?row.ko:row.en);
-  const filter=(key:string)=>d.filters.find(f=>f.key===key)!;
+  const filter=(key:string)=>filters.find(f=>f.key===key)!;
   const labels={up:t('Up','상승'),down:t('Down','하락'),flat:t('Flat','보합')};
   const directions=['up','down','flat'] as const;
   const movers=([d.increase,d.decrease]).map(row=>{
@@ -91,9 +93,8 @@ export function frontPage(d:FrontPage,ko:boolean) {
   const rev=d.reversal;
   return `<div class="az">
     <div class="az-line"><p class="az-tag">${t('Latest reviewed','최근 검수 구간')}　/　${interval(d.months,ko)}</p>
-    ${d.models?`<a href="#model-access">${t('Model access','모델 공개')} ↓</a>`:''}
     ${d.watchlist?`<a id="az-resume"  hidden>${t('Open saved list','저장본 열기')} →</a>`:''}</div>
-    <h1>${t('Where did AI use shift?','AI 사용 비중은 어떻게 달라졌을까?')}</h1>
+    <h2>${t('Changes across 20 API topics','API 20개 주제의 변화')}</h2>
     <p class="az-lead">${t('Shares of sampled first-party Anthropic API requests worldwide, excluding Claude Code.',
       'Anthropic 직접 API의 전 세계 표본입니다. Claude Code는 제외했습니다.')}</p>
     <div class="az-box">
@@ -119,12 +120,6 @@ export function frontPage(d:FrontPage,ko:boolean) {
         <span>${t('Within the 20 topics','공개 20개 중')} <b>${escape(deltaLabel(rev.other_change_pp,rev.other_direction))}${unit}</b></span></div>
       <a href="${filter('reversals').links[lang]}">${t('See topics that changed direction','방향이 바뀐 주제')} (${filter('reversals').count}) →</a>
     </div>`:''}
-    ${d.models?`<a id="model-access" class="az-models" href="${d.models.citation[lang]}">
-      <small class="az-tag">Epoch AI　/　${t('Model releases · 2026','모델 발표 · 2026년')}</small>
-      <h2>${t('Models with downloadable weights','가중치 다운로드가 명시된 모델 비중')} →</h2>
-      ${modelFigure(d.models,ko)}
-      <span class="hint">${t('Among listed models by publication quarter. Includes restricted weights.',
-        '발표 분기별 수록 모델 기준입니다. 사용이 제한된 공개 모델도 포함합니다.')}</span></a>`:''}
     <div class="az-actions">
       ${d.highlights?`<a href="${d.highlights[lang]}">${t('Monthly highlights','주목할 변화')} →</a>`:''}
       ${d.korea?`<a href="${d.korea[lang]}#korea">${t('Korean customer support · OpenAI and Anthropic','한국 고객 응대 · OpenAI와 Anthropic')} →</a>`:''}
@@ -132,5 +127,76 @@ export function frontPage(d:FrontPage,ko:boolean) {
     <p class="hint">${t('API changes are percentage points of the sample. Request volumes and task outcomes are unknown.',
       'API 증감은 표본 비중의 차이입니다. 요청 건수나 업무 성과의 변화는 알 수 없습니다.')}</p>
     <a class="hint" href="${d.use.guide}" rel="noreferrer">Anthropic Economic Index · CC BY · ${t('Augnes calculations','Augnes 계산·번역')}&#160;↗</a>
+  </div>`;
+}
+
+function holdText(why:'method'|'coverage'|'review',ko:boolean) {
+  const t=local(ko);
+  if (why==='method') return t('Measurement method changed','측정 방법 변경');
+  if (why==='coverage') return t('Partial coverage','부분 관측');
+  return t('Under review, reason unspecified','검수 중 · 세부 사유 미제공');
+}
+
+function observation(item:Observation,ko:boolean) {
+  const t=local(ko), lang=ko?'ko':'html';
+  const api=item.id==='api-support';
+  const older=api && item.status==='last_comparable';
+  const heading=api?t('Customer support in API requests','API 요청 중 고객 지원 비중'):
+    t('Models with downloadable weights','가중치를 받을 수 있는 모델 비중');
+  const scope=api?t('Worldwide first-party API sample, excluding Claude Code.',
+    '전 세계 직접 API 요청 표본에서 Claude Code는 제외했습니다.'):
+    t('Models listed by publication quarter. Includes restricted weights. Unknowns stay in the total.',
+    '발표 분기별 수록 모델 중 사용 제한이 있는 공개 가중치도 셌습니다. 미확인 모델은 분모에 포함합니다.');
+  const quarter=(period:string)=>{
+    const [year,q]=period.split('-Q');
+    return ko?year+'년 '+q+'분기':'Q'+q+' '+year;
+  };
+  const dates=api?interval(item.period,ko):item.period.map(quarter).join(' → ');
+  const delta=(item.change_pp>0?'+':'')+item.change_pp.toFixed(2)+(ko?'%p':' pp');
+  const bars=item.percent.map((n,i)=>{
+    const when=api?monthLabel(item.period[i],ko,false):ko?item.period[i].slice(-1)+'분기':item.period[i].slice(-2);
+    const count=api?'':item.counts[i];
+    return `<div class="awd-bar"><span>${when}</span>
+      <svg width="100%" height="12" aria-hidden="true"><rect width="100%" height="12" fill="var(--soft)"/>
+      <rect width="${n}%" height="12" fill="currentColor"/></svg>
+      <span>${count}</span><b>${n.toFixed(2)}%</b></div>`;
+  }).join('');
+  const latest=older && item.paused.at(-1);
+  const earlier=api?item.paused.slice(0,latest?-1:undefined):[];
+  const paused=(row:typeof earlier[number])=>interval(row.months,ko)+' · '+holdText(row.reason,ko);
+  return `<article id="${item.id}" class="awd-item" aria-labelledby="${item.id}-heading">
+    <div class="awd-meta">${api?'Anthropic Economic Index':'Epoch AI'}</div>
+    <h2 id="${item.id}-heading">${heading}</h2>
+    ${latest?`<p class="awd-paused">${t('On hold','비교 보류')} · ${paused(latest)}</p>`:''}
+    <div class="awd-change"><span>${older?`<small>${t('Last comparable pair','마지막 비교 가능 구간')}</small>`:''}${dates}</span>
+      <strong>${delta}</strong></div>
+    <div class="awd-bars">${bars}</div>
+    <p>${scope}</p>
+    ${earlier.length?`<details><summary>${t('Earlier gaps','이전 비교 보류')} (${earlier.length})</summary>
+      <ul>${earlier.map(r=>`<li>${paused(r)}</li>`).join('')}</ul></details>`:''}
+    <div class="awd-links">
+      <a rel="bookmark" href="${item.citation[lang]}">${t('Read & cite','판본 열기·인용')} →</a>
+      <a href="${item.check[lang]}">${t('Check for corrections','정정 확인')}</a>
+      ${api && item.comparison?`<a href="${item.comparison[lang]}">${t('20 topics','20개 주제')}</a>`:''}
+    </div>
+  </article>`;
+}
+
+export function frontPage(d:Directory,ko:boolean) {
+  const t=local(ko);
+  const single=d.observations.length===1 && d.observations[0];
+  const title=!single?t('Changes in AI use and model access','AI 활용과 모델 공개의 변화'):
+    single.id==='api-support'?t('How did AI use change?','AI 활용은 어떻게 달라졌을까?'):
+    t('How did model access change?','모델 공개는 어떻게 달라졌을까?');
+  const note=!single?t('Each observation has its own sample and period. These figures cannot tell us which tasks agents chose on their own.',
+    '관측마다 표본과 기간이 다릅니다. 이 수치만으로는 에이전트가 스스로 선택한 일을 알 수 없습니다.'):
+    single.id==='api-support'?t('Request shares describe sampled traffic. They do not measure autonomous choices.',
+      '요청 표본에서 업무의 비중을 봅니다. 에이전트가 스스로 선택했는지는 알 수 없습니다.'):
+    t('Compare access to model weights by publication quarter. These figures do not measure usage.',
+      '발표 분기별로 가중치를 받을 수 있는 모델의 비중을 봅니다. 이용량은 알 수 없습니다.');
+  return `<div class="aw-directory">
+    <h1>${title}</h1><p>${note}</p>
+    <div class="awd-grid">${d.observations.map(item=>observation(item,ko)).join('')}</div>
+    ${topicBoard(d,ko)}
   </div>`;
 }

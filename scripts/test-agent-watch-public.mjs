@@ -45,12 +45,17 @@ test('only the reviewed observation is discoverable through public entry and Exp
   assert.equal(entry.schema,'augnes.public-entry.v1');
   assert.ok(entry.news_watch);
   const watch = entry.agent_watch;
-  for (const query of [watch.title,'Customer Support & Service Operations','customer support','고객지원','에이전트 워치']) {
+  for (const query of [watch.title,'Customer Support & Service Operations','customer support','고객지원']) {
     const search = await json('/explore.json?q='+encodeURIComponent(query));
     assert.equal(search.agent_watch.json,watch.json);
   }
+  for (const query of ['agent watch','에이전트 워치']) {
+    const search=await json('/explore.json?q='+encodeURIComponent(query));
+    assert.equal(search.agent_watch.json,watch.start.json);
+  }
   assert.equal((await json('/explore.json?q=port')).agent_watch,undefined);
-  assert.ok((await html('/explore?q=agent+watch')).includes('href="' + watch.html + '"'));
+  assert.ok((await html('/explore?q=agent+watch')).includes('href="' + watch.start.html + '"'));
+  assert.ok((await html('/explore?q=customer+support')).includes('href="' + watch.html + '"'));
   assert.equal((await json('/explore.json?open=1')).agent_watch,undefined);
   assert.equal((await json('/public-entry.json',{})).agent_watch,undefined);
   await read(watch.json,{},404);
@@ -989,16 +994,24 @@ test('overview derives from current pairs and keeps existing fixed readings', as
   assert.equal(start.watchlist,undefined);
   for (const path of ['/agent-watch','/agent-watch.ko','/agent-watch.json']) {
     await read(path,{},404);
-    await read(path,approved,404);
+    await read(path,approved,200);
     await read(path+'?x=1',env,404);
     await read(path,env,405,'POST');
     assert.equal(await html(path,env,200,'HEAD'),'');
   }
   const paused=topics(pairs.map((r,i)=>i===pairs.length-1?held(r,i):r));
-  assert.equal((await json('/public-entry.json',paused)).agent_watch.start,undefined);
-  const hold=await json(entry.start.json,paused,503);
-  assert.equal(hold.state,'hold');
-  assert.equal(hold.topics,undefined);
+  assert.deepEqual((await json('/public-entry.json',paused)).agent_watch.start,entry.start);
+  const last=await json(entry.start.json,paused);
+  const [kept]=last.observations;
+  assert.equal(kept.status,'last_comparable');
+  assert.deepEqual(kept.period,pairs.at(-2).months);
+  assert.deepEqual(kept.paused,[{months:pairs.at(-1).months,reason:'review'}]);
+  assert.equal(last.topics,undefined);
+  assert.equal(last.increase,undefined);
+  assert.equal((await json(kept.citation.json,paused)).edition,kept.edition);
+  assert.equal((await json(kept.check.json,paused)).checked_edition,kept.edition);
+  assert.deepEqual((await json(kept.comparison.json,paused)).months,kept.period);
+  await read(board+'/m/2027-01.json',paused,503);
 });
 
 test('model disclosure requires an independent grant and pinned payload',async()=>{
@@ -1023,4 +1036,72 @@ test('model disclosure requires an independent grant and pinned payload',async()
       assert.equal(JSON.stringify(result).includes(marker),false);
     }
   }
+});
+
+test('independent support discovery keeps one fixed pair when the topic matrix is stale or absent',async()=>{
+  for(const env of [approved,series(pairs),{...topics(),AGENT_WATCH_TOPICS_REVIEW:'hold'}]){
+    const {start}= (await json('/public-entry.json',env)).agent_watch;
+    const d=await json(start.json,env);
+    assert.equal(d.schema,'augnes.agent-watch.directory.v1');
+    assert.deepEqual(d.observations.map(r=>r.id),['api-support']);
+    assert.equal(d.topics,undefined);
+    const [item]=d.observations;
+    assert.equal(item.comparison,undefined);
+    const fixed=await json(item.citation.json,env);
+    assert.equal(fixed.edition,item.edition);
+    assert.deepEqual(fixed.values.percent,item.percent);
+    assert.equal(fixed.values.change_pp,item.change_pp);
+    assert.equal((await json(item.check.json,env)).checked_edition,item.edition);
+    for(const locale of ['html','ko']){
+      const main=await html(start[locale],env);
+      assert.ok(main.includes('href="'+item.citation[locale]+'"'));
+      assert.ok(main.includes('href="'+item.check[locale]+'"'));
+    }
+  }
+});
+
+test('a reviewed reason follows its own period and multiple gaps do not synthesize a new comparison',async()=>{
+  const changes=pairs.map((r,i)=>i<7?r:{...held(r,i),reason:i===7?'coverage':'method'});
+  const mixed=topics(changes);
+  const dir=await json('/agent-watch.json',mixed);
+  const [item]=dir.observations;
+  assert.equal(item.edition,pinOf(pairs[6]));
+  assert.deepEqual(item.paused,changes.slice(7).map(({months,reason})=>({months,reason})));
+  assert.equal((await json(item.citation.json,mixed)).edition,item.edition);
+  const page=await html('/agent-watch.ko',mixed);
+  assert.ok(page.includes('2026년 12월 → 2027년 1월'));
+  assert.ok(page.includes('2026년 10월 → 11월'));
+  for(const row of changes.slice(7)) assert.ok(!page.includes(row.hold[0]));
+  const wrong=topics(changes.with(-1,{...changes.at(-1),reason:'unreviewed-free-text'}));
+  const stale={...mixed,AGENT_WATCH_SUPPORT:JSON.stringify({series:changes.with(-1,{...changes.at(-1),reason:'coverage'})})};
+  for(const env of [wrong,stale,topics(pairs.map(held))]){
+    const blocked=await json('/agent-watch.json',env,503);
+    assert.equal(blocked.state,'hold');
+    assert.equal(blocked.reusable,false);
+    assert.deepEqual(Object.keys(blocked).sort(),['basis','coverage','reusable','schema','state']);
+    assert.doesNotMatch(JSON.stringify(blocked),/unreviewed-free-text|[0-9a-f]{64}/);
+    assert.equal((await json('/public-entry.json',env)).agent_watch,undefined);
+  }
+});
+
+test('directory never promotes a superseded pair or uses a withdrawal as a fallback',async()=>{
+  const old=(await json('/agent-watch.json')).observations[0];
+  const changed=reviewed({...source,support:[113,111],supersedes:[edition]});
+  const next=(await json('/agent-watch.json',changed)).observations[0];
+  assert.notEqual(next.edition,old.edition);
+  await read(old.citation.json,changed,404);
+  const note=await json(old.check.json,changed);
+  assert.equal(note.state,'corrected');
+  assert.equal(note.reusable,false);
+  assert.equal((await json(note.current.json,changed)).edition,next.edition);
+  for(const [env,status] of [[{AGENT_WATCH_REVIEW:'withdrawn'},410],[{AGENT_WATCH_REVIEW:'hold'},503],[{},404]]){
+    for(const path of ['/agent-watch.json',old.citation.json,old.check.json]){
+      const blocked=await json(path,env,status);
+      assert.doesNotMatch(JSON.stringify(blocked),/observations|percent|change_pp|increase|customer-support/);
+    }
+  }
+  await read('/agent-watch/style.css',{},404);
+  await read('/agent-watch/style.css?x=1',approved,404);
+  await read('/agent-watch/style.css',approved,405,'POST');
+  assert.equal((await read('/agent-watch/style.css')).headers.get('Content-Type'),'text/css; charset=utf-8');
 });

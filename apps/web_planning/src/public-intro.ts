@@ -110,8 +110,8 @@ export function introduction(entry: Entry) {
     <div class="intro-links">
       <a class="action-link" aria-describedby="browse-help" href="${browse}">${open?copy('home.open'):copy('home.public')}</a>
       ${open?`<a href="/explore">${copy('home.all')}</a>`:''}
-      ${watch?`<a href="${watch.html}" lang="en" translate="no">Agent Watch · AI usage trends</a>`:''}
-      <a href="${study}#review-study">${copy('home.review')}</a>
+      ${watch?`<a href="${watch.html}" lang="en" translate="no">Agent Watch · Browse observations</a>
+      `:''}<a href="${study}#review-study">${copy('home.review')}</a>
     </div>
     <p class="hint" id="browse-help">${open?copy('home.apply'):copy('home.read')}</p>
     ${recipeExample()}`)}

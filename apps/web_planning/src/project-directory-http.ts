@@ -15,6 +15,7 @@ import { directoryPage, hasDirectorySelection, intakeMessages } from './project-
 import { publicRequestResponse } from './public-request-page';
 import { collaborationGuide, collaborationLinks } from './collaboration-guide';
 import { agentWatchDiscovery, lookup } from './agent-watch';
+import { watchStyle } from './agent-watch-style';
 import { agentWatchPage, watchPolicy } from './agent-watch-page';
 import { publicOrigin } from './recipient-origins';
 import { publicExplore, publicExplorePage, showsLounge } from './public-explore';
@@ -212,6 +213,9 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   }
   if (recipient && (/^\/agent-watch(?:\.ko|\.json)?$/.test(url.pathname) || url.pathname.startsWith('/agent-watch/'))) {
     if (request.method!=='GET' && request.method!=='HEAD') return readOnly();
+    if (url.pathname==='/agent-watch/style.css' && !url.search &&
+        (env.AGENT_WATCH_REVIEW || env.AGENT_WATCH_MODELS_REVIEW || env.AGENT_WATCH_SUPPORT || env.AGENT_WATCH_MODELS))
+      return readResponse(request,watchStyle,'text/css; charset=utf-8');
     const result=lookup(env,url,publicOrigin(env));
     if (!result || ('state' in result.body && result.body.state==='off'))
       return readResponse(request,'{"error":"not_found"}','application/json; charset=utf-8',404);

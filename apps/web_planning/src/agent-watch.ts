@@ -18,7 +18,8 @@ type Source = {release:string; version:string};
 type Candidate = {revision:string; sha256:string; support:Pair; pool:Pair; supersedes:string[]; source?:Source};
 type Months = [string,string];
 type Approved = Candidate & {edition:string; months:Months};
-export type Entry = Approved | {months:Months; hold:string[]};
+type HoldReason='coverage'|'method';
+export type Entry = Approved | {months:Months; hold:string[]; reason?:HoldReason};
 export type Basis = 'sample' | 'topics';
 
 function validPair(values:unknown):values is Pair {
@@ -77,11 +78,13 @@ function entries(raw:string,series:boolean):Entry[]|undefined {
     const months:Months=series?[monthAt(i),monthAt(i+1)]:original;
     let ids:string[];
     if (series && 'hold' in item) {
-      const {hold}=item;
+      // A reason is optional and must be in the same reviewed envelope as this pair.
+      const {hold,reason}=item;
+      if (reason!==undefined && reason!=='coverage' && reason!=='method') return;
       const line=JSON.stringify(item);
-      if (line.length>4096 || line!==JSON.stringify({months,hold}) || !Array.isArray(hold) ||
+      if (line.length>4096 || line!==JSON.stringify({months,hold,reason}) || !Array.isArray(hold) ||
           !hold.length || hold.some(pin=>typeof pin!=='string' || !digest.test(pin))) return;
-      rows.push({months,hold});
+      rows.push({months,hold,reason});
       ids=hold;
     } else {
       const row=approved(item,months), previous=rows[i-1];
@@ -131,7 +134,7 @@ function dateKeywords(month:string) {
 
 export function hasOverview(env:Environment) {
   const result=reviewed(env);
-  return typeof result!=='string' && !!result.matrix?.at(-1);
+  return (typeof result!=='string' && !!result.current.length) || typeof modelAccess(env)!=='string';
 }
 
 export function agentWatchDiscovery(env:Environment,query='') {
@@ -141,9 +144,15 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const modelEntry=models?{title:'Agent Watch · Downloadable model weights',...models}:undefined;
   if (['epoch ai','model access','open weights','모델 공개','가중치 공개'].includes(term)) return modelEntry;
   const result=reviewed(env);
-  if (typeof result==='string' || !result.current.length) return !query || general?modelEntry:undefined;
-  const start=result.matrix?.at(-1)?links('/agent-watch','sample'):undefined;
-  if (start && general) return {title:'Agent Watch · AI usage',...start};
+  const start=links('/agent-watch','sample');
+  const home={title:'Agent Watch',...start};
+  if (typeof result==='string' || !result.current.length) {
+    if (!modelEntry) return;
+    if (!query) return {...modelEntry,start};
+    return general && !['ai usage','ai 사용'].includes(term)?home:undefined;
+  }
+  // Preserve the old default reading for topic-specific queries and direct clients.
+  if (general) return home;
   let subject=result.matrix?undefined:customer;
   let ending='';
   let wantsTrends=false, wantsSources=false, wantsList=false;
@@ -393,11 +402,10 @@ export type Overview=ReturnType<typeof overview>;
 
 function frontPage(env:Environment,entries:Entry[],matrix:Matrix,row:Approved) {
   const view=overview(entries,matrix,row,'sample','all',env);
-  const access=modelAccess(env);
   const lead=(direction:Direction)=>view.rows.find(item=>item.direction===direction);
   const reversal=view.rows.find(item=>item.reversal);
   const grants=sourceGrants(env);
-  return {schema:'augnes.agent-watch.start.v1' as const,access:'public_read',
+  return {
     months:view.months,basis:view.basis,source:view.source,use:view.use,scope:view.scope,
     selection:'Largest increase and decrease in sample share. First opposite sign by absolute sample change. Ties follow roster order.',
     filters:view.filters,increase:lead('up'),decrease:lead('down'),reversal,
@@ -405,9 +413,60 @@ function frontPage(env:Environment,entries:Entry[],matrix:Matrix,row:Approved) {
     products:view.related?.products,watchlist:view.related?.watchlist,highlights:view.highlights,
     korea:view.related && typeof grants!=='string' && grants.korea.state==='current'?
       {...view.related.products,fragment:'korea',scope:'Separate Korean customer activity. Native months and quarters.'}:undefined,
-    models:typeof access==='string'?undefined:access};
+  };
 }
-export type FrontPage=ReturnType<typeof frontPage>;
+type FrontPage=ReturnType<typeof frontPage>;
+
+// A directory item describes one citable measurement, never a synthetic index.
+// The board is optional even when the support sample itself is readable.
+function apiObservation(result:Exclude<ReturnType<typeof reviewed>,string>, row:Approved) {
+  const latest=result.rows.at(-1)!;
+  const paused=result.rows.flatMap(entry=>'hold' in entry?
+    [{months:entry.months,reason:entry.reason??('review' as const)}]:[]);
+  return {
+    id:'api-support' as const,source:'Anthropic Economic Index',edition:row.edition,
+    period:row.months,denominator:'Worldwide first-party API sample excluding Claude Code',
+    measure:'Customer support share',...comparison(row.support,row.pool,'sample'),
+    citation:links(customer.path+'/v/'+row.edition,'sample'),check:links(customer.path+'/check/'+row.edition,'sample'),
+    status:'hold' in latest?'last_comparable' as const:'current' as const,paused,
+    comparison:result.matrix?compareLinks(row.months[1],'sample'):undefined,
+  };
+}
+
+function modelObservation(data:Exclude<ReturnType<typeof modelAccess>,string>) {
+  const {check,...citation}=data.citation;
+  return {
+    id:'model-access' as const,source:data.source,edition:data.edition,
+    period:data.quarters.map(q=>q.period),denominator:'All listed models in each publication quarter, including unknowns',
+    measure:'Explicitly downloadable weights including restricted use',
+    counts:data.quarters.map(q=>q.downloadable+'/'+q.total),
+    percent:data.quarters.map(q=>q.share_bp/100),change_pp:data.change_bp/100,
+    status:'current' as const,citation,check,
+  };
+}
+export type Observation=ReturnType<typeof apiObservation>|ReturnType<typeof modelObservation>;
+
+function directory(env:Environment) {
+  const api=reviewed(env), model=modelAccess(env);
+  const observations:Observation[]=[];
+  let summary:FrontPage|undefined;
+  if (typeof api!=='string') {
+    const row=api.current.at(-1);
+    if (row) {
+      observations.push(apiObservation(api,row));
+      // Older pairs can still be cited. Never put an earlier leaderboard in the latest slot.
+      if (api.matrix && row===api.rows.at(-1)) summary=frontPage(env,api.rows,api.matrix,row);
+    }
+  }
+  if (typeof model!=='string') observations.push(modelObservation(model));
+  if (!observations.length) {
+    if (api==='hold' || model==='hold' || typeof api!=='string') return 'hold';
+    return api==='withdrawn' || model==='withdrawn'?'withdrawn':'off';
+  }
+  return {schema:'augnes.agent-watch.directory.v1' as const,access:'public_read' as const,
+    observations,...summary,models:typeof model==='string'?undefined:model};
+}
+export type Directory=Exclude<ReturnType<typeof directory>,string>;
 
 export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
@@ -417,7 +476,7 @@ export function lookup(env:Environment,url:URL,origin:string) {
     const suffix=first?.[1]??models?.[3]??'';
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
     const root=first?'/agent-watch':modelLinks.html;
-    const serve=(body:FrontPage|Exclude<ReturnType<typeof modelAccess>,string>|Notice,status=200)=>
+    const serve=(body:Directory|Exclude<ReturnType<typeof modelAccess>,string>|Notice,status=200)=>
       ({body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined});
     const unavailable=(state:State)=>serve(notice(root,state,'sample'),state==='hold'?503:state==='withdrawn'?410:404);
     if (models) {
@@ -426,12 +485,8 @@ export function lookup(env:Environment,url:URL,origin:string) {
       if (models[2] && models[2]!==data.edition) return unavailable('unknown');
       return serve(models[1]==='check'?notice(root,'current','sample',data.edition):data);
     }
-    const result=reviewed(env);
-    if (typeof result==='string') return unavailable(result);
-    if (!result.matrix) return unavailable(env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off');
-    const row=result.rows.at(-1);
-    if (!row || 'hold' in row) return unavailable('hold');
-    return serve(frontPage(env,result.rows,result.matrix,row));
+    const data=directory(env);
+    return typeof data==='string'?unavailable(data):serve(data);
   }
   const list=watchRequest(url.pathname);
   if (list) {
