@@ -273,7 +273,7 @@ process.on("exit", persistNetworkCount);
 async function handle(message) {
   if ((scenario === "hold_account" && message.method === "account/read") ||
       (scenario === "hold_read" && message.method === "thread/read") ||
-      (scenario === "hold_resume" && message.method === "thread/resume") ||
+      ((scenario === "hold_resume" || scenario === "hold_interrupted") && message.method === "thread/resume") ||
       (scenario === "hold_resume_approval" && message.method === "thread/resume")) {
     if (scenario === "hold_resume_approval") requestCommandApproval();
     trace("reply_held", { method: message.method });
@@ -646,18 +646,22 @@ async function handle(message) {
     if (message.method === "thread/read") {
       if (scenario === "unconfirmed_read_exit") return settleAndExit();
       if (scenario === "unconfirmed_read_error") return respondError(message.id, -32000, "read failed");
+      const unloaded = scenario === "read_interrupted" || scenario === "hold_interrupted" ||
+        scenario.startsWith("unconfirmed_interrupted_");
       const current = thread({ includeTurns: true, turnStatus:
-        scenario === "read_interrupted" ? "interrupted" :
+        unloaded ? "interrupted" :
         scenario === "read_completed" ? "completed" : "inProgress" });
       if (scenario === "unconfirmed_read_session") delete current.sessionId;
-      if (scenario === "read_interrupted") current.status = { type: "notLoaded" };
+      if (unloaded) current.status = { type: "notLoaded" };
       respond(message.id, { thread: current });
       return;
     }
     if (message.method === "thread/resume") {
-      if (scenario === "resume_approval" || scenario === "resume_approval_drift") {
-        turnActive = true;
-        const result = threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "inProgress" });
+      if (scenario === "resume_approval" || scenario === "resume_approval_drift" ||
+          scenario === "unconfirmed_interrupted_approval") {
+        turnActive = scenario !== "unconfirmed_interrupted_approval";
+        const result = threadResponse({ sandbox: message.params?.sandbox, includeTurns: true,
+          turnStatus: turnActive ? "inProgress" : "interrupted" });
         if (scenario === "resume_approval_drift") result.sandbox.networkAccess = true;
         const params = commandApprovalParams();
         pendingApprovalRequestIds.add(approvalRequestId);
@@ -667,13 +671,20 @@ async function handle(message) {
         process.stdout.write(JSON.stringify({ id: message.id, result }) + "\n" + JSON.stringify(request) + "\n");
         return;
       }
-      if (scenario === "unconfirmed_resume_writer")
+      if (scenario === "unconfirmed_resume_writer" || scenario === "unconfirmed_interrupted_writer")
         return respondError(message.id, -32600, "thread already has an active writer");
       if (scenario === "unconfirmed_resume_exit") return settleAndExit();
       if (scenario === "unconfirmed_resume_error") return respondError(message.id, -32000, "resume failed");
       if (scenario === "unconfirmed_resume_method") return respondError(message.id, -32601, "method unavailable");
-      if (scenario === "resume_interrupted")
-        return respond(message.id, threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "interrupted" }));
+      if (scenario === "resume_interrupted" || scenario === "read_interrupted" ||
+          scenario.startsWith("unconfirmed_interrupted_")) {
+        const result = threadResponse({ sandbox: message.params?.sandbox, includeTurns: true,
+          turnStatus: scenario === "unconfirmed_interrupted_active" ? "inProgress" : "interrupted" });
+        if (scenario === "unconfirmed_interrupted_unloaded") result.thread.status = { type: "notLoaded" };
+        if (scenario === "unconfirmed_interrupted_sandbox") result.sandbox.networkAccess = true;
+        if (scenario === "unconfirmed_interrupted_session") result.thread.sessionId = "other-session";
+        return respond(message.id, result);
+      }
       if (scenario === "disconnect_resume_same_batch" || scenario === "ordinary_auto_reviewer" ||
           scenario === "ordinary_network_enabled" ||
           scenario === "unconfirmed_resume_session" || scenario === "unconfirmed_resume_turn") {
