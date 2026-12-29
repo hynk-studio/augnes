@@ -152,7 +152,11 @@ function readReviewedFixtureRegistration(git,head,group,maxOuterMs) {
 // or second aggregate. Parse its actual registration; never reinterpret it as
 // a reviewedRevisionSteps entry or change its internal setup owner.
 export function maintenanceFixtureBudgetRegistration(git,head) {
-  const source=sourceAt(git,head,FIXTURE_BUDGET_PATHS.suite), tree=ast(source);
+  return parseMaintenanceFixtureRegistration(sourceAt(git,head,FIXTURE_BUDGET_PATHS.suite));
+}
+
+export function parseMaintenanceFixtureRegistration(source) {
+  const tree=ast(source);
   const registration=readImprovementOwnerRegistration(source,maintenanceOwner);
   if (registration.suite !== "authority" || !registration.require_natural_exit ||
       !equal(registration.command,["node","--import","tsx",maintenanceTest])) fail();

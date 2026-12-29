@@ -223,11 +223,22 @@ export async function runMaintenanceReaderControls(c,h){
       const originalFiles=new Map(),capture=folder=>{for(const row of fs.readdirSync(folder,{withFileTypes:true})){const file=path.join(folder,row.name);if(row.isDirectory())capture(file);else originalFiles.set(file,fs.readFileSync(file));}};
       capture(prior.folder);for(const file of [receiptFile,completionFile,path.join(family,"attempt-1.json"),path.join(c.checkout,failure.phases[6].log.relative_path)])originalFiles.set(file,fs.readFileSync(file));
       const preserved=()=>{for(const[file,bytes]of originalFiles)assert.deepEqual(fs.readFileSync(file),bytes,"synthetic selected predecessor remains unchanged");};
-      const direct=()=>readFailedMaintenanceReaderIncident({p:f.proof,e:f.e,prior:failure.attempt,completion:read(completionFile),receipt:failure,stock:f.stock,
-        read:artifactReader(f.folder),git:args=>c.git(["--no-replace-objects",...args]),root:c.checkout,runtime:f.inputs,dependencies:f.preparation.dependencies});
+      const readGit=args=>c.git(["--no-replace-objects",...args]);
+      const direct=(git=readGit)=>readFailedMaintenanceReaderIncident({p:f.proof,e:f.e,prior:failure.attempt,completion:read(completionFile),receipt:failure,stock:f.stock,
+        read:artifactReader(f.folder),git,root:c.checkout,runtime:f.inputs,dependencies:f.preparation.dependencies});
       assert.equal(direct().preparation_sha256,f.incident.preparation.sha256);
       stage("evidence_constructed");
       const edge=path.join(f.priorRoot,"correction-successor.json"),noEdge=()=>assert(!fs.existsSync(edge));
+      // A repeated head must still consult the supplied source reader. Change
+      // just the bound between the command and bound checks for the same head.
+      let suiteReads=0;
+      assert.throws(()=>direct(args=>{
+        const bytes=readGit(args);
+        if(args[0]!=="show"||args[1]!==f.head+":scripts/run-canonical-test-suite.mjs"||++suiteReads!==2)return bytes;
+        const source=bytes.toString().replace(/(id: "local-canonical-maintenance"[\s\S]*?timeoutMs:) 90_000/u,"$1 91_000");
+        return Buffer.from(source);
+      }),{code:"maintenance_reader_registration_changed"});
+      assert.equal(suiteReads,2);noEdge();preserved();
       const refusals=[],rejected=async(name,run)=>{let error;await assert.rejects(async()=>run(),value=>{error=value;return true;});refusals.push({name,code:error.code??error.message});noEdge();preserved();};
       const keys="p e r stock history preparation remedy incident records proof".split(" "),saved=clone(Object.fromEntries(keys.map(key=>[key,f[key]]))),restoreArtifacts=snapshot(f.folder);
       const reset=()=>{restoreArtifacts();for(const key of keys)f[key]=clone(saved[key]);};
