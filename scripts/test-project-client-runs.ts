@@ -415,8 +415,9 @@ void (async () => {
     // A local clear cannot outrun a second enrolled ledger's paused copy.
     assert.equal(lab.assess(inventory).reason, "database_in_use_or_unknown");
     const processes = await lab.processes(inventory);
-    const retirement = { ...lab.finish(inventory), processes };
+    const local = lab.finish(inventory);
     await peer.shutdown();
+    const retirement = { ...local, processes, launched: await lab.launchers() };
     assert.equal(state(), "withdrawn");
     assert.equal(opened, closed);
     console.log(JSON.stringify({ test: "project-client-runs", retirement, routed, withdrawal_before_commit_refused: true, removal_before_commit_refused: true, retained_after_restart: true, recovered_under_withdrawal_fence: true, cleanup_review_after_settlement: true, status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));

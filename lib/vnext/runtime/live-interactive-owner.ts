@@ -272,3 +272,10 @@ export function confirmInteractiveRecoveryV01(
   }
   return basis;
 }
+
+// Share the exact local PID namespace and physical database comparison with
+// the ordinary runtime retirement observer. Only ESRCH proves group absence.
+export {
+  groupState as interactiveOwnerGroupStateV01,
+  localScope as interactiveOwnerLocalScopeV01,
+};

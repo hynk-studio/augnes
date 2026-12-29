@@ -91,11 +91,48 @@ The trust boundary is the supervisor's choice of code and child handle.
 There is no discovery, remote attestation or persistent reconnect. A launcher
 that starts another service process cannot answer for that service. Keep
 the build if any owner is outside the inventory, including after supervisor
-loss. The installed supervisor and its launcher are unchanged.
+loss. The installed supervisor still uses the default launch path.
 
 The project run test also forks two services and replaces one. It exercises
 a real assignment fence, delayed ledger and disconnect, and injects dropped,
 replayed and altered messages at the receiving end of the test channels.
+
+### A service behind one detached launcher
+
+On Linux and macOS a trusted supervisor may opt into the observation relay.
+Fork `scripts/runtime-child-launcher.mjs` with a dedicated IPC channel in a
+detached process group and pass `--codex-retirement-ipc-v1` before the service
+arguments. The direct service must own the run service and serve the protocol
+above. The private ownership listener only proves the launcher is alive.
+The relay forwards bounded, correlated observations. It has no lifecycle
+commands. The default launch still gives the service no IPC channel.
+
+Use `CodexRetirementOwnersV01.forLaunchers(slots, database, history)` and
+register the launcher handle for each slot. Include the local database in
+the ledger inventory. Each identity binds the slot, service, generation,
+launcher and service process IDs, local host and physical database. Verify
+the direct parent and group at registration and during both observation
+rounds. Keep the build on any unavailable or inconsistent observation.
+
+- Only a lifecycle owner that has established a fresh installation with no
+  earlier owners can supply `{ kind: "initial" }`. Persist the complete
+  `launcherRegistrations()` privately and keep the returned identities in
+  an independently trusted inventory.
+- A successor supplies `{ kind: "restart", previous, expected }` from these
+  two sources. Require every old group and service PID to be absent before
+  enrolling replacements. Obtain new identities and reassess all stores,
+  ledgers and services. Channel loss never proves a prior owner has exited.
+- The caller owns durable enrollment and roster completeness. Missing or
+  uncertain history, an interrupted handoff, an untracked owner or a service
+  behind another fork must keep the build. This helper cannot detect a
+  caller that omits an entire slot from both sources or falsely claims first
+  installation. No installed service opts in here.
+
+The project test exercises the real launcher and a fresh supervisor process
+in an isolated fixture. The first supervisor drops its channel and stays to
+reap the old group. The test verifies a surviving service, a stalled service
+and service shutdown while the launcher still answers ownership requests.
+Only a complete fresh assessment can return a byte count for human review.
 
 ## Run boundary
 

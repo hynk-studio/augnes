@@ -1,10 +1,11 @@
-import { rehearseRetirementProcesses } from "./codex-retirement-processes";
 import assert from "node:assert/strict";
 import {
   chmodSync, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, symlinkSync, unlinkSync,
 } from "node:fs";
 import path from "node:path";
 import type Database from "better-sqlite3";
+import { rehearseRetirementProcesses } from "./codex-retirement-processes";
+import { rehearseLaunchedOwners } from "./codex-retirement-supervision";
 import { fixtureArtifact } from "./codex-runtime-archive";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01 } from "../../lib/vnext/native-host/codex-qualified-runtime-registry";
 import {
@@ -163,5 +164,6 @@ export async function retirementRehearsal(root: string, db: Database.Database) {
       pin_and_rollback_revalidated: true, restored_target_revalidated: true };
   }
   const processes = (input: Input) => rehearseRetirementProcesses(input, offline, registry, db, capture);
-  return { processes, registry, pinned, runtime, offeredId: offered.artifact.entry_id, register, capture, assess, finish };
+  const launchers = () => rehearseLaunchedOwners(path.join(root, "retirement-worker.cjs"), register([]), offline, registry);
+  return { launchers, processes, registry, pinned, runtime, offeredId: offered.artifact.entry_id, register, capture, assess, finish };
 }

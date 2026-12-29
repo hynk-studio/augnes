@@ -5,6 +5,10 @@ import { performance } from "node:perf_hooks";
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
+import {
+  bindLauncherContinuityV01, launchedServicePresentV01, launcherRegistrationGoneV01, launcherIdentityV01,
+  type LauncherContinuityV01, type LauncherRegistrationV01,
+} from "./codex-retirement-launchers";
 
 const protocol = "augnes.codex.retirement.v1";
 const sha = /^sha256:[0-9a-f]{64}$/u;
@@ -14,9 +18,13 @@ type Request = {
   protocol: string; generation: string; challenge: string; target: Runtime | null;
 };
 type Reply = {
+  launcher_pid?: number;
   protocol: string; generation: string; challenge: string; pid: number; host: string; result: Evidence | null;
 };
-type Owner = { child: ChildProcess; generation: string; host: string; identity: string };
+type Owner = {
+  child: ChildProcess; generation: string; host: string; identity: string;
+  launched: boolean; registration?: LauncherRegistrationV01;
+};
 
 function unavailable(): never { throw new Error("retirement_owner_unavailable"); }
 function live(child: ChildProcess) {
@@ -73,7 +81,12 @@ function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
       // Late replies cannot answer a later request, even on the same channel.
       if (reply?.protocol !== protocol || reply.challenge !== challenge) return;
       if (!live(child) || performance.now() >= until || reply.generation !== generation ||
-          reply.pid !== child.pid || typeof reply.host !== "string" || !sha.test(reply.host)) return fail();
+          typeof reply.host !== "string" || !sha.test(reply.host)) return fail();
+      if (owner.launched) {
+        if (!child.pid || reply.launcher_pid !== child.pid ||
+            (owner.registration && reply.pid !== owner.registration.service) ||
+            !launchedServicePresentV01(child.pid, reply.pid) || performance.now() >= until) return fail();
+      } else if (reply.launcher_pid !== undefined || reply.pid !== child.pid) return fail();
       const result = reply.result;
       if (target === null ? result !== null :
         (!result || reply.host !== owner.host || result.host !== owner.host ||
@@ -97,6 +110,20 @@ export class CodexRetirementOwnersV01 {
   readonly #slots: readonly string[];
   readonly #owners = new Map<string, Owner>();
   readonly #timeoutMs: number;
+  #launchers?: ReturnType<typeof bindLauncherContinuityV01>;
+
+  /** Opt-in, one dedicated service per detached launcher. A successor must
+   * supply the previous private registrations and independently saved IDs. */
+  static forLaunchers(slots: readonly string[], database: string, history: LauncherContinuityV01, timeoutMs?: number) {
+    const owners = new CodexRetirementOwnersV01(slots, timeoutMs);
+    owners.#launchers = bindLauncherContinuityV01(owners.#slots, database, history);
+    return owners;
+  }
+
+  launcherRegistrations(): readonly LauncherRegistrationV01[] {
+    if (!this.#launchers) unavailable();
+    return this.#slots.map(slot => this.#owners.get(slot)?.registration ?? unavailable());
+  }
 
   constructor(slots: readonly string[], timeoutMs = 2_000) {
     if (!Array.isArray(slots) || !slots.length || new Set(slots).size !== slots.length ||
@@ -113,12 +140,23 @@ export class CodexRetirementOwnersV01 {
     if (!this.#slots.includes(slot) || !(child instanceof ChildProcess) || !live(child) ||
         (previous && previous.child.exitCode === null && previous.child.signalCode === null) ||
         [...this.#owners.values()].some(o => o.child === child)) unavailable();
-    const owner: Owner = { child, generation: randomUUID(), host: "", identity: "" };
+    const route = this.#launchers;
+    if (route && (!route.clear() || (previous && (!previous.registration ||
+        !launcherRegistrationGoneV01(previous.registration))))) unavailable();
+    const owner: Owner = { child, generation: randomUUID(), host: "", identity: "", launched: !!route };
     this.#owners.set(slot, owner);
-    const { host } = await exchange(owner, null, this.#timeoutMs);
+    const { host, pid } = await exchange(owner, null, this.#timeoutMs);
     if (this.#owners.get(slot) !== owner || !live(child) ||
         [...this.#owners.values()].some(o => o.host === host)) unavailable();
     owner.host = host;
+    if (route) {
+      if (!route.clear()) unavailable();
+      owner.registration = Object.freeze({
+        slot, host, generation: owner.generation, scope: route.scope, launcher: child.pid!, service: pid,
+      });
+      owner.identity = launcherIdentityV01(owner.registration);
+      return owner.identity;
+    }
     owner.identity = createProtocolSha256V01(canonicalizeProtocolValueV01({
       slot, host, generation: owner.generation,
     }));
@@ -128,10 +166,13 @@ export class CodexRetirementOwnersV01 {
   /** Pin an entire cohort for the duration of one assessment. */
   snapshot() {
     const owners = this.#slots.map(slot => this.#owners.get(slot) ?? unavailable());
-    const current = () => owners.every((o, i) => o.identity && live(o.child) &&
-      this.#owners.get(this.#slots[i]!) === o);
+    const route = this.#launchers;
+    const current = () => (!route || route.clear()) && owners.every((o, i) =>
+      o.identity && live(o.child) && this.#owners.get(this.#slots[i]!) === o &&
+      (!route || (o.registration && launchedServicePresentV01(o.registration.launcher, o.registration.service))));
     if (!current()) unavailable();
     return {
+      database: route?.database,
       identities: owners.map(o => o.identity),
       current,
       observe: async (target: Runtime) => {

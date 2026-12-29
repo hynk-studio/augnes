@@ -70,6 +70,7 @@ function* collect(input: RetirementInput, inspect: Inspector, cohort?: Cohort) {
     const entry = input.entry_id;
     const target = Object.freeze({ version: input.target.version, fingerprint: input.target.fingerprint });
     if (!complete(hosts) || readers.length + (cohort?.identities.length ?? 0) !== hosts.length ||
+        (cohort?.database !== undefined && !databases.some(d => d.path === cohort.database)) ||
         cohort?.identities.some(id => !hosts.includes(id)) || !complete(databases.map(d => d.identity)) ||
         !complete(stores.map(s => s.identity))) return retain("inventory");
 
