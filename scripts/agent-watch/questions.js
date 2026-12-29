@@ -166,6 +166,7 @@
   const visibleStudies = () => fieldEntries.filter(x => x.study && !skip.has(x.key));
   /*FIELD*/
   /*CHECKS*/
+  /*COMPARE*/
   function home() {
     const active = Object.keys(providers).filter(k => Object.keys(data.editions).some(x => provider(x)===k && doc(x)));
     const absent = Object.values(sections).filter(s => !doc(s.key));
@@ -322,11 +323,12 @@
   }
   let pendingFocus;
   function render() {
-    const [page, a, b, c] = location.hash.slice(1).split("/");
+    const [page, a, b, c] = (location.hash.slice(1) || (data.comparison ? "compare" : "home")).split("/");
     const main = $("#content");
     if (page==="content") {main.focus();return;}
     const top = ["business","personal","api"].includes(page);
     main.innerHTML = top ? detail(page,a,b) : page==="support" ? support(a,b) :
+      page==="compare" && data.comparison ? compareView(a,b,c) :
       page==="review" && data.review ? checkView(a,b,c) :
       page==="field" && fieldEntries.length ? fieldView(a,b,c) : page==="revision" ? revision(a,b,c) : page==="sources" ? sources() : home();
     for (const link of document.querySelectorAll("nav a")) {

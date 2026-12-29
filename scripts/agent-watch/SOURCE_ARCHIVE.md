@@ -201,3 +201,37 @@ direction check. Opposite nonzero signs count as a reversal. The rounding
 screen uses half the displayed unit per endpoint. It cannot assess sampling
 error. Overlapping windows and repeated tests on the same population are
 dependent. Keep different routing denominators separate.
+## Source comparisons and isolated review files
+
+Use the original private questions v3 HTML from 39-B7 as `snapshot` and the
+unpacked 39-B8 evidence folder as `checks`. The reader is a pinned byte
+snapshot. A newly rendered or edited document has a different identity.
+Run each command in a private directory and keep stderr separate from stdout.
+
+```sh
+python3 -B scripts/agent-watch/watch_layers.py "$snapshot" --output manifest
+python3 -B scripts/agent-watch/watch_layers.py "$snapshot" --output metrics
+python3 -B scripts/agent-watch/watch_layers.py "$snapshot" --output aggregates
+python3 -B scripts/agent-watch/watch_layers.py "$snapshot" --output research --evidence "$checks"
+python3 -B scripts/agent-watch/watch_layers.py "$snapshot" --output reader --evidence "$checks"
+```
+
+Each invocation verifies the baseline, reuse rules and citation partition.
+Selection retains complete periods from reviewed current editions. Developer
+aggregates have a separate field list. The research layer holds earlier
+editions, partial current periods and restricted studies. Additional comparisons
+are attachments outside the original observation count. Only research and the
+combined private reader accept them. Missing or changed pinned inputs stop that
+build before output. All outputs remain private. No command grants release,
+copies a file into the app or changes public discovery.
+
+Questions schema 4 opens at `#compare`. Its fixed comparison population is
+independent of the exploratory source filter. Copilot views remove either
+shared PRs or repositories present in both cohorts over the full interval.
+The unit is an observed PR, regardless of how many collections captured it.
+Surviving samples may have different composition. The Korean rate table keeps
+published rates separate from recomputations using rounded counts and holds
+incompatible industry definitions. Service-log shares use overlapping annual
+windows. They cannot supply monthly changes or the share of general AI usage
+devoted to support. Open `#home` for the existing reader. The standalone
+reader embeds all layers and must remain private.

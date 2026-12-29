@@ -79,6 +79,18 @@ def project(archive, field_dir=None):
 
 def _static(data):
     """Native HTML disclosure for readers without JavaScript."""
+    if "comparison" in data:
+        c = data["comparison"]
+        d = c["dev"]["diagnostics"]
+        yield ('<section class="panel"><h2>출처 대조</h2>'
+               f'<p>공개 개발 · AgentLogs의 Copilot PR 중 {d["overlap_pct_of_logs"]}%가 AIDev와 겹칩니다. '
+               f'공통 저장소를 제외하면 {d["repo_residual_same_direction"]}개 구간에서만 방향이 같습니다.</p>'
+               f'<p>한국 기업 · NIA 공표값과 재인용 자료가 {c["kr"]["summary"]["match"]}건 일치합니다. '
+               'KOSIS 원표 대조는 보류했습니다.</p><p>고객 지원 · Klarna의 12개월 AI 처리 비율은 '
+               + " · ".join(f'{r["end"]} 기준 {r["pct"]}%' for r in c["support"]["rows"])
+               + '입니다. 기간이 겹쳐 월별 방향은 보류합니다.</p>'
+               '<p>출처별 대조와 분리 결과는 자바스크립트를 켜고 확인하세요.</p>'
+               f'<details><summary>AgentLogs 이용 조건</summary><pre class="cx-license">{escape(c["notice"])}</pre></details></section>')
     yield ('<h1>AI는 어디에 쓰이고 있을까?</h1>'
            '<p class="subtitle">기업 활용과 개인 메시지, API 요청을 서로 다른 표본에서 관측했습니다. '
            '아래 보관 기록에서 원문과 인용 번호를 확인하세요.</p><div class="leads">')
@@ -140,6 +152,14 @@ def render(data):
         style += (HERE / "checks.css").read_text(encoding="utf-8")
         script = script.replace("/*CHECKS*/", (HERE / "checks.js").read_text(encoding="utf-8"))
         page = page.replace('</nav>', '<a href="#review">검증</a></nav>')
+    if "comparison" in data:
+        style += (HERE / "comparison.css").read_text(encoding="utf-8")
+        script = script.replace("/*COMPARE*/", (HERE / "comparison.js").read_text(encoding="utf-8"))
+        page = (page.replace('href="#home" aria-label=', 'href="#compare" aria-label=')
+                .replace('href="#home">처음', 'href="#compare">처음')
+                .replace('<a href="#home">한눈에', '<a href="#compare">대조</a><a href="#home">한눈에')
+                .replace('>고객 응대</a>', '>응대</a>').replace('>판본 비교</a>', '>판본</a>')
+                .replace('>현장 자료</a>', '>현장</a>').replace('>자료와 범위</a>', '>출처</a>'))
     return (page.replace("/*STYLE*/", style).replace("/*CLIENT*/", script)
             .replace("<!--STATIC-->", "".join(_static(data)))
             .replace("<!--EVIDENCE-->", encode(data).replace("<", r"\u003c")))

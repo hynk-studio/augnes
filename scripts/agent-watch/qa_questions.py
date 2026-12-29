@@ -110,6 +110,9 @@ def exercise_fields(page, entries):
 
 def exercise(page, uri):
     page.goto(uri)
+    if page.locator('nav [href="#compare"]').count():
+        expect(page.locator(".cx-pair")).to_have_count(2)
+        page.locator('nav [href="#home"]').click()
     expect(page.locator(".lead")).to_have_count(3)
     assert page.locator(".lead .number").all_text_contents() == ["24.7%", "28.6%", "16.64%"]
     data = json.loads(page.locator("#evidence").text_content())
@@ -149,7 +152,7 @@ def exercise(page, uri):
     expect(page.locator(".facts .change")).to_have_count(0)
     fits(page)
     page.locator('nav [href="#support"]').click()
-    assert page.locator(".number").all_text_contents() == ["0.323%", "1.72%"]
+    expect(page.locator(".number")).to_have_text(["0.323%", "1.72%"])
     expect(page.locator(".chat .facts")).to_contain_text("비교 보류")
     page.locator(".work .picker button").first.click()
     expect(page.locator(".work .number")).to_have_text("0.375%")
