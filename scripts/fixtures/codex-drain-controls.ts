@@ -116,5 +116,9 @@ export function createDrainControlFixture() {
       cleanup.resolve();
     }
   }
-  return { adapter_factory, verify, invocations };
+  return {
+    adapter_factory, verify, invocations,
+    get active() { return active; },
+    release() { stopped.resolve(); cleanup.resolve(); },
+  };
 }

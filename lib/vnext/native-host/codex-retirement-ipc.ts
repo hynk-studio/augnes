@@ -6,6 +6,9 @@ import { performance } from "node:perf_hooks";
 
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
+import {
+  coordinatedStartV01, connectApplicationDrainV01, coordinateApplicationDrainsV01, serveApplicationDrainV01,
+} from "./codex-roster-drain";
 import { launchFrameV01, waitForLaunchV01 } from "./codex-enrolled-start";
 import {
   getLiveNativeHostRunServiceV01, LiveNativeHostRunServiceV01,
@@ -32,6 +35,7 @@ type Reply<Result = Evidence | null> = {
 type Owner = {
   child: ChildProcess; generation: string; host: string; identity: string;
   launched: boolean; registration?: LauncherRegistrationV01;
+  drain?: ReturnType<typeof connectApplicationDrainV01>;
 };
 
 function unavailable(): never { throw new Error("retirement_owner_unavailable"); }
@@ -51,6 +55,7 @@ export function serveCodexRetirementOwnerV01(service: LiveNativeHostRunServiceV0
 class EnrolledService extends LiveNativeHostRunServiceV01 {
   #check?: () => boolean;
   #closed = false;
+  closeDrain?: () => void;
 
   constructor(options: LiveNativeHostRunServiceOptionsV01, work?: LiveHostDrainV01) {
     super(options);
@@ -76,6 +81,7 @@ class EnrolledService extends LiveNativeHostRunServiceV01 {
   }
 
   override async shutdown() {
+    this.closeDrain?.();
     this.liveWorkV01?.close();
     this.#closed = true;
     this.#check = undefined;
@@ -108,7 +114,12 @@ export async function startEnrolledCodexApplicationV01(options: LiveNativeHostRu
   return startService(options, timeoutMs, true);
 }
 
-async function startService(options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean) {
+/** Opt in to the supervisor's separate inherited lifecycle socket. */
+export function startCoordinatedCodexApplicationV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000) {
+  return startService(options, timeoutMs, true, true);
+}
+
+async function startService(options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean, coordinated = false): Promise<LiveNativeHostRunServiceV01> {
   if (serving || globalThis.__augnesEnrolledLiveHostV01) unavailable();
   let released: EnrolledService | undefined;
   const work = application ? new LiveHostDrainV01(() => {
@@ -119,7 +130,13 @@ async function startService(options: LiveNativeHostRunServiceOptionsV01, timeout
   const service = new EnrolledService(options, work);
   try {
     const generation = serve(service);
-    await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs);
+    await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs, coordinated);
+    if (coordinated && work) {
+      service.closeDrain = serveApplicationDrainV01(work, {
+        host: service.retirementHostFingerprint, generation: generation() ?? unavailable(),
+        launcher: process.ppid, service: process.pid,
+      });
+    }
     if (application) {
       if (globalThis.__augnesLiveNativeHostRunServiceV01 !== undefined) unavailable();
       globalThis.__augnesLiveNativeHostRunServiceV01 = service;
@@ -317,6 +334,9 @@ export class CodexRetirementOwnersV01 {
       owner.registration = Object.freeze({
         slot, host, generation: owner.generation, scope: route.scope, launcher: child.pid!, service: pid,
       });
+      if (child.spawnargs[2] === coordinatedStartV01 && this.#enrollment?.recoverable) {
+        owner.drain = connectApplicationDrainV01(child.stdio[4], owner.registration);
+      }
       if (this.#enrollment?.recoverable) return owner;
       this.#enrollment?.record(owner.registration);
       owner.identity = launcherIdentityV01(owner.registration);
@@ -334,13 +354,14 @@ export class CodexRetirementOwnersV01 {
    * completed write does not prove receipt or application readiness. */
   async permitLaunch(slot: string) {
     const owner = this.#owners.get(slot);
+    const mode = owner?.drain ? coordinatedStartV01 : "--codex-enrolled-start-v1";
     if (!owner?.registration || !this.#enrollment?.recoverable || this.#issued.has(owner) ||
-        [...this.#owners.values()].some(({ child }) =>
-          child.spawnargs[2] !== "--codex-enrolled-start-v1" ||
+        [...this.#owners.values()].some(({ child, drain }) =>
+          child.spawnargs[2] !== mode || (mode === coordinatedStartV01 && !drain?.connected()) ||
           basename(child.spawnargs[1] ?? "") !== "runtime-child-launcher.mjs")) unavailable();
     const pipe = owner.child.stdin;
     if (!pipe?.writable || pipe.destroyed) unavailable();
-    const frame = launchFrameV01(owner.registration);
+    const frame = launchFrameV01(owner.registration, !!owner.drain);
     this.snapshot(); // Synchronous roster, ledger, predecessor and live process checks.
     // A crash after the commit may leave the outcome unknown. The
     // successor must reconcile this attempt even if end() never ran.
@@ -366,6 +387,21 @@ export class CodexRetirementOwnersV01 {
     });
   }
 
+  readonly #acknowledged = new Set<Owner>();
+  #drains?: ReturnType<typeof coordinateApplicationDrainsV01>;
+
+  /** Only the original lifecycle supervisor can act on the complete,
+   * registered roster. A busy handler can still participate in a drain. */
+  async beginRosterDrain() {
+    if (!this.#enrollment?.recoverable || this.#acknowledged.size !== this.#slots.length) unavailable();
+    if (!this.#drains) {
+      const cohort = this.snapshot();
+      const members = this.#slots.map(slot => this.#owners.get(slot)?.drain ?? unavailable());
+      this.#drains = coordinateApplicationDrainsV01(members, cohort.current, this.#timeoutMs);
+    }
+    return this.#drains.begin();
+  }
+
   /** A lost reply is an unknown outcome. Another probe never writes
    * to the startup pipe. Do not return a cached acknowledgement. */
   checkLaunchReadiness(slot: string) {
@@ -388,10 +424,18 @@ export class CodexRetirementOwnersV01 {
       return owner;
     });
     const cohort = this.snapshot();
+    const revision = this.#drains?.revision();
+    const blocked = () => (this.#drains && !this.#drains.accepting()) ||
+      [...this.#owners.values()].some(o => o.drain && !o.drain.connected());
+    if (blocked()) return false;
     const results = await Promise.allSettled(owners.map(owner => exchange(owner, "readiness", this.#timeoutMs)));
     if (!cohort.current()) unavailable();
+    if (blocked() || this.#drains?.revision() !== revision) return false;
     for (const [index, reply] of results.entries()) {
-      if (reply.status === "fulfilled" && reply.value.result) enrollment.acknowledge(owners[index]!.registration!);
+      if (reply.status === "fulfilled" && reply.value.result) {
+        enrollment.acknowledge(owners[index]!.registration!);
+        this.#acknowledged.add(owners[index]!);
+      }
     }
     if (!cohort.current() || results.some(r => r.status === "rejected")) unavailable();
     return results.every(r => r.status === "fulfilled" && r.value.result);

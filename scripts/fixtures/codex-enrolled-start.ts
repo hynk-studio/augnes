@@ -5,6 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { Writable } from "node:stream";
 import Database from "better-sqlite3";
 import { CodexRetirementOwnersV01 as Owners } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { launchFrameV01 } from "../../lib/vnext/native-host/codex-enrolled-start";
 import { inspectEnrolledStartupV01 as inspect } from "../../lib/vnext/native-host/codex-retirement-enrollment";
 import { locations } from "./codex-retirement-enrollment";
 import type { withLauncher } from "./codex-retirement-supervision";
@@ -144,7 +145,7 @@ export async function checkEnrolledStart(file: string, database: string, launch:
     }, true);
   }, true);
 
-  for (const fault of ["replay", "truncated", "extra", "split", "intent", "disconnect", "deadline"]) {
+  for (const fault of ["wrong_mode", "replay", "truncated", "extra", "split", "intent", "disconnect", "deadline"]) {
     const prefix = ui + "." + fault;
     const next = reserve(prefix);
     await launch(file, prefix, async child => {
@@ -176,6 +177,7 @@ export async function checkEnrolledStart(file: string, database: string, launch:
           child.stdin!.end(replay);
         } else {
           await intercept(child.stdin!, () => next.permitLaunch("ui"), frame =>
+            fault === "wrong_mode" ? Buffer.from(launchFrameV01(next.launcherRegistrations()[0]!, true)) :
             fault === "truncated" ? frame.subarray(0, -1) : Buffer.concat([frame, frame]));
         }
       }
@@ -183,7 +185,7 @@ export async function checkEnrolledStart(file: string, database: string, launch:
     }, true, fault === "deadline" ? 600 : 10_000);
     assert(!existsSync(prefix + ".started"));
   }
-  return { launcher_count: 9, staged_held: true, partial_held: true, missing_record_held: true,
+  return { launcher_count: 10, coordinated_permit_refused_by_legacy: true, staged_held: true, partial_held: true, missing_record_held: true,
     misplaced_switch_refused: true, independent_permits: true, duplicate_refused: true, replay_refused: true, truncation_refused: true,
     trailing_refused: true, disconnect_refused: true, deadline_refused: true, operator_authority_preserved: true,
     split_write_held: true, authorized_starts: 2, readiness: {

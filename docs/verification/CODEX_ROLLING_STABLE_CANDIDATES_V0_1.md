@@ -366,6 +366,49 @@ coordinate listeners and other owners separately, including durable
 recovery and retirement checks. Empty-body compatibility, dedicated
 automation and other processes remain outside this live-work decision.
 
+### Coordinate a reversible pause across enrolled applications
+
+On Linux or macOS, opt in as a complete roster. Keep external ingress
+under the lifecycle supervisor's control and keep existing controls
+reachable. Use the same recoverable enrollment and one-time startup
+sequence with these changes.
+
+1. Fork each launcher with `--codex-coordinated-start-v1`
+   first, `execArgv: []`, its own detached group and
+   `stdio: ["pipe", "pipe", "pipe", "ipc", "pipe"]`. The launcher passes
+   fd 4 directly to the service and closes its copy. The supervisor
+   exclusively owns the opposite endpoint. The observation relay and
+   one-shot stdin retain their separate roles.
+2. In each service use `startCoordinatedCodexApplicationV01(options)`.
+   The startup frame binds the selected mode. Bind the same readiness
+   predicate and confirm each participant through the original supervisor.
+   The channel is private to trusted code. Its identity digest correlates
+   the enrolled host, generation and process pair.
+3. Pause upstream admission of new work. Await
+   `owners.beginRosterDrain()` once. Examine `initial`, then await
+   `inspect()` on that handle for fresh observations. Both report an
+   aggregate status and ordered slot results. An incomplete roster, stale
+   handle, lost reply or uncertain owner cannot produce a positive result.
+   Never infer completion from readiness or from a previous sample.
+4. While any member is `draining`, allow its authorized controls and
+   wait for settlement. Only a complete current round can report
+   `drained`. Keep the separate process and durable inventory checks.
+   There is no distributed seal, shutdown or version replacement here.
+5. To abandon the change, await `abort()` on the same handle. It checks
+   all participants before reopening. Require `reopened` and a fresh
+   positive roster readiness check before releasing upstream admission.
+   An unanswered command may have taken effect. Inspect the existing
+   cycle without resending commands or startup permits. A broken control
+   channel closes new admission at that service. Preserve the running
+   build and reconcile unavailable or mixed owners through the existing
+   lifecycle procedures.
+
+Requests reach distinct processes at different times. A member can
+already have reopened while the aggregate is still on hold. This is why
+the upstream gate must cover the entire operation. The handle lives only
+in the original supervisor. A successor cannot adopt it. The test runs
+two local HTTP servers using the real live route handlers and disposable
+sessions. It does not configure the installed supervisor or public ingress.
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

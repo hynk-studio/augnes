@@ -5,13 +5,14 @@ import type { LauncherRegistrationV01 } from "./codex-retirement-launchers";
 
 // Correlation only. Authority comes from the trusted supervisor's exclusive
 // inherited socket. An observation channel cannot deliver this frame.
-export function launchFrameV01(row: Pick<LauncherRegistrationV01, "host" | "generation" | "launcher" | "service">) {
+export function launchFrameV01(row: Pick<LauncherRegistrationV01, "host" | "generation" | "launcher" | "service">, coordinated = false) {
   return createProtocolSha256V01(JSON.stringify([
-    "augnes.codex.enrolled-start.v1", row.host, row.generation, row.launcher, row.service,
+    coordinated ? "augnes.codex.coordinated-start.v1" : "augnes.codex.enrolled-start.v1",
+    row.host, row.generation, row.launcher, row.service,
   ]));
 }
 
-export function waitForLaunchV01(host: string, generation: () => string | undefined, timeoutMs: number) {
+export function waitForLaunchV01(host: string, generation: () => string | undefined, timeoutMs: number, coordinated = false) {
   const launcher = process.ppid;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000 ||
       !process.connected || launcher < 2 || process.env.AUGNES_RUNTIME_CHILD_ROOT_PID !== String(launcher) ||
@@ -40,7 +41,7 @@ export function waitForLaunchV01(host: string, generation: () => string | undefi
     function receive(chunk: Buffer) {
       const bound = generation();
       if (!connected() || !bound || !Buffer.isBuffer(chunk)) return refuse();
-      expected ??= Buffer.from(launchFrameV01({ host, generation: bound, launcher, service: process.pid }));
+      expected ??= Buffer.from(launchFrameV01({ host, generation: bound, launcher, service: process.pid }, coordinated));
       if (!chunk.equals(expected.subarray(consumed, consumed + chunk.length))) return refuse();
       consumed += chunk.length;
     }

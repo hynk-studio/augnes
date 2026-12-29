@@ -23,7 +23,7 @@ import { defineInitialProjectWorkV01 } from "../../lib/vnext/runtime/project-wor
 
 // A disposable project and fresh operator session in the launcher's private
 // directory. No real user credentials or provider connections enter this test.
-function project(prefix: string) {
+export function project(prefix: string) {
   const database_path = prefix + ".db";
   const db = openVNextLocalOperatorDatabaseV01({ database_path });
   try {
