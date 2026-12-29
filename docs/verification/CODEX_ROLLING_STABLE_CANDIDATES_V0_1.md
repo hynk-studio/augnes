@@ -23,6 +23,8 @@ only the frozen release ID, tag, peeled source and asset metadata; it never
 rereads `latest`. Changes to the frozen identity fail closed. A newer stable
 is eligible for a later cycle without requiring a patch-specific code change.
 There is no scheduler, global Codex import, or automatic production adoption.
+Use the [release decision policy](#release-decision-policy) to review a
+candidate and to decide what can change for new and existing work.
 
 The skip policy uses the highest version already present for this platform in
 the reviewed registry or local rolling evidence, regardless of lane outcome.
@@ -171,11 +173,12 @@ its implementation has been removed from this PR. These paragraphs describe the
 historical experiment, not a current product prerequisite or setup instruction.
 
 The exact 0.153.4 archive/native passed the scoped credential-free sandbox,
-configuration and command-environment checks. The native-profile authenticated
-canary subsequently completed as recorded in the execution card. Registry and
-managed adoption still require review; the default selection remains 0.152.1.
-The old 0.153.4 HOLD and consumed claim remain historical. The retained
-post-adoption diagnostic is a distinct, unexecuted allowance.
+configuration and command-environment checks. When the native-profile canary
+completed, the default was still 0.152.1. The
+[subsequent adoption](P51_SCOPED_NATIVE_HOST_EXECUTION_CARD.md#exact-01534-adoption-implementation-1234)
+changed the ordinary pin to 0.153.4. Preserve the earlier HOLD and consumed
+claim. The separate, unexecuted post-adoption diagnostic remains specific
+to that build.
 
 ## Bounded outcomes
 
@@ -236,6 +239,104 @@ runtime available. The registry and selection owners remain unchanged.
 The historical 0.153.2 registry candidate is not a rolling work queue. Its
 terminal-HOLD normalization, if desired, is a separate reviewed change. Phase 5
 does not retry it, alter its evidence, or modify historical PR #1206.
+
+## Release decision policy
+
+Apply these rules to each managed Codex release under
+[#1199](https://github.com/hynk-studio/augnes/issues/1199). The
+[roadmap](../vnext/03_AUGNES_VNEXT_TRANSITION_ROADMAP.md#codex-continuity-ownership-and-production-target)
+distinguishes available behavior from the proposed routing of new tasks.
+Automation may perform discovery, provenance checks, credential-free probes
+and targeted regression checks only to the extent an existing grant permits.
+The manual command has no scheduler. This policy grants no account access,
+model calls, installation, automatic resumption or production change.
+
+### Review one exact build
+
+1. **Identify the candidate.** Freeze the release, source, platform, archive
+   and native identities above. Check prior attempts and unresolved cleanup
+   before spending any remaining allowance. A local installation or a newer
+   version number can only suggest a candidate.
+2. **Select the checks.** Keep the credential-free probe, authenticated
+   account and state handling, and adapter compatibility separately versioned.
+   Reuse a reviewed profile across releases only where its assumptions still
+   hold. Bind observations to the actual build, Augnes revision, registry,
+   profile and environment. Reuse applicable checks and explain their coverage.
+   Changed or uncertain authentication, protocol, sandbox, approvals, effects
+   or settlement require review before proceeding. Do not retry a failed
+   profile with weaker settings.
+3. **Review authentication.** Before reserving an authenticated attempt or
+   accessing credentials, require a reviewed profile for the login method,
+   effective managed settings, credential source, state isolation, refresh,
+   writeback and cleanup. Verify the actual method during the authorized
+   startup. An account type alone is insufficient. Keep credentials and
+   session data out of the artifact store and review record. A new method
+   or broader exposure requires a separate decision before access.
+4. **Keep the canary single-use.** The [ordinary canary](#separately-authorized-ordinary-candidate-canary-binding)
+   needs an explicit grant covering the exact build, account scope, permitted
+   effects, model, cumulative budget, attempt limit and stop conditions.
+   Preserve its fresh thread, fixed non-tool request and ban on resume.
+   On timeout, preserve the unknown outcome and establish what ran before
+   considering any further action. Handoffs carry reservations and consumption
+   forward. A successful canary provides evidence only for that run.
+5. **Qualify by lane.** Review source and behavior, the actual authentication
+   result, settlement and applicable verification evidence before proposing a
+   change to the [reviewed registry](../../lib/vnext/native-host/codex-qualified-runtime-registry.v1.json).
+   Only a reviewed repository change can qualify the exact entry. Keep
+   `ordinary_chatgpt_auth`, `strict_agent_identity` and scoped-task support
+   independent. Registering a build does not grant a task permission to run.
+   No local receipt can change the registry or the default.
+
+### Choose a build for one task
+
+The following rules constrain a future opt-in for ordinary interactive work.
+Keep the production pin and its checks. An approved rollout specifies the
+eligible builds, tasks, exposure, budget and withdrawal conditions. Resolve
+the preference once per new task, then enforce the exact choice.
+
+| Decision | Rule |
+| --- | --- |
+| New task without an assignment | Use the exact approved default (`pinned_exact`). Stop if it is ineligible. |
+| New task within an approved rollout | Prefer the unique newest eligible build (`latest_qualified`) within the approved set for this task. A non-default offer must be newer than the pin. Stop on ambiguity or an empty set. |
+| Bind the choice | Bind one exact registry entry and profile to the workspace, project, packet ID and fingerprint. Require a separately authorized, resumable adapter for that build. Recheck the assignment before committing admission. A changed or withdrawn choice stops this attempt. |
+| Explicit recovery | Use the recorded build and profile, even after a default change. Check current eligibility and resume authority again. Never run the new-task selector or create a replacement turn. |
+| Withdrawal | Remove the offer for future starts. Retain the executor and bytes needed by existing work. |
+| Revocation, expiry or failed security floor | Block starts and recovery on that build. Preserve the run for reconciliation. Retention grants no right to launch. |
+
+Filter for current lane qualification, platform, architecture, validity,
+security floor, implemented profile, available adapter and verified managed
+bytes before ranking. Recheck eligibility and executable identity immediately
+before spawn and the observed CLI identity after startup. Refuse a missing or
+changed binding without silently substituting another build, a global
+executable or a caller-supplied path.
+
+### Prove continuity before expanding a rollout
+
+Use a separately authorized trial with default A and newer qualified B.
+Assign one new task to B. Withdraw B for new starts. The next unassigned
+task must use A. Disconnect and reconnect the observer. Reading the first
+task must leave its owner intact. Before takeover, require an explicit
+recovery decision and either confirmed release or verified exit of the
+owning process group. After a host restart,
+resume the first task on B with its original run, thread, turn, packet, root
+and remaining budget. Block recovery if ownership or an in-flight decision
+is uncertain. Check for zero replacement turns, duplicate approval decisions
+and false cancellation receipts. Repeat the decision with B revoked or
+missing using a fixture. Expect refusal and an unchanged run.
+
+Record the exact target, reused evidence, actual calls, attempts, time,
+remaining budget, settlement and unresolved questions in the existing review.
+Report unobservable provider activity as unknown.
+Distinguish observed incompatibility from missing access or an unknown outcome.
+Simulations exercise control flow. A live continuity claim needs observations
+from the exact executor.
+
+Changing the default requires a separate user decision and reviewed manifest
+change. Before activation, verify the managed installation and an eligible
+rollback target. Apply the same checks to rollback. Changing the default
+never migrates an existing run or restores account state. Retire a build
+only under separate removal authority after checking all affected hosts and
+databases for unfinished work, active selections and rollback obligations.
 
 ## Verification ownership
 
