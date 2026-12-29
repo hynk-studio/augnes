@@ -48,10 +48,13 @@ function launch(file: string, registry: unknown, target: Args[0]["target"], mode
 
 export async function rehearseRetirementProcesses(input: Args[0], offline: Args[2], registry: unknown,
   db: Database.Database, catchUp: () => Promise<void>) {
-  // Compile once inside the disposable project. Each fresh process runs the
-  // same source without independently transpiling the entire host dependency tree.
+  // Compile once. A separate route bundle exercises a second copy of the
+  // service module in the worker's realm, including typed host refusals.
   const file = path.join(path.dirname(db.name), "retirement-worker.cjs");
-  await build({ entryPoints: ["scripts/fixtures/codex-retirement-worker.ts"], outfile: file,
+  await build({ entryPoints: {
+      "retirement-worker": "scripts/fixtures/codex-retirement-worker.ts",
+      "retirement-worker.cjs.routes": "app/api/vnext/operator/host-round-trip/route.ts",
+    }, outdir: path.dirname(file), outExtension: { ".js": ".cjs" },
     // Keep the unrelated ESM fixture's import.meta.url bound to its source file.
     external: [path.resolve("lib/vnext/native-host/codex-synthetic-app-server-fixture.mjs")],
     bundle: true, packages: "external", platform: "node", format: "cjs", target: "node22" });

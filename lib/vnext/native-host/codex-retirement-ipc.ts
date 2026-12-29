@@ -6,7 +6,10 @@ import { performance } from "node:perf_hooks";
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { launchFrameV01, waitForLaunchV01 } from "./codex-enrolled-start";
-import { LiveNativeHostRunServiceV01, type LiveNativeHostRunServiceOptionsV01 } from "../runtime/live-native-host-run-service";
+import {
+  getLiveNativeHostRunServiceV01, LiveNativeHostRunServiceV01,
+  reserveEnrolledLiveHostV01, type LiveNativeHostRunServiceOptionsV01,
+} from "../runtime/live-native-host-run-service";
 import type { LaunchRecoveryApprovalV01 } from "./codex-retirement-recovery";
 import { recoverLauncherEnrollmentV01, reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
 import {
@@ -48,14 +51,26 @@ class EnrolledService extends LiveNativeHostRunServiceV01 {
   #check?: () => boolean;
   #closed = false;
 
+  constructor(options: LiveNativeHostRunServiceOptionsV01, private readonly application: boolean) {
+    super(options);
+  }
+
+  // A busy application still needs read and cancellation access to its owner.
+  // A missing handler or shutdown must never select a replacement.
+  dispatchTarget() {
+    return this.#check && !this.#closed ? this : undefined;
+  }
+
   bind(check: () => boolean) {
     if (this.#closed || this.#check || typeof check !== "function") unavailable();
     this.#check = check;
   }
 
   acceptingWork() {
-    try { return this.#check?.() === true && !this.#closed; }
-    catch { return false; }
+    try {
+      return this.#check?.() === true && !this.#closed &&
+        (!this.application || getLiveNativeHostRunServiceV01() === this);
+    } catch { return false; }
   }
 
   override async shutdown() {
@@ -75,11 +90,28 @@ export function bindEnrolledServiceReadinessV01(host: LiveNativeHostRunServiceV0
 /** Entrypoint for a trusted, dedicated service. Keep the only instance
  * private until registration and the separate startup permit are complete. */
 export async function startEnrolledCodexServiceV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000): Promise<LiveNativeHostRunServiceV01> {
-  if (serving) unavailable();
-  const service = new EnrolledService(options);
+  return startService(options, timeoutMs, false);
+}
+
+/** Dedicated single-realm application only. Reserve before routes can lazily
+ * construct another host. A failed entrypoint must exit, never retry in place. */
+export async function startEnrolledCodexApplicationV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000): Promise<LiveNativeHostRunServiceV01> {
+  return startService(options, timeoutMs, true);
+}
+
+async function startService(options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean) {
+  if (serving || globalThis.__augnesEnrolledLiveHostV01) unavailable();
+  let released: EnrolledService | undefined;
+  if (application) reserveEnrolledLiveHostV01(() => released?.dispatchTarget());
+  const service = new EnrolledService(options, application);
   try {
     const generation = serve(service);
     await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs);
+    if (application) {
+      if (globalThis.__augnesLiveNativeHostRunServiceV01 !== undefined) unavailable();
+      globalThis.__augnesLiveNativeHostRunServiceV01 = service;
+      released = service;
+    }
     return service;
   } catch {
     if (process.connected) process.disconnect?.();

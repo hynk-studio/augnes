@@ -9,12 +9,16 @@ import { inspectEnrolledStartupV01 as inspect } from "../../lib/vnext/native-hos
 import { locations } from "./codex-retirement-enrollment";
 import type { withLauncher } from "./codex-retirement-supervision";
 
-async function outcome(prefix: string, expected: "started" | "denied") {
+async function waitForSignal(prefix: string, name: string) {
   const deadline = performance.now() + 3_000;
-  while (!existsSync(prefix + "." + expected)) {
-    assert(performance.now() < deadline, "service start outcome");
+  while (!existsSync(prefix + "." + name)) {
+    assert(performance.now() < deadline, name);
     await delay(10);
   }
+}
+
+async function outcome(prefix: string, expected: "started" | "denied") {
+  await waitForSignal(prefix, expected);
   assert.equal(existsSync(prefix + ".entered"), expected === "started");
   assert(!existsSync(prefix + (expected === "started" ? ".denied" : ".started")));
 }
@@ -46,6 +50,9 @@ export async function checkEnrolledStart(file: string, database: string, launch:
     ] });
   };
   const permit = () => owners.permitLaunch("ui");
+  // The already migrated test database stays untouched by route exercises.
+  const source = new Database(database, { readonly: true, fileMustExist: true });
+  try { await source.backup(ui + ".db"); } finally { source.close(); }
   let replay: Buffer | undefined;
   await launch(file, ui, async child => {
     await owners.observeLaunch("ui", child);
@@ -112,6 +119,17 @@ export async function checkEnrolledStart(file: string, database: string, launch:
       assert.equal(await owners.checkRosterReadiness(), false);
       unlinkSync(ui + ".broken");
       assert(await owners.checkRosterReadiness());
+      // Sample the same service before, during and after a real route mismatch.
+      // The historical acknowledgement is unchanged across all three rounds.
+      writeFileSync(ui + ".exercise", "");
+      await waitForSignal(ui, "swapped");
+      assert.equal(await probe(), false);
+      assert.equal(await owners.checkRosterReadiness(), false);
+      writeFileSync(ui + ".restore", "");
+      await waitForSignal(ui, "restored");
+      assert(await owners.checkRosterReadiness());
+      writeFileSync(ui + ".confirmed", "");
+      await waitForSignal(ui, "dispatched");
       assert.deepEqual(readFileSync(record), stored);
       assert.equal(child.listenerCount("message"), 0);
     }, true);
@@ -164,5 +182,11 @@ export async function checkEnrolledStart(file: string, database: string, launch:
       lost_reply_held: true, delayed_reply_ignored: true, generation_checked: true, fresh_probe_without_reissue: true,
       partial_roster_held: true, roster_order_checked: true, full_roster_confirmed: true, changed_readiness_held: true,
       repeat_probe_no_rewrite: true,
+    }, application: {
+      before_permit_held: true, missing_handler_held: true, operator_session_required: true,
+      injected_host_refused: true, replaced_host_not_ready: true, missing_host_no_fallback: true,
+      repository_dispatch_guarded: true, automation_host_separate: true,
+      separate_bundle_refusal_preserved: true, lookalike_error_hidden: true,
+      restored_owner_confirmed: true, live_start_and_read_same_owner: true, closed_owner_held: true,
     } };
 }

@@ -26,10 +26,10 @@ import {
 import {
   LiveNativeHostRunServiceErrorV01,
   getLiveNativeHostRunServiceV01,
+  isLiveHostRouteErrorV01,
   type LiveNativeHostRunProjectionV01,
   type LiveNativeHostRunServiceV01,
 } from "@/lib/vnext/runtime/live-native-host-run-service";
-import { VNextOperatorPilotContinuityErrorV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import { readDelegatedWorkProjectionV01 } from "@/lib/vnext/delegated-work/delegated-work-source";
 import { buildUnavailableDelegatedWorkProjectionV01 } from "@/lib/vnext/delegated-work/delegated-work-projection";
 import type { DelegatedWorkProjectionV01 } from "@/types/vnext/delegated-work";
@@ -129,7 +129,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
         );
       }
       const action = stringFieldV01(body.action, "live_host_action_invalid");
-      const liveService = options.live_service ?? getLiveNativeHostRunServiceV01();
+      const liveService = getLiveNativeHostRunServiceV01(options.live_service);
       if (action === "start_live") {
         assertExactKeysV01(body, ["action"]);
         const result = await liveService.start({
@@ -279,9 +279,7 @@ export function createVNextOperatorHostRoundTripReadHandlerV01(
       });
       db.close();
       db = null;
-      const projection = (
-        options.live_service ?? getLiveNativeHostRunServiceV01()
-      ).read(config);
+      const projection = getLiveNativeHostRunServiceV01(options.live_service).read(config);
       const delegated = readDelegatedForResponseV01(
         openDatabase,
         options.read_delegated_projection ?? readDelegatedWorkProjectionV01,
@@ -472,7 +470,7 @@ function cookieFromAdmissionV01(
 }
 
 function errorResponse(error: unknown): NextResponse {
-  if (error instanceof VNextLocalOperatorSessionErrorV01) {
+  if (isLiveHostRouteErrorV01(error, "session")) {
     return jsonResponse(
       {
         ok: false,
@@ -486,9 +484,9 @@ function errorResponse(error: unknown): NextResponse {
     );
   }
   if (
-    error instanceof DirectNativeHostRoundTripErrorV01 ||
-    error instanceof VNextOperatorPilotContinuityErrorV01 ||
-    error instanceof LiveNativeHostRunServiceErrorV01
+    isLiveHostRouteErrorV01(error, "direct") ||
+    isLiveHostRouteErrorV01(error, "continuity") ||
+    isLiveHostRouteErrorV01(error, "host")
   ) {
     return jsonResponse(
       {

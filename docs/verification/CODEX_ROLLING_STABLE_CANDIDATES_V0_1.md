@@ -292,6 +292,45 @@ group and direct service to be absent. Ordinary `resume` checks again before
 reserving an empty cohort. The successor inherits neither an IPC channel
 nor a permission to adopt, terminate or issue more work to a survivor.
 
+### Route live requests to the enrolled application
+
+For a trusted dedicated application with one JavaScript global object,
+use `startEnrolledCodexApplicationV01(options)` in place of the private
+service entrypoint. Call it before anything resolves the default live
+host. An existing singleton prevents startup. Await permission, install
+the application handler and bind its readiness predicate as above. Keep
+the HTTP listener private until the application has finished initializing.
+
+The reservation prevents lazy construction while waiting and remains
+in place during shutdown or failed startup. End the dedicated process
+on refusal. To revert, settle the old owner under the existing lifecycle
+rules and launch a fresh process with the previous entrypoint.
+
+The default live lookup checks object identity on every resolution.
+A replacement or missing singleton makes new probes negative and
+refuses resolution. Even a handler with an explicit override must use
+the enrolled object. A matching generation, adapter or prior receipt
+cannot substitute for the same instance. In a shared realm, separately
+bundled handlers recognize typed refusals from the registered owner
+by constructor identity. They never infer a public error from its fields.
+
+- Repository managed operations and live host round trips share this
+  lookup. Continuity readers also use it and may have no live observation
+  when the owner is unavailable. Existing session and grant checks apply.
+- The predicate samples availability. A busy owner can still receive
+  requests, including reads and cancellation. The application controls
+  new admissions and draining. A probe grants no authority and cannot
+  revoke references that a request already holds.
+- The empty-body compatibility path, bounded automation with its own
+  local verification adapter and prospective re-entry stay separate.
+  A positive live-host sample says nothing about those roles.
+
+The project test exercises the actual exported route handlers with
+disposable operator state and a deterministic adapter, including a
+separate route bundle. This does not establish coverage of a listener,
+another global object, a worker pool or an installed build. The ordinary
+entrypoint and installed supervisor do not opt in.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

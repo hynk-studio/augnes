@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { createCodexInteractiveRuntimePolicyForTestV01 } from "../../lib/vnext/native-host/codex-interactive-runtime-policy";
 import { setTimeout as delay } from "node:timers/promises";
-import { bindEnrolledServiceReadinessV01, serveCodexRetirementOwnerV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
-import { LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
+import { bindEnrolledServiceReadinessV01, serveCodexRetirementOwnerV01, startEnrolledCodexApplicationV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { getLiveNativeHostRunServiceV01, LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
 import type { NativeHostInteractiveRuntimeV01 } from "../../types/vnext/native-host-adapter";
 import { reserveAndWait, runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
 
@@ -36,7 +36,14 @@ function start(input: {
 async function gatedService(prefix: string, timeout: number) {
   const forbidden = (): never => { throw new Error("execution_forbidden"); };
   const began = performance.now();
-  const pending = startEnrolledCodexServiceV01({ open_database: forbidden, adapter_factory: forbidden }, timeout);
+  const routes = prefix.endsWith(".gate")
+    ? (await import("./codex-enrolled-routes")).applicationFixture(prefix) : undefined;
+  const pending = routes
+    ? startEnrolledCodexApplicationV01(routes.options, timeout)
+    : startEnrolledCodexServiceV01({ open_database: forbidden, adapter_factory: forbidden }, timeout);
+  const held = () => assert.throws(() => getLiveNativeHostRunServiceV01(),
+    { code: "live_host_dispatch_unavailable", status: 503 });
+  if (routes) held();
   writeFileSync(prefix + ".ready", "");
   let host: LiveNativeHostRunServiceV01;
   try {
@@ -48,6 +55,7 @@ async function gatedService(prefix: string, timeout: number) {
     return;
   }
   try {
+    if (routes) held();
     // Startup must leave the ordinary interactive authority check intact.
     writeFileSync(prefix + ".entered", "");
     const config = { workspace_id: "isolated", project_id: "gated" } as Parameters<typeof host.start>[0]["config"];
@@ -62,12 +70,15 @@ async function gatedService(prefix: string, timeout: number) {
     assert.throws(() => bindEnrolledServiceReadinessV01(host, () => true));
     writeFileSync(prefix + ".started", "");
     const deadline = performance.now() + 10_000;
+    if (routes) await routes.exercise(host, deadline);
     while (!existsSync(prefix + ".stop")) {
       assert(performance.now() < deadline, "missing fixture cleanup");
       await delay(10);
     }
   } finally {
-    await host.shutdown();
+    const closed = host.shutdown();
+    if (routes) held();
+    await closed;
     if (process.connected) process.disconnect?.();
   }
 }

@@ -63,13 +63,14 @@ import {
   admitVNextLocalOperatorMutationInsideTransactionV01,
   authenticateVNextLocalOperatorSessionV01,
   openVNextLocalOperatorDatabaseV01,
+  VNextLocalOperatorSessionErrorV01,
   type VNextLocalOperatorPilotConfigV01,
   type VNextLocalOperatorSecretSourceV01,
   type VNextLocalOperatorSessionCredentialV01,
   type VNextLocalOperatorSessionMutationAdmissionV01,
 } from "@/lib/vnext/runtime/local-operator-session";
 import type { VNextLocalRuntimeClockV01 } from "@/lib/vnext/runtime/local-runtime-clock";
-import { projectVNextOperatorPilotContinuityV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
+import { projectVNextOperatorPilotContinuityV01, VNextOperatorPilotContinuityErrorV01 } from "@/lib/vnext/runtime/operator-pilot-project-continuity";
 import {
   appendNativeHostApprovalDecisionResidueV01,
   appendNativeHostApprovalRequestResidueV01,
@@ -2784,9 +2785,52 @@ declare global {
   var __augnesLiveNativeHostRunServiceV01:
     | LiveNativeHostRunServiceV01
     | undefined;
+  // A dedicated application reserves its realm before waiting for a permit.
+  // The guard survives separate module copies and never falls back on shutdown.
+  // eslint-disable-next-line no-var
+  var __augnesEnrolledLiveHostV01: Readonly<{
+    target: () => LiveNativeHostRunServiceV01 | undefined;
+    errors: ReturnType<typeof routeErrors>;
+  }> | undefined;
 }
 
-export function getLiveNativeHostRunServiceV01(): LiveNativeHostRunServiceV01 {
+// Bundled routes can load a second copy of the same error classes. Keep
+// instanceof checks against the two trusted copies. Never match error fields.
+function routeErrors() {
+  return { host: LiveNativeHostRunServiceErrorV01, session: VNextLocalOperatorSessionErrorV01,
+    direct: DirectNativeHostRoundTripErrorV01, continuity: VNextOperatorPilotContinuityErrorV01 };
+}
+
+export function isLiveHostRouteErrorV01(
+  error: unknown, kind: keyof ReturnType<typeof routeErrors>,
+): error is Error & { code: string; status: number } {
+  const enrolled = globalThis.__augnesEnrolledLiveHostV01;
+  return error instanceof routeErrors()[kind] || (!!enrolled && error instanceof enrolled.errors[kind]);
+}
+
+/** One-way reservation for the dedicated application entrypoint. */
+export function reserveEnrolledLiveHostV01(target: () => LiveNativeHostRunServiceV01 | undefined) {
+  if (globalThis.__augnesEnrolledLiveHostV01 || globalThis.__augnesLiveNativeHostRunServiceV01 !== undefined) {
+    refuseV01("live_host_dispatch_unavailable", 503);
+  }
+  Object.defineProperty(globalThis, "__augnesEnrolledLiveHostV01", {
+    value: Object.freeze({ target, errors: Object.freeze(routeErrors()) }),
+  });
+}
+
+export function getLiveNativeHostRunServiceV01(
+  explicit?: LiveNativeHostRunServiceV01,
+): LiveNativeHostRunServiceV01 {
+  const enrolled = globalThis.__augnesEnrolledLiveHostV01;
+  if (enrolled) {
+    const host = enrolled.target();
+    if (!host || globalThis.__augnesLiveNativeHostRunServiceV01 !== host ||
+        (explicit !== undefined && explicit !== host)) {
+      refuseV01("live_host_dispatch_unavailable", 503);
+    }
+    return host;
+  }
+  if (explicit) return explicit;
   globalThis.__augnesLiveNativeHostRunServiceV01 ??=
     new LiveNativeHostRunServiceV01(
       process.env.AUGNES_CANONICAL_TEST_MODE === "1" &&

@@ -36,7 +36,7 @@ import {
 } from "@/lib/vnext/repository-execution/repository-managed-resume";
 import {
   getLiveNativeHostRunServiceV01,
-  LiveNativeHostRunServiceErrorV01,
+  isLiveHostRouteErrorV01,
 } from "@/lib/vnext/runtime/live-native-host-run-service";
 import { readVNextLocalOperatorPilotConfigV01 } from "@/lib/vnext/runtime/local-operator-session";
 
@@ -127,7 +127,7 @@ export async function POST(request: Request) {
       error instanceof RepositoryExecutionErrorV01 ||
       error instanceof RepositoryManagedDelegationErrorV01 ||
       error instanceof RepositoryManagedResumeErrorV01 ||
-      error instanceof LiveNativeHostRunServiceErrorV01
+      isLiveHostRouteErrorV01(error, "host")
     ) {
       return routeError(error.code, error.status);
     }
