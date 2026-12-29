@@ -12,7 +12,7 @@ import {authorizeMaintenance,maintenanceTarget,maintenanceAuthorityObservation,M
 import {inspectMaintenanceStock} from "../run-local-canonical-verification.mjs";
 import {physicalFingerprint} from "../local-canonical-verification-context.mjs";
 import {observePureContractSource,observePureContractLoader} from "../local-canonical-pure-contract-witness.mjs";
-import {fixtureBudgetEnvironment,FIXTURE_BUDGET_COLLECTOR,maintenanceFixtureBudgetRegistration,registeredFixtureBudget} from "../local-canonical-fixture-budget-witness.mjs";
+import {fixtureBudgetEnvironment,FIXTURE_BUDGET_COLLECTOR,maintenanceFixtureBudgetRegistration,registeredFixtureBudget,withLineageRegistrationAnalysis,FIXTURE_BUDGET_PATHS} from "../local-canonical-fixture-budget-witness.mjs";
 import {MAINTENANCE_AGGREGATE_ALLOWANCE_CASE,readMaintenanceAggregateAllowanceIncident,maintenanceAggregateBudgetSource,maintenanceSequenceBudgetSource,maintenanceSequenceAllowances,maintenanceSequenceColdAllowanceMs,maintenanceSequenceRequiredRefusals,maintenanceAggregateBudgetPaths} from "../local-canonical-maintenance-reader-incident.mjs";
 import {readImprovementOwnerRegistration} from "../local-canonical-improvement.mjs";
 import {canonicalChildAcceptanceFailure} from "../canonical-child-runner.mjs";
@@ -249,6 +249,42 @@ async function runSequenceControls(c,h,b,packet,originalFailure,preserved,legacy
     continuation:{synthetic_only:true,qualification:false,prepared:true,separate_grant:true,one_shot:true,typed_history:true,failed_aggregate_prefix:true,retained_failed_reader_prefix:true,no_current_authority_promotion:true,originals_unchanged:true,refusals}}}));
 }
 
+function checkHistoricalRegistrationReads(c, head) {
+  const group = "serial-aggregate";
+  const paths = Object.values(FIXTURE_BUDGET_PATHS);
+  const expected = paths.map(file => ["show", head + ":" + file]);
+  const sources = expected.map(args => c.git(args));
+  let calls = [];
+  const read = () => registeredFixtureBudget(args => {
+    const i = calls.length;
+    calls.push(args);
+    return sources[i];
+  }, head, group);
+  const checked = () => {
+    calls = [];
+    try { return read(); }
+    finally { assert.deepEqual(calls, expected); }
+  };
+  const original = checked();
+  withLineageRegistrationAnalysis(() => {
+    const first = checked();
+    first.limits[group].outer = 0;
+    const second = checked();
+    assert.deepEqual(second, original);
+    second.groups.length = 0;
+    assert.deepEqual(checked(), original);
+    for (const i of paths.keys()) {
+      const bytes = sources[i];
+      sources[i] = Buffer.from("const invalid =");
+      assert.throws(checked, {code: "revision_fixture_budget_invalid"});
+      sources[i] = bytes;
+      assert.deepEqual(checked(), original);
+    }
+    const denied = new Error("historical source unavailable");
+    assert.throws(() => registeredFixtureBudget(() => { throw denied; }, head, group), error => error === denied);
+  });
+}
+
 export async function runMaintenanceBudgetControls(c,h,saved){
   const started=performance.now(),stage=name=>console.log(JSON.stringify({maintenance_budget_stage:name,elapsed_ms:Math.round(performance.now()-started),synthetic_only:true}));
   assert(path.isAbsolute(saved.packet)&&saved.packet.startsWith(c.checkout+path.sep));
@@ -265,6 +301,7 @@ export async function runMaintenanceBudgetControls(c,h,saved){
   }
   const packet=read(saved.packet);assert.equal(packet.receipt.repository.head_sha,saved.fixture.head);assert.equal(c.git(["rev-parse","HEAD"]).toString().trim(),saved.fixture.head);
   stage("ancestry_restored");
+  checkHistoricalRegistrationReads(c, saved.fixture.head);
   const log=maintenanceReaderFixtureWatchdog(c,saved.fixture.head),failure=maintenanceReaderFixtureFailure(packet.receipt,log);
   const family=path.join(c.anchor,".augnes-local-verification/families",failure.attempt.family_id),completionFile=path.join(family,"completion-1.json"),receiptFile=path.join(c.checkout,".augnes-local-verification/receipts",failure.run.id+".json");
   assert.notEqual(receiptFile,path.join(c.checkout,failure.attempt.source_correction.prior_receipt_path),"synthetic invocations retain distinct original receipt paths");

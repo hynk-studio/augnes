@@ -42,7 +42,7 @@ import { REGISTERED_FIXTURE_BUDGET, REGISTERED_INTEGRATION_BUDGET, fixtureBudget
   REGISTERED_IDENTITY_BUDGET, inspectCurrentIdentityBudgetInputs,
   inspectCurrentFixtureBudgetInputs, inspectCurrentIntegrationBudgetInputs, isMaintenanceFixtureBudget, MAINTENANCE_FIXTURE_GRANT,
   SELECTIVE_FIXTURE_WORKLOAD, SELECTIVE_FIXTURE_WORKLOAD_CLAIM, selectiveFixtureWorkloadIncident,
-  inspectCurrentSelectiveFixtureWorkloadInputs } from "./local-canonical-fixture-budget-witness.mjs";
+  inspectCurrentSelectiveFixtureWorkloadInputs, withLineageRegistrationAnalysis } from "./local-canonical-fixture-budget-witness.mjs";
 import { GENERATED_STOCK_REPAIR, GENERATED_STOCK_CLAIM, GENERATED_STOCK_GRANT, GENERATED_STOCK_PHASE,
   inspectGeneratedStockBrowserInputs } from "./local-canonical-stock-lifecycle-witness.mjs";
 import { verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
@@ -922,7 +922,11 @@ export function inspectAttemptHistory(options) {
   return readAttemptLineage(options, null, true);
 }
 
-function readAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt = null, includeHistory = false, stockReceipt = null) {
+function readAttemptLineage(context, throughAttempt = null, includeHistory = false, stockReceipt = null) {
+  return withLineageRegistrationAnalysis(() => scanAttemptLineage(context, throughAttempt, includeHistory, stockReceipt));
+}
+
+function scanAttemptLineage({ anchorRoot, repositoryRoot = null, branch }, throughAttempt, includeHistory, stockReceipt) {
   let consumed = 0, prescribed = null, restricted = false, task = null;
   const interruptionGrants = [];
   let familyId = candidateFamilyId(branch), revisionCount = 0, revisionCommission = null, revisionMaximum = 0;
