@@ -1,0 +1,103 @@
+# Agent Watch source editions and citations
+
+This private research archive stores public aggregate releases separately from
+the monthly ledger, project state and Worker. A point has inclusive observation
+dates and a percentage as a decimal string. This retains shares such as 0.375%
+without rounding to a whole basis point. Publication dates, where supplied for
+a period, and local archive times have separate fields.
+
+## Local use
+
+Use Python 3.11+ on a trusted local POSIX filesystem supporting hard links.
+Keep the owner-only directory outside the checkout. Originals and records are
+plaintext. Allow about 2.38 GB for all seven reviewed files, plus scratch space
+and backups. The two small files below total just over 2 MB.
+
+The optional HTTPS command selects one fixed public URL. Set an explicit body
+size allowance for each invocation. There is no scheduler, API key, automatic
+retry or connection from the offline reader. Run from the repository root.
+
+    umask 077
+    dir="$HOME/.augnes-watch-research"
+    python3 -B scripts/agent-watch-acquire.py "$dir" census-202625 --max-bytes 104033
+    python3 -B scripts/agent-watch-acquire.py "$dir" signals-v3 --max-bytes 2011697
+
+For a previously captured original, use the offline command. Set
+`ARTICLE_CAPTURE` to the path of the reviewed HTML. A later live rendering
+can have different bytes even when the chart looks unchanged.
+
+    reader=scripts/agent-watch/vintage.py
+    python3 -B "$reader" "$dir" ingest signals-chart "$ARTICLE_CAPTURE"
+    python3 -B "$reader" "$dir" status
+    python3 -B "$reader" "$dir" browse signals-v3
+    python3 -B "$reader" "$dir" diff signals-chart signals-v3
+    python3 -B "$reader" "$dir" trend signals-chart kr-practical 2026-02-01 2026-03-01 --html > "$dir/earlier.html"
+    python3 -B "$reader" "$dir" trend signals-v3 kr-practical 2026-02-01 2026-03-01 --html > "$dir/current.html"
+    python3 -B "$reader" "$dir" cite signals-chart kr-practical 2026-02-01 > "$dir/citation.json"
+    ref=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["citation"])' < "$dir/citation.json")
+    python3 -B "$reader" "$dir" resolve "$ref" --html > "$dir/restored.html"
+
+Omit `--html` for JSON. The standalone HTML contains the same JSON in
+`#evidence` and needs no JavaScript. The source URL may change. Keep both
+`raw/` and `records/` to restore citations. The citation binds an edition
+digest, series and period. Replaying it verifies the original and resolves
+the exact recorded point, even after a later edition arrives.
+
+## Interpretation
+
+| Reviewed keys | Selected observations | Interpretation |
+| --- | --- | --- |
+| census-202625 | US BTOS Q7 and Q8, estimates and standard errors | Employer businesses, distinct questions and actual reference periods |
+| signals-chart, signals-v3 | Seven monthly Korean topics, plus one quarterly activity in v3 | Personal ChatGPT messages for topics, work-related messages for the activity |
+| api-june, api-v1 | Twenty worldwide first-party API topics per month | Shares of sampled requests excluding Claude Code |
+| chat-june, chat-v1 | Korean customer inquiries, O*NET IWA 4.A.4.a.8.I03 | Sampled Claude.ai usage including non-work |
+
+`diff` compares ordered editions within one family. It distinguishes revised
+values, context-only changes, identical observations, backfills, later periods,
+new series and missing observations. Counts are per observation. An absent
+point stays absent. A revision can reflect changed methodology. Never splice
+editions or add different populations to make a market estimate.
+
+`trend` compares adjacent full periods in one series and edition. A change
+of label, denominator or measurement method, a gap or incomplete coverage
+returns `hold` and a null delta. Otherwise the change in reported percentages
+is descriptive. It carries no statistical significance claim.
+
+## Maintenance
+
+[The catalog](vintage_sources.py) pins the source, length, SHA-256, reader
+and order. The writer checks incoming bytes before installing a content-addressed
+original, then creates a canonical record with a single no-overwrite link.
+A rejected extraction can leave a verified original without a record.
+Use `ingest NAME` with no path to index such an original. Repeating a successful
+import keeps the first receipt. All reads rehash the full original, including
+the large Claude.ai CSV. A local digest detects damage under trusted storage.
+It does not authenticate an archive supplied by someone else.
+
+With a stored HTTPS ETag, a repeat acquisition sends a conditional GET and
+checks the local copy before accepting 304. Without a usable ETag an existing
+record is verified locally and upstream freshness stays unknown. A changed
+body at a known URL fails closed. Review the new file, dates, schema, sampling
+and rights, then add a new catalog key and tests while preserving old keys,
+descriptors and readers. No newest-edition pointer is updated. `status` reports
+missing or invalid editions individually. Check the process exit code for
+failed commands and inspect the per-edition states in a status report.
+
+Run the synthetic tests from the repository root with
+`python3 -B -m unittest discover -v -s scripts/agent-watch`.
+
+## Credits
+
+- [U.S. Census Bureau, Business Trends and Outlook Survey](https://www.census.gov/hfp/btos/).
+- [OpenAI Signals](https://openai.com/signals/), Aaron Chatterji, Thomas
+  Cunningham, David J. Deming, Zoe Hitzig, Drew Johnston, Alex Martin Richmond,
+  Christopher Ong, Carl Yan Shan and Kevin Wadman (2026), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- [Anthropic Economic Index](https://huggingface.co/datasets/Anthropic/EconomicIndex),
+  June 2026 and v1.0, CC BY.
+- [O*NET® Database](https://www.onetcenter.org/license_db.html), U.S.
+  Department of Labor, Employment and Training Administration (USDOL/ETA),
+  CC BY 4.0. O*NET® is a trademark of USDOL/ETA. USDOL/ETA has not approved,
+  endorsed, or tested these modifications.
+
+The readers select periods and categories, express shares as percentages,
+shorten labels and annotate coverage and comparison boundaries.

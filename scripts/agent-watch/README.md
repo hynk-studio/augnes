@@ -4,6 +4,10 @@ This private research tool compares reviewed snapshots and preserves the inputs
 behind a judgment. It has no service entry point, network client, scheduled job,
 project write, publication action or production database dependency.
 
+For the separate private archive of reviewed public aggregates, see
+[Source editions and citations](SOURCE_ARCHIVE.md). It includes an optional
+manual acquisition command outside this offline ledger.
+
 Use Python 3.11+ with SQLite 3.37+ and a local filesystem supporting hard links.
 Keep input files, output, logs and backups in a private directory outside the
 checkout. The tool creates owner-only database files on POSIX. The contents
