@@ -5,7 +5,8 @@ import { performance } from "node:perf_hooks";
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
-import { reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
+import type { LaunchRecoveryApprovalV01 } from "./codex-retirement-recovery";
+import { recoverLauncherEnrollmentV01, reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
 import {
   bindLauncherContinuityV01, launchedServicePresentV01, launcherRegistrationGoneV01, launcherIdentityV01,
   type LauncherContinuityV01, type LauncherRegistrationV01,
@@ -127,6 +128,16 @@ export class CodexRetirementOwnersV01 {
     return owners;
   }
 
+  /** A separate lifecycle decision can only reserve a fresh cohort. */
+  static recoverLaunchers(slots: readonly string[], database: string, locations: EnrollmentLocationsV01,
+    approval: LaunchRecoveryApprovalV01, timeoutMs?: number) {
+    const owners = new CodexRetirementOwnersV01(slots, timeoutMs);
+    const enrollment = recoverLauncherEnrollmentV01(locations, database, owners.#slots, approval);
+    owners.#launchers = bindLauncherContinuityV01(owners.#slots, database, enrollment.history);
+    owners.#enrollment = enrollment;
+    return owners;
+  }
+
   /** Opt-in, one dedicated service per detached launcher. A successor must
    * supply the previous private registrations and independently saved IDs. */
   static forLaunchers(slots: readonly string[], database: string, history: LauncherContinuityV01, timeoutMs?: number) {
@@ -148,9 +159,34 @@ export class CodexRetirementOwnersV01 {
     this.#timeoutMs = timeoutMs;
   }
 
+  /** Persist an observed process pair without admitting the service. */
+  async observeLaunch(slot: string, child: ChildProcess) {
+    if (!this.#enrollment?.recoverable) unavailable();
+    const owner = await this.#identify(slot, child);
+    if (!owner.registration || !this.#enrollment.current(false)) unavailable();
+    this.#enrollment.stage(owner.registration);
+    this.#staged.add(owner);
+  }
+
+  readonly #staged = new Set<Owner>();
+
   /** Persist the returned identity in the caller's independent inventory.
    * A lost channel, failed registration or kill request is not proof of exit. */
   async register(slot: string, child: ChildProcess) {
+    if (!this.#enrollment?.recoverable) return (await this.#identify(slot, child)).identity;
+    if (!this.#attempted.has(slot)) await this.observeLaunch(slot, child);
+    const owner = this.#owners.get(slot);
+    if (!owner || owner.child !== child || !this.#staged.delete(owner) || !owner.registration ||
+        !this.#enrollment.current(false)) unavailable();
+    const reply = await exchange(owner, null, this.#timeoutMs);
+    if (reply.host !== owner.host || !live(child) || !this.#launchers?.clear() ||
+        !this.#enrollment.current(false)) unavailable();
+    this.#enrollment.record(owner.registration);
+    owner.identity = launcherIdentityV01(owner.registration);
+    return owner.identity;
+  }
+
+  async #identify(slot: string, child: ChildProcess) {
     const previous = this.#owners.get(slot);
     if (this.#enrollment) {
       // Even a first handle that is dead on arrival may have live descendants.
@@ -175,14 +211,15 @@ export class CodexRetirementOwnersV01 {
       owner.registration = Object.freeze({
         slot, host, generation: owner.generation, scope: route.scope, launcher: child.pid!, service: pid,
       });
+      if (this.#enrollment?.recoverable) return owner;
       this.#enrollment?.record(owner.registration);
       owner.identity = launcherIdentityV01(owner.registration);
-      return owner.identity;
+      return owner;
     }
     owner.identity = createProtocolSha256V01(canonicalizeProtocolValueV01({
       slot, host, generation: owner.generation,
     }));
-    return owner.identity;
+    return owner;
   }
 
   /** Pin an entire cohort for the duration of one assessment. */

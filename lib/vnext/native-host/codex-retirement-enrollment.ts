@@ -10,13 +10,19 @@ import {
   bindLauncherContinuityV01, launchedServicePresentV01, launcherIdentityV01, type LauncherContinuityV01,
   type LauncherRegistrationV01 as Registration,
 } from "./codex-retirement-launchers";
+import {
+  launchOccupantsGoneV01, observeInterruptedLaunchV01, recoveryVerifierV01, requireLaunchRecoveryApprovalV01,
+  type LaunchRecoveryApprovalV01, type LaunchRecoveryV01,
+} from "./codex-retirement-recovery";
 
 /** Two private, dedicated locations under independently controlled parents.
  * The inventory is the lifecycle owner's trusted latest state. Neither path
  * is an application database or part of an ordinary runtime backup. */
-export type EnrollmentLocationsV01 = Readonly<{ inventory: string; records: string }>;
+export type EnrollmentLocationsV01 = Readonly<{ inventory: string; records: string; recoveryPublicKey?: string }>;
 
-type Checkpoint = { epoch: string; registrations: readonly Registration[] };
+type Checkpoint = { epoch: string; registrations: readonly Registration[]; recovery?: LaunchRecoveryV01 };
+const markerId = (state: Checkpoint) => state.recovery?.revision ?? state.epoch;
+const occupants = (state: Checkpoint) => [...state.registrations, ...(state.recovery?.pending ?? [])];
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 function requireState(valid: unknown): asserts valid {
   if (!valid) throw new Error("retirement_enrollment_unverified");
@@ -106,8 +112,14 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
     requireState(JSON.stringify(value) === raw && typeof value.epoch === "string" && uuid.test(value.epoch) &&
       Array.isArray(value.registrations) && value.registrations.length <= slots.length);
     requireState(readdirSync(inventory).filter(name => name.endsWith(".epoch")).length === 1);
-    physical(marker(value.epoch));
-    validate(value.registrations);
+    if (value.recovery) {
+      const { revision, pending, supervisor, publicKey } = value.recovery;
+      requireState(typeof revision === "string" && uuid.test(revision) && Array.isArray(pending) &&
+        Number.isSafeInteger(supervisor) && supervisor >= 2 && supervisor <= 0x7fff_ffff);
+      recoveryVerifierV01(publicKey);
+    }
+    physical(marker(markerId(value)));
+    validate(occupants(value));
     const saved = db.prepare("SELECT evidence FROM enrollment WHERE id = 1").pluck().get();
     requireState(saved === evidence(value));
     return value;
@@ -117,10 +129,10 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
   // predecessor. An interruption before SQLite commit leaves a mismatch or
   // an incomplete reservation. Neither can be promoted by a reader.
   function save(db: Database.Database, value: Checkpoint, priorEpoch?: string) {
-    validate(value.registrations);
-    if (!value.registrations.length) {
-      if (priorEpoch) renameSync(marker(priorEpoch), marker(value.epoch));
-      else closeSync(openSync(marker(value.epoch), "wx", 0o600));
+    validate(occupants(value));
+    if (priorEpoch || (initial && !occupants(value).length)) {
+      if (priorEpoch) renameSync(marker(priorEpoch), marker(markerId(value)));
+      else closeSync(openSync(marker(markerId(value)), "wx", 0o600));
       syncDirectory(inventory);
     }
     const temp = path.join(records, randomUUID() + ".tmp");
@@ -137,7 +149,11 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
       expected: value.registrations.map(launcherIdentityV01) };
     return { history, route: bindLauncherContinuityV01(slots, database, history) };
   }
-  return { access, load, save, complete, evidence };
+  function inspect(value: Checkpoint) {
+    requireState(value.recovery);
+    return observeInterruptedLaunchV01(value.recovery, value.registrations, slots.length, evidence(value));
+  }
+  return { access, load, save, complete, evidence, inspect };
 }
 
 /** Read only the last complete, independently matched cohort. No liveness
@@ -149,47 +165,113 @@ export function readLauncherEnrollmentV01(
   return s.access(false, db => s.complete(s.load(db)).history);
 }
 
+/** Read-only. Missing evidence can never authorize a reservation. */
+export function inspectInterruptedLaunchV01(
+  locations: EnrollmentLocationsV01, database: string, slots: readonly string[],
+) {
+  try {
+    const s = store(locations, database, [...slots], false);
+    return s.access(false, db => s.inspect(s.load(db)));
+  } catch { return { status: "unavailable" as const }; }
+}
+
 /** Internal to the supervisor. Reserve before ANY fork. No SQLite handle or
  * transaction crosses an IPC wait. An unavailable slot blocks the whole set. */
 export function reserveLauncherEnrollmentV01(
   locations: EnrollmentLocationsV01, database: string, roster: readonly string[], mode: "provision" | "resume",
 ) {
   requireState(mode === "provision" || mode === "resume");
+  return reserve(locations, database, roster, mode);
+}
+
+export function recoverLauncherEnrollmentV01(
+  locations: EnrollmentLocationsV01, database: string, roster: readonly string[], approval: LaunchRecoveryApprovalV01,
+) {
+  return reserve(locations, database, roster, "recover", approval);
+}
+
+function reserve(
+  locations: EnrollmentLocationsV01, database: string, roster: readonly string[],
+  mode: "provision" | "resume" | "recover", approval?: LaunchRecoveryApprovalV01,
+) {
+  const requestedKey = locations.recoveryPublicKey;
+  if (requestedKey !== undefined) recoveryVerifierV01(requestedKey);
   const slots = [...roster];
   const s = store(locations, database, slots, mode === "provision");
   let checkpoint: Checkpoint = { epoch: randomUUID(), registrations: [] };
+  let predecessor: { supervisor: number; rows: readonly Registration[] } | undefined;
   const history = s.access(true, (db): LauncherContinuityV01 => {
     let previous: LauncherContinuityV01 = { kind: "initial" };
     let priorEpoch: string | undefined;
+    let publicKey = requestedKey;
     if (mode === "provision") {
       db.exec("CREATE TABLE enrollment (id INTEGER PRIMARY KEY CHECK (id = 1), evidence TEXT NOT NULL)");
     } else {
       const saved = s.load(db);
-      const prior = s.complete(saved);
-      priorEpoch = saved.epoch;
-      if (!prior.route.clear()) throw new Error("retirement_previous_owner_present");
-      previous = prior.history;
+      priorEpoch = markerId(saved);
+      publicKey = saved.recovery?.publicKey;
+      requireState(requestedKey === undefined || publicKey === requestedKey);
+      if (mode === "recover") {
+        const review = s.inspect(saved);
+        requireState(approval && saved.recovery && review.status === "review");
+        requireLaunchRecoveryApprovalV01(approval, review.binding, saved.recovery.publicKey);
+        // Only absence evidence carries forward. Staged identities are never admitted.
+      } else {
+        const prior = s.complete(saved);
+        if (!prior.route.clear()) throw new Error("retirement_previous_owner_present");
+        previous = prior.history;
+      }
+      if (saved.recovery) {
+        predecessor = { supervisor: saved.recovery.supervisor, rows: occupants(saved) };
+        if (!launchOccupantsGoneV01(predecessor.rows, predecessor.supervisor))
+          throw new Error("retirement_previous_owner_present");
+      }
+    }
+    if (publicKey !== undefined) {
+      requireState(process.pid >= 2);
+      checkpoint.recovery = { publicKey, supervisor: process.pid, revision: randomUUID(), pending: [] };
     }
     s.save(db, checkpoint, priorEpoch);
     return previous;
   });
   function verify(db: Database.Database) {
     requireState(s.evidence(s.load(db)) === s.evidence(checkpoint));
+    if (predecessor) requireState(launchOccupantsGoneV01(predecessor.rows, predecessor.supervisor));
   }
   return {
     history,
+    recoverable: !!checkpoint.recovery,
     current(complete: boolean) {
       if (complete && checkpoint.registrations.length !== slots.length) return false;
       try { s.access(false, verify); return true; } catch { return false; }
     },
+    stage(registration: Registration) {
+      const recovery = checkpoint.recovery;
+      requireState(recovery && launchedServicePresentV01(registration.launcher, registration.service));
+      requireState(!predecessor?.rows.some(row => row.host === registration.host || row.generation === registration.generation));
+      const pending = [...recovery.pending, Object.freeze({ ...registration })];
+      const next = { ...checkpoint, recovery: { ...recovery, revision: randomUUID(), pending } };
+      s.access(true, db => {
+        verify(db);
+        s.save(db, next, recovery.revision);
+      });
+      checkpoint = next;
+    },
     record(registration: Registration) {
       const rows = [...checkpoint.registrations, Object.freeze({ ...registration })];
       requireState(launchedServicePresentV01(registration.launcher, registration.service));
-      const next = { epoch: checkpoint.epoch, registrations: rows };
+      const next: Checkpoint = { epoch: checkpoint.epoch, registrations: rows };
+      const recovery = checkpoint.recovery;
+      if (recovery) {
+        const identity = launcherIdentityV01(registration);
+        const pending = recovery.pending.filter(row => launcherIdentityV01(row) !== identity);
+        requireState(pending.length + 1 === recovery.pending.length);
+        next.recovery = { ...recovery, revision: randomUUID(), pending };
+      }
       s.access(true, db => {
         verify(db);
         if (rows.length === slots.length) s.complete(next);
-        s.save(db, next);
+        s.save(db, next, recovery?.revision);
       });
       checkpoint = next;
     },

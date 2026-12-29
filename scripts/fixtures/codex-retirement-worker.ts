@@ -38,7 +38,7 @@ if (process.argv[2] === "service") {
 } else if (process.argv[2] === "interrupt") {
   reserveAndWait(__filename);
 } else if (process.argv[2] === "successor") {
-  void runSuccessor(__filename).finally(() => {
+  void runSuccessor(__filename, process.argv[3]!).finally(() => {
     if (process.connected) process.disconnect?.();
   });
 } else {

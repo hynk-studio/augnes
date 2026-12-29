@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { ChildProcess, fork } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -9,6 +9,7 @@ import { launcherGroupGoneV01, launcherRegistrationGoneV01 } from "../../lib/vne
 import { assessCodexProcessRetirementForTestV01 as assess } from "../../lib/vnext/native-host/codex-runtime-retirement";
 import { readLauncherEnrollmentV01 as read } from "../../lib/vnext/native-host/codex-retirement-enrollment";
 import { checkChangedHistory, checkPartial, copies, interruptSupervisor, locations } from "./codex-retirement-enrollment";
+import { interruptAdmission, verifyRecovery } from "./codex-retirement-recovery";
 
 type Args = Parameters<typeof assess>;
 type Material = { input: Args[0]; registry: unknown; observed_at: string };
@@ -28,7 +29,7 @@ function environment(file: string): NodeJS.ProcessEnv {
 
 // Use the packaged launcher's real ownership listener and separate process
 // group. The fixture's stop file is outside the observation protocol.
-async function withLauncher(file: string, prefix: string, body: (
+export async function withLauncher(file: string, prefix: string, body: (
   child: ReturnType<typeof fork>, checkOwnership: () => Promise<void>,
 ) => Promise<void>) {
   const token = randomUUID();
@@ -109,7 +110,7 @@ export function reserveAndWait(file: string) {
 }
 
 // A fresh supervisor receives neither a previous identity nor a child handle.
-export async function runSuccessor(file: string) {
+export async function runSuccessor(file: string, publicKey: string) {
   const { input, registry, observed_at } = fixture(file);
   const database = input.inventory.databases[0]!.path;
   const dirs = locations(file);
@@ -164,10 +165,13 @@ export async function runSuccessor(file: string) {
     assert.deepEqual(await inspect(id), { disposition: "retain", review_bytes: 0, reason: "host_unavailable" });
     writeFileSync(file + ".observed", String(live.review_bytes));
   });
+  await interruptAdmission(file, database, publicKey, withLauncher);
 }
 
 export async function rehearseLaunchedOwners(file: string, input: Args[0], offline: Args[2], registry: unknown) {
   if (process.platform !== "linux" && process.platform !== "darwin") return { supported: false };
+  const signer = generateKeyPairSync("ed25519");
+  const publicKey = signer.publicKey.export({ type: "spki", format: "der" }).toString("base64");
   const old = file + ".old";
   const database = input.inventory.databases[0]!.path;
   writeFileSync(file + ".json", JSON.stringify({ input, observed_at: offline.observed_at, registry }), { mode: 0o600 });
@@ -196,7 +200,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
       checkPartial(file, database, previous[0]!);
       child.disconnect();
       // The former supervisor remains only as a reaper for this test.
-      successor = fork(file, ["successor"], { env: environment(file), execArgv: [],
+      successor = fork(file, ["successor", publicKey], { env: environment(file), execArgv: [],
         stdio: ["ignore", "ignore", "inherit", "ipc"] });
       successor.once("error", e => { failed = e; });
       successor.once("exit", () => { closed = true; });
@@ -211,6 +215,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
     assert.equal((successor as ReturnType<typeof fork> | undefined)?.exitCode, 0);
     const bytes = Number(readFileSync(file + ".observed", "utf8"));
     assert(bytes > 0);
+    const recovery = await verifyRecovery(file, signer.privateKey, input, offline, bytes, withLauncher);
     await interruptSupervisor(file, database, environment(file));
     return { supported: true, durable: {
       disk_only_restart: true, reprovision_refused: true, partial_held: true, smaller_roster_held: true,
@@ -218,14 +223,14 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
       split_write_held: true, missing_record_held: true, missing_inventory_held: true,
       corrupt_record_held: true, previous_inventory_held: true, mid_round_replay_held: true,
       second_writer_held: true, killed_after_reservation_held: true, replay_after_kill_held: true,
-    }, launcher_count: 2, separate_successor: true, survivor_confirmed: true,
+    }, recovery, launcher_count: 6, separate_successor: true, survivor_confirmed: true,
       missing_history_refused: true, relabeled_history_refused: true, changed_group_refused: true, wrong_database_refused: true,
       prior_group_held: true, live_pid_held: true, old_identity_held: true,
       live_launcher_stalled_service_held: true, live_launcher_service_shutdown_held: true,
       lost_service_channel_held: true, fresh_review_bytes: bytes, groups_cleared: true };
   } finally {
     if (successor && !closed) {
-      writeFileSync(file + ".new.stop", "");
+      for (const slot of ["new", "edge", "peer"]) writeFileSync(file + "." + slot + ".stop", "");
       await waitFor(() => closed, "failed successor cleanup", 7_000);
     }
   }

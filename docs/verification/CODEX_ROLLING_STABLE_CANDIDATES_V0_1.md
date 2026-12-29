@@ -146,7 +146,7 @@ database. No installed startup path selects this mode.
 
 1. Use `"provision"` once, only after independently establishing that the
    installation has no prior owners. Both private directories must be new.
-   For every replacement use `"resume"`. The reservation checks the existing
+   For ordinary replacement use `"resume"`. The reservation checks the existing
    generation, slot list, physical scope, service identities and old process
    groups and PIDs before it allows the next supervisor to launch anything.
 2. A successful reservation persists an empty cohort first. Start one
@@ -181,6 +181,42 @@ instances. Keep the build when an intermediate fork or additional instance
 remains unverified. The integration fixture exercises a separate successor
 with no inherited IDs, interrupts a reservation before fork and injects
 a failed inventory commit after the record write.
+
+### Recovery after observation and before admission
+
+To opt in at provisioning, include `recoveryPublicKey` in the locations.
+Use canonical base64 of the lifecycle approver's Ed25519 SPKI DER public
+key. Keep signing authority outside the supervisor and observation path.
+An existing installation cannot adopt or replace a verifier during resume.
+This protocol assumes trusted launch code, one fork per declared slot,
+one host and PID namespace, and protected local evidence. There is no
+installed signer or automatic recovery job.
+
+1. Call `observeLaunch` on the actual detached handle. A fresh response
+   from the direct service binds its host, generation and process pair.
+   The supervisor writes a pending entry and advances the private marker.
+   The service has no admitted identity yet. Call `register` on that same
+   handle for a second challenge and durable admission. In this mode
+   calling `register` directly performs both steps.
+2. After an interruption use `inspectInterruptedLaunchV01` with the original
+   roster and paths. Its counts convey observation only. A positive count
+   of live pairs confirms survivors. Zero alone cannot establish exit.
+   A missing slot, including death between fork and the first durable
+   observation, stays blocked even after every known process exits.
+   An invalid record or unsupported history returns `unavailable`.
+3. Only a complete union of admitted and pending entries with at least
+   one pending entry can reach `review`. The old supervisor, every launcher
+   PID, launcher group and service PID must all be absent. Unknown results
+   and PID reuse block recovery. Ordinary resume of a complete cohort in
+   this mode also requires its previous supervisor to be gone.
+4. After independent review, sign the exact UTF-8 `binding` for this
+   reservation action and checkpoint. Supply it and the base64 signature
+   to `recoverLaunchers`. The writer verifies the decision and rechecks
+   absence under the inventory lock. The signature has no clock expiry.
+   Its first successful use replaces the checkpoint and invalidates replay.
+   Recovery grants an empty reservation only. Register fresh services and
+   repeat the full retirement assessment. No step signals a process to
+   stop, removes an artifact or authorizes a version change.
 
 ## Run boundary
 
