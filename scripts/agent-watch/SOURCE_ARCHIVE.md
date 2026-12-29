@@ -11,7 +11,8 @@ a period, and local archive times have separate fields.
 Use Python 3.11+ on a trusted local POSIX filesystem supporting hard links.
 Keep the owner-only directory outside the checkout. Originals and records are
 plaintext. Allow about 2.38 GB for all seven reviewed files, plus scratch space
-and backups. The two small files below total just over 2 MB.
+and backups. The catalog also contains an alternative capture of the same
+article. The two small files below total just over 2 MB.
 
 The optional HTTPS command selects one fixed public URL. Set an explicit body
 size allowance for each invocation. There is no scheduler, API key, automatic
@@ -43,12 +44,53 @@ Omit `--html` for JSON. The standalone HTML contains the same JSON in
 digest, series and period. Replaying it verifies the original and resolves
 the exact recorded point, even after a later edition arrives.
 
+## Explore by question
+
+Generate a Korean review file from the local archive. The command verifies
+each included file and embeds only the selected observations and provenance.
+Missing or invalid editions remain unavailable independently. The view can
+open with any subset of sources, including an empty private directory.
+
+    umask 077
+    python3 -B scripts/agent-watch/watch_explore.py "$dir" > "$dir/questions.html"
+    python3 -B scripts/agent-watch/watch_explore.py "$dir" --json > "$dir/questions.json"
+
+Open the HTML locally. Business surveys, personal messages and API requests
+each have their own overview and dates. The customer inquiry view keeps
+quarterly work messages and monthly all-use observations on separate charts.
+Lines break where the comparison is held. The revision view compares the
+published shares on each side. A reversal requires two adjacent, comparable
+changes with strictly opposite signs. For topics rounded to 0.1 percentage
+point, the additional count requires both absolute differences to exceed 0.1.
+It addresses rounding alone.
+
+Interactive navigation and source filters run entirely inside the file.
+Hiding a source is a temporary display choice. All verified selections
+stay in the embedded JSON at `#evidence` and in the file. Keep it private.
+Without scripts, the summary and native disclosure lists still provide
+the dates, original links, percentages, holds and citations. Use `resolve`
+against the original archive to recheck a citation.
+
+An article re-fetch on December 29 returned different HTML bytes. The 168
+selected Korean values and chart positions matched the earlier capture.
+The separately reviewed `signals-chart-2` input uses its own digest and
+citations. Both captures have the same logical order. The explorer prefers
+`signals-chart` when verified and otherwise can use `signals-chart-2`.
+Resolving a saved reference always requires its own original. A missing
+current release never falls back to a historical one.
+
+The Python suite uses synthetic data. With a complete December 2026 review
+file, Playwright for Python and Chromium, the optional browser checks run
+offline with a simulated clipboard and a manual selection fallback.
+
+    python3 -B scripts/agent-watch/qa_questions.py "$dir/questions.html" --chromium "$CHROMIUM_PATH"
+
 ## Interpretation
 
 | Reviewed keys | Selected observations | Interpretation |
 | --- | --- | --- |
 | census-202625 | US BTOS Q7 and Q8, estimates and standard errors | Employer businesses, distinct questions and actual reference periods |
-| signals-chart, signals-v3 | Seven monthly Korean topics, plus one quarterly activity in v3 | Personal ChatGPT messages for topics, work-related messages for the activity |
+| signals-chart or signals-chart-2, signals-v3 | Seven monthly Korean topics, plus one quarterly activity in v3 | Personal ChatGPT messages for topics, work-related messages for the activity |
 | api-june, api-v1 | Twenty worldwide first-party API topics per month | Shares of sampled requests excluding Claude Code |
 | chat-june, chat-v1 | Korean customer inquiries, O*NET IWA 4.A.4.a.8.I03 | Sampled Claude.ai usage including non-work |
 

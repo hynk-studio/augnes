@@ -38,6 +38,12 @@ SOURCES = {
         "https://openai.com/index/how-the-world-is-putting-chatgpt-to-work/", 1871607,
         "bd145aee280a8cd835e1e85157c7df1d4e8fff3e3d11a74a2229b622fc2ebcc9",
         vintage_signals.extract_chart, _SIGNALS),
+    # Same August chart, different HTML capture. Equal order prevents a spurious revision.
+    "signals-chart-2": Source(
+        "signals-kr", 1, "OpenAI · August 6 article chart · December 29, 2026 capture 2",
+        "https://openai.com/index/how-the-world-is-putting-chatgpt-to-work/", 1871601,
+        "896b7288ee102ebce7c72c55220418265930abe40df2397a1603a02c8a8b43fe",
+        vintage_signals.extract_chart, _SIGNALS),
     "signals-v3": Source(
         "signals-kr", 2, "OpenAI Signals v3.0 · through September 2026",
         "https://cdn.openai.com/signals/data-download-csv.zip", 2011697,
