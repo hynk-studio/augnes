@@ -7,7 +7,7 @@ import {artifactReader,readImprovementOwnerRegistration} from "./local-canonical
 import {gitRevisionInventory} from "./local-canonical-git-observation.mjs";
 import {CANONICAL_AMBIENT_ENVIRONMENT_ALLOWLIST,CANONICAL_OPTIONAL_AMBIENT_ENVIRONMENT_ALLOWLIST} from "./canonical-test-environment.mjs";
 import {isFailedIntegrationFixture,isIntegrationMaintenance,validateSettledFixtureFailure,readFixturePreparation,validateFixtureNaturalResult,validateFixtureCleanup} from "./local-canonical-failed-integration-fixture.mjs";
-import {registeredFixtureBudget,maintenanceFixtureBudgetRegistration,maintenanceCompletion,validateMaintenanceWatchdogLog,
+import {registeredFixtureBudget,parseMaintenanceFixtureRegistration,maintenanceCompletion,validateMaintenanceWatchdogLog,
   readMaintenanceFixtureBudgetPositive,validateFixtureNaturalLifecycle} from "./local-canonical-fixture-budget-witness.mjs";
 import {maintenanceReaderRemedyPaths,maintenanceReaderRemedySource,validateMaintenanceReaderRemedyPlacement,
   maintenanceReaderProfileTargets,maintenanceReaderProfileLoader,maintenanceReaderProfileObserver,transformMaintenanceReaderProfile,
@@ -135,13 +135,32 @@ function selectedCompletion(output,after){
   return selected.refusals;
 }
 
-function retainedMaintenanceWatchdog(incident,{prior,receipt,read,git,root,remember}){
+// One synchronous incident can compare the same suite at the predecessor,
+// remedy and final heads. Read each requested source as before. Only successful
+// pure derivations of identical parser input are shared, privately, until this
+// incident returns. No Git, artifact, authority or validation result is stored.
+function suiteAnalysis(parse) {
+  const results = new Map();
+  return source => {
+    if (results.has(source)) return results.get(source);
+    const result = parse(source);
+    if (results.size < 3 && source.length <= 256 * 1024) results.set(source, result);
+    return result;
+  };
+}
+
+function directRegistrations(git) {
+  const parse = suiteAnalysis(parseMaintenanceFixtureRegistration);
+  return head => parse(sourceAt(git, head, suite).toString());
+}
+
+function retainedMaintenanceWatchdog(incident,{prior,receipt,read,registrationAt,root,remember}){
   const native=incident.authority_log,phase=receipt.phases[6];keys(native,"artifact relative_path bytes truncated");
   requireThat(native.relative_path===`.augnes-local-verification/logs/${receipt.run.id}/authority.log`&&equal(phase.log,{relative_path:native.relative_path,bytes:native.bytes,truncated:false})&&
     native.truncated===false&&phase.command==="npm run test:authority"&&phase.label==="Canonical authority suite"&&phase.cwd_scope==="root"&&phase.exclusive===true,"original_log_invalid");
   const raw=bytes(read,native.artifact),physical=artifactReader(root,remember)({artifact:native.relative_path,sha256:native.artifact.sha256},{json:false,maximum:2*1024*1024});
   requireThat(raw.length===native.bytes&&raw.equals(physical),"original_log_invalid");
-  const oldRegistration=maintenanceFixtureBudgetRegistration(git,prior.head);
+  const oldRegistration=registrationAt(prior.head);
   requireThat(oldRegistration.bound_ms===90000&&Buffer.from(raw.toString()).equals(raw),"incident_bound_invalid");validateMaintenanceWatchdogLog(raw.toString(),oldRegistration);
   return oldRegistration;
 }
@@ -151,7 +170,8 @@ export function readFailedMaintenanceReaderIncident({p,e,prior,completion,receip
   validateSettledFixtureFailure(p,prior,completion,receipt,stock,{maintenance:true});
   const incident=read(e.incident);keys(incident,"kind receipt cause interrupted_operation authority_log remedy preparation");
   requireThat(incident.kind===FAILED_MAINTENANCE_READER_CASE&&incident.receipt===p.prior_receipt_fingerprint&&incident.cause==="UNKNOWN"&&incident.interrupted_operation==="UNKNOWN","incident_invalid");
-  const oldRegistration=retainedMaintenanceWatchdog(incident,{prior,receipt,read,git,root,remember});
+  const registrationAt=directRegistrations(git);
+  const oldRegistration=retainedMaintenanceWatchdog(incident,{prior,receipt,read,registrationAt,root,remember});
   const remedy=read(incident.remedy);keys(remedy,"kind source_head source_tree delta_sha256 changed_paths work_reduction reader_correctness positives");
   requireThat(remedy.kind==="operation-scoped-immutable-reader-reuse-v1"&&gitId(remedy.source_head)&&gitId(remedy.source_tree)&&
     git(["rev-parse",remedy.source_head+"^{tree}"]).toString().trim()===remedy.source_tree&&
@@ -162,9 +182,9 @@ export function readFailedMaintenanceReaderIncident({p,e,prior,completion,receip
   git(["merge-base","--is-ancestor",remedy.source_head,p.head]);
   const before={},after={};for(const file of maintenanceReaderRemedyPaths){before[file]=sourceAt(git,prior.head,file).toString();after[file]=sourceAt(git,remedy.source_head,file).toString();requireThat(maintenanceReaderRemedySource(file,before[file])===after[file],"source_remedy_invalid");}
   validateMaintenanceReaderRemedyPlacement(before,after);
-  requireThat(equal(maintenanceFixtureBudgetRegistration(git,remedy.source_head).command,oldRegistration.command)&&
-    maintenanceFixtureBudgetRegistration(git,remedy.source_head).bound_ms===oldRegistration.bound_ms&&
-    maintenanceFixtureBudgetRegistration(git,p.head).bound_ms===oldRegistration.bound_ms,"registration_changed");
+  requireThat(equal(registrationAt(remedy.source_head).command,oldRegistration.command)&&
+    registrationAt(remedy.source_head).bound_ms===oldRegistration.bound_ms&&
+    registrationAt(p.head).bound_ms===oldRegistration.bound_ms,"registration_changed");
   const work=remedy.work_reduction;keys(work,"before after observer");keys(work.observer,"loader bootstrap");
   const loader=text(read,work.observer.loader,128*1024),bootstrap=text(read,work.observer.bootstrap,128*1024);
   requireThat(loader===maintenanceReaderProfileLoader(root)&&bootstrap===maintenanceReaderProfileObserver(path.basename(work.observer.loader.artifact)),"observer_changed");
@@ -262,12 +282,22 @@ export function maintenanceSequenceBudgetSource(file,source,{reverse=false}={}){
   const marker="for(const fragment of ['timeoutMs: "+old+"','sharedFixture: true','requireNaturalExit: true','\"--run-maintenance-budget-fixtures\"'])";
   requireThat(source.split(marker).length===2,"source_remedy_invalid");return source.replace(marker,marker.replace("timeoutMs: "+old,"timeoutMs: "+next));
 }
-function sequenceRegistration(git,head){
-  const source=sourceAt(git,head,suite).toString(),direct=maintenanceFixtureBudgetRegistration(git,head);
-  const owners=[readerOwner,budgetOwner].map(id=>readImprovementOwnerRegistration(source,id));
-  for(const [i,owner]of owners.entries())requireThat(owner.suite==="authority"&&owner.require_natural_exit&&
-    equal(owner.command,["node","--import","tsx","scripts/fixtures/local-canonical-reviewed-revision.mjs",i?"--run-maintenance-budget-fixtures":"--run-maintenance-reader-fixtures"]),"registration_changed");
-  return {direct,reader:owners[0],budget:owners[1],normalized:replaceAllowance(replaceAllowance(direct.normalized,readerOwner,owners[0].bound_ms,0),budgetOwner,owners[1].bound_ms,0)};
+function sequenceRegistrations(git) {
+  const directAt = directRegistrations(git);
+  const parseOwners = suiteAnalysis(source =>
+    [readerOwner, budgetOwner].map(id => readImprovementOwnerRegistration(source, id)));
+  return head => {
+    const source = sourceAt(git, head, suite).toString();
+    const direct = directAt(head);
+    const [reader, budget] = parseOwners(source);
+    for (const [i, owner] of [reader, budget].entries()) {
+      requireThat(owner.suite === "authority" && owner.require_natural_exit &&
+        equal(owner.command, ["node", "--import", "tsx", "scripts/fixtures/local-canonical-reviewed-revision.mjs",
+          i ? "--run-maintenance-budget-fixtures" : "--run-maintenance-reader-fixtures"]), "registration_changed");
+    }
+    const normalized = replaceAllowance(replaceAllowance(direct.normalized, readerOwner, reader.bound_ms, 0), budgetOwner, budget.bound_ms, 0);
+    return {direct, reader, budget, normalized};
+  };
 }
 function sequenceCoverage(output,{final=false}={}){
   const rows=jsonLines(output),reader=only(rows.filter(row=>row.maintenance_reader_controls),"sequence_coverage_invalid").maintenance_reader_controls;
@@ -294,7 +324,7 @@ function sequenceCoverage(output,{final=false}={}){
   }
   return {reader:reader.refusals,budget:budget.refusals};
 }
-function registeredSequence(refs,{read,git,head,tree,runtime,completion,final=false,preparation=null}){
+function registeredSequence(refs,{read,git,registrationAt,head,tree,runtime,completion,final=false,preparation=null}){
   keys(refs,"launch result logs");keys(refs.logs,sequenceIds.join(" "));
   const launch=original(read,refs.launch),record=original(read,refs.result);
   keys(launch,"kind sample mode head tree started_at shared runtime_inputs suite_source_sha256 steps");
@@ -315,7 +345,7 @@ function registeredSequence(refs,{read,git,head,tree,runtime,completion,final=fa
     requireThat(Array.isArray(record.parent_clock_observations)&&record.parent_clock_observations.length>0&&record.parent_clock_observations.length<=5000,"sequence_clock_invalid");
     let elapsed=0;for(const row of record.parent_clock_observations){requireThat(row&&sequenceIds.includes(row.id)&&finite(row.elapsed_ms)&&row.elapsed_ms>=elapsed&&row.elapsed_ms<=record.duration_ms,"sequence_clock_invalid");elapsed=row.elapsed_ms;}
   }
-  const registration=sequenceRegistration(git,head),groups=registeredFixtureBudget(git,head,"serial-aggregate"),outputs=[],durations={};
+  const registration=registrationAt(head),groups=registeredFixtureBudget(git,head,"serial-aggregate"),outputs=[],durations={};
   let total=0;
   for(const [i,id]of sequenceIds.entries()){
     const step=launch.steps[i],observed=record.results[i],owner=i<4?null:i===4?registration.reader:registration.budget;
@@ -334,13 +364,13 @@ function registeredSequence(refs,{read,git,head,tree,runtime,completion,final=fa
   validateFixtureCleanup(record.cleanup);requireThat(record.duration_ms>=total&&record.cleanup.some(row=>row.root===launch.shared.root),"sequence_cleanup_invalid");
   return {record,durations,coverage:sequenceCoverage(outputs.slice(4).join("\n"),{final}),finished:Date.parse(record.finished_at)};
 }
-function retainedSequenceFailure(incident,{prior,receipt,read,git,root,remember}){
+function retainedSequenceFailure(incident,{prior,receipt,read,root,remember},registrationAt){
   const native=incident.authority_log,phase=receipt.phases[6];keys(native,"artifact relative_path bytes truncated");
   requireThat(native.relative_path===`.augnes-local-verification/logs/${receipt.run.id}/authority.log`&&equal(phase.log,{relative_path:native.relative_path,bytes:native.bytes,truncated:false})&&native.truncated===false&&
     phase.command==="npm run test:authority"&&phase.label==="Canonical authority suite"&&phase.cwd_scope==="root"&&phase.exclusive===true,"original_log_invalid");
   const raw=bytes(read,native.artifact),physical=artifactReader(root,remember)({artifact:native.relative_path,sha256:native.artifact.sha256},{json:false,maximum:2*1024*1024}),output=raw.toString();
   requireThat(raw.length===native.bytes&&raw.equals(physical)&&Buffer.from(output).equals(raw),"original_log_invalid");
-  const before=sequenceRegistration(git,prior.head);
+  const before=registrationAt(prior.head);
   requireThat(before.direct.bound_ms===120000&&before.reader.bound_ms===75000&&before.budget.bound_ms===90000,"incident_bound_invalid");
   validateMaintenanceWatchdogLog(output,before.reader);
   const result=only(output.split("\n").filter(line=>line.startsWith('[canonical:authority] child_result label='+JSON.stringify(before.direct.label)+' ')),"incident_sequence_invalid");
@@ -359,7 +389,8 @@ function retainedSequenceFailure(incident,{prior,receipt,read,git,root,remember}
 function readMaintenanceSequenceIncident(options,incident){
   const {p,e,prior,completion,receipt,stock,read,git,runtime,dependencies}=options;
   validateSettledFixtureFailure(p,prior,completion,receipt,stock,{maintenance:true,maintenanceAllowance:true});
-  const before=retainedSequenceFailure(incident,options),remedy=read(incident.remedy);
+  const registrationAt=sequenceRegistrations(git);
+  const before=retainedSequenceFailure(incident,options,registrationAt),remedy=read(incident.remedy);
   keys(remedy,"kind source_head source_tree delta_sha256 changed_paths rationale positives");
   requireThat(remedy.kind==="registered-maintenance-sequence-v1"&&gitId(remedy.source_head)&&gitId(remedy.source_tree)&&
     git(["rev-parse",remedy.source_head+"^{tree}"]).toString().trim()===remedy.source_tree&&
@@ -369,7 +400,7 @@ function readMaintenanceSequenceIncident(options,incident){
   git(["merge-base","--is-ancestor",prior.head,remedy.source_head]);
   requireThat(git(["rev-list","--merges",prior.head+".."+remedy.source_head]).toString().trim()==="","source_delta_invalid");
   git(["merge-base","--is-ancestor",remedy.source_head,p.head]);
-  const after=sequenceRegistration(git,remedy.source_head),final=sequenceRegistration(git,p.head);
+  const after=registrationAt(remedy.source_head),final=registrationAt(p.head);
   requireThat(after.direct.bound_ms===120000&&after.reader.bound_ms===maintenanceSequenceAllowances.reader&&after.budget.bound_ms===maintenanceSequenceAllowances.budget&&before.normalized===after.normalized&&
     final.direct.bound_ms===120000&&final.reader.bound_ms===maintenanceSequenceAllowances.reader&&final.budget.bound_ms===maintenanceSequenceAllowances.budget&&
     equal(final.reader.command,before.reader.command)&&equal(final.budget.command,before.budget.command)&&
@@ -377,12 +408,12 @@ function readMaintenanceSequenceIncident(options,incident){
     maintenanceSequenceBudgetSource(contractTest,sourceAt(git,prior.head,contractTest).toString())===sourceAt(git,remedy.source_head,contractTest).toString(),"source_remedy_invalid");
   for(const head of [prior.head,remedy.source_head]){const entries=git(["ls-tree","-z",head,"--",...maintenanceAggregateBudgetPaths]).toString().split("\0").filter(Boolean);requireThat(entries.length===2&&entries.every(line=>line.startsWith("100644 blob ")),"source_remedy_invalid");}
   const rationale=remedy.rationale;keys(rationale,"measurement execution_reserve_ms rounding_ms additional_control_allowance_ms judgment");keys(rationale.additional_control_allowance_ms,"reader budget");
-  const measured=registeredSequence(rationale.measurement,{read,git,head:prior.head,tree:prior.tree,runtime,completion});
+  const measured=registeredSequence(rationale.measurement,{read,git,registrationAt,head:prior.head,tree:prior.tree,runtime,completion});
   requireThat(rationale.execution_reserve_ms===30000&&rationale.rounding_ms===10000&&typeof rationale.judgment==="string"&&rationale.judgment.length>=80&&rationale.judgment.length<=4000&&
     [after.reader,after.budget].every((owner,i)=>{const extra=rationale.additional_control_allowance_ms[i?"budget":"reader"];return count(extra)&&extra<=120000&&extra%10000===0&&Math.ceil((measured.durations[owner.id]+30000)/10000)*10000+extra===owner.bound_ms;}),"allowance_rationale_invalid");
   keys(remedy.positives,"sequence contract");
   const preparation=read(incident.preparation,{maximum:512*1024});
-  const positive=registeredSequence(remedy.positives.sequence,{read,git,head:p.head,tree:p.tree,runtime,completion,final:true,preparation});
+  const positive=registeredSequence(remedy.positives.sequence,{read,git,registrationAt,head:p.head,tree:p.tree,runtime,completion,final:true,preparation});
   requireThat(equal(positive.coverage,measured.coverage),"coverage_changed");
   const contract=maintenanceReaderContractRegistration(sourceAt(git,p.head,suite).toString());
   const verified=sample(remedy.positives.contract,{read,git,head:p.head,runtime,root:options.root,test:contractTest,bound:contract.bound_ms,after:positive.finished});
@@ -392,7 +423,7 @@ function readMaintenanceSequenceIncident(options,incident){
 
 // Retain the original registered-step observation verbatim. It predates the
 // failed Full and is rationale, not a new witness or a causal timeout diagnosis.
-function retainedRegisteredMaintenance(refs,{read,git,prior,runtime,completion}){
+function retainedRegisteredMaintenance(refs,{read,git,registrationAt,prior,runtime,completion}){
   keys(refs,"launch result log");
   const launch=original(read,refs.launch),record=original(read,refs.result),output=text(read,refs.log);
   keys(launch,"kind sample mode head tree started_at shared runtime_inputs suite_source_sha256 steps");
@@ -406,7 +437,7 @@ function retainedRegisteredMaintenance(refs,{read,git,prior,runtime,completion})
     finite(record.duration_ms)&&record.error===null&&record.all_owned_roots_absent===true&&record.new_real_deciding_invocations===0&&
     typeof launch.shared.root==="string"&&path.isAbsolute(launch.shared.root)&&typeof launch.shared.device==="string"&&typeof launch.shared.inode==="string"&&
     Array.isArray(launch.steps)&&launch.steps.length===1&&Array.isArray(record.results)&&record.results.length===1,"retained_measurement_invalid");
-  const step=launch.steps[0],observed=record.results[0],registration=maintenanceFixtureBudgetRegistration(git,prior.head);
+  const step=launch.steps[0],observed=record.results[0],registration=registrationAt(prior.head);
   keys(step,"id label command args timeoutMs shared");keys(observed,"id source_head command registered_bound_ms result log");keys(observed.log,"file bytes sha256");
   requireThat(step.id===registration.id&&step.label===registration.label&&path.isAbsolute(step.command)&&digest(step.command)===runtime.node.location_fingerprint&&
     equal(["node",...step.args],registration.command)&&step.timeoutMs===90000&&step.shared===false&&
@@ -426,7 +457,8 @@ export function readMaintenanceAggregateAllowanceIncident({p,e,prior,completion,
     incident.cause==="UNKNOWN"&&incident.interrupted_operation==="UNKNOWN","incident_invalid");
   if(isMaintenanceAggregateAllowance(prior.source_correction))return readMaintenanceSequenceIncident({p,e,prior,completion,receipt,stock,read,git,root,runtime,dependencies,remember},incident);
   validateSettledFixtureFailure(p,prior,completion,receipt,stock,{maintenance:true,maintenanceReader:true});
-  const before=retainedMaintenanceWatchdog(incident,{prior,receipt,read,git,root,remember});
+  const registrationAt=directRegistrations(git);
+  const before=retainedMaintenanceWatchdog(incident,{prior,receipt,read,registrationAt,root,remember});
   const remedy=read(incident.remedy);keys(remedy,"kind source_head source_tree delta_sha256 changed_paths rationale positives");
   requireThat(remedy.kind==="registered-maintenance-direct-v1"&&gitId(remedy.source_head)&&gitId(remedy.source_tree)&&
     git(["rev-parse",remedy.source_head+"^{tree}"]).toString().trim()===remedy.source_tree&&
@@ -435,7 +467,7 @@ export function readMaintenanceAggregateAllowanceIncident({p,e,prior,completion,
     remedy.delta_sha256===digest(git(["diff","--binary","--no-ext-diff","--no-textconv",prior.head,remedy.source_head,"--"]))&&
     changed(git,remedy.source_head,p.head).every(file=>supportPaths.has(file)),"source_delta_invalid");
   git(["merge-base","--is-ancestor",remedy.source_head,p.head]);
-  const after=maintenanceFixtureBudgetRegistration(git,remedy.source_head),final=maintenanceFixtureBudgetRegistration(git,p.head);
+  const after=registrationAt(remedy.source_head),final=registrationAt(p.head);
   requireThat(before.bound_ms===90000&&after.bound_ms===120000&&before.normalized===after.normalized&&final.bound_ms===120000&&
     equal(final.command,before.command)&&sourceAt(git,prior.head,maintenanceTest).equals(sourceAt(git,p.head,maintenanceTest))&&
     maintenanceAggregateBudgetSource(contractTest,sourceAt(git,prior.head,contractTest).toString())===sourceAt(git,remedy.source_head,contractTest).toString(),"source_remedy_invalid");
@@ -444,7 +476,7 @@ export function readMaintenanceAggregateAllowanceIncident({p,e,prior,completion,
     requireThat(entries.length===2&&entries.every(line=>line.startsWith("100644 blob ")),"source_remedy_invalid");
   }
   const rationale=remedy.rationale;keys(rationale,"measurement execution_reserve_ms rounding_ms judgment");
-  const measured=retainedRegisteredMaintenance(rationale.measurement,{read,git,prior,runtime,completion});
+  const measured=retainedRegisteredMaintenance(rationale.measurement,{read,git,registrationAt,prior,runtime,completion});
   requireThat(rationale.execution_reserve_ms===30000&&rationale.rounding_ms===10000&&
     Math.ceil((measured.duration_ms+rationale.execution_reserve_ms)/rationale.rounding_ms)*rationale.rounding_ms===after.bound_ms&&
     typeof rationale.judgment==="string"&&rationale.judgment.length>=80&&rationale.judgment.length<=4000,"allowance_rationale_invalid");
