@@ -35,6 +35,7 @@ import {
   resumeRepositoryManagedDelegationV01,
 } from "@/lib/vnext/repository-execution/repository-managed-resume";
 import {
+  beginLiveHostRequestV01,
   getLiveNativeHostRunServiceV01,
   isLiveHostRouteErrorV01,
 } from "@/lib/vnext/runtime/live-native-host-run-service";
@@ -67,6 +68,12 @@ const TYPED_EXECUTION_REFUSALS_V01 = {
 };
 
 export async function POST(request: Request) {
+  const incoming = beginLiveHostRequestV01();
+  try { return await handlePostV01(request, incoming); }
+  finally { incoming?.finish(); }
+}
+
+async function handlePostV01(request: Request, incoming: ReturnType<typeof beginLiveHostRequestV01>) {
   if (!localRequestV01(request)) return routeError("local_access_refused", 403);
   if (!constantTimeEqualV01(
     request.headers.get(COMPANION_PROXY_HEADER),
@@ -93,6 +100,8 @@ export async function POST(request: Request) {
 
   const db = openDatabase();
   try {
+    if (body.action === "start" || body.action === "resume_run" ||
+        (body.action === "managed_task" && body.task_action === "start")) incoming?.check();
     const result = await dispatchV01(db, body);
     return NextResponse.json(result, {
       status: 200,

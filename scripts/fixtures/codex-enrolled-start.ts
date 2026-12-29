@@ -129,7 +129,16 @@ export async function checkEnrolledStart(file: string, database: string, launch:
       await waitForSignal(ui, "restored");
       assert(await owners.checkRosterReadiness());
       writeFileSync(ui + ".confirmed", "");
+      await waitForSignal(ui, "draining");
+      assert.equal(await probe(), false);
+      assert.equal(await owners.checkRosterReadiness(), false);
+      writeFileSync(ui + ".reopen", "");
+      await waitForSignal(ui, "reopened");
+      assert(await probe());
+      assert(await owners.checkRosterReadiness());
+      writeFileSync(ui + ".retry", "");
       await waitForSignal(ui, "dispatched");
+      assert.equal(await probe(), false);
       assert.deepEqual(readFileSync(record), stored);
       assert.equal(child.listenerCount("message"), 0);
     }, true);
@@ -188,5 +197,11 @@ export async function checkEnrolledStart(file: string, database: string, launch:
       repository_dispatch_guarded: true, automation_host_separate: true,
       separate_bundle_refusal_preserved: true, lookalike_error_hidden: true,
       restored_owner_confirmed: true, live_start_and_read_same_owner: true, closed_owner_held: true,
+    }, drain: {
+      pending_body_held: true, stale_start_refused: true, stale_repository_request_refused: true,
+      session_rollback_and_reuse: true, readiness_withdrawn_and_restored: true,
+      live_start_and_resume_refused: true, authenticated_read_approval_cancel: true,
+      result_before_cleanup_held: true, cancelled_readback: true, one_invocation: true,
+      stale_abort_refused: true, sealed_owner_not_ready: true,
     } };
 }

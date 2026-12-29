@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { mock } from "node:test";
@@ -9,7 +9,8 @@ import { POST as repository } from "../../app/api/augnes/repository-execution/ro
 import { GET as automation } from "../../app/api/vnext/operator/automation-cycle/route";
 import { GET, POST } from "../../app/api/vnext/operator/host-round-trip/route";
 import { createVNextOperatorHostRoundTripHandlerV01, createVNextOperatorHostRoundTripReadHandlerV01 } from "../../app/api/vnext/operator/host-round-trip/handlers";
-import { createDeterministicCodexAdapterV01 } from "../../lib/vnext/native-host/deterministic-codex-adapter";
+import { beginEnrolledApplicationDrainV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { createDrainControlFixture } from "./codex-drain-controls";
 import { LOCAL_PROJECT_VERIFICATION_ADAPTER_VERSION_V01 } from "../../lib/vnext/native-host/local-project-verification-adapter";
 import { getOrCreateCanonicalProjectForLocalRootV01, getOrCreateDefaultWorkspaceIdentityV01, normalizeLocalProjectRootRefV01 } from "../../lib/vnext/persistence/project-identity-registry";
 import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../../lib/vnext/persistence/project-lifecycle-registry";
@@ -50,11 +51,9 @@ function project(prefix: string) {
 }
 
 export function applicationFixture(prefix: string) {
-  const invocations: string[] = [];
+  const { invocations, adapter_factory, verify } = createDrainControlFixture();
   const options = {
-    adapter_factory: () => createDeterministicCodexAdapterV01({
-      observe: ({ request }) => invocations.push(request.run_id),
-    }),
+    adapter_factory,
     open_database: openVNextLocalOperatorDatabaseV01,
   };
   // Both hosts have the same supervisor identity and adapter configuration.
@@ -89,10 +88,10 @@ export function applicationFixture(prefix: string) {
       body: JSON.stringify({ action: "request_start", workspace_id: config.workspace_id,
         project_id: config.project_id, attachment_id: "missing" }),
     }));
-    async function refused(response: Response) {
+    async function refused(response: Response, code = "live_host_dispatch_unavailable") {
       assert.equal(response.status, 503);
       const result = await response.json();
-      assert.equal(result.error_code ?? result.error?.code, "live_host_dispatch_unavailable");
+      assert.equal(result.error_code ?? result.error?.code, code);
       assert(!response.headers.has("set-cookie"));
     }
 
@@ -151,6 +150,58 @@ export function applicationFixture(prefix: string) {
         assert.equal(imitation.mock.callCount(), 1);
       } finally { imitation.mock.restore(); }
 
+      // Hold one request across both transitions. A second request enters
+      // during the drain and also completes after the owner reopens.
+      const barrier = Promise.withResolvers<void>();
+      const delayed = (url: string, headers: HeadersInit, action: string) => new Request(url, {
+        method: "POST", headers, duplex: "half", body: new ReadableStream({
+          async start(stream) {
+            await barrier.promise;
+            stream.enqueue(new TextEncoder().encode(JSON.stringify({ action })));
+            stream.close();
+          },
+        }),
+      } as RequestInit & { duplex: "half" });
+      const source = request("POST");
+      const first = separate.POST(delayed(source.url, source.headers, "start_live"));
+      const drain = beginEnrolledApplicationDrainV01(host);
+      assert.deepEqual(drain.inspect(), { status: "draining", requests: 1, controllers: 0 });
+      assert.throws(drain.seal);
+      const second = repository(delayed(origin + "/api/augnes/repository-execution", {
+        "content-type": "application/json", "x-augnes-companion-proxy": token,
+        "x-augnes-repository-execution": "repository-execution-attachment-v0.1",
+      }, "start"));
+      assert.equal(drain.inspect().requests, 2);
+      writeFileSync(prefix + ".draining", "");
+      await wait("reopen");
+      drain.abort();
+      assert.equal(drain.inspect().status, "hold");
+      barrier.resolve();
+      await refused(await first, "live_host_draining");
+      await refused(await second, "live_host_draining");
+      assert.equal(starts.mock.callCount(), 0);
+
+      // Trigger cutover inside the operator mutation, after credential
+      // validation. The original session must still work on a new request.
+      let during!: ReturnType<typeof beginEnrolledApplicationDrainV01>;
+      const racing = createVNextOperatorHostRoundTripHandlerV01({
+        secret_source: { bytes(size) {
+          during = beginEnrolledApplicationDrainV01(host);
+          assert.equal(during.inspect().controllers, 1);
+          assert.throws(during.seal);
+          return randomBytes(size);
+        } },
+      });
+      await refused(await racing(request("POST")), "live_host_draining");
+      assert.equal(starts.mock.callCount(), 1);
+      assert.equal(invocations.length, 0);
+      assert.throws(drain.abort);
+      assert.equal(during.inspect().status, "drained");
+      during.abort();
+      starts.mock.resetCalls();
+      writeFileSync(prefix + ".reopened", "");
+      await wait("retry");
+
       // Same session and nonce as the refused requests. Inspect actual method
       // receivers and the adapter invocation independently of HTTP status.
       const accepted = await POST(request("POST"));
@@ -159,11 +210,25 @@ export function applicationFixture(prefix: string) {
       assert.equal(starts.mock.callCount(), 1);
       assert(starts.mock.calls[0]!.this === host);
       const next = accepted.headers.get("set-cookie")!.split(";")[0]!;
+      await refused(await racing(request("POST", next)), "live_host_draining");
+      assert.equal(during.inspect().status, "draining");
+      during.abort();
       const response = await GET(request("GET", next));
       assert.equal(response.status, 200);
       assert.equal((await response.json()).live_run.run_ref, result.live_run.run_ref);
       assert(reads.mock.callCount() > 0 && reads.mock.calls.every(item => item.this === host));
       assert.deepEqual(invocations, [result.live_run.run_ref]);
+      await verify(host, (body, session) => new Request(origin + "/api/vnext/operator/host-round-trip", {
+        method: body ? "POST" : "GET",
+        headers: { host: "127.0.0.1", origin, cookie: session, "content-type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined,
+      }), next, result.live_run.run_ref, deadline);
+      const final = beginEnrolledApplicationDrainV01(host);
+      assert.equal(final.inspect().status, "drained");
+      final.seal();
+      assert.throws(final.abort);
+      assert.throws(() => beginEnrolledApplicationDrainV01(host));
+      await refused(await POST(request("POST", next)), "live_host_draining");
       writeFileSync(prefix + ".dispatched", "");
     } finally {
       globalThis.__augnesLiveNativeHostRunServiceV01 = host;

@@ -21,6 +21,7 @@ import { readActiveProjectSelectionV01, selectActiveProjectV01 } from "../lib/vn
 import { consumeVNextLocalOperatorBootstrapV01, issueVNextLocalOperatorBootstrapV01, readVNextLocalOperatorCredentialFromRequestV01, VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01, serializeVNextLocalOperatorSessionCookieV01, type VNextLocalOperatorPilotConfigV01, type VNextLocalOperatorSessionCredentialV01 } from "../lib/vnext/runtime/local-operator-session";
 import { defineInitialProjectWorkV01, readProjectWorkInitializationV01 } from "../lib/vnext/runtime/project-work-initialization";
 import { readWorkExpectationDraft, workExpectationBindingKey } from "../components/workbench/semantic-review/work-expectation-draft";
+import { LiveHostDrainV01 } from "../lib/vnext/runtime/live-host-drain";
 import { LiveNativeHostRunServiceV01, type LiveNativeHostRunProjectionV01 } from "../lib/vnext/runtime/live-native-host-run-service";
 import { createDeterministicCodexAdapterV01 } from "../lib/vnext/native-host/deterministic-codex-adapter";
 import { readAutonomyRunLedgerRecord } from "../lib/autonomy/runner-ledger";
@@ -61,6 +62,38 @@ function project(name: string) {
   const result = defineInitialProjectWorkV01(db, { config, credential: session.credential, clock: { now: () => "2026-08-01T00:00:09.000Z" }, request: { action: "define_initial_project_work", workspace_id: config.workspace_id, project_id: config.project_id, expected_active_project_id: config.project_id, expected_active_selection_revision: readActiveProjectSelectionV01(db, config.workspace_id)!.selection_revision, expected_initialization_state: "not_defined", goal: `Inspect ${name} in its physical root`, success_criteria: ["The intended project retains the result"], non_goals: ["No network or file writes"] } });
   gates.set(config.project_id, barrier());
   return { config, projectRoot, credential: credential(result.session_admission.cookie_value), packet: result.packet, binding: readProjectWorkBindingV01(db, config)!, selection: readActiveProjectSelectionV01(db, config.workspace_id)!.selection_revision };
+}
+
+async function checkUnconfirmedStop() {
+  const { config, credential } = project("Unconfirmed");
+  const base = createDeterministicCodexAdapterV01({ now: () => at });
+  const gate = new LiveHostDrainV01(() => true);
+  let stops = 0;
+  const host = new LiveNativeHostRunServiceV01({
+    open_database: openDatabase, now: () => at,
+    adapter_factory: () => ({ ...base, invoke(request, control) {
+      const invocation = base.invoke(request, control);
+      return { result: invocation.result, settled: Promise.reject(new Error("cleanup_failed")),
+        request_stop: async () => { stops++; } };
+    } }),
+    schedule_timeout: () => { throw new Error("timer_failed_after_invocation"); },
+  });
+  Object.defineProperty(host, "liveWorkV01", { value: gate });
+  try {
+    const started = await host.start({ config, mode: "interactive", operator_mutation: { credential, clock } });
+    assert.equal(started.status, "accepted");
+    const drain = gate.begin();
+    const deadline = performance.now() + 3000;
+    while (drain.inspect().controllers > 0) {
+      assert(performance.now() < deadline);
+      await new Promise<void>(resolve => setImmediate(resolve));
+    }
+    assert.equal(stops, 1);
+    assert.deepEqual(drain.inspect(), { status: "hold", requests: 0, controllers: 0 });
+    assert.throws(drain.abort);
+    assert.throws(drain.seal);
+    assert.equal(gate.accepting(), false);
+  } finally { await host.shutdown(); }
 }
 
 void (async () => {
@@ -419,8 +452,9 @@ void (async () => {
     await peer.shutdown();
     const retirement = { ...local, processes, launched: await lab.launchers() };
     assert.equal(state(), "withdrawn");
+    await checkUnconfirmedStop();
     assert.equal(opened, closed);
-    console.log(JSON.stringify({ test: "project-client-runs", retirement, routed, withdrawal_before_commit_refused: true, removal_before_commit_refused: true, retained_after_restart: true, recovered_under_withdrawal_fence: true, cleanup_review_after_settlement: true, status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
+    console.log(JSON.stringify({ test: "project-client-runs", unconfirmed_stop_held: true, retirement, routed, withdrawal_before_commit_refused: true, removal_before_commit_refused: true, retained_after_restart: true, recovered_under_withdrawal_fence: true, cleanup_review_after_settlement: true, status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
   } finally {
     if (previousMode === undefined) delete process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE;
     else process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = previousMode;

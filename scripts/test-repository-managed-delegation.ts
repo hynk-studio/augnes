@@ -100,6 +100,7 @@ import {
   issueVNextRepositoryDecisionChallengeV01,
   type VNextLocalOperatorPilotConfigV01,
 } from "../lib/vnext/runtime/local-operator-session";
+import { LiveHostDrainV01 } from "../lib/vnext/runtime/live-host-drain";
 import {
   LiveNativeHostRunServiceV01,
   repositoryEnvelopeDecisionV01,
@@ -133,6 +134,29 @@ function expiryClock(db: Database.Database, expires: number, point: "equal" | "p
   return {
     now: () => (staged || (db.inTransaction && point !== "staged")) ? expired : before,
     afterWrite: () => { staged = true; },
+  };
+}
+
+function repositoryDrainV01(service: LiveNativeHostRunServiceV01) {
+  const gate = new LiveHostDrainV01(() => true);
+  Object.defineProperty(service, "liveWorkV01", { value: gate });
+  let drain: ReturnType<LiveHostDrainV01["begin"]>;
+  return {
+    begin() {
+      drain = gate.begin();
+      const state = drain.inspect();
+      assert.equal(state.status, "draining");
+      assert(state.requests > 0);
+      assert.throws(drain.seal, { code: "live_host_draining", status: 503 });
+    },
+    inspect: () => drain.inspect(),
+    abort: () => drain.abort(),
+    async settled() {
+      for (let i = 0; i < 100 && drain.inspect().status === "draining"; i++) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      assert.deepEqual(drain.inspect(), { status: "drained", requests: 0, controllers: 0 });
+    },
   };
 }
 
@@ -415,6 +439,9 @@ async function main(): Promise<void> {
       folder_only_resume_request_and_browser_confirmation: true,
       managed_decision_browser_readback_and_replacement_clocks: true,
       delayed_start_and_resume_preserve_latest_approval: true,
+      drain_start_and_resume_rollback: true,
+      drain_committed_handoff_once_and_scoped_cancellation: true,
+      drain_prevents_new_runtime_claim: true,
       repository_attachment_resume_still_refused: true,
       explicit_same_run_resume: true,
       resume_decisions_retained_across_replacements: true,
@@ -2344,8 +2371,30 @@ async function assertRepositoryManagedResumeV01(
     }
     delete process.env.AUGNES_VNEXT_REPOSITORY_CHECKPOINT_HOLD;
     let resumeAt = "2026-08-04T04:00:22.000Z";
+    const resumeDrain = repositoryDrainV01(resumedService);
+    await assert.rejects(resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+      now: () => resumeAt,
+      platform: "darwin",
+      after_decision_consume_inside_transaction: () => {
+        assert(db.inTransaction);
+        assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.status, "consumed");
+        resumeDrain.begin();
+      },
+    }), { code: "live_host_draining", status: 503 });
+    assert.equal(db.inTransaction, false);
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.status, "granted");
+    assert.equal(countWhere(db, "vnext_repository_managed_resume_attempts", `run_id = '${started.run_id}'`), 0);
+    assert.deepEqual(readAutonomyRunLedgerRecord(started.run_id, { db }), before);
+    assert.equal(resumeInvocations, 0);
+    await resumeDrain.settled();
+    resumeDrain.abort();
     const resumeClock = {
       now: () => resumeAt,
+      after_admission_commit: () => {
+        assert.equal(db.inTransaction, false);
+        resumeDrain.begin();
+        assert.equal(resumeDrain.inspect().controllers, 0);
+      },
       before_admission_transaction: () => { resumeAt = beforeExpiry; },
       platform: "darwin" as const,
     };
@@ -2380,6 +2429,8 @@ async function assertRepositoryManagedResumeV01(
     assert.equal(startInvocations, 0);
     await waitForCheckpointCountV01(db, started.run_id, 8);
     await waitForTerminalV01(db, started.run_id);
+    await resumeDrain.settled();
+    resumeDrain.abort();
     const attempts = listRepositoryManagedResumeAttemptsV01(db, {
       workspace_id: workspaceId,
       project_id: fixture.project_id,
@@ -2749,6 +2800,18 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
         assert.deepEqual(readRepositoryManagedResumeRuntimeClaimV01(db, attempt.attempt_fingerprint), admittedClaim);
         assert.equal(resumeCalls, 0);
         workerAvailable = true;
+        // The previous runtime owns a committed claim. The replacement's
+        // claim must still pass admission while acquiring it on this host.
+        const transferDrain = repositoryDrainV01(probe);
+        const transferring = resumeRepositoryManagedDelegationV01(db, resumeInput, probe, {
+          now: () => at(22_095), platform: "darwin",
+        });
+        transferDrain.begin();
+        assertAttemptBoundFailure(await transferring, "blocked");
+        await transferDrain.settled();
+        assert.deepEqual(readRepositoryManagedResumeRuntimeClaimV01(db, attempt.attempt_fingerprint), admittedClaim);
+        assert.equal(resumeCalls, 0);
+        transferDrain.abort();
         const driftPath = path.join(fixture.root, "resume-transfer-drift.txt");
         writeFileSync(driftPath, "post-checkpoint drift\n", "utf8");
         assertAttemptBoundFailure(
@@ -4421,6 +4484,7 @@ async function assertIndependentManagedRunsV01(db: Database.Database, workspaceI
   const delegate = createDeterministicCodexAdapterV01({ now });
   const service = new LiveNativeHostRunServiceV01({ open_database: openDatabaseV01, now, adapter_factory: () => ({ ...delegate,
     invoke(request, control) {
+      assert.equal(controls.has(request.project_id), false);
       let release!: () => void;
       const barrier = new Promise<void>(resolve => { release = resolve; });
       const finish = () => release();
@@ -4432,6 +4496,7 @@ async function assertIndependentManagedRunsV01(db: Database.Database, workspaceI
       return { result, settled, request_stop: async () => { finish(); await settled; } };
     },
   }) });
+  const drain = repositoryDrainV01(service);
   async function progress(projectId: string, number: number) {
     const owned = controls.get(projectId)!;
     await owned.control.lifecycle_sink!.report_event({ event_id: `native-host-event:independent:${projectId}:${number}`,
@@ -4443,11 +4508,38 @@ async function assertIndependentManagedRunsV01(db: Database.Database, workspaceI
     const b = await createPreparedFixtureV01(db, "independent-managed-b", "Independent managed B", "2026-08-04T08:00:03.000Z");
     const start = async (fixture: typeof a) => {
       const request = await requestAndGrantV01(db, service, fixture, "2026-08-04T08:00:10.000Z");
-      return startRepositoryManagedDelegationV01(db, startInputV01(fixture, request), service,
-        { now: () => "2026-08-04T08:00:12.000Z", platform: "darwin" });
+      const input = startInputV01(fixture, request);
+      const clock = { now: () => "2026-08-04T08:00:12.000Z", platform: "darwin" as const };
+      if (fixture === a) {
+        await assert.rejects(startRepositoryManagedDelegationV01(db, input, service, {
+          ...clock,
+          after_decision_consumed_inside_transaction: () => {
+            assert(db.inTransaction);
+            assert.equal(readRepositoryExecutionDecisionRequestV01(db, input.decision_request_fingerprint)?.status, "consumed");
+            drain.begin();
+          },
+        }), { code: "live_host_draining", status: 503 });
+        assert.equal(db.inTransaction, false);
+        assert.equal(readRepositoryExecutionDecisionRequestV01(db, input.decision_request_fingerprint)?.status, "granted");
+        assert.equal(readRepositoryExecutionAttachmentV01(db, fixture.attachment_id)?.lifecycle, "prepared");
+        assert.equal(countWhere(db, "autonomy_runs", `scope = '${fixture.project_id}'`), 0);
+        assert.equal(controls.size, 0);
+        await drain.settled();
+        drain.abort();
+      }
+      return startRepositoryManagedDelegationV01(db, input, service, {
+        ...clock,
+        after_start_transaction_commit: () => {
+          if (fixture !== b) return;
+          assert.equal(db.inTransaction, false);
+          drain.begin();
+          assert.equal(drain.inspect().controllers, 1);
+        },
+      });
     };
     const startedA = await start(a); await progress(a.project_id, 1);
     const startedB = await start(b); await progress(b.project_id, 1);
+    assert.deepEqual(drain.inspect(), { status: "draining", requests: 0, controllers: 2 });
     assert.equal(startedA.status, "accepted"); assert.equal(startedB.status, "accepted");
     assert.notEqual(controls.get(a.project_id)!.request.root_scope.canonical_root, controls.get(b.project_id)!.request.root_scope.canonical_root);
     assert.equal(service.read(operatorConfig(workspaceId, a.project_id)).status, "running");
@@ -4460,11 +4552,13 @@ async function assertIndependentManagedRunsV01(db: Database.Database, workspaceI
       run_id: startedA.run_id, control_revision: Number(aRun.metadata.control_revision) }, service);
     assert.equal(cancelled.status, "cancel_requested");
     await waitForTerminalV01(db, startedA.run_id);
+    assert.equal(drain.inspect().status, "draining");
     assert.equal(service.read(operatorConfig(workspaceId, a.project_id)).status, "cancelled");
     assert.equal(controls.get(b.project_id)!.control.cancellation_signal.aborted, false);
     assert.equal(service.read(operatorConfig(workspaceId, b.project_id)).status, "running");
     await progress(b.project_id, 4); controls.get(b.project_id)!.finish();
     await waitForTerminalV01(db, startedB.run_id);
+    await drain.settled();
     assert.equal(service.read(operatorConfig(workspaceId, b.project_id)).status, "completed");
     assert.equal(readActiveProjectSelectionV01(db, workspaceId)!.project_id, b.project_id);
     console.log(JSON.stringify({ repository_project_independence: "pass", mode: "repository_attachment", adapter: "deterministic_zero_model",

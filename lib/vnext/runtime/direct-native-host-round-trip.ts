@@ -302,6 +302,8 @@ export interface DirectNativeHostRoundTripDependenciesV01 {
   interactive_owner?: InteractiveOwnerV01;
   interactive_recovery_snapshot?: string;
   confirm_interactive_assignment?: () => void;
+  confirm_live_admission?: () => void;
+  on_unconfirmed_stop?: () => void;
   interactive_start_packet?: Readonly<{ packet_id: string; packet_fingerprint: string }>;
   live_host_egress_authorized?: boolean;
   pre_admitted_run_claim?: {
@@ -938,6 +940,7 @@ export async function runDirectNativeHostRoundTripV01(
   let sessionAdmission: VNextLocalOperatorSessionMutationAdmissionV01 | null =
     preAdmitted?.session_admission ?? null;
   const startedAt = strictTimestamp(now());
+  dependencies.confirm_live_admission?.();
   db.exec("BEGIN IMMEDIATE");
   try {
     if (input.operator_mutation) {
@@ -969,6 +972,7 @@ export async function runDirectNativeHostRoundTripV01(
       // admitted. A replay cannot resolve a live controller's ownership waiter.
       if (interactiveOwner) refuse("direct_host_run_conflict", 409);
       assertReceiptBindsAdmission(existingReceipt, admitted, identity.run_id);
+      dependencies.confirm_live_admission?.();
       db.exec("COMMIT");
       return settleRoundTripResultV01(
         db,
@@ -1000,6 +1004,7 @@ export async function runDirectNativeHostRoundTripV01(
           existingRun,
           preAdmittedResume,
         );
+        dependencies.confirm_live_admission?.();
         db.exec("COMMIT");
       } else if (preAdmitted) {
         assertPreparedRunClaimMatchesV01(existingRun, preAdmitted.claim);
@@ -1015,6 +1020,7 @@ export async function runDirectNativeHostRoundTripV01(
               : input.mode,
           observed_at: startedAt,
         });
+        dependencies.confirm_live_admission?.();
         db.exec("COMMIT");
       } else if (
         dependencies.resume_existing_run === true &&
@@ -1045,6 +1051,7 @@ export async function runDirectNativeHostRoundTripV01(
           recovery,
           observed_at: startedAt,
         });
+        dependencies.confirm_live_admission?.();
         db.exec("COMMIT");
       } else {
         refuse("direct_host_run_conflict", 409);
@@ -1080,6 +1087,7 @@ export async function runDirectNativeHostRoundTripV01(
         lifecycle_mode: dependencies.lifecycle_mode ?? "synchronous",
         interactive_owner: interactiveOwner,
       });
+      dependencies.confirm_live_admission?.();
       db.exec("COMMIT");
     }
   } catch (error) {
@@ -1167,6 +1175,7 @@ export async function runDirectNativeHostRoundTripV01(
       error instanceof NativeHostInvocationUnsettledErrorV01 ||
       error instanceof NativeHostReconciliationRequiredErrorV01
     ) {
+      if (error instanceof NativeHostInvocationUnsettledErrorV01) dependencies.on_unconfirmed_stop?.();
       markRunStopUnconfirmedV01(db, {
         run_id: identity.run_id,
         admission: admitted,
@@ -3117,7 +3126,6 @@ async function invokeAdapterBounded(
       lifecycle_sink: input.lifecycle_sink,
       resume_binding: input.resume_binding,
     });
-    input.on_invocation_started?.();
   } catch {
     return { outcome: "failed", reason: "native_host_adapter_failed" };
   }
@@ -3184,13 +3192,27 @@ async function invokeAdapterBounded(
     resolveControl({ kind: "control", outcome, reason });
   };
   try {
-    cancelTimeout = (
-      input.schedule_timeout ?? scheduleNativeHostTimeoutV01
-    )({
-      timeout_ms: input.timeout_ms,
-      on_timeout: () =>
-        requestControl("timed_out", "native_host_timeout"),
-    });
+    // The adapter has already started. A failing ownership write or timer
+    // setup must not detach it from the controller and certify a false drain.
+    try {
+      input.on_invocation_started?.();
+      cancelTimeout = (
+        input.schedule_timeout ?? scheduleNativeHostTimeoutV01
+      )({
+        timeout_ms: input.timeout_ms,
+        on_timeout: () =>
+          requestControl("timed_out", "native_host_timeout"),
+      });
+    } catch {
+      requestControl("cancelled", "native_host_setup_failed");
+      const stopped = await confirmInvocationStopSettledV01({
+        stop_outcome: stopOutcome ?? Promise.resolve(false),
+        settled_outcome: settledOutcome,
+        timeout_ms: input.stop_settle_timeout_ms,
+      });
+      if (!stopped) throw new NativeHostInvocationUnsettledErrorV01("native_host_stop_settlement_unconfirmed");
+      return { outcome: "failed", reason: "native_host_adapter_failed" };
+    }
     if (input.cancellation_signal) {
       cancelListener = () =>
         requestControl("cancelled", "native_host_cancelled");

@@ -1,3 +1,4 @@
+import { LiveHostDrainV01 } from "../runtime/live-host-drain";
 import { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
@@ -51,8 +52,9 @@ class EnrolledService extends LiveNativeHostRunServiceV01 {
   #check?: () => boolean;
   #closed = false;
 
-  constructor(options: LiveNativeHostRunServiceOptionsV01, private readonly application: boolean) {
+  constructor(options: LiveNativeHostRunServiceOptionsV01, work?: LiveHostDrainV01) {
     super(options);
+    if (work) Object.defineProperty(this, "liveWorkV01", { value: work });
   }
 
   // A busy application still needs read and cancellation access to its owner.
@@ -69,15 +71,22 @@ class EnrolledService extends LiveNativeHostRunServiceV01 {
   acceptingWork() {
     try {
       return this.#check?.() === true && !this.#closed &&
-        (!this.application || getLiveNativeHostRunServiceV01() === this);
+        (!this.liveWorkV01 || this.liveWorkV01.accepting());
     } catch { return false; }
   }
 
   override async shutdown() {
+    this.liveWorkV01?.close();
     this.#closed = true;
     this.#check = undefined;
     await super.shutdown();
   }
+}
+
+/** Local lifecycle action. The observation relay cannot initiate or abort it. */
+export function beginEnrolledApplicationDrainV01(host: LiveNativeHostRunServiceV01) {
+  if (!(host instanceof EnrolledService) || !host.liveWorkV01) unavailable();
+  return host.liveWorkV01.begin();
 }
 
 /** Bind the application's live, synchronous admission predicate once.
@@ -102,8 +111,12 @@ export async function startEnrolledCodexApplicationV01(options: LiveNativeHostRu
 async function startService(options: LiveNativeHostRunServiceOptionsV01, timeoutMs: number, application: boolean) {
   if (serving || globalThis.__augnesEnrolledLiveHostV01) unavailable();
   let released: EnrolledService | undefined;
-  if (application) reserveEnrolledLiveHostV01(() => released?.dispatchTarget());
-  const service = new EnrolledService(options, application);
+  const work = application ? new LiveHostDrainV01(() => {
+    try { return !!released && getLiveNativeHostRunServiceV01() === released; }
+    catch { return false; }
+  }) : undefined;
+  if (work) reserveEnrolledLiveHostV01(() => released?.dispatchTarget(), work);
+  const service = new EnrolledService(options, work);
   try {
     const generation = serve(service);
     await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs);

@@ -1,3 +1,4 @@
+import type { LiveAdmissionV01 } from "../runtime/live-host-drain";
 import type Database from "better-sqlite3";
 
 import {
@@ -262,6 +263,18 @@ export async function resumeRepositoryManagedDelegationV01(
   service: LiveNativeHostRunServiceV01,
   dependencies: RepositoryManagedResumeDependenciesV01 = {},
 ): Promise<RepositoryManagedResumeResultV01> {
+  const run = (admission?: LiveAdmissionV01) =>
+    resumeWithAdmissionV01(db, input, service, dependencies, admission);
+  return service.liveWorkV01 ? service.liveWorkV01.admit(run) : run();
+}
+
+async function resumeWithAdmissionV01(
+  db: Database.Database,
+  input: Parameters<typeof resumeRepositoryManagedDelegationV01>[1],
+  service: LiveNativeHostRunServiceV01,
+  dependencies: RepositoryManagedResumeDependenciesV01,
+  admission?: LiveAdmissionV01,
+): Promise<RepositoryManagedResumeResultV01> {
   assertResumeInputV01(input);
   const platformCapability = readRepositoryManagedPlatformCapabilityV01(
     dependencies,
@@ -288,6 +301,7 @@ export async function resumeRepositoryManagedDelegationV01(
       existing,
       service,
       dependencies,
+      admission,
     );
   }
   const observed = await observeResumeReadySourceV01(
@@ -310,6 +324,7 @@ export async function resumeRepositoryManagedDelegationV01(
         raced,
         service,
         dependencies,
+        admission,
       );
     }
     return nonMutatingResultV01(
@@ -337,6 +352,7 @@ export async function resumeRepositoryManagedDelegationV01(
       concurrentlyAdmitted,
       service,
       dependencies,
+      admission,
     );
   }
   assertInputMatchesSourceV01(input, observed);
@@ -369,6 +385,7 @@ export async function resumeRepositoryManagedDelegationV01(
       racedAttempt,
       service,
       dependencies,
+      admission,
     );
   }
   dependencies.before_admission_transaction?.();
@@ -506,6 +523,7 @@ export async function resumeRepositoryManagedDelegationV01(
     });
     dependencies.after_decision_consume_inside_transaction?.();
     assertRepositoryExecutionDecisionUnexpiredV01(granted, strictNowV01(dependencies.now));
+    admission?.check();
     db.exec("COMMIT");
   } catch (error) {
     if (db.inTransaction) {
@@ -537,6 +555,7 @@ export async function resumeRepositoryManagedDelegationV01(
     attempt,
     service,
     dependencies,
+    admission,
   );
 }
 
@@ -546,6 +565,7 @@ async function replayOrLaunchAttemptV01(
   attempt: RepositoryManagedResumeAttemptV01,
   service: LiveNativeHostRunServiceV01,
   dependencies: RepositoryManagedResumeDependenciesV01,
+  admission?: LiveAdmissionV01,
 ): Promise<RepositoryManagedResumeResultV01> {
   let runtimeClaim = readRepositoryManagedResumeRuntimeClaimV01(
     db,
@@ -623,7 +643,7 @@ async function replayOrLaunchAttemptV01(
     let transferred: RepositoryManagedResumeRuntimeClaimV01 | null;
     try {
       transferred = await transferRuntimeClaimV01(
-        db, config, attempt, priorClaim, service, dependencies,
+        db, config, attempt, priorClaim, service, dependencies, admission,
       );
     } catch (error) {
       return resultAfterExistingAttemptFailureV01(
@@ -702,6 +722,7 @@ async function replayOrLaunchAttemptV01(
   const claim = repositoryResumeClaimV01(source, attempt, runtimeClaim);
   try {
     const launched = await service.launchAdmittedRepositoryResumeV01({
+      admission,
       config,
       repository_delegation_context: source.repository_delegation_context,
       repository_resume_context: resumeContext,
@@ -872,6 +893,7 @@ async function transferRuntimeClaimV01(
   priorClaim: RepositoryManagedResumeRuntimeClaimV01,
   service: LiveNativeHostRunServiceV01,
   dependencies: RepositoryManagedResumeDependenciesV01,
+  admission?: LiveAdmissionV01,
 ): Promise<RepositoryManagedResumeRuntimeClaimV01 | null> {
   if (
     attempt.attempt_state !== "admitted_not_invoked" ||
@@ -983,6 +1005,7 @@ async function transferRuntimeClaimV01(
         repository_resume_runtime_claim_revision: transferred.claim_revision,
       },
     }, { db });
+    admission?.check();
     db.exec("COMMIT");
     return transferred;
   } catch (error) {

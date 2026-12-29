@@ -1,3 +1,4 @@
+import type { LiveAdmissionV01, LiveHostDrainV01 } from "./live-host-drain";
 import {
   assertInteractiveRuntimeV01, createInteractiveOwnerV01, interactiveRecoveryBasisV01, interactiveRecoverySnapshotV01,
   ownsInteractiveRunV01, recordedInteractiveRuntimeV01, type InteractiveOwnerV01,
@@ -234,6 +235,8 @@ export class LiveNativeHostRunServiceV01 {
   readonly #retirementHostFingerprint: string;
   get retirementHostFingerprint() { return this.#retirementHostFingerprint; }
   private admissions = 0;
+  // Present only in an explicitly enrolled single-realm application.
+  declare readonly liveWorkV01?: LiveHostDrainV01;
 
   constructor(private readonly options: LiveNativeHostRunServiceOptionsV01 = {}) {
     const composed = composeNativeHostExecutionV01(options, {
@@ -393,6 +396,7 @@ export class LiveNativeHostRunServiceV01 {
       claimed_at: string;
     },
   ) {
+    if (this.liveWorkV01) refuseV01("live_host_policy_owner_required", 403);
     return prepareNativeHostRunClaimInsideTransactionV01(
       db,
       {
@@ -417,6 +421,7 @@ export class LiveNativeHostRunServiceV01 {
       >;
     },
   ): void {
+    if (this.liveWorkV01) refuseV01("live_host_policy_owner_required", 403);
     admitPreparedNativeHostRunClaimInsideTransactionV01(db, {
       ...input,
       mode: "policy_triggered",
@@ -465,11 +470,13 @@ export class LiveNativeHostRunServiceV01 {
   }
 
   async startAdmittedRepositoryDelegationV01(input: {
+    admission?: LiveAdmissionV01;
     config: VNextLocalOperatorPilotConfigV01;
     repository_delegation_context: NativeHostRepositoryDelegationContextV01;
     claim: PreparedNativeHostRunClaimV01;
     before_adapter_invoke: (request: NativeHostRequestV01) => Promise<void>;
   }): Promise<LiveNativeHostStartResultV01> {
+    this.liveWorkV01?.checkHandoff(input.admission);
     const key = projectKeyV01(input.config);
     const active = this.controllers.get(key);
     if (active && !active.completionSettled) {
@@ -510,6 +517,7 @@ export class LiveNativeHostRunServiceV01 {
   }
 
   async launchAdmittedRepositoryResumeV01(input: {
+    admission?: LiveAdmissionV01;
     config: VNextLocalOperatorPilotConfigV01;
     repository_delegation_context: NativeHostRepositoryDelegationContextV01;
     repository_resume_context: NativeHostRepositoryResumeContextV01;
@@ -519,6 +527,7 @@ export class LiveNativeHostRunServiceV01 {
     >;
     before_adapter_invoke: (request: NativeHostRequestV01) => Promise<void>;
   }): Promise<LiveNativeHostStartResultV01> {
+    this.liveWorkV01?.checkHandoff(input.admission);
     const key = projectKeyV01(input.config);
     const active = this.controllers.get(key);
     if (active && !active.completionSettled) {
@@ -600,6 +609,7 @@ export class LiveNativeHostRunServiceV01 {
     claim: PreparedNativeHostRunClaimV01;
     session_admission: VNextLocalOperatorSessionMutationAdmissionV01 | null;
   }): Promise<LiveNativeHostStartResultV01> {
+    if (this.liveWorkV01) refuseV01("live_host_policy_owner_required", 403);
     const key = projectKeyV01(input.config);
     const active = this.controllers.get(key);
     if (active && !active.completionSettled) {
@@ -630,7 +640,15 @@ export class LiveNativeHostRunServiceV01 {
       secret_source?: VNextLocalOperatorSecretSourceV01;
     };
   }): Promise<LiveNativeHostStartResultV01> {
-    const executionAttempt = this.execution.begin(input.mode);
+    if (!this.liveWorkV01) return this.startRequest(input);
+    const admission = this.liveWorkV01.request();
+    try {
+      return await this.startRequest(input, admission);
+    } finally { admission.finish(); }
+  }
+
+  private async startRequest(input: Parameters<LiveNativeHostRunServiceV01["start"]>[0], admission?: LiveAdmissionV01): Promise<LiveNativeHostStartResultV01> {
+    let executionAttempt = admission ? undefined : this.execution.begin(input.mode);
     try {
       if (input.mode === "repository_attachment") {
         refuseV01("live_host_repository_start_owner_required", 403);
@@ -641,6 +659,10 @@ export class LiveNativeHostRunServiceV01 {
         this.options.test_only_allow_unauthenticated_interactive !== true
       ) {
         refuseV01("live_host_operator_authority_required", 401);
+      }
+      if (admission) {
+        admission.check();
+        executionAttempt = this.execution.begin(input.mode);
       }
       const key = projectKeyV01(input.config);
       const active = this.controllers.get(key);
@@ -656,12 +678,14 @@ export class LiveNativeHostRunServiceV01 {
           refuseV01("live_host_start_conflict", 409);
         }
         await this.assertRunStillBindsCurrentProject(input.config, activeRun);
+        admission?.check();
         return {
           status: "exact_replay",
           projection: this.read(input.config),
           session_admission: this.admitReplayMutation(
             input.config,
             input.operator_mutation,
+            admission,
           ),
         };
       }
@@ -680,12 +704,14 @@ export class LiveNativeHostRunServiceV01 {
           refuseV01("live_host_start_conflict", 409);
         }
         await this.assertRunStillBindsCurrentProject(input.config, existing);
+        admission?.check();
         return {
           status: "exact_replay",
           projection: this.read(input.config),
           session_admission: this.admitReplayMutation(
             input.config,
             input.operator_mutation,
+            admission,
           ),
         };
       }
@@ -700,7 +726,9 @@ export class LiveNativeHostRunServiceV01 {
         ))
       ) {
         this.execution.assertReplayAllowed(executionAttempt);
+        admission?.check();
         await this.retryTerminalProposalAdmissionV01(input.config, existing);
+        admission?.check();
         const refreshed = this.readLatestManagedRun(input.config) ?? existing;
         return {
           status: "exact_replay",
@@ -708,6 +736,7 @@ export class LiveNativeHostRunServiceV01 {
           session_admission: this.admitReplayMutation(
             input.config,
             input.operator_mutation,
+            admission,
           ),
         };
       }
@@ -725,6 +754,7 @@ export class LiveNativeHostRunServiceV01 {
 
       return this.launch({
         ...input,
+        admission,
         repository_delegation_context: null,
         resume_binding: null,
         resume_existing: false,
@@ -1367,6 +1397,12 @@ export class LiveNativeHostRunServiceV01 {
     clock?: VNextLocalRuntimeClockV01;
     secret_source?: VNextLocalOperatorSecretSourceV01;
   }): Promise<LiveNativeHostStartResultV01> {
+    return this.liveWorkV01
+      ? this.liveWorkV01.admit(ticket => this.resumeRequest(input, ticket))
+      : this.resumeRequest(input);
+  }
+
+  private async resumeRequest(input: Parameters<LiveNativeHostRunServiceV01["resume"]>[0], admission?: LiveAdmissionV01): Promise<LiveNativeHostStartResultV01> {
     this.execution.assertResumeAllowed();
     const db = this.openDatabase(input.config);
     let run: AutonomyRunRecord;
@@ -1380,6 +1416,7 @@ export class LiveNativeHostRunServiceV01 {
       });
       run = this.requireRunV01(db, input.config, input.run_ref);
       await this.revalidateRunScopeV01(db, input.config, run);
+      admission?.check();
       if (run.metadata.invocation_origin !== "interactive" && run.status !== "paused")
         refuseV01("live_host_resume_state_invalid", 409);
       if (numberMetadataV01(run.metadata.control_revision) !== input.control_revision) {
@@ -1412,11 +1449,12 @@ export class LiveNativeHostRunServiceV01 {
           credential: input.credential,
           clock: input.clock,
           secret_source: input.secret_source,
-        }),
+        }, admission),
       };
     }
     return this.launch({
       config: input.config,
+      admission,
       mode,
       automation_context:
         mode === "policy_triggered" ? automationContextFromRunV01(run) : null,
@@ -1446,6 +1484,7 @@ export class LiveNativeHostRunServiceV01 {
   }
 
   private async launch(input: {
+    admission?: LiveAdmissionV01;
     config: VNextLocalOperatorPilotConfigV01;
     mode: NativeHostRunModeV01;
     automation_context?: NativeHostAutomationContextV01 | null;
@@ -1472,6 +1511,7 @@ export class LiveNativeHostRunServiceV01 {
     execution_attempt?: NativeHostExecutionAttemptV01;
   }): Promise<LiveNativeHostStartResultV01> {
     const key = projectKeyV01(input.config);
+    input.admission?.check();
     const pending = this.controllers.get(key);
     if (pending && !pending.completionSettled) refuseV01("live_host_start_conflict", 409);
     const ordinary = this.execution.createAdapter(input.execution_attempt);
@@ -1534,6 +1574,8 @@ export class LiveNativeHostRunServiceV01 {
         input.pre_admitted_run_claim?.claim.run_id ??
         null,
     });
+    const finish = this.liveWorkV01?.trackController();
+    let uncertain = false;
     this.admissions++;
     this.controllers.set(key, controller);
     controller.completion = runDirectNativeHostRoundTripV01(
@@ -1562,6 +1604,8 @@ export class LiveNativeHostRunServiceV01 {
         interactive_owner: owner,
         interactive_start_packet: selectedPacket,
         confirm_interactive_assignment: confirmAssignment,
+        confirm_live_admission: input.admission?.check,
+        on_unconfirmed_stop: () => { uncertain = true; },
         interactive_recovery_snapshot: input.interactive_recovery_snapshot,
         live_host_egress_authorized:
           input.mode === "interactive" || input.mode === "repository_attachment",
@@ -1634,7 +1678,11 @@ export class LiveNativeHostRunServiceV01 {
         try {
           controller.releaseInvocationMaterial();
           db.close();
+        } catch (error) {
+          uncertain = true;
+          throw error;
         } finally {
+          finish?.(uncertain);
           if (this.controllers.get(key) === controller) {
             this.controllers.delete(key);
           }
@@ -1685,14 +1733,18 @@ export class LiveNativeHostRunServiceV01 {
           secret_source?: VNextLocalOperatorSecretSourceV01;
         }
       | undefined,
+    admission?: LiveAdmissionV01,
   ): VNextLocalOperatorSessionMutationAdmissionV01 | null {
     if (!mutation) return null;
     const db = this.openDatabase(config);
     try {
-      return admitVNextLocalOperatorMutationV01(db, {
-        config,
-        ...mutation,
-      });
+      const input = { config, ...mutation };
+      if (!admission) return admitVNextLocalOperatorMutationV01(db, input);
+      return db.transaction(() => {
+        const session = admitVNextLocalOperatorMutationInsideTransactionV01(db, input);
+        admission.check();
+        return session;
+      }).immediate();
     } finally {
       db.close();
     }
@@ -2790,6 +2842,7 @@ declare global {
   // eslint-disable-next-line no-var
   var __augnesEnrolledLiveHostV01: Readonly<{
     target: () => LiveNativeHostRunServiceV01 | undefined;
+    work: LiveHostDrainV01;
     errors: ReturnType<typeof routeErrors>;
   }> | undefined;
 }
@@ -2809,13 +2862,17 @@ export function isLiveHostRouteErrorV01(
 }
 
 /** One-way reservation for the dedicated application entrypoint. */
-export function reserveEnrolledLiveHostV01(target: () => LiveNativeHostRunServiceV01 | undefined) {
+export function reserveEnrolledLiveHostV01(target: () => LiveNativeHostRunServiceV01 | undefined, work: LiveHostDrainV01) {
   if (globalThis.__augnesEnrolledLiveHostV01 || globalThis.__augnesLiveNativeHostRunServiceV01 !== undefined) {
     refuseV01("live_host_dispatch_unavailable", 503);
   }
   Object.defineProperty(globalThis, "__augnesEnrolledLiveHostV01", {
-    value: Object.freeze({ target, errors: Object.freeze(routeErrors()) }),
+    value: Object.freeze({ target, work, errors: Object.freeze(routeErrors()) }),
   });
+}
+
+export function beginLiveHostRequestV01() {
+  return globalThis.__augnesEnrolledLiveHostV01?.work.request();
 }
 
 export function getLiveNativeHostRunServiceV01(

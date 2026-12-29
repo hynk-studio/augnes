@@ -331,6 +331,41 @@ separate route bundle. This does not establish coverage of a listener,
 another global object, a worker pool or an installed build. The ordinary
 entrypoint and installed supervisor do not opt in.
 
+### Pause admission without interrupting existing controls
+
+Use `beginEnrolledApplicationDrainV01(host)` on the bound application
+owner before a planned change. This is a local lifecycle operation.
+The observation channel can sample readiness but cannot initiate, undo
+or complete a drain. Starting one makes fresh readiness negative without
+rewriting the launch receipt, revoking authorization or calling shutdown.
+
+- Live starts and resumes, including managed repository work, stop at
+  admission. The route captures the owner and admission epoch before
+  reading the request body. A rejected live start returns HTTP 503.
+  Existing task and recovery responses retain their own error contracts.
+- The owner checks again before committing a session change, grant
+  consumption or runtime transfer. An interrupted transaction rolls back.
+  An admitted repository handoff already committed here remains counted
+  across its launch checks. Admission does not replace those checks.
+- Keep the original owner reachable for authenticated reads, approval
+  decisions and cancellation. Wait for the invocation to settle and the
+  controller to release its resources, including after cancellation.
+  A result alone cannot establish cleanup.
+
+Call `inspect()` on the returned handle. Counts cover in-flight requests
+and controllers and can overlap. They are not a count of distinct runs.
+While `draining`, wait or use `abort()` to reopen the same owner. A fresh
+request is required after reopening. A stale handle has no authority.
+An unknown owner or unconfirmed stop yields `hold`. Resolve uncertainty
+under the existing recovery rules. A timeout never authorizes replacement.
+
+Only `drained` permits `seal()`, which rechecks the state and permanently
+closes local live admission for this owner. Sealing does not replace the
+process, withdraw a runtime or change a pin. Before any replacement,
+coordinate listeners and other owners separately, including durable
+recovery and retirement checks. Empty-body compatibility, dedicated
+automation and other processes remain outside this live-work decision.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

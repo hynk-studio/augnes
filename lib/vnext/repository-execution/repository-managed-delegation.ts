@@ -1,3 +1,4 @@
+import type { LiveAdmissionV01 } from "../runtime/live-host-drain";
 import type Database from "better-sqlite3";
 
 import {
@@ -183,6 +184,18 @@ export async function startRepositoryManagedDelegationV01(
     return readConsumedRepositoryManagedDelegationV01(db, input, replayAttachment, service);
   }
 
+  const run = (admission?: LiveAdmissionV01) =>
+    startWithAdmissionV01(db, input, service, dependencies, admission);
+  return service.liveWorkV01 ? service.liveWorkV01.admit(run) : run();
+}
+
+async function startWithAdmissionV01(
+  db: Database.Database,
+  input: Parameters<typeof startRepositoryManagedDelegationV01>[1],
+  service: LiveNativeHostRunServiceV01,
+  dependencies: RepositoryManagedDelegationDependenciesV01,
+  admission?: LiveAdmissionV01,
+): Promise<RepositoryManagedDelegationStartResultV01> {
   const observedAt = strictNowV01(dependencies.now);
   const material = await observeStartMaterialV01(db, input, service, dependencies, observedAt);
   if (material.status === "blocked") {
@@ -280,6 +293,7 @@ export async function startRepositoryManagedDelegationV01(
     const commitAt = strictNowV01(dependencies.now);
     assertRepositoryExecutionDecisionUnexpiredV01(decision, commitAt);
     assertStartAttachmentUnexpiredV01(exactAttachment, commitAt);
+    admission?.check();
     db.exec("COMMIT");
   } catch (error) {
     if (db.inTransaction) {
@@ -329,6 +343,7 @@ export async function startRepositoryManagedDelegationV01(
       run_id: prepared.claim.run_id,
     });
     const launched = await service.startAdmittedRepositoryDelegationV01({
+      admission,
       config: input.config,
       repository_delegation_context: context,
       claim: prepared.claim,

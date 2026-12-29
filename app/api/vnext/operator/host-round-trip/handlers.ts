@@ -25,6 +25,7 @@ import {
 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 import {
   LiveNativeHostRunServiceErrorV01,
+  beginLiveHostRequestV01,
   getLiveNativeHostRunServiceV01,
   isLiveHostRouteErrorV01,
   type LiveNativeHostRunProjectionV01,
@@ -68,6 +69,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
 ) {
   const openDatabase = options.open_database ?? openVNextLocalOperatorDatabaseV01;
   return async function POST(request: Request): Promise<NextResponse> {
+    const incoming = beginLiveHostRequestV01();
     let db: Database.Database | null = null;
     try {
       const environment = options.environment ?? process.env;
@@ -130,6 +132,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
       }
       const action = stringFieldV01(body.action, "live_host_action_invalid");
       const liveService = getLiveNativeHostRunServiceV01(options.live_service);
+      if (action === "start_live" || action === "resume") incoming?.check();
       if (action === "start_live") {
         assertExactKeysV01(body, ["action"]);
         const result = await liveService.start({
@@ -251,6 +254,7 @@ export function createVNextOperatorHostRoundTripHandlerV01(
     } catch (error) {
       return errorResponse(error);
     } finally {
+      incoming?.finish();
       db?.close();
     }
   };
