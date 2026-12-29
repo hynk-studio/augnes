@@ -221,9 +221,91 @@ async function mcpProgressV01(testRoot: string): Promise<void> {
   console.log("MCP progress projection and pinned profile refusal passed");
 }
 
+// Cancellation of the local reconnect is not proof of a remote turn stop.
+async function stopDuringResumeV01(testRoot: string): Promise<void> {
+  const cases = [
+    ["hold_account", "account/read", null],
+    ["hold_read", "thread/read", null],
+    ["hold_resume", "thread/resume", null],
+    ["hold_resume_approval", "thread/resume", null],
+    ["read_completed", "thread/read", "completed"],
+    ["resume_interrupted", "thread/resume", "cancelled"],
+  ] as const;
+  for (const [scenario, last, terminal] of cases) {
+    const root = mkdtempSync(path.join(testRoot, "resume-stop-"));
+    const trace = path.join(root, "trace.jsonl"), cleanup = path.join(root, "cleanup"), network = path.join(root, "network");
+    const adapter = createCodexAppServerAdapterV01({ launch: {
+      command: process.execPath, prefix_args: [path.resolve("scripts/fixtures/fake-codex-app-server.mjs")],
+      environment: { NODE_ENV: "test", HOME: root, TMPDIR: root, PATH: process.env.PATH,
+        FAKE_CODEX_SCENARIO: scenario, FAKE_CODEX_TRACE_PATH: trace, FAKE_CODEX_NETWORK_COUNT_PATH: network,
+        FAKE_CODEX_CLEANUP_MARKER_PATH: cleanup, FAKE_CODEX_THREAD_ID: "ordinary-thread",
+        FAKE_CODEX_SESSION_ID: "ordinary-session", FAKE_CODEX_TURN_ID: "ordinary-turn" },
+    } });
+    const controller = new AbortController();
+    const events: NativeHostLifecycleEventV01[] = [];
+    const binding = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let approvals = 0;
+    const invocation = adapter.invoke(requestV01(root), {
+      cancellation_signal: controller.signal, timeout_ms: 5_000, stop_settle_timeout_ms: 2_000,
+      resume_binding: { host_connection_ref: null, control_revision: 1,
+        host_session_ref: refV01("host_session", "ordinary-session"),
+        host_thread_ref: refV01("host_thread", "ordinary-thread"),
+        host_turn_ref: refV01("host_turn", "ordinary-turn") },
+      lifecycle_sink: {
+        async report_event(event) {
+          events.push(event);
+          if (terminal && event.event_kind === "thread_bound") { binding.resolve(); await release.promise; }
+        },
+        async request_approval() { approvals++; throw new Error("unexpected_approval"); },
+      },
+    });
+    const result = invocation.result.then(r => r.outcome, (error: Error) => error.message);
+    const settled = invocation.settled.then(() => true, () => false);
+    const rows = () => readFileSync(trace, "utf8").trim().split("\n").map(line => JSON.parse(line));
+    let expired = false;
+    const clear = scheduleNativeHostTimeoutV01({ timeout_ms: 5_000, on_timeout() {
+      expired = true; controller.abort(); release.resolve(); binding.resolve();
+      void invocation.request_stop({ reason: "timeout" }).catch(() => undefined);
+    } });
+    try {
+      if (terminal) await Promise.race([binding.promise, result]);
+      else {
+        // The fixture withholds exactly one reply. Synchronize on receipt, never on elapsed time.
+        while (!expired && !(existsSync(trace) && readFileSync(trace, "utf8").includes('"kind":"reply_held"')))
+          await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      controller.abort();
+      const stop = invocation.request_stop({ reason: "cancellation_requested" });
+      assert.equal(invocation.request_stop({ reason: "timeout" }), stop);
+      const stopped = await stop.then(() => true, () => false);
+      release.resolve();
+      const observed = await result;
+      assert(await settled && stopped && !expired, scenario);
+      assert(!rows().some(row => ["approval_decision_received", "terminal_state_emitted"].includes(row.kind)), scenario);
+      const methods = rows().filter(row => row.kind === "received").map(row => row.value.method);
+      const sequence = ["initialize", "initialized", "account/read", "getAuthStatus", "thread/read", "thread/resume"];
+      assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
+      assert.equal(approvals, 0);
+      assert.equal(observed, terminal ?? "codex_resume_stop_unconfirmed", scenario);
+      const paused = events.filter(event => event.event_kind === "reconciliation_required");
+      assert.equal(paused.length, terminal ? 0 : 1, scenario);
+      if (!terminal) {
+        assert(!events.some(event => ["thread_bound", "turn_started"].includes(event.event_kind)));
+        assert.equal(paused[0]!.state, "paused");
+        for (const id of ["ordinary-thread", "ordinary-session", "ordinary-turn"])
+          assert(paused[0]!.host_refs.some(ref => ref.external_id === id), scenario);
+      }
+      assert.equal(readFileSync(cleanup, "utf8"), "settled\n");
+      assert.equal(readFileSync(network, "utf8"), "0\n");
+    } finally { release.resolve(); clear(); }
+  }
+  console.log("Resume cancellation before confirmation and during terminal publication passed", cases.length);
+}
+
 async function cancelledCommandCallbackV01(
   testRoot: string,
   scenario: "command_approval" | "resume_approval" | "resume_approval_drift",
+  stopDuringBinding = false,
 ): Promise<void> {
   const resume = scenario !== "command_approval";
   const events: string[] = [];
@@ -237,6 +319,8 @@ async function cancelledCommandCallbackV01(
       FAKE_CODEX_SESSION_ID: "ordinary-session", FAKE_CODEX_SCENARIO: scenario, FAKE_CODEX_TRACE_PATH: trace, FAKE_CODEX_NETWORK_COUNT_PATH: network },
   } });
   const controller = new AbortController();
+  let boundThread: ExternalRefV01 | undefined;
+  const bindingStarted = Promise.withResolvers<void>();
   const pending = Promise.withResolvers<NativeHostApprovalRequestV01>();
   const decision = Promise.withResolvers<NativeHostApprovalDecisionV01>();
   const resolved = Promise.withResolvers<void>();
@@ -251,6 +335,11 @@ async function cancelledCommandCallbackV01(
     lifecycle_sink: {
       async report_event(event) {
         events.push(event.event_kind);
+        if (event.event_kind === "thread_bound") {
+          boundThread = event.host_refs.find(ref => ref.ref_type === "host_thread");
+          bindingStarted.resolve();
+          if (stopDuringBinding) await resolved.promise;
+        }
         // Let the fixture see the actual reply before interrupt can mask an accept.
         if (event.event_kind === "stop_requested") await resolved.promise;
         if (event.event_kind === "approval_resolved") resolved.resolve();
@@ -264,19 +353,37 @@ async function cancelledCommandCallbackV01(
   } });
   try {
     const result = invocation.result.then(value => value.outcome, (e: Error) => e.message);
+    if (stopDuringBinding) {
+      assert(await Promise.race([bindingStarted.promise.then(() => true), result.then(() => false)]));
+      await invocation.request_stop({ reason: "cancellation_requested" });
+      assert.equal(await result, "cancelled");
+      assert(!events.includes("sink") && events.includes("approval_resolved"));
+      assert(!controller.signal.aborted);
+      const traceText = readFileSync(trace, "utf8");
+      assert.equal(traceText.match(/"kind":"approval_decision_received"/g)?.length, 1);
+      assert(!traceText.includes('"method":"turn/start"'));
+      assert.equal(readFileSync(network, "utf8"), "0\n");
+      return;
+    }
     const gate = await Promise.race([pending.promise, result.then(() => null)]);
     if (scenario === "resume_approval_drift") {
       assert(gate === null, "unverified resume reached the approval sink");
       assert.equal(await result, "codex_ordinary_sandbox_mismatch");
       await invocation.settled;
       assert.match(readFileSync(trace, "utf8"), /resume_approval_batch/);
+      assert.doesNotMatch(readFileSync(trace, "utf8"), /approval_decision_received/);
       assert(!events.some(kind => ["thread_bound", "turn_started", "sink"].includes(kind)));
       assert.equal(events.filter(kind => kind === "reconciliation_required").length, 1);
       assert.equal(readFileSync(network, "utf8"), "0\n");
       return;
     }
     assert(gate);
-    if (resume) assert(events.indexOf("thread_bound") >= 0 && events.indexOf("thread_bound") < events.indexOf("sink"));
+    if (resume) {
+      assert(events.indexOf("thread_bound") >= 0 && events.indexOf("thread_bound") < events.indexOf("sink"));
+      assert.deepEqual(boundThread, gate.host_thread_ref);
+      assert.deepEqual(gate.host_thread_ref, refV01("host_thread", "ordinary-thread"));
+      assert.deepEqual(gate.host_turn_ref, refV01("host_turn", "ordinary-turn"));
+    }
     const stop = invocation.request_stop({ reason: "cancellation_requested" });
     // Deliver an otherwise valid positive decision in the same JS turn as stop.
     decision.resolve({ approval_id: gate.approval_id, idempotency_fingerprint: gate.idempotency_fingerprint,
@@ -303,8 +410,10 @@ async function cancelledCommandCallbackV01(
 }
 
 async function commandCallbacksV01(testRoot: string): Promise<void> {
+  await stopDuringResumeV01(testRoot);
   await cancelledCommandCallbackV01(testRoot, "command_approval");
   await cancelledCommandCallbackV01(testRoot, "resume_approval_drift");
+  await cancelledCommandCallbackV01(testRoot, "resume_approval", true);
   await cancelledCommandCallbackV01(testRoot, "resume_approval");
   const cases = [
     ["retry", "decline"], ["legacy", "decline"], ["subcommand", "decline"],
@@ -379,15 +488,19 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
   const cases = [
     // Scenario, resume, last RPC permitted, expected result or public error.
     ["unauthenticated", false, "account/read", "codex_not_authenticated"],
+    ["unauthenticated", true, "account/read", "codex_not_authenticated"],
     ["ordinary_api_key", false, "account/read", "codex_ordinary_chatgpt_account_required"],
     ["ordinary_account_auth_optional", false, "account/read", "codex_ordinary_chatgpt_account_required"],
     ["ordinary_status_unavailable", false, "getAuthStatus", "codex_required_method_unavailable"],
+    ["ordinary_status_unavailable", true, "getAuthStatus", "codex_required_method_unavailable"],
     ["ordinary_status_auth_optional", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_agent", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_agent", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_pat", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_external", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_api_method", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_unexpected_token", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_unexpected_token", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_mode_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
     ["ordinary_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
     ["ordinary_thread_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
@@ -413,6 +526,7 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["unconfirmed_read_exit", true, "thread/read", "codex_app_server_exited_unexpectedly"],
     ["unconfirmed_read_session", true, "thread/read", "codex_session_id_invalid"],
     ["unconfirmed_resume_error", true, "thread/resume", "codex_rpc_failed"],
+    ["unconfirmed_resume_writer", true, "thread/resume", "codex_rpc_failed"],
     ["unconfirmed_resume_exit", true, "thread/resume", "codex_app_server_exited_unexpectedly"],
     ["unconfirmed_resume_method", true, "thread/resume", "codex_required_method_unavailable"],
     ["unconfirmed_resume_session", true, "thread/resume", "codex_session_id_invalid"],
@@ -475,7 +589,8 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
       if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
       else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
-      if (scenario.startsWith("unconfirmed_") || expected === "codex_ordinary_approval_policy_mismatch" ||
+      if ((resume && (last === "account/read" || last === "getAuthStatus")) ||
+          scenario.startsWith("unconfirmed_") || expected === "codex_ordinary_approval_policy_mismatch" ||
           expected === "codex_ordinary_sandbox_mismatch") {
         assert("code" in outcome, scenario);
         assert.equal(events.some(event => event.event_kind === "thread_bound"), false, scenario);
@@ -483,7 +598,10 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
         assert.equal(paused.length, 1, scenario);
         assert.equal(paused[0]!.state, "paused", scenario);
         assert.equal(paused[0]!.bounded_metadata.reason, expected, scenario);
-        if (resume) assert(paused[0]!.host_refs.some(ref => ref.external_id === "ordinary-turn"), scenario);
+        if (resume) {
+          for (const id of ["ordinary-thread", "ordinary-session", "ordinary-turn"])
+            assert(paused[0]!.host_refs.some(ref => ref.external_id === id), scenario);
+        }
       }
       if (expected === "codex_turn_interrupted_on_resume") {
         assert("outcome" in outcome && outcome.outcome === "cancelled");

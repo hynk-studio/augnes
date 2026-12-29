@@ -929,11 +929,12 @@ function privatePreflightBindingV01(
 
 // The handler waits for a decision. The transport commits it synchronously
 // with the write, so a stop during that wait can still withdraw a grant.
+// A null handler result closes locally without deciding an unbound request.
 type CodexServerRequestHandlerV01 = (
   id: string | number,
   method: string,
   params: unknown,
-) => Promise<() => unknown>;
+) => Promise<(() => unknown) | null>;
 
 function bindPrivatePreflightHandlersV01(input: {
   session: CodexIsolatedAuthenticatedPreflightSessionV01;
@@ -1799,6 +1800,9 @@ class CodexAppServerInvocationV01 {
   private readonly terminalDeferred = deferredV01<CodexTurnTerminalV01>();
   private readonly stopSignal = deferredV01<void>();
   private resumeApprovals: DeferredV01<boolean> | null = null;
+  // Persisted refs identify what to look up. Only a validated live resume
+  // reply identifies a turn that this transport may interrupt.
+  private resumedTurn: "active" | "terminal" | null = null;
   private readonly now: () => string;
   private readonly startedAt: string;
   private transport: CodexStdioJsonRpcTransportV01 | null = null;
@@ -1889,20 +1893,23 @@ class CodexAppServerInvocationV01 {
 
   private async execute(): Promise<void> {
     let cleanupError: Error | null = null;
-    let resumePhase: "none" | "binding" | "bound" = "none";
+    // A failed local preflight cannot settle an earlier remote turn.
+    const resume = this.options.isolated_authenticated_execution ? null : this.control.resume_binding;
+    let resumePhase: "none" | "binding" | "bound" = resume ? "binding" : "none";
     const cancelCanary = () => { void this.requestStop({ reason: "cancellation_requested" }).catch(() => undefined); };
     if (this.options.candidate_canary) this.control.cancellation_signal.addEventListener("abort", cancelCanary, { once: true });
     const canaryTimeout = this.options.candidate_canary
       ? setTimeout(() => { void this.requestStop({ reason: "timeout" }).catch(() => undefined); }, this.control.timeout_ms)
       : null;
     try {
+      this.assertResumeNotStopped();
       await this.startTransport();
+      this.assertResumeNotStopped();
       await this.initializeAndCheckAccount();
       this.requireIsolatedExternalExecutionAuthorization();
       if (this.candidateCanary && (this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted))
         throw this.fatalError ?? new CodexProtocolErrorV01("codex_candidate_canary_stopped_before_thread");
       if (this.control.resume_binding) {
-        resumePhase = "binding";
         await this.resumeKnownTurn();
         resumePhase = "bound";
       } else await this.startNewThreadAndTurn();
@@ -1941,11 +1948,20 @@ class CodexAppServerInvocationV01 {
     } catch (error) {
       // A failed read or resume says nothing about the original turn's outcome.
       // Even a batched terminal notification needs a valid binding first.
+      if (resume && resumePhase === "binding") {
+        // Keep the saved refs even when account admission ended before read.
+        // Do not install the wire IDs or confer interrupt authority here.
+        this.threadRef = resume.host_thread_ref;
+        this.sessionRef = resume.host_session_ref;
+        this.turnRef = resume.host_turn_ref;
+      }
       const cause = asErrorV01(error);
       const unconfirmedResume =
         resumePhase === "binding" || (resumePhase === "bound" && !this.terminalObserved);
       const normalized = unconfirmedResume
-        ? this.reconciliationError(publicErrorCodeV01(cause))
+        ? this.reconciliationError(
+            this.resumeStopUnconfirmed() ? "codex_resume_stop_unconfirmed" : publicErrorCodeV01(cause),
+          )
         : cause;
       this.fatalError = normalized;
       if (normalized instanceof NativeHostReconciliationRequiredErrorV01) {
@@ -2130,6 +2146,8 @@ class CodexAppServerInvocationV01 {
       if (launch.production_runtime_identity && this.scopedLaunch?.code_mode_profile_fingerprint &&
           this.managedRuntimeSelection?.scoped_code_mode?.profile_fingerprint !== this.scopedLaunch.code_mode_profile_fingerprint)
         throw new Error("codex_scoped_code_mode_artifact_binding_mismatch");
+      // The managed runtime may have finished preparing after a local stop.
+      this.assertResumeNotStopped();
       this.transport = new CodexStdioJsonRpcTransportV01({
         command: launch.command,
         args: [...(launch.prefix_args ?? []), ...(this.scopedLaunch?.args ?? []), "app-server", "--stdio"],
@@ -2360,7 +2378,7 @@ class CodexAppServerInvocationV01 {
         );
       }
     }
-    await this.bindThreadResponse(response, "thread_started");
+    await this.bindThreadResponse(response, null);
     this.observe("thread_started");
     await this.startTurn();
   }
@@ -2456,7 +2474,17 @@ class CodexAppServerInvocationV01 {
     });
   }
 
+  private resumeStopUnconfirmed(): boolean {
+    return !this.options.isolated_authenticated_execution && !!this.control.resume_binding && !this.resumedTurn &&
+      (!!this.stopRequest || this.control.cancellation_signal.aborted);
+  }
+
+  private assertResumeNotStopped(): void {
+    if (this.resumeStopUnconfirmed()) throw this.reconciliationError("codex_resume_stop_unconfirmed");
+  }
+
   private async resumeKnownTurn(): Promise<void> {
+    this.assertResumeNotStopped();
     const resume = this.control.resume_binding!;
     this.threadId = resume.host_thread_ref.external_id;
     this.turnId = resume.host_turn_ref.external_id;
@@ -2474,6 +2502,7 @@ class CodexAppServerInvocationV01 {
       ),
       "codex_thread_read_response_invalid",
     );
+    this.assertResumeNotStopped();
     const readTurn = this.assertKnownTurnSet(
       this.assertKnownThread(read.thread, true),
     );
@@ -2483,9 +2512,11 @@ class CodexAppServerInvocationV01 {
         readStatus ?? "",
       )
     ) {
+      this.resumedTurn = "terminal";
       await this.reportLifecycle({
         event_kind: "thread_bound",
-        state: "starting",
+        // A status from the same read batch may already have advanced the ledger.
+        state: "running",
         coverage: "observed",
         host_refs: this.currentHostRefs(),
         bounded_metadata: { resumed: true, terminal_read: true },
@@ -2518,6 +2549,7 @@ class CodexAppServerInvocationV01 {
       ),
       "codex_thread_resume_response_invalid",
     );
+    this.assertResumeNotStopped();
     const thread = objectV01(
       response.thread,
       "codex_thread_resume_binding_invalid",
@@ -2528,7 +2560,7 @@ class CodexAppServerInvocationV01 {
     if (!terminal && status !== CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status) {
       throw this.reconciliationError("codex_resume_turn_state_unsupported");
     }
-    await this.bindThreadResponse(response, "thread_resumed", true);
+    await this.bindThreadResponse(response, terminal ? "terminal" : "active");
     if (terminal) {
       this.resolveTerminalFromTurn(matchingTurn, "thread/resume");
     } else {
@@ -2546,9 +2578,9 @@ class CodexAppServerInvocationV01 {
 
   private async bindThreadResponse(
     response: Record<string, unknown>,
-    source: "thread_started" | "thread_resumed",
-    existing = false,
+    resumedTurn: "active" | "terminal" | null,
   ): Promise<void> {
+    const existing = resumedTurn !== null;
     const thread = this.assertKnownThread(response.thread, existing);
     if (!this.options.isolated_authenticated_execution && response.modelProvider !== "openai")
       throw this.reconciliationError("codex_ordinary_provider_mismatch");
@@ -2595,18 +2627,23 @@ class CodexAppServerInvocationV01 {
     this.threadId = threadId;
     this.sessionId = sessionId;
     const observedAt = this.now();
-    this.threadRef = externalRefV01(
+    // Approval requests in the same response batch already carry the saved
+    // references. Their original observation time is part of receipt identity.
+    if (!existing) this.threadRef = externalRefV01(
       "host_thread",
       threadId,
       observedAt,
       "direct_local_observation",
     );
-    this.sessionRef = externalRefV01(
+    if (!existing || !this.sessionRef) this.sessionRef = externalRefV01(
       "host_session",
       sessionId,
       observedAt,
       "direct_local_observation",
     );
+    // A stop may arrive while the lifecycle sink is publishing this binding.
+    // Approval callbacks still wait for publication to complete.
+    this.resumedTurn = resumedTurn;
     await this.reportLifecycle({
       event_kind: "thread_bound",
       // A successful resume response binds an already-active turn. Terminal
@@ -2614,10 +2651,10 @@ class CodexAppServerInvocationV01 {
       // before this response continuation runs, so never regress that valid
       // running projection back to starting. New-thread binding keeps its
       // existing starting semantics.
-      state: source === "thread_resumed" ? "running" : "starting",
+      state: existing ? "running" : "starting",
       coverage: "observed",
       host_refs: this.currentHostRefs(),
-      bounded_metadata: { resumed: source === "thread_resumed" },
+      bounded_metadata: { resumed: existing },
     });
   }
 
@@ -2975,7 +3012,7 @@ class CodexAppServerInvocationV01 {
     id: string | number,
     method: string,
     params: unknown,
-  ): Promise<() => unknown> {
+  ): Promise<(() => unknown) | null> {
     // The shared transport returns a bounded error and fails the invocation.
     // Neither the canary nor the read-only scoped task can escalate through
     // operation approval. Semantic result review remains a separate owner.
@@ -3020,6 +3057,9 @@ class CodexAppServerInvocationV01 {
     if (this.activeServerRequests.size >= MAX_SERVER_REQUESTS) {
       throw new CodexProtocolErrorV01("codex_server_request_bound_exceeded");
     }
+    // A request before thread/resume cannot belong to a confirmed binding.
+    // Even a negative wire decision can interrupt the original remote turn.
+    if (this.control.resume_binding && !this.resumeApprovals) return null;
     const approval = this.normalizeApproval(method, requestId, params);
     const active: ActiveCodexServerRequestV01 = {
       wire_id: id,
@@ -3041,8 +3081,11 @@ class CodexAppServerInvocationV01 {
     const stopping = () =>
       this.stopRequest || this.control.cancellation_signal.aborted || this.terminalObserved || this.fatalError;
     if (this.control.resume_binding) {
-      if (!this.resumeApprovals || stopping()) return cancel;
-      if (!await this.resumeApprovals.promise || stopping()) return cancel;
+      const published = await this.resumeApprovals!.promise;
+      if (this.terminalObserved || this.fatalError) return null;
+      // A stop during publication may cancel a validated active request,
+      // but cannot expose it for approval. Earlier stops only close locally.
+      if (!published) return this.resumedTurn === "active" && this.stopRequest ? cancel : null;
     }
     // A server request can arrive in the same stdout chunk as turn/start's
     // response, before that response continuation has projected the turn into
@@ -3055,7 +3098,9 @@ class CodexAppServerInvocationV01 {
       host_refs: this.currentHostRefs(),
       bounded_metadata: { approval_gate_observed: true },
     });
-    if (this.control.resume_binding && stopping()) return cancel;
+    // After the active binding is published, a request racing cancellation
+    // still needs the sink's exact cancellation record. The write stays vetoed.
+    if (this.control.resume_binding && (this.terminalObserved || this.fatalError)) return null;
     this.observe("approval_requested");
     const submitted = await this.awaitApprovalDecision(approval);
     return () => {
@@ -3881,17 +3926,6 @@ class CodexAppServerInvocationV01 {
   private async stopInvocation(
     request: NativeHostStopRequestV01,
   ): Promise<void> {
-    const approvalResolutionSettlements = [
-      ...this.activeServerRequests.entries(),
-    ].map(([requestId, active]) => ({
-      expected: {
-        request_id: requestId,
-        request_fingerprint: active.request_fingerprint,
-        approval_id: active.approval_id,
-        approval_fingerprint: active.approval_fingerprint,
-      } satisfies CodexApprovalResolutionIdentityV01,
-      settled: active.resolution_settled.promise,
-    }));
     await this.reportLifecycle({
       event_kind: "stop_requested",
       state: "cancelling",
@@ -3899,6 +3933,12 @@ class CodexAppServerInvocationV01 {
       host_refs: this.currentHostRefs(),
       bounded_metadata: { reason: request.reason },
     }).catch(() => undefined);
+    if (this.control.resume_binding && !this.resumedTurn) {
+      // Settle only the reconnect. execute() preserves the original refs for
+      // reconciliation, even if shutdown rejects a pending read or resume.
+      await this.cleanupTransport();
+      return;
+    }
     if (!this.transport || !this.threadId || !this.turnId) {
       await this.cleanupTransport();
       if (this.threadStartSent || this.turnStartSent) {
@@ -3906,10 +3946,8 @@ class CodexAppServerInvocationV01 {
       }
       return;
     }
-    if (this.terminalObserved) {
-      await this.awaitApprovalResolutionSettlements(
-        approvalResolutionSettlements,
-      );
+    if (this.terminalObserved || this.resumedTurn === "terminal") {
+      await this.awaitApprovalResolutionSettlements();
       await this.cleanupTransport();
       return;
     }
@@ -3933,18 +3971,22 @@ class CodexAppServerInvocationV01 {
       throw this.reconciliationError("codex_turn_interrupt_unconfirmed");
     }
     this.terminalObserved = terminal;
-    await this.awaitApprovalResolutionSettlements(
-      approvalResolutionSettlements,
-    );
+    await this.awaitApprovalResolutionSettlements();
     await this.cleanupTransport();
   }
 
-  private async awaitApprovalResolutionSettlements(
-    settlements: ReadonlyArray<{
-      expected: CodexApprovalResolutionIdentityV01;
-      settled: Promise<CodexApprovalResolutionIdentityV01>;
-    }>,
-  ): Promise<void> {
+  private async awaitApprovalResolutionSettlements(): Promise<void> {
+    // Take the snapshot at terminal observation. Requests can arrive during
+    // interrupt. Removal already requires the exact durable resolution.
+    const settlements = [...this.activeServerRequests.entries()].map(([requestId, active]) => ({
+      expected: {
+        request_id: requestId,
+        request_fingerprint: active.request_fingerprint,
+        approval_id: active.approval_id,
+        approval_fingerprint: active.approval_fingerprint,
+      } satisfies CodexApprovalResolutionIdentityV01,
+      settled: active.resolution_settled.promise,
+    }));
     if (settlements.length === 0) return;
     const observed = await withinV01(
       Promise.all(settlements.map((settlement) => settlement.settled)),
@@ -4407,9 +4449,13 @@ class CodexStdioJsonRpcTransportV01 {
       this.inFlightServerRequestHandlerCount += 1;
       const task = handlers
         .onServerRequest(message.id as string | number, method, message.params)
-        .then((commit) =>
-          this.writeServerResponseSafely({ id: message.id, result: commit() }),
-        )
+        .then((commit) => {
+          if (commit === null) {
+            this.fail(new CodexProtocolErrorV01("codex_server_request_unbound"));
+            return;
+          }
+          this.writeServerResponseSafely({ id: message.id, result: commit() });
+        })
         .catch((error) => {
           this.writeServerResponseSafely({
             id: message.id,

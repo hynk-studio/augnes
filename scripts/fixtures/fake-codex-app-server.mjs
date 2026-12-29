@@ -271,6 +271,14 @@ lines.on("close", () => {
 process.on("exit", persistNetworkCount);
 
 async function handle(message) {
+  if ((scenario === "hold_account" && message.method === "account/read") ||
+      (scenario === "hold_read" && message.method === "thread/read") ||
+      (scenario === "hold_resume" && message.method === "thread/resume") ||
+      (scenario === "hold_resume_approval" && message.method === "thread/resume")) {
+    if (scenario === "hold_resume_approval") requestCommandApproval();
+    trace("reply_held", { method: message.method });
+    return;
+  }
   if (Object.hasOwn(message, "method") && Object.hasOwn(message, "id")) {
     if (message.method === "initialize") {
       if (scopedScenario && (message.params?.capabilities?.experimentalApi !== true || scenario === "scoped_unsupported_capability")) {
@@ -659,6 +667,8 @@ async function handle(message) {
         process.stdout.write(JSON.stringify({ id: message.id, result }) + "\n" + JSON.stringify(request) + "\n");
         return;
       }
+      if (scenario === "unconfirmed_resume_writer")
+        return respondError(message.id, -32600, "thread already has an active writer");
       if (scenario === "unconfirmed_resume_exit") return settleAndExit();
       if (scenario === "unconfirmed_resume_error") return respondError(message.id, -32000, "resume failed");
       if (scenario === "unconfirmed_resume_method") return respondError(message.id, -32601, "method unavailable");
