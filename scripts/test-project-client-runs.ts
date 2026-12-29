@@ -71,6 +71,14 @@ void (async () => {
     assert.notEqual(workExpectationBindingKey({ ...initialization, project_work_binding: "different-root" }), workExpectationBindingKey(initialization));
     assert.notEqual(workExpectationBindingKey({ ...initialization, current_packet: { ...initialization.current_packet!, packet_fingerprint: "different-work" } }), workExpectationBindingKey(initialization));
     const base = createDeterministicCodexAdapterV01({ now: () => at });
+    // Two injected builds share the same protocol. This does not change the
+    // production registry or grant execution authority to a candidate.
+    const original = { version: "0.153.4", fingerprint: `sha256:${"a".repeat(64)}` };
+    const candidate = { version: "0.180.0", fingerprint: `sha256:${"b".repeat(64)}` };
+    let selected: typeof original | undefined = original;
+    let supportsResume = true;
+    let switchDuringPreflight = false;
+    const launches: string[] = [];
     const adapter: NativeHostAdapterV01 = { ...base, invoke(request, control) {
       invocations.set(request.project_id, { request, control });
       const gate = gates.get(request.project_id)!;
@@ -80,7 +88,30 @@ void (async () => {
       const settled = result.then(() => undefined, () => undefined);
       return { result, settled, request_stop: async () => { gate.release(); await settled; } };
     } };
-    service = new LiveNativeHostRunServiceV01({ adapter_factory: () => adapter, open_database: openDatabase, now: () => at, timeout_ms: 20_000 });
+    service = new LiveNativeHostRunServiceV01({
+      adapter_factory: () => {
+        let runtime = selected;
+        if (switchDuringPreflight) queueMicrotask(() => { runtime = candidate; });
+        return {
+          ...adapter,
+          get interactive_runtime() { return runtime; },
+          resume_capability: { binding_version: "native_host_resume_binding.v0.1", resumable_after_detach: supportsResume },
+          invoke(request, control) {
+            launches.push(runtime?.version ?? "absent");
+            return adapter.invoke(request, control);
+          },
+        };
+      },
+      open_database: openDatabase, now: () => at, timeout_ms: 20_000,
+    });
+    const observe = async (project: typeof a, version: string, id: string) => {
+      const { request, control } = invocations.get(project.config.project_id)!;
+      await control.lifecycle_sink!.report_event({
+        event_id: `native-host-event:${id}`, run_id: request.run_id,
+        state: "starting", event_kind: "capability_confirmed", observed_at: at,
+        coverage: "observed", host_refs: [], bounded_metadata: { cli_version: version },
+      });
+    };
     const environment: NodeJS.ProcessEnv = { NODE_ENV: "test", AUGNES_VNEXT_OPERATOR_PILOT_ENABLED: "1", AUGNES_VNEXT_OPERATOR_WORKSPACE_ID: a.config.workspace_id, AUGNES_VNEXT_OPERATOR_PROJECT_ID: a.config.project_id, AUGNES_VNEXT_OPERATOR_ID: a.config.operator_id, AUGNES_DB_PATH: databasePath };
     const options = { environment, clock, open_database: openDatabase, live_service: service };
     const post = createVNextOperatorHostRoundTripHandlerV01(options);
@@ -104,9 +135,18 @@ void (async () => {
     a.credential = credential(expectation.session_admission.cookie_value);
     assert.equal(expectation.record.project_id, a.config.project_id);
     const startedA = await start(a); a.credential = credential(startedA.session_admission!.cookie_value);
+    const before = readAutonomyRunLedgerRecord(startedA.projection.run_ref!, { db });
+    await assert.rejects(observe(a, candidate.version, "wrong"), /live_host_runtime_observation_mismatch/);
+    assert.deepEqual(readAutonomyRunLedgerRecord(startedA.projection.run_ref!, { db }), before);
+    await observe(a, original.version, "original");
     await event(a.config.project_id, 1);
+    selected = candidate;
     const startedB = await start(b); b.credential = credential(startedB.session_admission!.cookie_value);
+    await observe(b, candidate.version, "candidate");
     await event(b.config.project_id, 1);
+    assert.equal(service.read(a.config).capability.cli_version, original.version);
+    assert.equal(service.read(b.config).capability.cli_version, candidate.version);
+    assert.deepEqual(launches, [original.version, candidate.version]);
     putCredential(a, startedA.session_admission!.cookie_value); putCredential(b, startedB.session_admission!.cookie_value);
     assert.equal(cookies.size, 2);
     assert.equal((await route(a)).live_run.run_ref, startedA.projection.run_ref);
@@ -160,9 +200,34 @@ void (async () => {
         ...detached, metadata: { ...detached.metadata, ...changed },
       }, databasePath), null);
     }
+    const denyIncompatible = async (reason = /live_host_runtime_recovery_incompatible/) => {
+      await assert.rejects(service!.resume({
+        config: a.config, credential: a.credential, run_ref: aRequest.run_id,
+        control_revision: paused.control_revision, clock,
+      }), reason);
+      assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), detached);
+      assert.deepEqual(launches, [original.version, candidate.version]);
+      assert.equal(service!.read(b.config).status, "running");
+    };
+    await denyIncompatible();
+    selected = { ...original, fingerprint: candidate.fingerprint };
+    await denyIncompatible();
+    selected = { ...original, version: candidate.version };
+    await denyIncompatible();
+    selected = undefined;
+    await denyIncompatible();
+    selected = original;
+    supportsResume = false;
+    await denyIncompatible();
+    supportsResume = true;
+    switchDuringPreflight = true;
+    await denyIncompatible(/live_host_runtime_selection_changed/);
+    switchDuringPreflight = false;
     const resumed = await route(a, { action: "resume", run_ref: aRequest.run_id, control_revision: paused.control_revision });
     assert.equal(resumed.live_run.run_ref, aRequest.run_id);
     assert(invocations.get(a.config.project_id)!.control.resume_binding);
+    assert.deepEqual(launches, [original.version, candidate.version, original.version]);
+    await observe(a, original.version, "original-restored");
     await event(a.config.project_id, 5);
     const adopted = readAutonomyRunLedgerRecord(aRequest.run_id, { db })!;
     assert.equal(adopted.metadata.controller_generation, 2);
@@ -216,6 +281,6 @@ void (async () => {
     assert.equal(readAutonomyRunLedgerRecord(aRequest.run_id, { db })!.scope, a.config.project_id);
     assert.equal(readAutonomyRunLedgerRecord(startedB.projection.run_ref!, { db })!.scope, b.config.project_id);
     assert.equal(opened, closed);
-    console.log(JSON.stringify({ test: "project-client-runs", status: "pass", mode: "interactive", adapter: "deterministic_zero_model", overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
+    console.log(JSON.stringify({ test: "project-client-runs", status: "pass", mode: "interactive", adapter: "deterministic_zero_model", versions: launches, incompatible_recoveries_refused: 6, overlapping_projects: 2, physical_roots: 2, progress_interleaving: "A1 B1 A2 B2 B3 disconnectA resumeA A5 reissueA declineA cancelA B4", recovery_basis: "adapter_settled", prior_decision_replay_refused: true, approval_expiry_preserved: true, inactive_project_approval_cancel_and_resume: true, authenticated_route_controls: true, shared_cookie_jar_projects: cookies.size, retained_refusals: ["wrong_project_run", "wrong_project_credential", "stale_control_revision", "missing_root", "replaced_physical_root", "expired_session"], bound_expectation_while_other_selected: true, cancelled_a_b_completed: true, fresh_scoped_readback: true, owned_databases_closed: opened, provider_calls: 0 }));
   } finally { for (const gate of gates.values()) gate.release(); await service?.shutdown(); db.close(); rmSync(root, { recursive: true, force: true }); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -24,6 +24,7 @@ import {
   CODEX_MANAGED_RUNTIME_RETENTION_V01,
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedForTestV01,
+  codexInteractiveRuntimeV01,
   codexManagedRuntimeArtifactDirectoryForTestV01,
   enforceCodexManagedRuntimeRetentionForTestV01,
   ensurePinnedCodexManagedRuntimeForTestV01,
@@ -80,6 +81,7 @@ async function main(): Promise<void> {
     archive_safety: "passed",
     pinned_exact: "passed",
     latest_qualified_numeric: "passed",
+    interactive_runtime_identity: "build_profile_and_lane_bound",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
     retention_bounds: CODEX_MANAGED_RUNTIME_RETENTION_V01,
@@ -631,8 +633,32 @@ async function testSelectionPoliciesAndLanes(): Promise<void> {
   const root = rootFor("selection");
   await stage(root, v099, registry);
   await stage(root, v0100, registry);
-  assert.equal(select(root, registry, "pinned_exact").qualified_runtime_selection.artifact.version, "0.9.9");
-  assert.equal(select(root, registry, "latest_qualified").qualified_runtime_selection.artifact.version, "0.10.0");
+  const pinned = select(root, registry, "pinned_exact").qualified_runtime_selection;
+  const latest = select(root, registry, "latest_qualified").qualified_runtime_selection;
+  assert.equal(pinned.artifact.version, "0.9.9");
+  assert.equal(latest.artifact.version, "0.10.0");
+  const original = codexInteractiveRuntimeV01(pinned);
+  assert(Object.isFrozen(original));
+  assert.equal(original.version, "0.9.9");
+  assert.match(original.fingerprint, /^sha256:[a-f0-9]{64}$/u);
+  assert.notEqual(original.fingerprint, codexInteractiveRuntimeV01(latest).fingerprint);
+  // Neither the selection policy nor an unrelated catalog edit changes this build.
+  const onlyOriginal = registryWith([v099.artifact]);
+  assert.deepEqual(original, codexInteractiveRuntimeV01(
+    select(root, onlyOriginal, "latest_qualified").qualified_runtime_selection,
+  ));
+  // Identity comparisons only. Altered records cannot authorize a launch.
+  for (const change of [
+    { native_executable_sha256: `sha256:${"a".repeat(64)}` },
+    { compatibility_profile_fingerprint: `sha256:${"b".repeat(64)}` },
+  ]) {
+    assert.notEqual(original.fingerprint, codexInteractiveRuntimeV01({
+      ...pinned, artifact: { ...pinned.artifact, ...change },
+    }).fingerprint);
+  }
+  assert.notEqual(original.fingerprint, codexInteractiveRuntimeV01({
+    ...pinned, lane: "strict_agent_identity",
+  }).fingerprint);
   expectSyncCode(
     () => select(root, registry, "pinned_exact", "strict_agent_identity"),
     "codex_managed_runtime_ineligible",

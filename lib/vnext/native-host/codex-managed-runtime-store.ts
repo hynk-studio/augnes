@@ -1450,6 +1450,19 @@ function artifactDirectoryV01(root: string, artifact: CodexQualifiedRuntimeArtif
   return storePathV01(root, "artifacts", artifactKeyV01(artifact));
 }
 
+/** Pure identity of a selected build and its execution contract. Other
+ * registry entries and evolving review evidence do not change this identity. */
+export function codexInteractiveRuntimeV01(selection: CodexQualifiedRuntimeSelectionV01) {
+  return Object.freeze({
+    version: selection.artifact.version,
+    fingerprint: createProtocolSha256V01(canonicalizeProtocolValueV01({
+      schema: "codex_interactive_runtime.v1",
+      lane: selection.lane,
+      artifact: storeArtifactIdentityV01(selection.artifact),
+    })),
+  });
+}
+
 function artifactKeyV01(artifact: CodexQualifiedRuntimeArtifactV01, scopedCodeMode = false): string {
   const tupleFingerprint = createProtocolSha256V01(
     canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)),

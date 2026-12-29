@@ -3,12 +3,15 @@ import { statSync } from "node:fs";
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { AutonomyRunSummary } from "@/types/autonomy-runner-execution";
-import type { NativeHostResumeBindingV01 } from "@/types/vnext/native-host-adapter";
+import type {
+  NativeHostAdapterV01, NativeHostInteractiveRuntimeV01, NativeHostResumeBindingV01,
+} from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 
 // Local execution evidence only. Never project process identifiers through HTTP.
 export interface InteractiveOwnerV01 {
+  runtime?: NativeHostInteractiveRuntimeV01;
   invocation: string;
   controller_generation: number;
   runtime_instance_fingerprint: string;
@@ -62,9 +65,33 @@ function ownedGroup(): number | null {
 export function createInteractiveOwnerV01(
   database: string,
   identity: Pick<InteractiveOwnerV01, "controller_generation" | "runtime_instance_fingerprint" | "runtime_generation_fingerprint">,
+  selected?: NativeHostInteractiveRuntimeV01,
 ): InteractiveOwnerV01 {
+  const runtime = selected && snapshotRuntime(selected);
   const group = ownedGroup();
-  return { ...identity, invocation: randomUUID(), group, scope: group ? localScope(database) : null };
+  return { ...identity, ...(runtime ? { runtime } : {}), invocation: randomUUID(), group, scope: group ? localScope(database) : null };
+}
+
+function snapshotRuntime(selected: NativeHostInteractiveRuntimeV01) {
+  const { version, fingerprint } = selected;
+  if (typeof version !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,159}$/u.test(version) ||
+      typeof fingerprint !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(fingerprint)) {
+    throw new LiveNativeHostRunServiceErrorV01("live_host_runtime_identity_invalid", 409);
+  }
+  return Object.freeze({ version, fingerprint });
+}
+
+// Adapter versions describe the protocol. A different executable can speak
+// that protocol without being eligible to adopt a previously admitted turn.
+export function assertInteractiveRuntimeV01(
+  owner: InteractiveOwnerV01,
+  adapter: NativeHostAdapterV01,
+) {
+  const selected = adapter.interactive_runtime;
+  if (owner.runtime?.fingerprint !== selected?.fingerprint ||
+      owner.runtime?.version !== selected?.version) {
+    throw new LiveNativeHostRunServiceErrorV01("live_host_runtime_selection_changed", 409);
+  }
 }
 
 function claimFingerprint(runId: string, owner: InteractiveOwnerV01) {
@@ -145,6 +172,7 @@ export function confirmInteractiveRecoveryV01(
   next: InteractiveOwnerV01,
   snapshot: string | undefined,
   binding: NativeHostResumeBindingV01,
+  adapter: NativeHostAdapterV01,
 ) {
   const basis = interactiveRecoveryBasisV01(run, database);
   const m = run.metadata;
@@ -159,6 +187,20 @@ export function confirmInteractiveRecoveryV01(
         host_turn_ref: m.host_turn_ref ?? null,
       })) {
     throw new LiveNativeHostRunServiceErrorV01("live_host_recovery_conflict", 409);
+  }
+  const original = recordedOwner(run)?.runtime;
+  const managed = adapter.execution_profile === "native_host_managed_model";
+  // Older managed rows cannot prove artifact identity from a CLI label.
+  // A local deterministic adapter may still be versionless on both sides.
+  if (managed || original || next.runtime) {
+    const capability = adapter.resume_capability;
+    if (!original || !next.runtime || m.host_cli_version !== original.version ||
+        original.version !== next.runtime.version ||
+        original.fingerprint !== next.runtime.fingerprint ||
+        capability?.binding_version !== "native_host_resume_binding.v0.1" ||
+        capability.resumable_after_detach !== true) {
+      throw new LiveNativeHostRunServiceErrorV01("live_host_runtime_recovery_incompatible", 409);
+    }
   }
   return basis;
 }

@@ -37,6 +37,7 @@ import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
+  codexInteractiveRuntimeV01,
   managedRootFromEnvironmentV01,
   supportsManagedRuntimeTargetV01,
   recordCodexManagedRuntimeLastKnownGoodV01,
@@ -1081,7 +1082,14 @@ export function createCodexAppServerAdapterV01(
     throw new CodexIsolatedAuthProjectionErrorV01(
       "codex_isolated_auth_external_execution_owner_missing",
     );
+  // This declaration confers no launch authority. Ordinary launch still
+  // revalidates the pinned selection, the executable and initialize response.
+  const interactiveRuntime = !options.scoped_task && !options.candidate_canary &&
+    !options.isolated_authenticated_execution
+    ? codexInteractiveRuntimeV01(CURRENT_PINNED_ORDINARY_RUNTIME_V01)
+    : undefined;
   const adapter: NativeHostAdapterV01 = {
+    ...(interactiveRuntime ? { interactive_runtime: interactiveRuntime } : {}),
     adapter_version: CODEX_APP_SERVER_ADAPTER_VERSION_V01,
     capability_version: CODEX_APP_SERVER_CAPABILITY_VERSION_V01,
     execution_profile: "native_host_managed_model",
@@ -2109,6 +2117,10 @@ class CodexAppServerInvocationV01 {
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
+      if (!this.options.scoped_task && this.request.mode === "interactive" &&
+          selectedRuntime.lane !== CURRENT_PINNED_ORDINARY_RUNTIME_V01.lane) {
+        throw new CodexCapabilityErrorV01("codex_interactive_runtime_mismatch");
+      }
       assertCodexAppServerCompatibilityImplementedV01(selectedRuntime);
       if (this.options.scoped_task) {
         // Custom transport is solely an existing credential-free fixture seam.
