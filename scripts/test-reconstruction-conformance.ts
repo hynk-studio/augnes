@@ -47,7 +47,10 @@ import {
   admitProjectVerifyLifecycleProposalV01,
   materializeProjectVerifyRelationLifecycleProposalV01,
 } from "../lib/vnext/persistence/project-verify-lifecycle-admission";
-import { admitClaimEvidenceRelationV01 } from "../lib/vnext/persistence/project-verify-material-store";
+import {
+  admitClaimEvidenceRelationV01,
+  withProjectVerifyReceiptMaterialSnapshotV01,
+} from "../lib/vnext/persistence/project-verify-material-store";
 import {
   readActiveProjectSelectionV01,
   selectActiveProjectV01,
@@ -306,8 +309,18 @@ async function main(): Promise<void> {
     assert(baselineSelection);
     assert.equal(baselineSelection.selection_revision, sourceSelection.selection_revision);
 
+    // Finish the writer before opening the read-only owner view. Keep the
+    // original selection and file fingerprint as independent witnesses.
+    assert(!source.inTransaction);
     const sourceBeforeRead = databaseFingerprintV01(sourceDbPath);
+    source.close();
+    source = new Database(sourceDbPath, { readonly: true, fileMustExist: true });
+    source.pragma("foreign_keys = ON");
     source.pragma("query_only = ON");
+    assert.deepEqual(
+      readActiveProjectSelectionV01(source, fixtureManifest.workspace_id),
+      baselineSelection,
+    );
     const baselineOwners = await readCurrentOwnersV01(
       source,
       sourceDbPath,
@@ -392,7 +405,10 @@ async function main(): Promise<void> {
       "portable reconstruction creates fresh local selection authority");
 
     reconstructed.close();
-    reconstructed = new Database(reconstructedDbPath, { fileMustExist: true });
+    reconstructed = new Database(reconstructedDbPath, {
+      readonly: true,
+      fileMustExist: true,
+    });
     reconstructed.pragma("foreign_keys = ON");
     record("portable_current_owner_readback_uses_a_reopened_database");
 
@@ -1671,14 +1687,21 @@ async function readCurrentOwnersV01(
   assert.deepEqual(missingLineage.nodes, []);
   assert.deepEqual(missingLineage.edges, []);
   assert.equal(missingLineage.stop.reason, "source_missing");
-  const projectedLineages = lookups.map((lookup) =>
-    readProjectVerifyLineageV01(db, {
-      workspace_id: manifest.workspace_id,
-      project_id: manifest.project_id,
-      observed_at: OBSERVED_AT,
-      lookup,
-    }),
-  );
+  // Keep every independent lookup. Only authenticated receipt material
+  // within this synchronous group belongs to the same read-only snapshot.
+  assert(db.readonly && !db.inTransaction);
+  const projectedLineages = db.transaction(() =>
+    withProjectVerifyReceiptMaterialSnapshotV01(db, () =>
+      lookups.map((lookup) =>
+        readProjectVerifyLineageV01(db, {
+          workspace_id: manifest.workspace_id,
+          project_id: manifest.project_id,
+          observed_at: OBSERVED_AT,
+          lookup,
+        }),
+      ),
+    ),
+  )();
   const incompleteLineage = (lineage: ProjectVerifyLineageV01) =>
     ["partial", "bounded_incomplete"].includes(
       lineage.completeness.status,
