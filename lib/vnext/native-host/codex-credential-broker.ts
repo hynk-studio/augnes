@@ -5,6 +5,7 @@ import {
   type ChildProcessWithoutNullStreams,
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { codexExecutableFingerprintV01 } from "./codex-executable-fingerprint";
 import { assertCodexSyntheticAppServerPrefixV01 } from "./codex-synthetic-app-server-fixture.mjs";
 import {
   constants as fsConstants,
@@ -1149,7 +1150,7 @@ export function createMacOsKeychainCodexAuthBrokerV01(input: {
             "codex_auth_broker_executable_substituted",
           );
         }
-        const fingerprint = sha256FileV01(executable);
+        const fingerprint = codexExecutableFingerprintV01(executable);
         if (fingerprint !== binding.broker_executable_fingerprint) {
           throw new CodexCredentialBrokerErrorV01(
             "codex_auth_broker_executable_substituted",
@@ -2495,7 +2496,7 @@ function assertExactSpawnBindingV01(
   if (
     !executableStat.isFile() ||
     executableStat.isSymbolicLink() ||
-    sha256FileV01(input.command) !==
+    codexExecutableFingerprintV01(input.command) !==
       input.projection.codex_executable_fingerprint
   ) {
     throw new CodexCredentialBrokerErrorV01(
@@ -2524,7 +2525,7 @@ function exactLaunchExecutableV01(value: string, fingerprint: string): string {
     if (
       !stat.isFile() ||
       stat.isSymbolicLink() ||
-      sha256FileV01(value) !== fingerprint
+      codexExecutableFingerprintV01(value) !== fingerprint
     )
       throw new Error();
     return value;
@@ -3386,7 +3387,7 @@ function exactBrokerExecutableIdentityV01(
     if (resolved !== value) throw new Error("invalid");
     return {
       path: resolved,
-      content_fingerprint: sha256FileV01(resolved),
+      content_fingerprint: codexExecutableFingerprintV01(resolved),
       physical_identity_fingerprint: createProtocolSha256V01(
         canonicalizeProtocolValueV01({
           device: String(supplied.dev),
@@ -3672,8 +3673,4 @@ function canonicalProductionLeaseRootV01(): string {
     }
   }
   return exactPrivateDirectoryV01(root);
-}
-
-function sha256FileV01(filePath: string): string {
-  return `sha256:${createHash("sha256").update(readFileSync(filePath)).digest("hex")}`;
 }
