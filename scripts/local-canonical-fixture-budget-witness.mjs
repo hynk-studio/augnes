@@ -102,10 +102,22 @@ function value(n, tree, group, constants) {
 const sourceAt=(git,head,file)=>git(["show",head+":"+file]).toString();
 const replaceNode=(source,tree,n,replacement)=>source.slice(0,n.getStart(tree))+replacement+source.slice(n.end);
 
+// One synchronous traversal may encounter the same historical registration at
+// several predecessor edges. Nested traversals start empty. No callback, async
+// continuation or caller receives the retained analysis.
+let lineageRegistrations;
+export function withLineageRegistrationAnalysis(read) {
+  const outer = lineageRegistrations;
+  lineageRegistrations = [];
+  try { return read(); }
+  finally { lineageRegistrations = outer; }
+}
+
+const historicalOuterLimitMs = 300000;
 export function registeredFixtureBudget(git,head,group) {
   if (group === maintenanceOwner) return maintenanceFixtureBudgetRegistration(git,head);
   if(!Object.hasOwn(owners,group))fail();
-  return readReviewedFixtureRegistration(git,head,group,300000);
+  return readReviewedFixtureRegistration(git,head,group,historicalOuterLimitMs);
 }
 
 // Pure current-source inspection only. Historical admission continues through
@@ -116,6 +128,23 @@ export function inspectReviewedFixtureRegistration(git,head,group) {
 
 function readReviewedFixtureRegistration(git,head,group,maxOuterMs) {
   const source=Object.fromEntries(Object.entries(FIXTURE_BUDGET_PATHS).map(([role,file])=>[role,sourceAt(git,head,file)]));
+  // Always obtain all three strings through the current reader, in order.
+  // Current inspection and other grammars must never supply a historical result.
+  const entries = lineageRegistrations;
+  if (!entries || group !== "serial-aggregate" || maxOuterMs !== historicalOuterLimitMs ||
+      !Object.values(source).every(text => typeof text === "string") ||
+      source.wrapper.length + source.suite.length + source.budgets.length > 256 * 1024)
+    return parseReviewedFixtureRegistration(source, group, maxOuterMs);
+
+  const hit = entries.find(row => row.source.wrapper === source.wrapper &&
+    row.source.suite === source.suite && row.source.budgets === source.budgets);
+  if (hit) return structuredClone(hit);
+  const parsed = parseReviewedFixtureRegistration(source, group, maxOuterMs);
+  if (entries.length < 4) entries.push(structuredClone(parsed));
+  return parsed;
+}
+
+function parseReviewedFixtureRegistration(source, group, maxOuterMs) {
   const trees=Object.fromEntries(Object.entries(source).map(([role,text])=>[role,ast(text)]));
   const constantsNode=variable(trees.budgets,"AUXILIARY_EXECUTION_BUDGETS");
   if(!ts().isCallExpression(constantsNode)||constantsNode.expression.getText(trees.budgets)!=="Object.freeze"||constantsNode.arguments.length!==1||!ts().isObjectLiteralExpression(constantsNode.arguments[0]))fail();
@@ -152,7 +181,11 @@ function readReviewedFixtureRegistration(git,head,group,maxOuterMs) {
 // or second aggregate. Parse its actual registration; never reinterpret it as
 // a reviewedRevisionSteps entry or change its internal setup owner.
 export function maintenanceFixtureBudgetRegistration(git,head) {
-  const source=sourceAt(git,head,FIXTURE_BUDGET_PATHS.suite), tree=ast(source);
+  return parseMaintenanceFixtureRegistration(sourceAt(git,head,FIXTURE_BUDGET_PATHS.suite));
+}
+
+export function parseMaintenanceFixtureRegistration(source) {
+  const tree=ast(source);
   const registration=readImprovementOwnerRegistration(source,maintenanceOwner);
   if (registration.suite !== "authority" || !registration.require_natural_exit ||
       !equal(registration.command,["node","--import","tsx",maintenanceTest])) fail();

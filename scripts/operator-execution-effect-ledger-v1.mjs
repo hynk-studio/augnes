@@ -15,14 +15,16 @@ export const OPERATOR_EXECUTION_EFFECT_DIFF_VERSION_V1 =
 
 const NATIVE_APPROVAL_TRACE_EVENT_KINDS_V1 = Object.freeze([
   "fixture_started",
-  "received",
+  "received", // initialize
   "sent",
-  "received",
-  "received",
+  "received", // initialized
+  "received", // account/read
   "sent",
-  "received",
+  "received", // getAuthStatus
   "sent",
-  "received",
+  "received", // thread/start
+  "sent",
+  "received", // turn/start
   "sent",
   "sent",
   "approval_emitted",
@@ -1247,6 +1249,11 @@ function assertSeamContract(seamDiff, contract, manifest) {
     trace?.public_event_kinds,
     contract.approval_trace_event_kinds,
   );
+  assert.equal(
+    trace.ordinary_auth_exchange_valid,
+    true,
+    "operator_effect_native_auth_exchange_mismatch",
+  );
   for (const key of [
     "second_approval_release_path",
     "terminal_release_path",
@@ -1256,6 +1263,37 @@ function assertSeamContract(seamDiff, contract, manifest) {
       "sha256:fdc935e6a3f33abdcfb4f5d7a335d408b2b988e7a5f8411d9f73349d1fab39be",
     );
   }
+}
+
+// Event kinds alone cannot distinguish getAuthStatus from another RPC.
+// Keep method names and request IDs local to the synthetic trace reader.
+function hasOrdinaryAuthExchange(entries) {
+  const expected = [
+    "initialize",
+    "initialized",
+    "account/read",
+    "getAuthStatus",
+    "thread/start",
+    "turn/start",
+  ];
+  const firstApproval = entries.findIndex((entry) => entry.kind === "approval_emitted");
+  if (firstApproval < 0) return false;
+  const requests = entries.slice(0, firstApproval).filter((entry) => entry.kind === "received");
+  if (
+    requests.length !== expected.length ||
+    !requests.every((entry, i) => entry.value?.method === expected[i])
+  ) return false;
+  const status = requests[expected.indexOf("getAuthStatus")];
+  const reply = entries[entries.indexOf(status) + 1];
+  return (
+    typeof status.value.id === "string" &&
+    status.value.id.length > 0 &&
+    reply?.kind === "sent" &&
+    reply.value?.id === status.value.id &&
+    reply.value.method == null &&
+    reply.value.has_result === true &&
+    reply.value.has_error === false
+  );
 }
 
 function capturePreparedSeams(prepared) {
@@ -1292,6 +1330,9 @@ function capturePreparedSeams(prepared) {
               entry.kind ?? entry.event ?? entry.method ?? entry.status ?? null,
           )
           .filter((entry) => typeof entry === "string");
+        if (key === "approval_trace_path") {
+          summary.ordinary_auth_exchange_valid = hasOrdinaryAuthExchange(jsonLines);
+        }
         if (jsonLines.length === 1 && Number.isSafeInteger(jsonLines[0].transport_calls)) {
           summary.transport_calls = jsonLines[0].transport_calls;
         }
