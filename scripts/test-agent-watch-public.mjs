@@ -1105,3 +1105,127 @@ test('directory never promotes a superseded pair or uses a withdrawal as a fallb
   await read('/agent-watch/style.css',approved,405,'POST');
   assert.equal((await read('/agent-watch/style.css')).headers.get('Content-Type'),'text/css; charset=utf-8');
 });
+
+// Synthetic levels only. The calendar and row identifiers exercise the
+// supported National Q7 layout. This host cannot serve as a publication grant.
+function surveyPacket() {
+  const periods=Array.from({length:28},(_,i)=>{
+    const at=days=>new Date(Date.parse('2025-11-03')+(14*i+days)*86400000).toISOString().slice(0,10);
+    const col='AF AE AD AC AB AA Z Y X W V U T S R Q P O N M L K J I H G F E'.split(' ')[i];
+    const code=i<3?202524+i:202598+i;
+    const method=i<18?'sample4-ai':i<24?'sample5-ai':'sample5-si';
+    return [at(0),at(13),i===2?'2025-12-31':at(31),`Response Estimates!${col}16 (BTOS ${code})`,
+      'btos-q7-'+method+'-14d',400+i,50+i];
+  });
+  return {workbook:'b'.repeat(64),periods,supersedes:[]};
+}
+function surveyEnv(packet=surveyPacket()) {
+  const raw=typeof packet==='string'?packet:JSON.stringify(packet);
+  const hash=createHash('sha256').update('augnes.agent-watch.btos-q7.v1\n'+raw).digest('hex');
+  return {AGENT_WATCH_BTOS:raw,AGENT_WATCH_BTOS_REVIEW:'preview-sha256:'+hash};
+}
+const business='/agent-watch/business-ai';
+
+test('Q7 keeps reference dates, releases and uncertainty and cuts only the two method boundaries',async()=>{
+  const env=surveyEnv();
+  const home=await json('/agent-watch.json',env);
+  const [item]=home.observations;
+  assert.equal(home.access,'private_preview');
+  assert.equal(item.id,'census-q7');
+  assert.equal(item.points.length,28);
+  assert.deepEqual(item.points.map(p=>p.percent),surveyPacket().periods.map(row=>row[5]/10));
+  assert.equal(item.points[2].published,'2025-12-31');
+  assert.equal(item.points[27].standard_error_location,'Response Standard Errors!E16');
+  assert.equal(item.points[27].se_pp,0.77);
+  assert.equal(item.change_pp,0.1);
+  assert.deepEqual(item.comparisons.filter(c=>c.reason).map(c=>[c.to,c.reason,c.direction,c.change_pp]),
+    [['2026-07-13','sample','hold',null],['2026-10-05','wording','hold',null]]);
+  assert.equal(item.comparisons.filter(c=>c.change_pp===0.1).length,25);
+  assert.deepEqual(item,await json(item.citation.json,env));
+  assert.equal((await json(item.check.json,env)).checked_edition,item.edition);
+  for(const query of ['Census','BTOS Q7','미국 기업 AI 활용'])
+    assert.equal((await json('/explore.json?q='+encodeURIComponent(query),env)).agent_watch.html,business);
+  for(const lang of ['html','ko']){
+    const page=await html(item.citation[lang],env);
+    assert.ok(page.includes(item.check[lang]) && page.includes(item.citation.json));
+    const plot=page.split('class="awq-series"')[1].split('</figure>')[0];
+    assert.equal((plot.match(/<line /g)??[]).length,25);
+    assert.equal((plot.match(/<circle /g)??[]).length,28);
+    assert.equal((plot.match(/data-break=/g)??[]).length,2);
+  }
+  await read('/agent-watch/style.css',env);
+  await read(item.citation.json,env,200,'HEAD');
+  await read(item.citation.json,env,405,'POST');
+  await read(item.citation.json+'?period=202625',env,404);
+  await read(business+'/check/'+'7'.repeat(64)+'.json',env,404);
+});
+
+test('Q7 is unavailable on other hosts and cannot be enabled through a legacy origin',async()=>{
+  const env=surveyEnv(),other='https://elsewhere.invalid';
+  const config={...env,APP_ORIGIN:other,PUBLIC_RECIPIENT_ORIGIN:other,PROJECT_ENTRY_MODE:'admitted-private-v1',
+    PUBLIC_SUCCESSION_MODE:'verified-email-home-v1'};
+  for(const [host,bindings] of [[other,config],[origin,{...config,PUBLIC_RECIPIENT_LEGACY_ORIGIN:origin}]]){
+    for(const path of [business+'.json','/agent-watch.json','/agent-watch/style.css','/public-entry.json']){
+      const res=await worker.fetch(new Request(host+path),bindings);
+      if(path==='/public-entry.json')assert.equal((await res.json()).agent_watch,undefined);
+      else assert.equal(res.status,404);
+    }
+  }
+  const raw=env.AGENT_WATCH_BTOS;
+  await read(business+'.json',{...env,AGENT_WATCH_BTOS_REVIEW:env.AGENT_WATCH_BTOS_REVIEW.slice(8)},503);
+  await read(business+'.json',{AGENT_WATCH_BTOS:raw},503);
+});
+
+test('invalid survey packets fail locally even with a matching preview hash',async()=>{
+  const damaged=[
+    p=>p.periods.pop(),p=>p.periods.reverse(),p=>p.periods[1]=p.periods[0],
+    p=>p.periods[2][2]='2026-01-01',p=>p.periods[4][1]='2026-02-30',p=>p.periods[6][3]='Q8',
+    p=>p.periods[18][4]=p.periods[17][4],p=>p.periods[24][4]=p.periods[23][4],
+    p=>p.periods[0][5]=1001,p=>p.periods[2][5]=0.1,p=>p.periods[3][6]=-1,p=>p.periods[4][6]=null,
+    p=>p.periods[14].push('private-marker'),p=>p.supersedes=['x'],p=>p.workbook='private-marker',
+    p=>p.supersedes=['4'.repeat(64),'4'.repeat(64)],p=>p.private='private-marker',
+  ].map(change=>{const p=surveyPacket();change(p);return surveyEnv(p)});
+  const good=surveyEnv();
+  for(const testEnv of [...damaged,surveyEnv('{'),surveyEnv('x'.repeat(6145)),
+      {...good,AGENT_WATCH_BTOS:good.AGENT_WATCH_BTOS+' '},
+      surveyEnv(good.AGENT_WATCH_BTOS.replace('{','{"workbook":"private-marker",'))]){
+    const env={...testEnv,...approved};
+    const blocked=await json(business+'.json',env,503);
+    assert.equal(blocked.state,'hold');
+    assert.doesNotMatch(JSON.stringify(blocked),/private-marker|percent|points|workbook/);
+    assert.deepEqual((await json('/agent-watch.json',env)).observations.map(o=>o.id),['api-support']);
+    assert.equal((await json('/explore.json?q=btos',env)).agent_watch,undefined);
+  }
+});
+
+test('independent survey and support holds, withdrawals and explicit correction never replace a citation',async()=>{
+  const env={...approved,...surveyEnv()};
+  const [q,a]=(await json('/agent-watch.json',env)).observations;
+  for(const [state,status] of [['hold',503],['withdrawn',410]]){
+    for(const [field,removed,kept] of [['AGENT_WATCH_BTOS_REVIEW',q,a],['AGENT_WATCH_REVIEW',a,q]]){
+      const one={...env,[field]:state};
+      assert.deepEqual((await json('/agent-watch.json',one)).observations,[kept]);
+      assert.equal((await json(kept.citation.json,one)).edition,kept.edition);
+      assert.equal((await json(kept.check.json,one)).reusable,true);
+      await read(removed.citation.json,one,status);
+      assert.equal((await json(removed.check.json,one,status)).reusable,false);
+    }
+    await read('/agent-watch.json',{...env,AGENT_WATCH_REVIEW:state,AGENT_WATCH_BTOS_REVIEW:state},status);
+  }
+  const replacement=surveyPacket();
+  replacement.periods[27][5]-=2;
+  const unknown={...approved,...surveyEnv(replacement)};
+  assert.equal((await json(q.check.json,unknown,404)).state,'unknown');
+  replacement.supersedes=[q.edition];
+  const updated={...approved,...surveyEnv(replacement)};
+  assert.equal((await json(q.citation.json,updated,404)).state,'corrected');
+  const check=await json(q.check.json,updated);
+  assert.equal(check.checked_edition,q.edition);
+  assert.equal(check.state,'corrected');
+  assert.equal(check.reusable,false);
+  const current=await json(check.current.json,updated);
+  assert.equal(current.change_pp,-0.1);
+  assert.notEqual(current.edition,q.edition);
+  assert.equal(current.supersedes,undefined);
+  assert.equal((await json(a.check.json,updated)).reusable,true);
+});

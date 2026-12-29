@@ -143,6 +143,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   </div>
   ${watch?`<a class="entry-lounge" href="${start?start.html:watch.html}" lang="en" translate="no">
     <strong>${start?'Agent Watch':watch.title}</strong><span>${start || watch.html==='/agent-watch'?'Explore observations and check the evidence':
+      watch.html==='/agent-watch/business-ai'?'Explore the U.S. business survey and its two breaks':
       watch.html==='/agent-watch/models'?'Compare model access by publication quarter':watch.html.startsWith('/agent-watch/watchlist')?
       'Choose topics and review changes since your last visit':watch.html.startsWith('/agent-watch/followups')?
       'Track previous picks and find new changes':watch.html.startsWith('/agent-watch/highlights')?

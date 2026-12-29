@@ -1,3 +1,4 @@
+import { businessAccess, businessConfigured, businessLinks, businessPath, type BusinessReading } from './agent-watch-btos';
 import { modelAccess, modelLinks, modelPath } from './agent-watch-models';
 import { watchRequest, watchEntry, watchlist, watchCheck, watchUpdates } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
@@ -134,12 +135,16 @@ function dateKeywords(month:string) {
 
 export function hasOverview(env:Environment) {
   const result=reviewed(env);
-  return (typeof result!=='string' && !!result.current.length) || typeof modelAccess(env)!=='string';
+  return (typeof result!=='string' && !!result.current.length) || typeof modelAccess(env)!=='string' || typeof businessAccess(env)!=='string';
 }
 
 export function agentWatchDiscovery(env:Environment,query='') {
   const term=tokenise(query).join(' ');
   const general=['agent watch','에이전트 워치','에이전트워치','ai usage','ai 사용'].includes(term);
+  const business=typeof businessAccess(env)!=='string'?businessLinks:undefined;
+  const businessEntry=business?{title:'Agent Watch · U.S. business AI use',...business}:undefined;
+  if (['census','us census','btos','btos q7','business ai','business ai use','us business ai use','u s business ai use',
+      '미국 기업','기업 ai 활용','미국 기업 ai 활용','미국 인구조사국'].includes(term)) return businessEntry;
   const models=typeof modelAccess(env)!=='string'?modelLinks:undefined;
   const modelEntry=models?{title:'Agent Watch · Downloadable model weights',...models}:undefined;
   if (['epoch ai','model access','open weights','모델 공개','가중치 공개'].includes(term)) return modelEntry;
@@ -147,6 +152,10 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const start=links('/agent-watch','sample');
   const home={title:'Agent Watch',...start};
   if (typeof result==='string' || !result.current.length) {
+    if (businessEntry) {
+      if (!query) return {...businessEntry,start,models};
+      return general?home:undefined;
+    }
     if (!modelEntry) return;
     if (!query) return {...modelEntry,start};
     return general && !['ai usage','ai 사용'].includes(term)?home:undefined;
@@ -218,7 +227,7 @@ export function agentWatchDiscovery(env:Environment,query='') {
     return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...productLinks};
   return {title,html,json:html+'.json',...(history?{trends:history}:{}),...productLinks,
     ...(!query && featureLinks?{highlights:featureLinks}:{}),...(!query && followLinks?{followups:followLinks}:{}),
-    ...(!query && list?{watchlist:list}:{}),...(!query?{start,models}:{})};
+    ...(!query && list?{watchlist:list}:{}),...(!query?{start,models,business}:{})};
 }
 
 function links(path:string,basis:Basis) {
@@ -444,11 +453,12 @@ function modelObservation(data:Exclude<ReturnType<typeof modelAccess>,string>) {
     status:'current' as const,citation,check,
   };
 }
-export type Observation=ReturnType<typeof apiObservation>|ReturnType<typeof modelObservation>;
+export type Observation=BusinessReading|ReturnType<typeof apiObservation>|ReturnType<typeof modelObservation>;
 
 function directory(env:Environment) {
-  const api=reviewed(env), model=modelAccess(env);
+  const api=reviewed(env), model=modelAccess(env), business=businessAccess(env);
   const observations:Observation[]=[];
+  if (typeof business!=='string') observations.push(business.data);
   let summary:FrontPage|undefined;
   if (typeof api!=='string') {
     const row=api.current.at(-1);
@@ -460,10 +470,10 @@ function directory(env:Environment) {
   }
   if (typeof model!=='string') observations.push(modelObservation(model));
   if (!observations.length) {
-    if (api==='hold' || model==='hold' || typeof api!=='string') return 'hold';
-    return api==='withdrawn' || model==='withdrawn'?'withdrawn':'off';
+    if (business==='hold' || api==='hold' || model==='hold' || typeof api!=='string') return 'hold';
+    return business==='withdrawn' || api==='withdrawn' || model==='withdrawn'?'withdrawn':'off';
   }
-  return {schema:'augnes.agent-watch.directory.v1' as const,access:'public_read' as const,
+  return {schema:'augnes.agent-watch.directory.v1' as const,access:businessConfigured(env)?'private_preview' as const:'public_read' as const,
     observations,...summary,models:typeof model==='string'?undefined:model};
 }
 export type Directory=Exclude<ReturnType<typeof directory>,string>;
@@ -472,13 +482,26 @@ export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
   const first=/^\/agent-watch(\.ko|\.json)?$/.exec(url.pathname);
   const models=modelPath.exec(url.pathname);
-  if (first || models) {
-    const suffix=first?.[1]??models?.[3]??'';
+  const business=businessPath.exec(url.pathname);
+  if (first || models || business) {
+    const suffix=first?.[1]??models?.[3]??business?.[3]??'';
     const page=url.pathname.slice(0,url.pathname.length-suffix.length);
-    const root=first?'/agent-watch':modelLinks.html;
-    const serve=(body:Directory|Exclude<ReturnType<typeof modelAccess>,string>|Notice,status=200)=>
+    const root=first?'/agent-watch':business?businessLinks.html:modelLinks.html;
+    const serve=(body:Directory|BusinessReading|Exclude<ReturnType<typeof modelAccess>,string>|(Notice & {access?:'private_preview'}),status=200)=>
       ({body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined});
     const unavailable=(state:State)=>serve(notice(root,state,'sample'),state==='hold'?503:state==='withdrawn'?410:404);
+    if (business) {
+      const result=businessAccess(env);
+      if (typeof result==='string') return unavailable(result);
+      const {data,supersedes}=result, [,kind,pin]=business;
+      if (pin && pin!==data.edition && !supersedes.includes(pin)) return unavailable('unknown');
+      const corrected=!!pin && data.edition!==pin;
+      if (kind==='check' || corrected) {
+        const check=notice(root,corrected?'corrected':'current','sample',pin);
+        return serve({...check,access:'private_preview' as const},kind==='v'?404:200);
+      }
+      return serve(data);
+    }
     if (models) {
       const data=modelAccess(env);
       if (typeof data==='string') return unavailable(data);

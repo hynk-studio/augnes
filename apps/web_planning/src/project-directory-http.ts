@@ -14,6 +14,7 @@ import { directoryEnabled, directoryHasRequest, listedRequestStatus, readDirecto
 import { directoryPage, hasDirectorySelection, intakeMessages } from './project-directory-page';
 import { publicRequestResponse } from './public-request-page';
 import { collaborationGuide, collaborationLinks } from './collaboration-guide';
+import { businessConfigured } from './agent-watch-btos';
 import { agentWatchDiscovery, lookup } from './agent-watch';
 import { watchStyle } from './agent-watch-style';
 import { agentWatchPage, watchPolicy } from './agent-watch-page';
@@ -214,7 +215,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
   if (recipient && (/^\/agent-watch(?:\.ko|\.json)?$/.test(url.pathname) || url.pathname.startsWith('/agent-watch/'))) {
     if (request.method!=='GET' && request.method!=='HEAD') return readOnly();
     if (url.pathname==='/agent-watch/style.css' && !url.search &&
-        (env.AGENT_WATCH_REVIEW || env.AGENT_WATCH_MODELS_REVIEW || env.AGENT_WATCH_SUPPORT || env.AGENT_WATCH_MODELS))
+        (businessConfigured(env) || env.AGENT_WATCH_REVIEW || env.AGENT_WATCH_MODELS_REVIEW || env.AGENT_WATCH_SUPPORT || env.AGENT_WATCH_MODELS))
       return readResponse(request,watchStyle,'text/css; charset=utf-8');
     const result=lookup(env,url,publicOrigin(env));
     if (!result || ('state' in result.body && result.body.state==='off'))

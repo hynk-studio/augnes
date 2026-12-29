@@ -1,3 +1,4 @@
+import { businessCard } from './agent-watch-business-page';
 import type { Environment } from './access';
 import { publicOrigin } from './recipient-origins';
 import { deltaLabel, type Directory, type Observation } from './agent-watch';
@@ -137,11 +138,13 @@ function holdText(why:'method'|'coverage'|'review',ko:boolean) {
   return t('Under review, reason unspecified','검수 중 · 세부 사유 미제공');
 }
 
-function observation(item:Observation,ko:boolean) {
+function observation(item:Observation,ko:boolean,filters?:Directory['filters']) {
+  if (item.id==='census-q7') return businessCard(item,ko);
   const t=local(ko), lang=ko?'ko':'html';
   const api=item.id==='api-support';
   const older=api && item.status==='last_comparable';
-  const heading=api?t('Customer support in API requests','API 요청 중 고객 지원 비중'):
+  const board=api && !older && filters;
+  const heading=board?t('Work across 20 API topics','직접 API의 업무 비중 · 20개 주제'):api?t('Customer support in API requests','API 요청 중 고객 지원 비중'):
     t('Models with downloadable weights','가중치를 받을 수 있는 모델 비중');
   const scope=api?t('Worldwide first-party API sample, excluding Claude Code.',
     '전 세계 직접 API 요청 표본에서 Claude Code는 제외했습니다.'):
@@ -168,14 +171,17 @@ function observation(item:Observation,ko:boolean) {
     <div class="awd-meta">${api?'Anthropic Economic Index':'Epoch AI'}</div>
     <h2 id="${item.id}-heading">${heading}</h2>
     ${latest?`<p class="awd-paused">${t('On hold','비교 보류')} · ${paused(latest)}</p>`:''}
-    <div class="awd-change"><span>${older?`<small>${t('Last comparable pair','마지막 비교 가능 구간')}</small>`:''}${dates}</span>
+    ${board?`<p>${dates} · ${t('Change in request share','요청 비중 변화')}</p>
+      <div class="awq-topics">${board.filter(f=>['up','down','flat'].includes(f.key)).map(f=>
+        `<a data-direction="${f.key}" href="${f.links[lang]}">${f.key==='up'?t('Up','상승'):f.key==='down'?t('Down','하락'):t('Flat','보합')} <b>${f.count}</b></a>`).join('')}</div>
+    `:''}<div class="awd-change"><span>${older?`<small>${t('Last comparable pair','마지막 비교 가능 구간')}</small>`:''}${board?t('Example · Customer support','예시 · 고객 지원'):dates}</span>
       <strong>${delta}</strong></div>
     <div class="awd-bars">${bars}</div>
     <p>${scope}</p>
     ${earlier.length?`<details><summary>${t('Earlier gaps','이전 비교 보류')} (${earlier.length})</summary>
       <ul>${earlier.map(r=>`<li>${paused(r)}</li>`).join('')}</ul></details>`:''}
     <div class="awd-links">
-      <a rel="bookmark" href="${item.citation[lang]}">${t('Read & cite','판본 열기·인용')} →</a>
+      <a rel="bookmark" href="${item.citation[lang]}">${board?t('Cite support','고객 지원 인용'):t('Read & cite','판본 열기·인용')} →</a>
       <a href="${item.check[lang]}">${t('Check for corrections','정정 확인')}</a>
       ${api && item.comparison?`<a href="${item.comparison[lang]}">${t('20 topics','20개 주제')}</a>`:''}
     </div>
@@ -184,6 +190,34 @@ function observation(item:Observation,ko:boolean) {
 
 export function frontPage(d:Directory,ko:boolean) {
   const t=local(ko);
+  if (d.access==='private_preview') {
+    const usage=d.observations.filter(o=>o.id!=='model-access');
+    const model=d.observations.find(o=>o.id==='model-access');
+    const business=usage.find(o=>o.id==='census-q7');
+    const api=usage.find(o=>o.id==='api-support');
+    const count=(key:string)=>d.filters?.find(f=>f.key===key)?.count;
+    const jumps=d.observations.map(item=>{
+      const label=item.id==='census-q7'?t('Business','기업')+' '+item.percent[1].toFixed(1)+'%':
+        item.id==='model-access'?t('Models','모델 공개'):d.filters?`API ↑${count('up')} ↓${count('down')}`:t('API requests','API 요청');
+      return `<a href="#${item.id}">${label}</a>`;
+    }).join('');
+    return `<div class="aw-directory">
+      <div class="awd-meta">${t('Private preview · internal citation only','비공개 검토 · 내부 인용 전용')}</div>
+      <h1>${usage.length?t('How did AI use change?','AI 활용은 어떻게 달라졌을까?'):
+        t('How did model access change?','모델 공개는 어떻게 달라졌을까?')}</h1>
+      ${d.observations.length>1?`<nav class="awq-jumps" aria-label="${t('Jump to an observation','관측 바로가기')}">${jumps}</nav>`:''}
+      <p>${business && api?t('The survey counts businesses. The API sample counts requests. Neither tells us which tasks agents chose.',
+        '조사는 기업을, API 표본은 요청을 기준으로 합니다. 에이전트가 스스로 고른 업무는 두 자료로 알 수 없습니다.'):
+        business?t('The survey measures reported business use. It cannot identify tasks chosen by agents.',
+          '기업이 응답한 활용 여부를 봅니다. 에이전트가 스스로 고른 업무는 알 수 없습니다.'):
+        api?t('Request shares cannot identify tasks chosen by agents.','요청 비중으로 에이전트가 스스로 고른 업무는 알 수 없습니다.'):
+        t('Model access does not measure use.','모델이 공개된 정도만으로 이용량은 알 수 없습니다.')}</p>
+      ${usage.length?`<div class="awd-grid">${usage.map(item=>observation(item,ko,d.filters)).join('')}</div>`:''}
+      ${model?`<div class="awq-secondary"><p>${t('Separate observation · model access','별도 관측 · 모델 공개')}</p>
+        ${observation(model,ko)}</div>`:''}
+      ${topicBoard(d,ko)}
+    </div>`;
+  }
   const single=d.observations.length===1 && d.observations[0];
   const title=!single?t('Changes in AI use and model access','AI 활용과 모델 공개의 변화'):
     single.id==='api-support'?t('How did AI use change?','AI 활용은 어떻게 달라졌을까?'):
