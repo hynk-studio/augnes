@@ -1602,8 +1602,7 @@ const suites = {
       ...rootNode(
         "scripts/test-local-canonical-verification-contract.mjs",
       ),
-      // Cover both serial controls (60 s + 20 s), setup and child cleanup.
-      timeoutMs: 120_000,
+      timeoutMs: CLOSEOUT_EXECUTION_BUDGETS.verificationContractMs,
     },
     {
       label: "local Canonical executor identity and scheduling contract",

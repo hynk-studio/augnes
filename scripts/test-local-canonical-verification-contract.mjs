@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { CLOSEOUT_EXECUTION_BUDGETS } from "./local-canonical-closeout-budgets.mjs";
 import { WEB_PLANNING_D1_SEGMENTS, WEB_PLANNING_D1_TIMEOUTS } from "./web-planning-check-group.mjs";
 import { readImprovementOwnerRegistration } from "./local-canonical-improvement.mjs";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
@@ -1857,7 +1858,7 @@ for (const fragment of [
 // allowance they inspect. The child owns disposable synthetic accounting only.
 // The two controls took 35.33 s and 9.19 s on Linux. Keep separate roots and
 // bounds so a blocked control cannot consume the other control's time.
-for (const { label, args, timeoutMs } of [
+const verificationControls = [
   {
     label: "direct maintenance measured allowance controls",
     args: ["--import", "tsx", "scripts/fixtures/local-canonical-reviewed-revision.mjs", "--run-maintenance-allowance-fixtures"],
@@ -1868,7 +1869,20 @@ for (const { label, args, timeoutMs } of [
     args: ["scripts/test-local-canonical-common-driver.mjs"],
     timeoutMs: 20_000,
   },
-]) {
+];
+const quickContracts = buildPhasePlan({ mode: "quick" })
+  .filter(phase => phase.id === "local-canonical-contract");
+assert.equal(quickContracts.length, 1);
+const contractMs = CLOSEOUT_EXECUTION_BUDGETS.verificationContractMs;
+assert.equal(quickContracts[0].timeoutMs, contractMs);
+assert.equal(contractMs, 120_000);
+assert.match(canonicalSuite,
+  /\.\.\.rootNode\(\s*"scripts\/test-local-canonical-verification-contract\.mjs",?\s*\),\s*timeoutMs: CLOSEOUT_EXECUTION_BUDGETS\.verificationContractMs,/u);
+const serialMs = verificationControls.reduce((total, control) => total + control.timeoutMs, 0);
+assert(contractMs > serialMs + verificationControls.length *
+  (DEFAULT_CANONICAL_TERM_GRACE_MS + DEFAULT_CANONICAL_KILL_GRACE_MS),
+  "allow both serial controls to run and settle within the live contract");
+for (const { label, args, timeoutMs } of verificationControls) {
   const suite = "verification-contract";
   const resource = createCanonicalTestResourceRoot("ag-resource-test-");
   try {

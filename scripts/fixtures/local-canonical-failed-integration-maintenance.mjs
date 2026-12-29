@@ -55,12 +55,12 @@ export function seedFailedIntegrationFixtureSources(c) {
   for (const [name, source] of sources) {
     sources.set(name, source.replaceAll(/, ?"(?:ordinary-watchdog-integration|git-input-whole-file)"/gu, ""));
   }
-  // Both synthetic revisions predate the live contract's 120-second budget.
-  // Remove its newer rationale along with the limit in the copied suite only.
+  // Both synthetic revisions retain a literal 30 s bound independent of the
+  // shared Quick and Authority setting in the live suite.
   const suite=sources.get(suitePath);
-  const contract=/^( *\.\.\.rootNode\(\s*"scripts\/test-local-canonical-verification-contract\.mjs",?\s*\),\n)(?: *\/\/[^\n]*\n)*( *)timeoutMs: 120_000,$/gmu;
-  assert.equal([...suite.matchAll(contract)].length,1,"expected one live verification contract with a 120 s bound");
-  sources.set(suitePath,suite.replace(contract,(_,call,indent)=>call+indent+"timeoutMs: 30_000,"));
+  const contract=/^( *\.\.\.rootNode\(\s*"scripts\/test-local-canonical-verification-contract\.mjs",?\s*\),\s*timeoutMs: )CLOSEOUT_EXECUTION_BUDGETS\.verificationContractMs,$/gmu;
+  assert.equal([...suite.matchAll(contract)].length,1,"expected one shared verification contract budget");
+  sources.set(suitePath,suite.replace(contract,(_,prefix)=>prefix+"30_000,"));
   // These pre-existing incidents and their reader remedy retain 90 seconds.
   // Current 120-second source is not historical execution evidence.
   for(const file of [suitePath,"scripts/test-local-canonical-verification-contract.mjs"]){
