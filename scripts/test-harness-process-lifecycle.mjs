@@ -15,7 +15,7 @@ export class OwnedProcessTimeoutError extends Error {
   }
 }
 
-export function registerOwnedChild(owner, child, { label = "test-child" } = {}) {
+export function registerOwnedChild(owner, child, { label = "test-child", inOwnerGroup = false } = {}) {
   if (!(owner instanceof Set)) throw new TypeError("owned process owner must be a Set");
   if (!child) throw new Error("owned process spawn failed");
 
@@ -23,6 +23,7 @@ export function registerOwnedChild(owner, child, { label = "test-child" } = {}) 
   let resolveClose;
   const record = {
     child,
+    inOwnerGroup,
     label: safeLabel(label),
     pid: Number.isInteger(child.pid) && child.pid > 0 ? child.pid : null,
     exited: false,
@@ -136,6 +137,7 @@ export async function terminateOwnedProcessTree(
   } = {},
 ) {
   if (!record) return { term_sent: false, kill_sent: false };
+  if (record.inOwnerGroup) return settleSerialReader(record, termGraceMs, killGraceMs);
   if (record.exited || record.closed) {
     if (
       process.platform === "win32" ||
@@ -320,7 +322,43 @@ function discoverOwnedProcessGroup(rootPid) {
     .sort((left, right) => right.pid - left.pid);
 }
 
-function readPosixProcessSnapshot() {
+// One detached fixture, one reader at a time. The reader inherits this
+// group at fork, even if the fixture exits before JS can record its PID.
+function serialOwnerGroupMembers() {
+  const snapshot = readPosixProcessSnapshot({ omitObserver: true });
+  if (snapshot.get(process.pid)?.pgid !== process.pid) throw ownedObservationError();
+  return [...snapshot.values()].filter(entry =>
+    entry.pgid === process.pid && entry.pid !== process.pid && !entry.state.startsWith("Z"));
+}
+
+export function assertEmptyOwnerGroup() {
+  if (process.platform === "win32" || serialOwnerGroupMembers().length !== 0) {
+    throw ownedObservationError();
+  }
+}
+
+// Group membership is evidence of unfinished work, not permission for the
+// reader runner to signal its owner or a peer. Only the outer runner owns
+// group cleanup. If a peer outlives the drain, keep the resource unsettled.
+async function settleSerialReader(record, termGraceMs, killGraceMs) {
+  let termSent = false, killSent = false;
+  if (record.pid && !record.exited && !record.closed) {
+    termSent = record.child.kill("SIGTERM");
+    if (!(await waitForRecordClose(record, termGraceMs)) && !record.exited)
+      killSent = record.child.kill("SIGKILL");
+  }
+  const deadline = performance.now() + killGraceMs;
+  if (record.exited) closeChildStreams(record.child);
+  if (!(await waitForRecordClose(record, killGraceMs))) throw ownedCleanupError();
+  while (serialOwnerGroupMembers().length !== 0) {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw ownedCleanupError();
+    await delay(Math.min(50, remaining));
+  }
+  return { term_sent: termSent, kill_sent: killSent };
+}
+
+function readPosixProcessSnapshot({ omitObserver = false } = {}) {
   const result = spawnSync(
     "ps",
     ["-axo", "pid=,ppid=,pgid=,state=,lstart="],
@@ -345,6 +383,12 @@ function readPosixProcessSnapshot() {
       state: match[4],
       started: match[5],
     });
+  }
+  if (omitObserver) {
+    // The synchronous ps command is itself a temporary group member.
+    if (!Number.isInteger(result.pid) || snapshot.get(result.pid)?.ppid !== process.pid)
+      throw ownedObservationError();
+    snapshot.delete(result.pid);
   }
   return snapshot;
 }

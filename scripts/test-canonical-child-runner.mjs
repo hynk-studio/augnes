@@ -103,6 +103,32 @@ try {
   assert.equal(success.timed_out, false);
   assert(success.duration_ms >= 0);
 
+  if (process.platform !== "win32") {
+    for (const mode of ["reader-owner-loss", "reader-cancellation"]) {
+      const owner = createCanonicalTestResourceRoot("ag-resource-test-");
+      groupResourceOwners.push(owner);
+      const statePath = path.join(owner.root, "packet");
+      writeFileSync(statePath, "disposable", { flag: "wx" });
+      const result = await runFixture(mode, { statePath, timeoutMs: 8_000, resourceOwner: owner });
+      assert.equal(result.timed_out, false);
+      assert.equal(result.cleanup_completed, true);
+      assert.equal(result.remaining_owned_processes, 0);
+      const reader = Number(readFileSync(statePath + ".read", "utf8"));
+      assert(Number.isInteger(reader) && reader > 0);
+      observedPids.add(reader);
+      await assertProcessGone(reader);
+      if (mode === "reader-owner-loss") {
+        assert.equal(result.signal, "SIGKILL");
+        assert.equal(canonicalChildAcceptanceFailure(result, {
+          suite: "runner-regression", timeoutMs: 8_000, requireNaturalExit: true,
+        })?.code, "canonical_child_failed");
+      } else {
+        assert.equal(result.exit_code, 0, "inner cancellation must spare the owner");
+        assert.equal(readFileSync(statePath + ".cancelled", "utf8"), "canonical_child_cancelled");
+      }
+    }
+  }
+
   const cleanupState = path.join(temporaryRoot, "cleanup-timers.json");
   const cleanupTimers = await runFixture("cleanup-timers", { statePath: cleanupState, timeoutMs: 2_000 });
   assert.equal(canonicalChildAcceptanceFailure(cleanupTimers, {
@@ -536,6 +562,7 @@ async function runFixture(
     termGraceMs = 500,
     killGraceMs = 2_000,
     environment = {},
+    resourceOwner = undefined,
     capture = { stdout: "", stderr: "", logs: [] },
   },
 ) {
@@ -543,6 +570,7 @@ async function runFixture(
   const result = await runCanonicalChild({
     suite: "runner-regression",
     label: mode,
+    resourceOwner,
     command: process.execPath,
     args: [fixture, mode, statePath],
     cwd: repositoryRoot,

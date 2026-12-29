@@ -550,7 +550,10 @@ if(process.argv[2]==="--cold"){
     (physical.mode & 0o777) === 0o700 && String(physical.dev) === handoff.device && String(physical.ino) === handoff.inode);
   const dir = path.join(handoff.root,maintenanceMode||group.startsWith("material-") ? "acquisition-proposal" : group.startsWith("git-input") ? group+"-case" : group.startsWith("git") ? "git-case" : group.startsWith("final") ? "final-case" : group.startsWith("post-pass") ? "post-pass-case" : "prospective-fixture");
   const owner=createCanonicalTestResourceRoot("ag-resource-test-"), lifecycle={pendingChildren:0};beginCanonicalTestResourceUse(owner);
-  const runOwned=createTrackedReviewChildRunner(lifecycle,runCanonicalChild);
+  // Cold readers must stay visible to the suite after sudden fixture loss.
+  // Only the two maintenance fixtures have this serial, private group.
+  const runOwned=createTrackedReviewChildRunner(lifecycle,maintenanceMode && process.platform !== "win32"
+    ? options => runCanonicalChild({ ...options, inOwnerGroup: true }) : runCanonicalChild);
   let c;
   try {
     if (["git","git-input","git-input-direct","git-input-whole-file","git-input-lifecycle","git-input-successor"].includes(group)) {mkdirSync(dir,{mode:0o700}); c=setup(dir,group === "git-input-lifecycle" ? "git-input" : group);}

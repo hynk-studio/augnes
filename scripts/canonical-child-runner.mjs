@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { beginCanonicalTestResourceUse, settleCanonicalTestResourceUse } from "./canonical-test-environment.mjs";
 
 import {
+  assertEmptyOwnerGroup,
   registerOwnedChild,
   settleOwnedProcessAfterExit,
   terminateOwnedProcessTree,
@@ -51,6 +52,7 @@ export async function runCanonicalChild({
   onBoundary = () => {},
   onMessage = /** @type {((message: import("node:child_process").Serializable, sendHandle: import("node:child_process").SendHandle) => void) | undefined} */ (undefined),
   resourceOwner,
+  inOwnerGroup = false,
   signal = undefined,
 }) {
   if (signal?.aborted) throw Object.assign(new Error("canonical_child_cancelled_before_start"), {
@@ -66,14 +68,15 @@ export async function runCanonicalChild({
   const owner = new Set();
   if (resourceOwner) beginCanonicalTestResourceUse(resourceOwner);
   onBoundary("execution");
+  if (inOwnerGroup) assertEmptyOwnerGroup();
   const child = spawn(command, args, {
     cwd,
     env,
-    detached: process.platform !== "win32",
+    detached: process.platform !== "win32" && !inOwnerGroup,
     stdio: ["ignore", "pipe", "pipe", ...(onMessage ? ["ipc"] : [])],
     windowsHide: true,
   });
-  const record = registerOwnedChild(owner, child, { label: safeLabel });
+  const record = registerOwnedChild(owner, child, { label: safeLabel, inOwnerGroup });
   if (onMessage) child.on("message", onMessage);
   onSpawn(record.pid);
   log(

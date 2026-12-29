@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import { registerOwnedChild, cleanupOwnedProcesses, trackServerConnections, closeTrackedServer } from "../test-harness-process-lifecycle.mjs";
 
@@ -32,6 +32,35 @@ if (mode === "cleanup-timers") {
   }
   if (owner.size !== 0 || server.listening) throw new Error("cleanup_deadline_fixture_unsettled");
   // Natural exit must occur before either successfully cancelled deadline.
+} else if (mode === "reader-owner-loss" || mode === "reader-cancellation") {
+  const { runCanonicalChild, canonicalChildAcceptanceFailure } = await import("../canonical-child-runner.mjs");
+  const controller = new AbortController();
+  const result = await runCanonicalChild({
+    suite: "runner-regression", label: "serial reader", inOwnerGroup: true,
+    command: process.execPath, args: [process.argv[1], "serial-reader", statePath],
+    cwd: process.cwd(), env: process.env, timeoutMs: 4_000, signal: controller.signal,
+    log() {}, stdout: { write() {
+      if (mode === "reader-owner-loss") process.kill(process.pid, "SIGKILL");
+      else controller.abort();
+    } },
+  });
+  const failure = canonicalChildAcceptanceFailure(result, {
+    suite: "runner-regression", timeoutMs: 4_000, requireNaturalExit: true,
+  });
+  if (failure?.code !== "canonical_child_cancelled" || !result.cleanup_completed ||
+      !result.streams_closed || result.remaining_owned_processes !== 0) {
+    throw new Error("reader cancellation did not settle");
+  }
+  writeFileSync(statePath + ".cancelled", failure.code, { flag: "wx" });
+} else if (mode === "serial-reader") {
+  const before = readFileSync(statePath);
+  process.once("SIGTERM", () => {
+    if (!readFileSync(statePath).equals(before)) process.exit(1);
+    writeFileSync(statePath + ".read", String(process.pid), { flag: "wx" });
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(2), 5_000);
+  process.stdout.write("ready");
 } else if (mode === "hang") {
   // A functional marker is output, never process settlement or acceptance.
   console.log(JSON.stringify({ status: "passed" }));
