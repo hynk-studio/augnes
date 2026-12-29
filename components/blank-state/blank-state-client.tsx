@@ -9,6 +9,7 @@ import { ProjectDirection } from "./project-direction";
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1911,12 +1912,12 @@ function ProjectRecovery({
   const pathInputRef = useRef<HTMLInputElement>(null);
   const confirmButtonRef = useRef<HTMLButtonElement>(null);
   const selectedToken = recovery.picker?.selection_token ?? null;
-  useEffect(() => {
-    window.requestAnimationFrame(() => {
-      if (selectedToken) confirmButtonRef.current?.focus();
-      else if (recovery.mode === "path") pathInputRef.current?.focus();
-      else chooseButtonRef.current?.focus();
-    });
+  // Focus the newly mounted control before the next keyboard event, even if
+  // the browser defers animation frames.
+  useLayoutEffect(() => {
+    if (selectedToken) confirmButtonRef.current?.focus();
+    else if (recovery.mode === "path") pathInputRef.current?.focus();
+    else chooseButtonRef.current?.focus();
   }, [recovery.mode, selectedToken]);
   const selected = recovery.picker;
   return (
