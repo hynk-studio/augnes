@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, writeFileSync } from "node:fs";
 import { createCodexInteractiveRuntimePolicyForTestV01 } from "../../lib/vnext/native-host/codex-interactive-runtime-policy";
 import { setTimeout as delay } from "node:timers/promises";
-import { serveCodexRetirementOwnerV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { bindEnrolledServiceReadinessV01, serveCodexRetirementOwnerV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
 import { LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
 import type { NativeHostInteractiveRuntimeV01 } from "../../types/vnext/native-host-adapter";
 import { reserveAndWait, runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
@@ -50,9 +50,16 @@ async function gatedService(prefix: string, timeout: number) {
   try {
     // Startup must leave the ordinary interactive authority check intact.
     writeFileSync(prefix + ".entered", "");
-    const config = {} as Parameters<typeof host.start>[0]["config"];
+    const config = { workspace_id: "isolated", project_id: "gated" } as Parameters<typeof host.start>[0]["config"];
     await assert.rejects(host.start({ mode: "interactive", config }),
       { code: "live_host_operator_authority_required", status: 401 });
+    // The application installs its predicate only after the ordinary
+    // interactive handler has answered. Registration alone cannot answer.
+    bindEnrolledServiceReadinessV01(host, () => {
+      if (existsSync(prefix + ".broken")) throw new Error("fixture_handler_unavailable");
+      return !existsSync(prefix + ".busy") && !host.readRepositoryControllerObservationV01(config, "probe").owned;
+    });
+    assert.throws(() => bindEnrolledServiceReadinessV01(host, () => true));
     writeFileSync(prefix + ".started", "");
     const deadline = performance.now() + 10_000;
     while (!existsSync(prefix + ".stop")) {

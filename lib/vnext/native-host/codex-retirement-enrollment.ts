@@ -11,7 +11,7 @@ import {
   type LauncherRegistrationV01 as Registration,
 } from "./codex-retirement-launchers";
 import {
-  launchOccupantsGoneV01, observeInterruptedLaunchV01, recoveryVerifierV01, requireLaunchRecoveryApprovalV01,
+  launchOccupantsGoneV01, launchPairGoneV01, observeInterruptedLaunchV01, recoveryVerifierV01, requireLaunchRecoveryApprovalV01,
   type LaunchRecoveryApprovalV01, type LaunchRecoveryV01,
 } from "./codex-retirement-recovery";
 
@@ -20,7 +20,12 @@ import {
  * is an application database or part of an ordinary runtime backup. */
 export type EnrollmentLocationsV01 = Readonly<{ inventory: string; records: string; recoveryPublicKey?: string }>;
 
-type Checkpoint = { epoch: string; registrations: readonly Registration[]; recovery?: LaunchRecoveryV01 };
+type Receipt = "unissued" | "unconfirmed" | "acknowledged";
+type Checkpoint = {
+  epoch: string; registrations: readonly Registration[]; recovery?: LaunchRecoveryV01;
+  // Indexed by the bound slot order, independent of registration order.
+  startup?: readonly Receipt[];
+};
 const markerId = (state: Checkpoint) => state.recovery?.revision ?? state.epoch;
 const occupants = (state: Checkpoint) => [...state.registrations, ...(state.recovery?.pending ?? [])];
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
@@ -118,6 +123,12 @@ function store(locations: EnrollmentLocationsV01, database: string, slots: reado
         Number.isSafeInteger(supervisor) && supervisor >= 2 && supervisor <= 0x7fff_ffff);
       recoveryVerifierV01(publicKey);
     }
+    if (value.startup !== undefined) {
+      requireState(value.recovery && !value.recovery.pending.length && value.registrations.length === slots.length &&
+        Array.isArray(value.startup) && value.startup.length === slots.length &&
+        value.startup.every(r => r === "unissued" || r === "unconfirmed" || r === "acknowledged") &&
+        value.startup.some(r => r !== "unissued"));
+    }
     physical(marker(markerId(value)));
     validate(occupants(value));
     const saved = db.prepare("SELECT evidence FROM enrollment WHERE id = 1").pluck().get();
@@ -172,6 +183,33 @@ export function inspectInterruptedLaunchV01(
   try {
     const s = store(locations, database, [...slots], false);
     return s.access(false, db => s.inspect(s.load(db)));
+  } catch { return { status: "unavailable" as const }; }
+}
+
+/** Historical receipts and present process evidence only. A successor
+ * still needs a fresh reservation. An old acknowledgement grants nothing. */
+export function inspectEnrolledStartupV01(
+  locations: EnrollmentLocationsV01, database: string, slots: readonly string[],
+) {
+  try {
+    const roster = [...slots];
+    const s = store(locations, database, roster, false);
+    const saved = s.access(false, s.load);
+    const { recovery, registrations, startup } = saved;
+    requireState(recovery && startup);
+    s.complete(saved);
+    const gone = () => launchOccupantsGoneV01(registrations, recovery.supervisor);
+    const clear = gone();
+    const entries = roster.map((slot, index) => {
+      const row = registrations.find(item => item.slot === slot)!;
+      const process = launchedServicePresentV01(row.launcher, row.service) ? "present" as const :
+        launchPairGoneV01(row) ? "absent" as const : "unknown" as const;
+      return { slot, receipt: startup[index]!, process };
+    });
+    // Keep the process probes outside SQLite. Discard a superseded view.
+    s.access(false, db => requireState(s.evidence(s.load(db)) === s.evidence(saved)));
+    const restartable = clear && entries.every(item => item.process === "absent") && gone();
+    return { status: restartable ? "restartable" as const : "retain" as const, slots: entries };
   } catch { return { status: "unavailable" as const }; }
 }
 
@@ -238,9 +276,33 @@ function reserve(
     requireState(s.evidence(s.load(db)) === s.evidence(checkpoint));
     if (predecessor) requireState(launchOccupantsGoneV01(predecessor.rows, predecessor.supervisor));
   }
+  function recordStartup(registration: Registration, receipt: "unconfirmed" | "acknowledged") {
+    checkpoint = s.access(true, db => {
+      verify(db);
+      const { recovery, registrations } = checkpoint;
+      requireState(recovery && recovery.supervisor === process.pid && !recovery.pending.length &&
+        registrations.length === slots.length);
+      const row = registrations.find(item => item.slot === registration.slot);
+      requireState(row && launcherIdentityV01(row) === launcherIdentityV01(registration) &&
+        launchedServicePresentV01(row.launcher, row.service));
+      const index = slots.indexOf(row.slot);
+      const startup: Receipt[] = checkpoint.startup ? [...checkpoint.startup] : slots.map(() => "unissued");
+      if (receipt === "unconfirmed") requireState(startup[index] === "unissued");
+      else {
+        if (startup[index] === "acknowledged") return checkpoint;
+        requireState(startup[index] === "unconfirmed");
+      }
+      startup[index] = receipt;
+      const next = { ...checkpoint, recovery: { ...recovery, revision: randomUUID() }, startup };
+      s.save(db, next, recovery.revision);
+      return next;
+    });
+  }
   return {
     history,
     recoverable: !!checkpoint.recovery,
+    intent(registration: Registration) { recordStartup(registration, "unconfirmed"); },
+    acknowledge(registration: Registration) { recordStartup(registration, "acknowledged"); },
     current(complete: boolean) {
       if (complete && checkpoint.registrations.length !== slots.length) return false;
       try { s.access(false, verify); return true; } catch { return false; }

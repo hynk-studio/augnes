@@ -254,6 +254,44 @@ record still blocks recovery even if the waiting child exited. This relies
 on trusted entrypoints and handles. It does not constrain other services
 or code that starts work independently of the gated instance.
 
+### Confirm application readiness after permission
+
+Use a complete roster of gated launchers. Keep registration, the attempt
+to send a permit and a live application response separate.
+
+1. Before sending any permit, the supervisor commits an intent for that
+   slot to the existing private enrollment. A failed commit stops the
+   write. The first intent initializes the roster's receipt history.
+2. After the dedicated entrypoint releases the service and the application
+   installs its work handler, call `bindEnrolledServiceReadinessV01` once
+   with that same instance and a synchronous, read-only predicate. Return
+   true only while the handler can accept work. An absent, throwing or
+   closed handler cannot confirm readiness. This contract trusts the
+   application's predicate and does not probe the model or user data.
+3. Call `owners.checkLaunchReadiness(slot)` for a permitted slot.
+   The gated relay carries a fresh observation challenge to the service.
+   Check the generation, challenge, host, actual process pair and complete
+   enrollment before recording the first positive response. A false
+   response leaves the application unready. A missing or invalid response
+   leaves the outcome unknown and the call rejects. Probe again without
+   reissuing a permit. Use `owners.checkRosterReadiness()` for a fresh
+   round across the roster. A positive sample is not a lease.
+4. On supervisor loss, use `inspectEnrolledStartupV01` with the original
+   locations, database and ordered slots. Each receipt records history
+   for that exact cohort. `unissued` means this supervisor recorded no
+   attempt for the slot. `unconfirmed` means an attempt was committed and
+   delivery or readiness may be unknown. `acknowledged` means a positive
+   response was recorded at least once. None establishes current readiness.
+   Before the first intent and for older or inconsistent records this
+   inspection returns `unavailable`.
+
+Check the separately reported process evidence. A partial start, an old
+positive receipt or an unanswered challenge cannot authorize another
+launch. A `restartable` observation requires the supervisor, every launcher,
+group and direct service to be absent. Ordinary `resume` checks again before
+reserving an empty cohort. The successor inherits neither an IPC channel
+nor a permission to adopt, terminate or issue more work to a survivor.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

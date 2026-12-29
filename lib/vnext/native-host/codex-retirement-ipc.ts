@@ -19,11 +19,11 @@ const sha = /^sha256:[0-9a-f]{64}$/u;
 const nonce = /^[0-9a-f-]{36}$/u;
 type Evidence = ReturnType<LiveNativeHostRunServiceV01["observeInteractiveRetirementV01"]>;
 type Request = {
-  protocol: string; generation: string; challenge: string; target: Runtime | null;
+  protocol: string; generation: string; challenge: string; target: Runtime | null | "readiness";
 };
-type Reply = {
+type Reply<Result = Evidence | null> = {
   launcher_pid?: number;
-  protocol: string; generation: string; challenge: string; pid: number; host: string; result: Evidence | null;
+  protocol: string; generation: string; challenge: string; pid: number; host: string; result: Result;
 };
 type Owner = {
   child: ChildProcess; generation: string; host: string; identity: string;
@@ -42,11 +42,41 @@ export function serveCodexRetirementOwnerV01(service: LiveNativeHostRunServiceV0
   serve(service);
 }
 
+// Only the instance released by the dedicated entrypoint can report
+// application readiness. Stop reporting before asynchronous shutdown.
+class EnrolledService extends LiveNativeHostRunServiceV01 {
+  #check?: () => boolean;
+  #closed = false;
+
+  bind(check: () => boolean) {
+    if (this.#closed || this.#check || typeof check !== "function") unavailable();
+    this.#check = check;
+  }
+
+  acceptingWork() {
+    try { return this.#check?.() === true && !this.#closed; }
+    catch { return false; }
+  }
+
+  override async shutdown() {
+    this.#closed = true;
+    this.#check = undefined;
+    await super.shutdown();
+  }
+}
+
+/** Bind the application's live, synchronous admission predicate once.
+ * A missing handler, initialization in progress or a thrown check is not ready. */
+export function bindEnrolledServiceReadinessV01(host: LiveNativeHostRunServiceV01, check: () => boolean) {
+  if (!(host instanceof EnrolledService)) unavailable();
+  host.bind(check);
+}
+
 /** Entrypoint for a trusted, dedicated service. Keep the only instance
  * private until registration and the separate startup permit are complete. */
-export async function startEnrolledCodexServiceV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000) {
+export async function startEnrolledCodexServiceV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000): Promise<LiveNativeHostRunServiceV01> {
   if (serving) unavailable();
-  const service = new LiveNativeHostRunServiceV01(options);
+  const service = new EnrolledService(options);
   try {
     const generation = serve(service);
     await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs);
@@ -69,11 +99,11 @@ function serve(service: LiveNativeHostRunServiceV01) {
     const { generation, challenge, target } = message;
     if (target === null && !bound) bound = generation;
     if (generation !== bound) return;
-    if (target !== null && (typeof target?.version !== "string" || target.version.length > 64 ||
+    if (target !== null && target !== "readiness" && (typeof target?.version !== "string" || target.version.length > 64 ||
         typeof target.fingerprint !== "string" || !sha.test(target.fingerprint))) return;
-    const result = target === null ? null :
-      LiveNativeHostRunServiceV01.prototype.observeInteractiveRetirementV01.call(service, target, challenge);
-    const reply: Reply = {
+    const result = target === "readiness" ? service instanceof EnrolledService && service.acceptingWork() :
+      target === null ? null : LiveNativeHostRunServiceV01.prototype.observeInteractiveRetirementV01.call(service, target, challenge);
+    const reply: Reply<Evidence | null | boolean> = {
       protocol, pid: process.pid, generation, challenge, host: service.retirementHostFingerprint, result,
     };
     // The parent retains on any missing reply, including a channel closing mid-send.
@@ -84,14 +114,17 @@ function serve(service: LiveNativeHostRunServiceV01) {
   return () => bound;
 }
 
-function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
+function exchange(owner: Owner, target: "readiness", timeoutMs: number): Promise<Reply<boolean>>;
+function exchange(owner: Owner, target: Runtime | null, timeoutMs: number): Promise<Reply>;
+function exchange(owner: Owner, target: Request["target"], timeoutMs: number) {
   const { child, generation } = owner;
   const challenge = randomUUID();
   const request: Request = { protocol, generation, challenge, target };
   const until = performance.now() + timeoutMs;
-  return new Promise<Reply>((resolve, reject) => {
+  type Response = Reply<Evidence | null | boolean>;
+  return new Promise<Response>((resolve, reject) => {
     const timer = setTimeout(fail, timeoutMs);
-    function finish(reply?: Reply) {
+    function finish(reply?: Response) {
       clearTimeout(timer);
       child.off("message", receive);
       child.off("error", fail);
@@ -102,7 +135,7 @@ function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
     }
     function fail() { finish(); }
     function receive(message: unknown) {
-      const reply = message as Reply;
+      const reply = message as Response;
       // Late replies cannot answer a later request, even on the same channel.
       if (reply?.protocol !== protocol || reply.challenge !== challenge) return;
       if (!live(child) || performance.now() >= until || reply.generation !== generation ||
@@ -113,6 +146,11 @@ function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
             !launchedServicePresentV01(child.pid, reply.pid) || performance.now() >= until) return fail();
       } else if (reply.launcher_pid !== undefined || reply.pid !== child.pid) return fail();
       const result = reply.result;
+      if (target === "readiness") {
+        if (reply.host !== owner.host || typeof result !== "boolean") return fail();
+        return finish({ ...reply, result });
+      }
+      if (typeof result === "boolean") return fail();
       if (target === null ? result !== null :
         (!result || reply.host !== owner.host || result.host !== owner.host ||
          result.challenge !== challenge || result.target !== target.fingerprint)) return fail();
@@ -252,13 +290,18 @@ export class CodexRetirementOwnersV01 {
   async permitLaunch(slot: string) {
     const owner = this.#owners.get(slot);
     if (!owner?.registration || !this.#enrollment?.recoverable || this.#issued.has(owner) ||
-        owner.child.spawnargs[2] !== "--codex-enrolled-start-v1" ||
-        basename(owner.child.spawnargs[1] ?? "") !== "runtime-child-launcher.mjs") unavailable();
+        [...this.#owners.values()].some(({ child }) =>
+          child.spawnargs[2] !== "--codex-enrolled-start-v1" ||
+          basename(child.spawnargs[1] ?? "") !== "runtime-child-launcher.mjs")) unavailable();
     const pipe = owner.child.stdin;
     if (!pipe?.writable || pipe.destroyed) unavailable();
     const frame = launchFrameV01(owner.registration);
     this.snapshot(); // Synchronous roster, ledger, predecessor and live process checks.
+    // A crash after the commit may leave the outcome unknown. The
+    // successor must reconcile this attempt even if end() never ran.
+    this.#enrollment.intent(owner.registration);
     this.#issued.add(owner);
+    this.snapshot();
     await new Promise<void>((resolve, reject) => {
       const fail = () => {
         clearTimeout(timer);
@@ -276,6 +319,37 @@ export class CodexRetirementOwnersV01 {
         });
       } catch { fail(); }
     });
+  }
+
+  /** A lost reply is an unknown outcome. Another probe never writes
+   * to the startup pipe. Do not return a cached acknowledgement. */
+  checkLaunchReadiness(slot: string) {
+    return this.#probe([slot]);
+  }
+
+  /** Probe the whole cohort in one round. Historical acknowledgements
+   * cannot establish whether every service is still accepting work. */
+  async checkRosterReadiness() {
+    if (this.#issued.size !== this.#slots.length) return false;
+    return this.#probe(this.#slots);
+  }
+
+  async #probe(slots: readonly string[]) {
+    const enrollment = this.#enrollment;
+    if (!enrollment?.recoverable) unavailable();
+    const owners = slots.map(slot => {
+      const owner = this.#owners.get(slot);
+      if (!owner?.registration || !this.#issued.has(owner)) unavailable();
+      return owner;
+    });
+    const cohort = this.snapshot();
+    const results = await Promise.allSettled(owners.map(owner => exchange(owner, "readiness", this.#timeoutMs)));
+    if (!cohort.current()) unavailable();
+    for (const [index, reply] of results.entries()) {
+      if (reply.status === "fulfilled" && reply.value.result) enrollment.acknowledge(owners[index]!.registration!);
+    }
+    if (!cohort.current() || results.some(r => r.status === "rejected")) unavailable();
+    return results.every(r => r.status === "fulfilled" && r.value.result);
   }
 
   /** Pin an entire cohort for the duration of one assessment. */

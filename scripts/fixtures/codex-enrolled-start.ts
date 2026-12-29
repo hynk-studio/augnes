@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Writable } from "node:stream";
 import Database from "better-sqlite3";
 import { CodexRetirementOwnersV01 as Owners } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { inspectEnrolledStartupV01 as inspect } from "../../lib/vnext/native-host/codex-retirement-enrollment";
 import { locations } from "./codex-retirement-enrollment";
 import type { withLauncher } from "./codex-retirement-supervision";
 
@@ -35,7 +36,15 @@ export async function checkEnrolledStart(file: string, database: string, launch:
   const reserve = (prefix: string, slots = ["ui"]) => Owners.reserveLaunchers(slots, database,
     { ...locations(prefix), recoveryPublicKey }, "provision");
   const ui = file + ".gate", peer = ui + ".peer";
-  const owners = reserve(ui, ["ui", "peer"]);
+  const roster = ["ui", "peer"];
+  const owners = Owners.reserveLaunchers(roster, database, { ...locations(ui), recoveryPublicKey }, "provision", 900);
+  const history = () => inspect(locations(ui), database, roster);
+  const receipts = (first: string, second: string) => {
+    assert.deepEqual(history(), { status: "retain", slots: [
+      { slot: "ui", process: "present", receipt: first },
+      { slot: "peer", process: "present", receipt: second },
+    ] });
+  };
   const permit = () => owners.permitLaunch("ui");
   let replay: Buffer | undefined;
   await launch(file, ui, async child => {
@@ -52,31 +61,85 @@ export async function checkEnrolledStart(file: string, database: string, launch:
       child.spawnargs.splice(2, 0, "--codex-retirement-ipc-v1");
       try { await assert.rejects(permit); } finally { child.spawnargs.splice(2, 1); }
       assert(!existsSync(ui + ".entered") && !existsSync(peer + ".entered"));
-      await intercept(child.stdin!, permit, frame => { replay = frame; return frame; });
+      assert.equal(history().status, "unavailable");
+      other.spawnargs.splice(2, 0, "--codex-retirement-ipc-v1");
+      try { await assert.rejects(permit); } finally { other.spawnargs.splice(2, 1); }
+      await intercept(child.stdin!, permit, frame => {
+        receipts("unconfirmed", "unissued"); // committed before the first byte
+        replay = frame;
+        return frame;
+      });
       await outcome(ui, "started");
       await assert.rejects(permit);
       assert(!existsSync(peer + ".entered"));
+      assert.equal(await owners.checkRosterReadiness(), false);
+      await assert.rejects(owners.checkLaunchReadiness("peer"));
+      // Drop the first positive response at the supervisor and replay it
+      // during a later probe after the application stops accepting work.
+      let delayed: unknown;
+      child.prependOnceListener("message", value => {
+        assert(value && typeof value === "object" && "result" in value && "protocol" in value);
+        assert.equal(value.result, true);
+        delayed = structuredClone(value);
+        value.protocol = "dropped";
+      });
+      const probe = () => owners.checkLaunchReadiness("ui");
+      await assert.rejects(probe, /retirement_owner_unavailable/);
+      assert(delayed);
+      await assert.rejects(permit);
+      receipts("unconfirmed", "unissued");
+      writeFileSync(ui + ".busy", "");
+      child.prependOnceListener("message", () => child.emit("message", delayed));
+      assert.equal(await probe(), false);
+      unlinkSync(ui + ".busy");
+      child.prependOnceListener("message", value => {
+        assert(value && typeof value === "object" && "generation" in value);
+        value.generation = "stale";
+      });
+      await assert.rejects(probe, /retirement_owner_unavailable/);
+      receipts("unconfirmed", "unissued");
+      assert(await probe());
+      receipts("acknowledged", "unissued");
+      assert.equal(await owners.checkRosterReadiness(), false);
+      assert.equal(inspect(locations(ui), database, [...roster].reverse()).status, "unavailable");
       await owners.permitLaunch("peer");
       await outcome(peer, "started");
+      receipts("acknowledged", "unconfirmed");
+      assert(await owners.checkRosterReadiness());
+      receipts("acknowledged", "acknowledged");
+      const stored = readFileSync(record);
+      writeFileSync(ui + ".broken", "");
+      assert.equal(await owners.checkRosterReadiness(), false);
+      unlinkSync(ui + ".broken");
+      assert(await owners.checkRosterReadiness());
+      assert.deepEqual(readFileSync(record), stored);
+      assert.equal(child.listenerCount("message"), 0);
     }, true);
   }, true);
 
-  for (const fault of ["replay", "truncated", "extra", "split", "disconnect", "deadline"]) {
+  for (const fault of ["replay", "truncated", "extra", "split", "intent", "disconnect", "deadline"]) {
     const prefix = ui + "." + fault;
     const next = reserve(prefix);
     await launch(file, prefix, async child => {
       if (fault === "disconnect") {
         await next.register("ui", child);
         child.disconnect(); // leave the independent pipe open
-      } else if (fault === "split") {
+      } else if (fault === "split" || fault === "intent") {
+        if (fault === "intent") await next.register("ui", child);
         const dirs = locations(prefix);
         const db = new Database(path.join(dirs.inventory, "owners.sqlite"), { fileMustExist: true });
         try {
           db.exec("CREATE TRIGGER interrupt BEFORE INSERT ON enrollment BEGIN SELECT RAISE(ABORT, 'start_interrupted'); END");
         } finally { db.close(); }
-        await assert.rejects(next.observeLaunch("ui", child), /start_interrupted/);
-        const saved = JSON.parse(readFileSync(path.join(dirs.records, "registrations.json"), "utf8"));
-        assert.equal(saved.recovery.pending.length, 1);
+        if (fault === "intent") {
+          await assert.rejects(next.permitLaunch("ui"), /start_interrupted/);
+          assert(!child.stdin!.writableEnded && !existsSync(prefix + ".entered"));
+          assert.equal(inspect(dirs, database, ["ui"]).status, "unavailable");
+        } else {
+          await assert.rejects(next.observeLaunch("ui", child), /start_interrupted/);
+          const saved = JSON.parse(readFileSync(path.join(dirs.records, "registrations.json"), "utf8"));
+          assert.equal(saved.recovery.pending.length, 1);
+        }
         await assert.rejects(next.permitLaunch("ui"));
         child.stdin!.end();
       } else if (fault !== "deadline") {
@@ -93,8 +156,13 @@ export async function checkEnrolledStart(file: string, database: string, launch:
     }, true, fault === "deadline" ? 600 : 10_000);
     assert(!existsSync(prefix + ".started"));
   }
-  return { launcher_count: 8, staged_held: true, partial_held: true, missing_record_held: true,
+  return { launcher_count: 9, staged_held: true, partial_held: true, missing_record_held: true,
     misplaced_switch_refused: true, independent_permits: true, duplicate_refused: true, replay_refused: true, truncation_refused: true,
     trailing_refused: true, disconnect_refused: true, deadline_refused: true, operator_authority_preserved: true,
-    split_write_held: true, authorized_starts: 2 };
+    split_write_held: true, authorized_starts: 2, readiness: {
+      pre_intent_unavailable: true, mixed_mode_refused: true, intent_before_write: true, failed_intent_held: true,
+      lost_reply_held: true, delayed_reply_ignored: true, generation_checked: true, fresh_probe_without_reissue: true,
+      partial_roster_held: true, roster_order_checked: true, full_roster_confirmed: true, changed_readiness_held: true,
+      repeat_probe_no_rewrite: true,
+    } };
 }

@@ -124,7 +124,8 @@ function relayRetirementObservations(child) {
         !exact(message, "challenge,generation,protocol,target")) return;
     const { generation, challenge, target } = message;
     if (!nonce(generation) || !nonce(challenge) || pending.size >= 16 || pending.has(challenge)) return;
-    if (target !== null && (!exact(target, "fingerprint,version") || !digest(target.fingerprint) ||
+    if (target === "readiness" && !enrolledStart) return;
+    if (target !== null && target !== "readiness" && (!exact(target, "fingerprint,version") || !digest(target.fingerprint) ||
         typeof target.version !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,63}$/u.test(target.version))) return;
     // The supervisor enforces each request's (possibly shorter) deadline.
     const timer = setTimeout(() => pending.delete(challenge), 10_000);
@@ -140,7 +141,9 @@ function relayRetirementObservations(child) {
     if (!entry || entry.generation !== generation || !digest(host)) return;
     clearTimeout(entry.timer);
     pending.delete(challenge);
-    if (entry.target === null) {
+    if (entry.target === "readiness") {
+      if (typeof result !== "boolean") return;
+    } else if (entry.target === null) {
       if (result !== null) return;
     } else {
       const pinned = result?.state === "withdrawn" || result?.state === "assignable";

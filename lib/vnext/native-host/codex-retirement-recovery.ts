@@ -28,8 +28,12 @@ function absent(pid: number) {
   catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
 }
 
+export function launchPairGoneV01(row: LauncherRegistrationV01) {
+  return absent(row.launcher) && launcherRegistrationGoneV01(row);
+}
+
 export function launchOccupantsGoneV01(rows: readonly LauncherRegistrationV01[], supervisor: number) {
-  return absent(supervisor) && rows.every(row => absent(row.launcher) && launcherRegistrationGoneV01(row));
+  return absent(supervisor) && rows.every(launchPairGoneV01);
 }
 
 /** Expose counts and an action-bound digest only. Unknown absence, including
