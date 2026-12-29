@@ -79,6 +79,21 @@ def project(archive, field_dir=None):
 
 def _static(data):
     """Native HTML disclosure for readers without JavaScript."""
+    if "origin" in data:
+        origin = data["origin"]
+        n = origin["cases"]["none/direct"]["counts"]
+        yield ('<section class="panel"><h2>출처와 관측</h2>'
+               f'<p>질문 {n["questions"]}개 · 데이터셋 {n["datasets"]}개 · 확인된 원 측정 주체 '
+               f'{n["owners"]}곳 · 같은 질문의 독립 재확인 {n["independent"]}개</p>'
+               '<p>관련 기업의 발표를 추가했습니다. 분모와 관측 기간을 함께 확인하세요.</p>')
+        for item in origin["evidence"].values():
+            yield (f'<details><summary>{escape(item["publisher"])} · {escape(item["label"])}</summary>'
+                   f'<p>{escape(item["denominator"])}</p>')
+            for row in item["rows"]:
+                yield (f'<p>{escape(row["period"])} · {escape(row["value"])} '
+                       f'<a href="{escape(row["url"])}">원문</a></p>')
+            yield f'<p>{escape(item["limits"])}</p></details>'
+        yield '</section>'
     if "comparison" in data:
         c = data["comparison"]
         d = c["dev"]["diagnostics"]
@@ -160,6 +175,12 @@ def render(data):
                 .replace('<a href="#home">한눈에', '<a href="#compare">대조</a><a href="#home">한눈에')
                 .replace('>고객 응대</a>', '>응대</a>').replace('>판본 비교</a>', '>판본</a>')
                 .replace('>현장 자료</a>', '>현장</a>').replace('>자료와 범위</a>', '>출처</a>'))
+    if "origin" in data:
+        style += (HERE / "origins.css").read_text(encoding="utf-8")
+        script = script.replace("/*ORIGIN*/", (HERE / "origins.js").read_text(encoding="utf-8"))
+        page = (page.replace('href="#compare" aria-label=', 'href="#origin" aria-label=')
+                .replace('href="#compare">처음', 'href="#origin">처음')
+                .replace('<a href="#compare">대조', '<a href="#origin">근거</a><a href="#compare">대조'))
     return (page.replace("/*STYLE*/", style).replace("/*CLIENT*/", script)
             .replace("<!--STATIC-->", "".join(_static(data)))
             .replace("<!--EVIDENCE-->", encode(data).replace("<", r"\u003c")))

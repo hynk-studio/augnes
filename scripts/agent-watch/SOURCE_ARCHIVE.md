@@ -235,3 +235,40 @@ incompatible industry definitions. Service-log shares use overlapping annual
 windows. They cannot supply monthly changes or the share of general AI usage
 devoted to support. Open `#home` for the existing reader. The standalone
 reader embeds all layers and must remain private.
+## Upstream provenance and provider omission
+
+Keep the original private 39-B8 questions v4 HTML as `snapshot`. Set
+`evidence` to the unpacked 39-B9 review directory. Choose a single private
+output. An edited reader or a missing or changed company record stops the
+build. The map is for offline inspection and includes restricted evidence.
+
+```sh
+python3 -B scripts/agent-watch/watch_origins.py "$snapshot" --evidence "$evidence" --output map
+python3 -B scripts/agent-watch/watch_origins.py "$snapshot" --evidence "$evidence" --output reader
+```
+
+Questions v5 opens at `#origin`. A route such as
+`#origin/anthropic/direct/service` specifies an omitted source, a scope and
+a topic. Counts cover all topics. These scenarios use the frozen inventory,
+independently of display filters. Source comparisons remain under `#compare`.
+The new company observations are private attachments outside the prior
+partition. Neither output enters a candidate projection or a public read path.
+
+- Count data products used to answer the selected questions. Collapse releases
+  and republications. Keep references with unverified lineage as context only.
+- Count identified original recording organizations, with joint surveys as
+  one unit and anonymous employers reported separately. Two collections
+  covering the same platform events can share a recording organization.
+- Count a question as independently corroborated only with a documented
+  positive review for comparable definitions, separate samples and independent
+  collection. Shared event families, shared owners and unknown owners veto the
+  pair. A surviving answer can still have just one path.
+- Direct omission removes the selected dataset or its upstream recording
+  organization. Broad omission also drops an entire linked path for documented
+  tool associations, including separate survey questions. This sensitivity
+  assumption can overstate dependence. Unknown tool use is unresolved.
+
+Use an `org1:source:digest:index` reference to find the zero-based row in
+`evidence[source].rows` in the map. The digest binds the local evidence JSON.
+Individual rows identify original locations and the scope of their source
+checksums. Do not combine rates with different denominators or frequencies.

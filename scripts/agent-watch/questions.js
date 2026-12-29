@@ -167,6 +167,7 @@
   /*FIELD*/
   /*CHECKS*/
   /*COMPARE*/
+  /*ORIGIN*/
   function home() {
     const active = Object.keys(providers).filter(k => Object.keys(data.editions).some(x => provider(x)===k && doc(x)));
     const absent = Object.values(sections).filter(s => !doc(s.key));
@@ -323,11 +324,13 @@
   }
   let pendingFocus;
   function render() {
-    const [page, a, b, c] = (location.hash.slice(1) || (data.comparison ? "compare" : "home")).split("/");
+    const start = data.origin ? "origin" : data.comparison ? "compare" : "home";
+    const [page, a, b, c] = (location.hash.slice(1) || start).split("/");
     const main = $("#content");
     if (page==="content") {main.focus();return;}
     const top = ["business","personal","api"].includes(page);
     main.innerHTML = top ? detail(page,a,b) : page==="support" ? support(a,b) :
+      page==="origin" && data.origin ? originView(a,b,c) :
       page==="compare" && data.comparison ? compareView(a,b,c) :
       page==="review" && data.review ? checkView(a,b,c) :
       page==="field" && fieldEntries.length ? fieldView(a,b,c) : page==="revision" ? revision(a,b,c) : page==="sources" ? sources() : home();
@@ -338,7 +341,10 @@
     document.title = (main.querySelector("h1")?.textContent || "AI 활용 관측")+" · Agent Watch";
     const target = pendingFocus && main.querySelector(pendingFocus);
     pendingFocus = null;
-    if (target) {
+    if (target && target.matches(".og-tabs a")) {
+      target.focus({preventScroll:true});
+      if (innerWidth<=970) target.closest(".og-tabs").scrollIntoView({block:"start"});
+    } else if (target) {
       target.focus({preventScroll:true});
       const box = target.getBoundingClientRect();
       if (box.top < 0 || box.bottom > innerHeight - 160) target.scrollIntoView({block:"center"});
@@ -373,6 +379,11 @@
     if (t.matches(".picker select")) move(t.parentNode.dataset.id,t.value);
   });
   document.addEventListener("click", async event => {
+    const topic = event.target.closest(".og-tabs a, .og-impact a");
+    if (topic && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      if (topic.hash!==location.hash) pendingFocus = ".og-tabs [aria-current]";
+      else $(".og-tabs").scrollIntoView({block:"start"});
+    }
     if (event.target.closest(".skip")) {
       event.preventDefault();
       $("#content").focus();

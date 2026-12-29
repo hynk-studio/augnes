@@ -110,6 +110,9 @@ def exercise_fields(page, entries):
 
 def exercise(page, uri):
     page.goto(uri)
+    if page.locator('nav [href="#origin"]').count():
+        expect(page.locator(".og-question")).not_to_have_count(0)
+        page.locator('nav [href="#compare"]').click()
     if page.locator('nav [href="#compare"]').count():
         expect(page.locator(".cx-pair")).to_have_count(2)
         page.locator('nav [href="#home"]').click()
