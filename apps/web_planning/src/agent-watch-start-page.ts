@@ -3,7 +3,7 @@ import type { Environment } from './access';
 import { publicOrigin } from './recipient-origins';
 import { deltaLabel, type Directory, type Observation } from './agent-watch';
 import type { ModelAccess } from './agent-watch-models';
-import { interval, monthLabel } from './agent-watch-timeline';
+import { holdText, interval, monthLabel } from './agent-watch-timeline';
 import { citationBox } from './agent-watch-share';
 import { escape } from './page';
 
@@ -131,17 +131,11 @@ function topicBoard(d:Directory,ko:boolean) {
   </div>`;
 }
 
-function holdText(why:'method'|'coverage'|'review',ko:boolean) {
-  const t=local(ko);
-  if (why==='method') return t('Measurement method changed','측정 방법 변경');
-  if (why==='coverage') return t('Partial coverage','부분 관측');
-  return t('Under review, reason unspecified','검수 중 · 세부 사유 미제공');
-}
-
 function observation(item:Observation,ko:boolean,filters?:Directory['filters']) {
   if (item.id==='census-q7') return businessCard(item,ko);
   const t=local(ko), lang=ko?'ko':'html';
   const api=item.id==='api-support';
+  const alternate=api && item.within_topics?.reversal?item.within_topics:undefined;
   const older=api && item.status==='last_comparable';
   const board=api && !older && filters;
   const heading=board?t('Work across 20 API topics','직접 API의 업무 비중 · 20개 주제'):api?t('Customer support in API requests','API 요청 중 고객 지원 비중'):
@@ -174,14 +168,19 @@ function observation(item:Observation,ko:boolean,filters?:Directory['filters']) 
     ${board?`<p>${dates} · ${t('Change in request share','요청 비중 변화')}</p>
       <div class="awq-topics">${board.filter(f=>['up','down','flat'].includes(f.key)).map(f=>
         `<a data-direction="${f.key}" href="${f.links[lang]}">${f.key==='up'?t('Up','상승'):f.key==='down'?t('Down','하락'):t('Flat','보합')} <b>${f.count}</b></a>`).join('')}</div>
-    `:''}<div class="awd-change"><span>${older?`<small>${t('Last comparable pair','마지막 비교 가능 구간')}</small>`:''}${board?t('Example · Customer support','예시 · 고객 지원'):dates}</span>
+    `:''}<div class="awd-change"><span>${older?`<small>${t('Last comparable pair','마지막 비교 가능 구간')}</small>`:''}${board?t('Example · Customer support','예시 · 고객 지원'):dates}
+      ${alternate?`<small>${t('Full sample','전체 표본')}</small>`:''}</span>
       <strong>${delta}</strong></div>
     <div class="awd-bars">${bars}</div>
+    ${alternate?`<p class="awd-basis">${t('The direction reverses within the 20 published topics.',
+      '공개 20개 주제만 기준으로 삼으면 방향이 바뀝니다.')}
+      <a href="${alternate.citation[lang]}">${alternate.percent.map(n=>n.toFixed(3)+'%').join(' → ')}
+      (${escape(deltaLabel(alternate.change_pp,alternate.direction))}${ko?'%p':' pp'}) ↗</a></p>`:''}
     <p>${scope}</p>
     ${earlier.length?`<details><summary>${t('Earlier gaps','이전 비교 보류')} (${earlier.length})</summary>
       <ul>${earlier.map(r=>`<li>${paused(r)}</li>`).join('')}</ul></details>`:''}
     <div class="awd-links">
-      <a rel="bookmark" href="${item.citation[lang]}">${board?t('Cite support','고객 지원 인용'):t('Read & cite','판본 열기·인용')} →</a>
+      <a rel="bookmark" href="${item.citation[lang]}">${alternate?t('Cite full sample','전체 표본 인용'):board?t('Cite support','고객 지원 인용'):t('Read & cite','판본 열기·인용')} →</a>
       <a href="${item.check[lang]}">${t('Check for corrections','정정 확인')}</a>
       ${api && item.comparison?`<a href="${item.comparison[lang]}">${t('20 topics','20개 주제')}</a>`:''}
     </div>

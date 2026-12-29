@@ -67,6 +67,13 @@ function reading(workbook:string,edition:string,rows:Period[]) {
 }
 export type BusinessReading=ReturnType<typeof reading>;
 
+// The fixed edition keeps its original bytes. On live routes make the
+// two reference windows explicit, including their separate release dates.
+export function businessPeriods(data:BusinessReading) {
+  return {period_definition:'Each period value is a reference start date.',
+    reference_periods:data.points.slice(-2).map(({start,end,published})=>({start,end,published}))};
+}
+
 export function businessAccess(env:Environment) {
   if (!businessConfigured(env)) return 'off';
   const raw=env.AGENT_WATCH_BTOS, review=env.AGENT_WATCH_BTOS_REVIEW;

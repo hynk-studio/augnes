@@ -1,4 +1,4 @@
-import { businessAccess, businessConfigured, businessLinks, businessPath, type BusinessReading } from './agent-watch-btos';
+import { businessAccess, businessConfigured, businessLinks, businessPath, businessPeriods, type BusinessReading } from './agent-watch-btos';
 import { modelAccess, modelLinks, modelPath } from './agent-watch-models';
 import { watchRequest, watchEntry, watchlist, watchCheck, watchUpdates } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
@@ -6,7 +6,7 @@ import { highlightEntry, highlightRequest, highlightState, highlights, type High
 import { createHash } from 'node:crypto';
 import { roundedShare, subjects, support as customer, topicMatrix, topicPin, type Matrix, type Subject } from './agent-watch-topics';
 import { compareSources, dataUse, globalGrants, sourceGrants, sourceLinks, sourceRequest } from './agent-watch-sources';
-import { trendEntry, trendRequest, trends } from './agent-watch-trends';
+import { pausedComparisons, trendEntry, trendRequest, trends } from './agent-watch-trends';
 import type { Environment } from './access';
 
 // Each adjacent pair owns its citation history. The series digest protects
@@ -271,7 +271,7 @@ function project(rows:Entry[],matrix:Matrix,subject:Subject):Entry[] {
   const index=subjects.indexOf(subject);
   const pin=(p:string)=>topicPin(subject,p);
   return rows.map((row,i)=>{
-    if ('hold' in row) return {months:row.months,hold:row.hold.map(pin)};
+    if ('hold' in row) return {...row,hold:row.hold.map(pin)};
     const pair=matrix[i]!;
     return {...row,edition:pin(row.edition),supersedes:row.supersedes.map(pin),
       support:[pair[0][index],pair[1][index]]};
@@ -337,6 +337,7 @@ function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?
     selector:{geo_id:'GLOBAL',geo_level:'global',category_name:'request',hierarchy_level:2,metric_id:'pct',node_external_id:topic},
   };
   const points=series && timeline(root,series,data.months,basis);
+  const paused=series && pausedComparisons(series);
   const active=points?.find(p=>p.month===data.months[1]);
   if (active?.links) {
     active.related=actions;
@@ -357,7 +358,7 @@ function reading(subject:Subject,data:Approved,basis:Basis,origin:string,series?
     source,coverage,
     citation:{origin,html:fixed.html,json:fixed.json,check_html:check.html,check_json:check.json,text},
     bases:{sample:links(root+'/v/'+edition,'sample'),topics:links(root+'/v/'+edition,'topics')},
-    ...(points?{timeline:points}:{}),
+    ...(points?{timeline:points}:{}),...(paused?.length?{paused}:{}),
   };
 }
 
@@ -398,7 +399,7 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
   }));
   const rows=selected(filter).sort((a,b)=>Math.abs(b.values.change_pp)-Math.abs(a.values.change_pp));
   return {schema:'augnes.agent-watch.comparison.v1' as const,access:'public_read',months:row.months,
-    basis,filter,filters,rows,published_total_bp:row.pool,related:related(env,entries,matrix,row,basis),
+    basis,filter,filters,rows,paused:pausedComparisons(entries),published_total_bp:row.pool,related:related(env,entries,matrix,row,basis),
     use:dataUse(row.revision,'v'+(row.source?.version??'1.0')),
     trends:trendEntry(entries,matrix,end,basis),highlights:highlightEntry(entries,matrix,globalGrants(env),end,basis),
     scope:'Global first-party API sample excluding Claude Code. Directions before rounding. Changes rounded to 0.001 percentage points.',
@@ -430,12 +431,18 @@ type FrontPage=ReturnType<typeof frontPage>;
 // The board is optional even when the support sample itself is readable.
 function apiObservation(result:Exclude<ReturnType<typeof reviewed>,string>, row:Approved) {
   const latest=result.rows.at(-1)!;
-  const paused=result.rows.flatMap(entry=>'hold' in entry?
-    [{months:entry.months,reason:entry.reason??('review' as const)}]:[]);
+  const paused=pausedComparisons(result.rows);
+  const full=direction(row.support,row.pool,'sample'), within=direction(row.support,row.pool,'topics');
   return {
     id:'api-support' as const,source:'Anthropic Economic Index',edition:row.edition,
     period:row.months,denominator:'Worldwide first-party API sample excluding Claude Code',
-    measure:'Customer support share',...comparison(row.support,row.pool,'sample'),
+    measure:'Customer support share',basis:'sample' as const,...comparison(row.support,row.pool,'sample'),
+    within_topics:result.matrix?{
+      basis:'topics' as const,denominator:'Sum of the 20 published topic shares in each month',
+      ...comparison(row.support,row.pool,'topics'),direction:within,
+      reversal:full!=='flat' && within!=='flat' && full!==within,
+      citation:links(customer.path+'/v/'+row.edition,'topics'),check:links(customer.path+'/check/'+row.edition,'topics'),
+    }:undefined,
     citation:links(customer.path+'/v/'+row.edition,'sample'),check:links(customer.path+'/check/'+row.edition,'sample'),
     status:'hold' in latest?'last_comparable' as const:'current' as const,paused,
     comparison:result.matrix?compareLinks(row.months[1],'sample'):undefined,
@@ -474,7 +481,9 @@ function directory(env:Environment) {
     return business==='withdrawn' || api==='withdrawn' || model==='withdrawn'?'withdrawn':'off';
   }
   return {schema:'augnes.agent-watch.directory.v1' as const,access:businessConfigured(env)?'private_preview' as const:'public_read' as const,
-    observations,...summary,models:typeof model==='string'?undefined:model};
+    observations,...summary,
+    business:typeof business==='string'?undefined:{id:business.data.id,...businessPeriods(business.data)},
+    models:typeof model==='string'?undefined:model};
 }
 export type Directory=Exclude<ReturnType<typeof directory>,string>;
 
@@ -500,7 +509,9 @@ export function lookup(env:Environment,url:URL,origin:string) {
         const check=notice(root,corrected?'corrected':'current','sample',pin);
         return serve({...check,access:'private_preview' as const},kind==='v'?404:200);
       }
-      return serve(data);
+      if (kind==='v') return serve(data);
+      const live={...data,...businessPeriods(data)};
+      return serve(live);
     }
     if (models) {
       const data=modelAccess(env);

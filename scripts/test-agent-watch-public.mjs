@@ -1229,3 +1229,82 @@ test('independent survey and support holds, withdrawals and explicit correction 
   assert.equal(current.supersedes,undefined);
   assert.equal((await json(a.check.json,updated)).reusable,true);
 });
+
+test('a reversal in the support example exposes both bases and their own fixed and recheck URLs',async()=>{
+  const rows=pairs.slice(0,6).with(5,{...source,support:[123,124],pool:[8900,9900]});
+  const env=topics(rows);
+  const [item]=(await json('/agent-watch.json',env)).observations;
+  const alt=item.within_topics;
+  assert.equal(item.basis,'sample');
+  assert.equal(item.change_pp,0.01);
+  assert.equal(alt.reversal,true);
+  assert.equal(alt.direction,'down');
+  for (const view of [item,alt]) {
+    const fixed=await json(view.citation.json,env);
+    const notice=await json(view.check.json,env);
+    assert.equal(fixed.edition,item.edition);
+    assert.equal(notice.checked_edition,item.edition);
+    assert.equal(notice.basis,view.basis);
+    assert.equal(fixed.basis,view.basis);
+    assert.deepEqual(fixed.values.percent,view.percent);
+    assert.equal(fixed.values.change_pp,view.change_pp);
+    assert.equal(fixed.citation.check_json,view.check.json);
+    assert.equal(fixed.within_topics,undefined);
+  }
+  for (const [lang,suffix] of [['html',''],['ko','.ko']]){
+    const page=await html('/agent-watch'+suffix,env);
+    const card=page.split('id="api-support"')[1].split('</article>')[0];
+    for (const view of [item,alt]) assert.ok(card.includes('href="'+view.citation[lang]+'"'));
+    assert.ok(card.includes(alt.change_pp.toFixed(3)));
+  }
+  assert.doesNotMatch(await html('/agent-watch',topics()),/class="awd-basis"/);
+  const stale={...env,AGENT_WATCH_TOPICS_REVIEW:'hold'};
+  assert.equal((await json('/agent-watch.json',stale)).observations[0].within_topics,undefined);
+  await read(alt.check.json,{...env,AGENT_WATCH_REVIEW:'withdrawn'},410);
+});
+
+test('held pairs keep their own reason across live API views without changing fixed JSON or disclosing pins',async()=>{
+  const rows=pairs.slice(0,6).map((row,i)=>i===0?{...held(row,i),reason:'coverage'}:
+    i===3?held(row,i):i===5?{...held(row,i),reason:'method'}:row);
+  const env=topics(rows);
+  const [item]=(await json('/agent-watch.json',env)).observations;
+  const expected=[{months:rows[0].months,reason:'coverage'},{months:rows[3].months,reason:'review'},
+    {months:rows[5].months,reason:'method'}];
+  assert.equal(item.status,'last_comparable');
+  assert.deepEqual(item.paused,expected);
+  for (const path of [board,software,'/agent-watch/customer-support','/agent-watch/trends',
+      '/agent-watch/trends/software-development/m/2026-09/1m/topics']){
+    const live=await json(path+'.json',env);
+    assert.deepEqual(live.paused,expected);
+    for (const row of rows.filter(r=>r.hold))assert.ok(!JSON.stringify(live.paused).includes(row.hold[0]));
+    for(const [suffix,reason] of [['.ko','측정 방법 변경'],['','Measurement method changed']]){
+      const view=await html(path+suffix,env);
+      assert.ok(view.includes(reason));
+      assert.ok(view.includes(suffix?'부분 관측':'Partial coverage'));
+    }
+  }
+  const pinned=await json(item.citation.json,env);
+  assert.equal(pinned.paused,undefined);
+  assert.deepEqual(pinned,await json(item.citation.json,topics()));
+  await read('/agent-watch/trends/m/2026-10/3m.json',env,503);
+  assert.equal((await json(board+'/m/2026-10.json',env,503)).paused,undefined);
+});
+
+test('the live survey names the two reference windows separately and keeps both out of held views',async()=>{
+  const env={...surveyEnv(),...topics()};
+  const live=await json(business+'.json',env);
+  const home=await json('/agent-watch.json',env);
+  assert.equal(home.business.id,live.id);
+  assert.deepEqual(home.business.reference_periods,live.reference_periods);
+  assert.deepEqual(live.reference_periods,[
+    {start:'2026-11-02',end:'2026-11-15',published:'2026-12-03'},
+    {start:'2026-11-16',end:'2026-11-29',published:'2026-12-17'},
+  ]);
+  assert.deepEqual(live.period,live.reference_periods.map(p=>p.start));
+  assert.equal((await json(live.citation.json,env)).reference_periods,undefined);
+  const off={...env,AGENT_WATCH_BTOS_REVIEW:'hold'};
+  assert.equal((await json('/agent-watch.json',off)).business,undefined);
+  assert.equal((await json(business+'.json',off,503)).reference_periods,undefined);
+  assert.doesNotMatch(await html('/explore',off),/U\.S\. business AI use/);
+  assert.doesNotMatch(await html('/explore',{...env,AGENT_WATCH_REVIEW:'withdrawn'}),/customer support in API requests/);
+});

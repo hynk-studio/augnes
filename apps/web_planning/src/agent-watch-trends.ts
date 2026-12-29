@@ -65,6 +65,13 @@ export function analyse(months:string[],vectors:number[][],totals:number[],col:n
     ranks,rank_change:ranks[0]-ranks[last],pattern,turns};
 }
 
+// Reasons belong to adjacent comparisons. A longer window can touch
+// several of them, so never infer a single reason from a missing link.
+export function pausedComparisons(entries:Entry[]) {
+  return entries.flatMap(row=>'hold' in row?
+    [{months:row.months,reason:row.reason??('review' as const)}]:[]);
+}
+
 export function trends(entries:Entry[],matrix:Matrix,req:NonNullable<ReturnType<typeof trendRequest>>) {
   const {end,basis,sort,subject}=req;
   const index=end?entries.findIndex(e=>e.months[1]===end):matrix.findLastIndex(Boolean);
@@ -97,7 +104,7 @@ export function trends(entries:Entry[],matrix:Matrix,req:NonNullable<ReturnType<
     sizes.get(b.id)!-sizes.get(a.id)!);
   return {
     schema:'augnes.agent-watch.trends.v1' as const,access:'public_read',live:true,
-    span,months,basis,sort,rows,focus:subject?.slug,
+    span,months,basis,sort,rows,focus:subject?.slug,paused:pausedComparisons(entries),
     scope:'Global first-party API excluding Claude Code. Shares do not measure traffic volume.',
     rules:{rank:'1 + number of strictly greater shares among the 20 topics. Positive rank change means a gain.',
       pattern:'Every adjacent step must have the same strict direction for a sustained trend. A single step is unclassified.',

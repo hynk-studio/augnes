@@ -53,6 +53,19 @@ function plot(points:Points,end:string,top:number,places:number) {
     </svg>`;
 }
 
+export function holdText(why:'method'|'coverage'|'review',ko:boolean) {
+  const t=(en:string,kr:string)=>ko?kr:en;
+  if (why==='method') return t('Measurement method changed','측정 방법 변경');
+  if (why==='coverage') return t('Partial coverage','부분 관측');
+  return t('Under review, reason unspecified','검수 중 · 세부 사유 미제공');
+}
+
+export function holdMessage(paused:NonNullable<Reading['paused']>,ko:boolean) {
+  if (!paused.length) return '';
+  const labels=paused.map(p=>interval(p.months,ko)+(p.reason==='review'?'':' · '+holdText(p.reason,ko)));
+  return `<p class="aw-hold">${ko?'비교 보류':'Comparisons on hold'} · ${labels.join(' / ')}</p>`;
+}
+
 export function timeline(r:Reading,ko:boolean) {
   const data=r.timeline;
   if (!data) return '';
@@ -66,7 +79,11 @@ export function timeline(r:Reading,ko:boolean) {
   const top=Math.max(2,Math.ceil(high/2)*2);
   const paused=t('Under review','검토 중');
   const name=(i:number)=>interval([data[i-1].month,data[i].month],ko);
-  const gaps=visible.flatMap((p,i)=>start+i>0 && !p.links?[name(start+i)]:[]);
+  const gaps=r.paused?.filter(p=>visible.some(v=>v.month===p.months[1]))??[];
+  const reason=(i:number)=>{
+    const gap=r.paused?.find(p=>p.months[1]===data[i].month);
+    return gap?holdText(gap.reason,ko):paused;
+  };
   const amount=(point:Points[number])=>point.percent===null?'—':point.percent.toFixed(places)+'%';
   const monthLinks=visible.map((p,i)=>{
     const label=monthLabel(p.month,ko,false);
@@ -83,7 +100,7 @@ export function timeline(r:Reading,ko:boolean) {
   };
   const rows=data.map((p,i)=>{
     if (!i) return '';
-    if (!p.links || p.change_pp===undefined) return `<li><span>${name(i)}</span>${paused}</li>`;
+    if (!p.links || p.change_pp===undefined) return `<li><span>${name(i)}</span>${reason(i)}</li>`;
     return `<li><a href="${p.links[lang]}"${i===index?' aria-current="true"':''}>${name(i)}</a>
       <span>${amount(p)}</span><span>${escape(deltaLabel(p.change_pp,p.direction??'flat'))} pp</span></li>`;
   }).reverse().join('');
@@ -99,6 +116,6 @@ export function timeline(r:Reading,ko:boolean) {
         <p class="hint">${t('Period, ending share and change in percentage points.','비교 기간, 마지막 달 비중, 증감 순입니다.')}</p>
         <ol>${rows}</ol></details>
     </div>
-    ${gaps.length?`<p class="aw-hold">${paused} · ${gaps.join(' / ')}</p>`:''}
+    ${holdMessage(gaps,ko)}
   </div>`;
 }

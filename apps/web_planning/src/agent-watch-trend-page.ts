@@ -1,7 +1,7 @@
 import type { Trends } from './agent-watch-trends';
 import { deltaLabel } from './agent-watch';
 import { renderEvents } from './agent-watch-events';
-import { interval, monthLabel } from './agent-watch-timeline';
+import { holdMessage, interval, monthLabel } from './agent-watch-timeline';
 import { escape } from './page';
 
 type Row=Trends['rows'][number];
@@ -145,6 +145,7 @@ export function trendPage(d:Trends,ko:boolean) {
       'Anthropic Economic Index · 전 세계 직접 API 표본에서 Claude Code 제외')}</p>
     ${d.source_comparison?`<a class="as-enter" href="${d.source_comparison[ko?'ko':'html']}">${t('Compare products','제품별 비교')} →</a>`:''}
     ${controls(d,ko)}
+    ${holdMessage(d.paused,ko)}
     ${renderEvents(d.context,ko)}
     ${d.focus?detail(d,ko):board(d,ko)}
     <section id="rules" tabindex="-1"><h2>${t('How to read the trends','판독 기준')}</h2>

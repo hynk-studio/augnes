@@ -1,5 +1,5 @@
 import { deltaLabel, formatted, type Filter, type Overview } from './agent-watch';
-import { interval, monthLabel } from './agent-watch-timeline';
+import { holdMessage, interval, monthLabel } from './agent-watch-timeline';
 import { escape } from './page';
 
 export function nextViews(actions:Overview['related'],ko:boolean) {
@@ -63,7 +63,6 @@ export function comparisonPage(data:Overview,ko:boolean) {
       <span class="ax-open" aria-hidden="true">›</span></a></li>`;
   }).join('');
   const [startTotal,endTotal]=data.published_total_bp.map(n=>(n/100).toFixed(2)+'%');
-  const pending=periods.filter(p=>!p.links);
   const all=data.filters[0].links[lang];
   return `<h1>${t('API topic trends','API 요청의 주제별 변화')}</h1>
     <p class="aw-intro">${t('Anthropic Economic Index · Global first-party API sample, excluding Claude Code.',
@@ -79,7 +78,7 @@ export function comparisonPage(data:Overview,ko:boolean) {
         ${basisLink('sample',t('Full sample','전체 표본'))}${basisLink('topics',other)}
       </nav></div>
     </div>
-    ${pending.length?`<p class="aw-hold">${t('Under review','검토 중')} · ${pending.map(p=>interval(p.months,ko)).join(' / ')}</p>`:''}
+    ${holdMessage(data.paused,ko)}
     <nav class="ax-filters" aria-label="${t('Filter topics by change','증감별 주제 필터')}">${filters}</nav>
     <p class="ax-guide">${flipped?t(
       'The 20 topics covered '+startTotal+' → '+endTotal+' of the sample. Each row shows the change under both denominators.',

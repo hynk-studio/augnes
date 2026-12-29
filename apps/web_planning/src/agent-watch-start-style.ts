@@ -50,6 +50,8 @@ export const startStyle = `
 .awd-bar svg { display:block; color:var(--tone); }
 .awd-bar:first-child svg { opacity:.66; }
 .awd-item p { font-size:.91rem; margin:.65rem 0; color:var(--muted); }
+.awd-item .awd-basis { margin-bottom:0; padding:.5rem .7rem; color:var(--ink); background:var(--chosen); }
+.awd-basis a { display:block; padding-block:.25rem; font-weight:600; }
 .awd-item .awd-paused { color:var(--ink); padding:.4rem .7rem; background:var(--warning); margin-bottom:0; }
 .awd-item details { margin:0; font-size:.9rem; }
 .awd-item summary { cursor:pointer; padding-left:0; }
