@@ -13,6 +13,7 @@ import {
   insertVNextCoreRecordV01,
 } from "../lib/vnext/persistence/durable-semantic-store";
 import { admitStructuredRunReceiptV01 } from "../lib/vnext/persistence/structured-run-receipt-admission";
+import { interactiveOwnerMetadataV01 } from "../lib/vnext/runtime/live-interactive-owner";
 import {
   createRunReceiptFingerprintV01,
   deriveRunReceiptIdV01,
@@ -101,6 +102,35 @@ async function main(): Promise<void> {
     for (const status of actualStatuses) {
       assert.notEqual(mapRunStatusForRestart(status), null);
     }
+
+    // Isolate the claimed run before adding the conflicting legacy fixtures.
+    const claimedId = "run:restart-reconciliation:interactive-owner";
+    seedRun(database, {
+      runId: claimedId,
+      status: "running",
+      workspaceId: project.workspace_id,
+      projectId: project.project_id,
+      packetId: packet.packet_id,
+      packetFingerprint: packet.integrity.fingerprint,
+      receipt: null,
+      claimedInteractive: true,
+    });
+    const claimedRun = database.prepare("SELECT * FROM autonomy_runs WHERE run_id = ?");
+    const claimedEvents = database.prepare("SELECT * FROM autonomy_run_events WHERE run_id = ?");
+    const before = claimedRun.get(claimedId);
+    for (const at of [observedAt, "2026-07-21T05:01:00.000Z"]) {
+      const result = reconcileDurableRunsAtStartup({
+        databasePath, observedAt: at, recordResult: false,
+      });
+      assert.equal(result.outcome, "review_needed");
+      assert.equal(result.orphaned_review_needed_count, 1);
+      assert.equal(result.next_safe_action, "review_orphaned_runs");
+      assert.equal(result.automatic_retry_started, false);
+      assert.equal(result.reconciliation_events_created, 0);
+      assert.deepEqual(claimedRun.get(claimedId), before);
+      assert.deepEqual(claimedEvents.all(claimedId), []);
+    }
+    database.prepare("DELETE FROM autonomy_runs WHERE run_id = ?").run(claimedId);
 
     for (const status of actualStatuses) {
       const runId = status === "completed"
@@ -281,6 +311,7 @@ async function main(): Promise<void> {
       actual_statuses_mapped: actualStatuses.length,
       terminal_states_preserved: true,
       waiting_approval_preserved: true,
+      claimed_interactive_run_preserved_across_restarts: true,
       exact_receipt_replay_reused: true,
       conflicting_receipt_refused: true,
       active_host_runs_review_needed: 4,
@@ -313,6 +344,7 @@ function seedRun(
     packetId: string;
     packetFingerprint: string;
     receipt: null | { id: string; fingerprint: string };
+    claimedInteractive?: boolean;
   },
 ): void {
   const active = ["starting", "running", "cancelling", "cancel_requested"].includes(input.status);
@@ -323,6 +355,19 @@ function seedRun(
     packet_id: input.packetId,
     packet_fingerprint: input.packetFingerprint,
     lifecycle_mode: active ? "managed_live" : "deterministic_local",
+    ...(input.claimedInteractive ? {
+      invocation_origin: "interactive",
+      control_revision: 7,
+      terminal_receipt_persisted: false,
+      ...interactiveOwnerMetadataV01(input.runId, {
+        invocation: "00000000-0000-4000-8000-000000000001",
+        controller_generation: 1,
+        runtime_instance_fingerprint: `sha256:${"a".repeat(64)}`,
+        runtime_generation_fingerprint: `sha256:${"b".repeat(64)}`,
+        group: null,
+        scope: null,
+      }),
+    } : {}),
     host_external_ref: {
       ref_version: "external_ref.v0.1",
       ref_type: "native_host_run",

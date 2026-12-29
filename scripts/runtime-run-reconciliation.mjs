@@ -178,6 +178,15 @@ function reconcileDatabase(db, observedAt) {
           counts.orphaned_or_indeterminate += 1;
         }
         reasons.add("host_observation_unsupported_after_restart");
+        // Startup cannot establish that the interactive owner has stopped.
+        // Preserve its exact run and event history for explicit recovery.
+        if (
+          hostBound &&
+          metadata.invocation_origin === "interactive" &&
+          metadata.interactive_owner != null
+        ) {
+          continue;
+        }
         eventsCreated += pauseForReviewIfNeeded(db, row, metadata, observedAt);
         continue;
       }

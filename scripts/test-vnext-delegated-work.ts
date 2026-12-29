@@ -351,6 +351,19 @@ assert.equal(interrupted.stage, "resume_required");
 assert.equal(interrupted.next_action.kind, "resume_codex_work");
 assert.equal(shouldPollDelegatedWorkV01(interrupted), false);
 
+const observer = projection(
+  "running",
+  workingEvents,
+  live("paused", {
+    reconciliation_required: true,
+    public_reason: "live_host_owner_unconfirmed",
+  }),
+);
+assert.equal(observer.stage, "resume_required");
+assert.equal(observer.current.stage_label, "Owner unconfirmed");
+assert.equal(observer.pending_approval, null);
+assert.equal(observer.timeline.some((item) => item.kind === "connection_interrupted"), false);
+
 const repositoryInterrupted = projection(
   "paused",
   [...workingEvents, event(7, "run_reconciliation_required", "paused")],

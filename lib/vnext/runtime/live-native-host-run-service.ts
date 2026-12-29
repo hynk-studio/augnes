@@ -1,3 +1,7 @@
+import {
+  createInteractiveOwnerV01, interactiveRecoveryBasisV01, interactiveRecoverySnapshotV01,
+  ownsInteractiveRunV01, type InteractiveOwnerV01,
+} from "./live-interactive-owner";
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import type Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
@@ -644,9 +648,6 @@ export class LiveNativeHostRunServiceV01 {
           refuseV01("live_host_start_conflict", 409);
         }
         await this.assertRunStillBindsCurrentProject(input.config, existing);
-        if (existing.status !== "paused") {
-          this.pauseUnownedRun(input.config, existing);
-        }
         return {
           status: "exact_replay",
           projection: this.read(input.config),
@@ -702,29 +703,11 @@ export class LiveNativeHostRunServiceV01 {
   }
 
   read(config: VNextLocalOperatorPilotConfigV01): LiveNativeHostRunProjectionV01 {
-    const run = this.readLatestManagedRun(config);
-    if (!run) return idleProjectionV01();
-    const controller = this.controllers.get(projectKeyV01(config));
-    if (
-      !controller &&
-      !isTerminalRunnerStatus(run.status) &&
-      run.status !== "paused"
-    ) {
-      this.pauseUnownedRun(config, run);
-      const paused = this.readLatestManagedRun(config);
-      return paused ? projectionFromRunV01(paused) : idleProjectionV01();
-    }
-    return projectionFromRunV01(run);
+    return this.readLatestProjectionOnlyV01(config);
   }
 
-  /**
-   * Projection-only read for consumers whose contract forbids reconciliation
-   * writes. The caller supplies the durable run from its own exact read so this
-   * method inspects only the in-process controller map and never opens or
-   * rereads the database. A nonterminal durable run without an exact
-   * same-run controller is reported as requiring reconciliation, but the
-   * ledger is left unchanged.
-   */
+  // Only inspect the supplied snapshot and this instance's controller.
+  // An observer cannot conclude that a different owner has stopped.
   readProjectionOnlyV01(
     config: VNextLocalOperatorPilotConfigV01,
     run: AutonomyRunSummary,
@@ -734,14 +717,21 @@ export class LiveNativeHostRunServiceV01 {
     const controllerOwnsRun = Boolean(
       controller &&
         !controller.completionSettled &&
-        controller.runId === run.run_id &&
-        controller.mode === projection.mode,
+        controller.ownsRun(run) && controller.mode === projection.mode,
     );
-    if (
-      !controllerOwnsRun &&
-      !isTerminalRunnerStatus(run.status) &&
-      run.status !== "paused"
-    ) {
+    if (projection.mode === "interactive" && !isTerminalRunnerStatus(run.status) &&
+        (!controllerOwnsRun || run.status === "paused")) {
+      if (run.status === "paused") return { ...projection, pending_approval: null };
+      return {
+        ...projection,
+        status: "paused",
+        reconciliation_required: true,
+        pending_approval: null,
+        public_reason: "live_host_owner_unconfirmed",
+        capability: { ...projection.capability, status: "disconnected", public_reason: "live_host_owner_unconfirmed" },
+      };
+    }
+    if (!controllerOwnsRun && !isTerminalRunnerStatus(run.status) && run.status !== "paused") {
       return {
         ...projection,
         status: "paused",
@@ -757,10 +747,7 @@ export class LiveNativeHostRunServiceV01 {
     return projection;
   }
 
-  /**
-   * Read the latest durable managed run without performing the legacy
-   * disconnect-to-paused reconciliation write used by read().
-   */
+  /** Observe the latest durable run without reconciling it. */
   readLatestProjectionOnlyV01(
     config: VNextLocalOperatorPilotConfigV01,
   ): LiveNativeHostRunProjectionV01 {
@@ -844,6 +831,7 @@ export class LiveNativeHostRunServiceV01 {
   }> {
     const db = this.openDatabase(input.config);
     let admission: VNextLocalOperatorSessionMutationAdmissionV01;
+    let recipient: LiveRunControllerV01 | undefined;
     try {
       authenticateVNextLocalOperatorSessionV01(db, {
         config: input.config,
@@ -874,6 +862,14 @@ export class LiveNativeHostRunServiceV01 {
         run,
         scopeAdmission,
       );
+      const controller = this.controllers.get(projectKeyV01(input.config));
+      // Only a newly persisted decision may be dispatched to the owner.
+      const replay = approvalDecisionsFromMetadataV01(run.metadata.approval_decisions)
+        .some(decision => decision.approval_id === input.approval_ref);
+      if (!replay && controller?.ownsRun(run)) recipient = controller;
+      if (!recipient && !replay) {
+        refuseV01("live_host_approval_owner_unavailable", 409);
+      }
       persistApprovalDecisionInsideTransactionV01(db, input.config, run, {
         approval_ref: input.approval_ref,
         expected_revision: input.control_revision,
@@ -888,8 +884,7 @@ export class LiveNativeHostRunServiceV01 {
     } finally {
       db.close();
     }
-    const controller = this.controllers.get(projectKeyV01(input.config));
-    controller?.resolveApproval(input.approval_ref, input.decision, admission);
+    recipient?.resolveApproval(input.approval_ref, input.decision, admission);
     return { projection: this.read(input.config), session_admission: admission };
   }
 
@@ -953,11 +948,7 @@ export class LiveNativeHostRunServiceV01 {
         // must be resumed/reconciled before an interrupt can be claimed.
         refuseV01("live_host_cancel_owner_unavailable", 409);
       } else {
-        if (
-          !controller ||
-          controller.completionSettled ||
-          controller.runId !== run.run_id
-        ) {
+        if (!controller?.ownsRun(run)) {
           refuseV01("live_host_cancel_owner_unavailable", 409);
         }
         const revision = numberMetadataV01(run.metadata.control_revision);
@@ -1357,9 +1348,14 @@ export class LiveNativeHostRunServiceV01 {
       });
       run = this.requireRunV01(db, input.config, input.run_ref);
       await this.revalidateRunScopeV01(db, input.config, run);
-      if (run.status !== "paused") refuseV01("live_host_resume_state_invalid", 409);
+      if (run.metadata.invocation_origin !== "interactive" && run.status !== "paused")
+        refuseV01("live_host_resume_state_invalid", 409);
       if (numberMetadataV01(run.metadata.control_revision) !== input.control_revision) {
         refuseV01("live_host_control_revision_conflict", 409);
+      }
+      if (run.metadata.invocation_origin === "interactive" &&
+          !interactiveRecoveryBasisV01(run, input.config.database_path)) {
+        refuseV01("live_host_owner_unconfirmed", 409);
       }
       binding = resumeBindingFromRunV01(run);
       mode = run.metadata.invocation_origin === "policy_triggered"
@@ -1375,6 +1371,8 @@ export class LiveNativeHostRunServiceV01 {
     }
     const active = this.controllers.get(projectKeyV01(input.config));
     if (active && !active.completionSettled) {
+      if (active.runId !== run.run_id || active.mode !== mode)
+        refuseV01("live_host_start_conflict", 409);
       return {
         status: "exact_replay",
         projection: this.read(input.config),
@@ -1398,6 +1396,7 @@ export class LiveNativeHostRunServiceV01 {
       },
       resume_binding: binding,
       resume_existing: true,
+      interactive_recovery_snapshot: mode === "interactive" ? interactiveRecoverySnapshotV01(run) : undefined,
       controller_generation:
         numberMetadataV01(run.metadata.controller_generation) + 1,
       before_adapter_invoke: undefined,
@@ -1426,6 +1425,7 @@ export class LiveNativeHostRunServiceV01 {
     };
     resume_binding: NativeHostResumeBindingV01 | null;
     resume_existing: boolean;
+    interactive_recovery_snapshot?: string;
     controller_generation?: number;
     pre_admitted_run_claim?: {
       claim: PreparedNativeHostRunClaimV01;
@@ -1437,9 +1437,21 @@ export class LiveNativeHostRunServiceV01 {
     before_adapter_invoke: ((request: NativeHostRequestV01) => Promise<void>) | undefined;
     execution_attempt?: NativeHostExecutionAttemptV01;
   }): Promise<LiveNativeHostStartResultV01> {
+    const key = projectKeyV01(input.config);
+    const pending = this.controllers.get(key);
+    if (pending && !pending.completionSettled) refuseV01("live_host_start_conflict", 409);
     const delegate = this.execution.createAdapter(input.execution_attempt);
+    const owner = input.mode === "interactive" && !this.options.scoped_task
+      ? createInteractiveOwnerV01(input.config.database_path, {
+          controller_generation: input.controller_generation ?? 1,
+          runtime_instance_fingerprint: this.runtimeInstanceFingerprint,
+          runtime_generation_fingerprint: this.runtimeGenerationFingerprint,
+        })
+      : undefined;
     const db = this.openDatabase(input.config);
     const controller = new LiveRunControllerV01({
+      owner,
+      recovered_from_revision: owner ? input.resume_binding?.control_revision : undefined,
       config: input.config,
       mode: input.mode,
       db,
@@ -1458,7 +1470,6 @@ export class LiveNativeHostRunServiceV01 {
         input.pre_admitted_run_claim?.claim.run_id ??
         null,
     });
-    const key = projectKeyV01(input.config);
     this.controllers.set(key, controller);
     controller.completion = runDirectNativeHostRoundTripV01(
       db,
@@ -1483,6 +1494,8 @@ export class LiveNativeHostRunServiceV01 {
         lifecycle_mode: "managed_live",
         resume_binding: input.resume_binding,
         resume_existing_run: input.resume_existing,
+        interactive_owner: owner,
+        interactive_recovery_snapshot: input.interactive_recovery_snapshot,
         live_host_egress_authorized:
           input.mode === "interactive" || input.mode === "repository_attachment",
         pre_admitted_run_claim: input.pre_admitted_run_claim,
@@ -1807,28 +1820,7 @@ export class LiveNativeHostRunServiceV01 {
     }
   }
 
-  private pauseUnownedRun(
-    config: VNextLocalOperatorPilotConfigV01,
-    run: AutonomyRunSummary,
-  ): void {
-    const db = this.openDatabase(config);
-    try {
-      this.transitionRunV01(db, run, {
-        status: "paused",
-        event_type: "run_reconciliation_required",
-        message:
-          "No registered invocation controller owns this nonterminal run; explicit resume is required.",
-        observed_at: this.now(),
-        metadata: {
-          reconciliation_required: true,
-          terminal_receipt_persisted: false,
-          public_reason: "live_host_controller_disconnected",
-        },
-      });
-    } finally {
-      db.close();
-    }
-  }
+
 }
 
 class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
@@ -1862,6 +1854,8 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       read_capability: () => ReturnType<LiveNativeHostRunServiceV01["readCapabilityContractV01"]>;
       repository_execution_dependencies?: RepositoryExecutionDependenciesV01;
       claimed_run_id: string | null;
+      owner?: InteractiveOwnerV01;
+      recovered_from_revision?: number;
     },
   ) {
     this.adapter = {
@@ -1898,6 +1892,12 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
 
   get runId(): string | null {
     return this.request?.run_id ?? this.input.claimed_run_id;
+  }
+
+  ownsRun(run: AutonomyRunSummary): boolean {
+    return !this.completionSettled && this.runId === run.run_id &&
+      this.mode === run.metadata.invocation_origin &&
+      (this.input.owner ? ownsInteractiveRunV01(run, this.input.owner) : run.metadata.interactive_owner == null);
   }
 
   get controllerGeneration(): number {
@@ -1961,10 +1961,12 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
     }
     try {
       if (!this.request) return;
+      this.input.db.exec("BEGIN IMMEDIATE");
       const run = readAutonomyRunLedgerRecord(this.request.run_id, {
         db: this.input.db,
       });
-      if (!run || isTerminalRunnerStatus(run.status) || run.status === "paused") {
+      if (!run || !this.ownsRun(run) || isTerminalRunnerStatus(run.status) || run.status === "paused") {
+        this.input.db.exec("ROLLBACK");
         return;
       }
       const reason =
@@ -1973,7 +1975,6 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
           : "live_host_orchestration_failed";
       const observedAt = this.input.now();
       const revision = numberMetadataV01(run.metadata.control_revision) + 1;
-      this.input.db.exec("BEGIN IMMEDIATE");
       updateAutonomyRunLedgerFields(
         run.run_id,
         {
@@ -2024,7 +2025,7 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
         db: this.input.db,
       });
       if (
-        run &&
+        run && this.ownsRun(run) &&
         !isTerminalRunnerStatus(run.status) &&
         run.status !== "cancelling" &&
         run.status !== "paused"
@@ -2033,13 +2034,17 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
         const revision = numberMetadataV01(run.metadata.control_revision) + 1;
         this.input.db.exec("BEGIN IMMEDIATE");
         try {
+          const latest = readAutonomyRunLedgerRecord(run.run_id, { db: this.input.db });
+          if (!latest || !this.ownsRun(latest) || latest.status !== run.status ||
+              latest.metadata.control_revision !== run.metadata.control_revision)
+            refuseV01("live_host_control_revision_conflict", 409);
           updateAutonomyRunLedgerFields(
             run.run_id,
             {
               status: "cancelling",
               updated_at: observedAt,
               metadata: {
-                ...run.metadata,
+                ...latest.metadata,
                 control_revision: revision,
                 cancellation_requested: true,
               },
@@ -2105,7 +2110,7 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
     const persisted = approvalDecisionsFromMetadataV01(
       run?.metadata.approval_decisions,
     ).find((candidate) => candidate.approval_id === approvalId);
-    if (!persisted || persisted.decision !== decision) return;
+    if (!run || !this.ownsRun(run) || !persisted || persisted.decision !== decision) return;
     pending.resolve(persisted);
   }
 
@@ -2119,6 +2124,7 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
     db.exec("BEGIN IMMEDIATE");
     try {
       const run = requireBoundRunV01(db, request);
+      if (!this.ownsRun(run)) refuseV01("live_host_controller_generation_conflict", 409);
       const storedControllerGeneration = numberMetadataV01(
         run.metadata.controller_generation,
       );
@@ -2408,18 +2414,25 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
     try {
       db.exec("BEGIN IMMEDIATE");
       const run = requireBoundRunV01(db, request);
+      if (!this.ownsRun(run)) refuseV01("live_host_controller_generation_conflict", 409);
       assertApprovalHostBindingV01(run, approval);
+      const existing = pendingApprovalFromMetadataV01(run.metadata.pending_approval);
+      const reissued = !!(existing && existing.approval_id === approval.approval_id &&
+        this.input.recovered_from_revision !== undefined &&
+        existing.control_revision <= this.input.recovered_from_revision &&
+        (run.status === "running" || run.status === "cancelling") && !existing.decision_submitted);
       const approvalRequests = appendNativeHostApprovalRequestResidueV01(
         run.metadata.approval_requests,
-        approval,
+        reissued && existing ? reobservedApprovalV01(existing, approval, this.input.now()) : approval,
       );
       const priorDecision = approvalDecisionsFromMetadataV01(
         run.metadata.approval_decisions,
       ).find((candidate) => candidate.approval_id === approval.approval_id);
       if (priorDecision) {
         if (
-          priorDecision.idempotency_fingerprint !==
-          approval.idempotency_fingerprint
+          (this.input.recovered_from_revision !== undefined &&
+            priorDecision.control_revision <= this.input.recovered_from_revision) ||
+          priorDecision.idempotency_fingerprint !== approval.idempotency_fingerprint
         ) {
           refuseV01("live_host_approval_decision_conflict", 409);
         }
@@ -2476,16 +2489,13 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       if (!["running", "waiting_for_approval"].includes(run.status)) {
         refuseV01("live_host_approval_state_invalid", 409);
       }
-      const existing = pendingApprovalFromMetadataV01(
-        run.metadata.pending_approval,
-      );
-      if (existing) {
-        if (
-          existing.approval_id !== approval.approval_id ||
-          existing.idempotency_fingerprint !== approval.idempotency_fingerprint
-        ) {
-          refuseV01("live_host_approval_conflict", 409);
-        }
+      if (existing && (
+        existing.approval_id !== approval.approval_id ||
+        existing.idempotency_fingerprint !== approval.idempotency_fingerprint
+      )) refuseV01("live_host_approval_conflict", 409);
+      // Reconnect can restore an unanswered request only after the host
+      // repeats that exact approval. Never accept the prior generation's revision.
+      if (existing && !reissued) {
         pending = existing;
         automatic = exactPolicyGrantCoversV01(db, request, approval) ||
           repositoryEnvelopeDecisionV01(request, approval) === "approve";
@@ -2493,7 +2503,7 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       } else {
         const revision = numberMetadataV01(run.metadata.control_revision) + 1;
         pending = {
-          ...approval,
+          ...(existing ?? approval),
           control_revision: revision,
           decision_submitted: false,
         };
@@ -2994,6 +3004,34 @@ function lifecycleStatusV01(
     return "starting";
   }
   return event.state;
+}
+
+// The same unanswered RPC can be timestamped again after reconnect. Keep
+// the original deadline and require exact agreement on every authority field.
+// The durable request residue is compared independently by the caller.
+function reobservedApprovalV01(
+  pending: PendingApprovalProjectionV01,
+  incoming: NativeHostApprovalRequestV01,
+  now: string,
+): NativeHostApprovalRequestV01 {
+  const { control_revision: _revision, decision_submitted: _submitted, ...original } = pending;
+  const expiry = original.expires_at && parseStrictIsoTimestampV01(original.expires_at);
+  if (!expiry || !incoming.expires_at || Date.parse(incoming.expires_at) < expiry ||
+      Date.parse(incoming.issued_at) < Date.parse(original.issued_at) ||
+      Math.max(Date.parse(now), Date.parse(incoming.issued_at)) >= expiry) {
+    refuseV01("live_host_approval_expired", 409);
+  }
+  const observed = {
+    ...incoming,
+    issued_at: original.issued_at,
+    expires_at: original.expires_at,
+    host_item_ref: { ...incoming.host_item_ref, observed_at: original.host_item_ref.observed_at },
+    host_request_ref: { ...incoming.host_request_ref, observed_at: original.host_request_ref.observed_at },
+  };
+  if (canonicalizeProtocolValueV01(observed) !== canonicalizeProtocolValueV01(original)) {
+    refuseV01("live_host_approval_conflict", 409);
+  }
+  return original;
 }
 
 function validateApprovalV01(
@@ -3641,7 +3679,7 @@ function projectionFromRunV01(
       cli_version: stringMetadataV01(run.metadata.host_cli_version),
       public_reason: unavailable ? reason ?? "codex_capability_unavailable" : null,
     },
-    pending_approval: pending
+    pending_approval: pending && (run.metadata.interactive_owner == null || run.status === "waiting_for_approval")
       ? {
           approval_ref: pending.approval_id,
           operation_class: pending.operation_class,
