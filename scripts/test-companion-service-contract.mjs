@@ -435,13 +435,77 @@ function stoppedJob(fixture, activity = "active count = 0") {
   ].join("\n") };
 }
 
+function managerLockFor(record) {
+  return { contract: record.contract, schema_version: 1, service_identity: record.service_identity,
+    repository_fingerprint: record.repository_fingerprint, manager_id: "fixture-manager",
+    owner_pid: record.manager_pid, owner_process_identity: record.manager_process_identity,
+    acquired_at: record.updated_at };
+}
+
+async function assertCooperativeStop(fixture) {
+  const { layout } = fixture;
+  const manager = makeHistoricalLiveManagerState(fixture);
+  const spawn = childProcess.spawnSync;
+  for (const replacement of [false, true]) {
+    writeDesiredState(fixture, "running");
+    let live = true;
+    let loaded = true;
+    let settle;
+    const witness = mock.method(childProcess, "spawnSync", (command, args, opts) => {
+      if (command !== "/bin/ps" || args.at(-1) !== String(manager.manager_pid)) return spawn(command, args, opts);
+      if (!live) return { status: 1, stdout: "" };
+      // The owner can finish on its next turn only if Stop lets it run.
+      if (!settle && JSON.parse(readFileSync(layout.desired_state_path)).desired_state === "stopped") {
+        settle = setImmediate(() => {
+          if (!live) return;
+          writeJson(layout.manager_state_path, { ...manager, status: "installed_stopped",
+            reason: "companion_service_explicitly_stopped", supervisor_pid: null,
+            supervisor_process_identity: null, runtime_ownership: null });
+          rmSync(layout.manager_lock_path);
+          live = false;
+        });
+      }
+      return { status: 0, stdout: "fixture manager birth" };
+    });
+    syncBuiltinESMExports();
+    try {
+      manager.manager_process_identity = currentProcessIdentity(manager.manager_pid);
+      writeJson(layout.manager_state_path, manager);
+      writeJson(layout.manager_lock_path, managerLockFor(manager));
+      const launchctl = ([action]) => {
+        if (action === "print") {
+          if (!loaded) return { status: 113 };
+          if (live) return stoppedJob(fixture, `active count = 1\npid = ${manager.manager_pid}`);
+          return replacement ? stoppedJob(fixture, "active count = 1\npid = 42") : stoppedJob(fixture);
+        }
+        assert.equal(action, "bootout");
+        assert(loaded);
+        loaded = false;
+        live = false;
+        return { status: 0 };
+      };
+      const stop = stopCompanionService({ ...options, launchctl, waitMs: 1_000 });
+      if (replacement) await assert.rejects(stop, { code: "companion_service_stopped_job_unverifiable" });
+      else assert.equal((await stop).service.status, "installed_stopped");
+      assert.equal(loaded, replacement);
+      assert.equal(existsSync(layout.manager_lock_path), false);
+      assert.equal(JSON.parse(readFileSync(layout.manager_state_path)).status, "installed_stopped");
+    } finally {
+      clearImmediate(settle);
+      witness.mock.restore();
+      syncBuiltinESMExports();
+    }
+    rmSync(layout.manager_state_path);
+  }
+}
+
 async function assertStopManagerExit(fixture) {
   const { layout } = fixture;
   const manager = writeExplicitStoppedManagerState(fixture);
   const current = currentProcessIdentity();
   const reused = { ...manager, manager_pid: process.pid };
   assert.notEqual(reused.manager_process_identity, current);
-  const stop = async (record, waitMs = 0) => {
+  const stop = async (record, waitMs = 0, expectBootout = true) => {
     writeDesiredState(fixture, "running");
     writeJson(layout.manager_state_path, record);
     let loaded = true;
@@ -455,7 +519,7 @@ async function assertStopManagerExit(fixture) {
     try {
       return await stopCompanionService({ ...options, launchctl, waitMs });
     } finally {
-      assert.equal(loaded, false);
+      assert.equal(loaded, !expectBootout);
       assert.equal(JSON.parse(readFileSync(layout.desired_state_path)).desired_state, "stopped");
       assert.deepEqual(JSON.parse(readFileSync(layout.manager_state_path)), record);
       assert(!existsSync(layout.lifecycle_lock_path));
@@ -466,8 +530,8 @@ async function assertStopManagerExit(fixture) {
   assert.equal(currentProcessIdentity(), current);
   assert.equal((await stop(manager)).service.status, "installed_stopped");
   const timeout = { code: "companion_service_manager_stop_timeout" };
-  await assert.rejects(stop({ ...reused, manager_process_identity: current }), timeout);
-  await assert.rejects(stop({ ...reused, manager_process_identity: [current] }),
+  await assert.rejects(stop({ ...reused, manager_process_identity: current }, 0, false), timeout);
+  await assert.rejects(stop({ ...reused, manager_process_identity: [current] }, 0, false),
     { code: "companion_service_stopped_manager_unsettled" });
   const spawn = childProcess.spawnSync;
   const unavailable = mock.method(childProcess, "spawnSync", (command, args, opts) =>
@@ -475,7 +539,7 @@ async function assertStopManagerExit(fixture) {
       ? { status: 1, stdout: "" } : spawn(command, args, opts));
   syncBuiltinESMExports();
   try {
-    await assert.rejects(stop({ ...manager, manager_pid: process.ppid }), timeout);
+    await assert.rejects(stop({ ...manager, manager_pid: process.ppid }, 0, false), timeout);
   } finally {
     unavailable.mock.restore();
     syncBuiltinESMExports();
@@ -483,10 +547,7 @@ async function assertStopManagerExit(fixture) {
 
   // Disappearance of the old process never retires the recorded startup or lock.
   const pending = { ...reused, status: "starting", reason: "companion_service_runtime_starting" };
-  const lock = { contract: manager.contract, schema_version: 1, service_identity: manager.service_identity,
-    repository_fingerprint: manager.repository_fingerprint, manager_id: "fixture-manager",
-    owner_pid: pending.manager_pid, owner_process_identity: pending.manager_process_identity,
-    acquired_at: pending.updated_at };
+  const lock = managerLockFor(pending);
   writeJson(layout.manager_lock_path, lock);
   await assert.rejects(stop(pending), { code: "companion_service_stopped_manager_unsettled" });
   const unloaded = { ...options, launchctl: () => ({ status: 113 }), waitMs: 0 };
@@ -543,7 +604,7 @@ async function assertStoppedEvidence(fixture) {
     rmSync(layout[key]);
   }
   const foreign = { ...idle, stdout: idle.stdout.replace("program = ", "program = foreign-") };
-  for (const result of [foreign, { status: 1 }]) {
+  for (const result of [foreign, active, { status: 1 }]) {
     await assert.rejects(stopCompanionService(readOnly(result)),
       { code: "companion_service_stopped_job_unverifiable" });
   }
@@ -551,7 +612,7 @@ async function assertStoppedEvidence(fixture) {
     writeDesiredState(fixture, "running");
     let requested = false;
     const launchctl = ([action]) => {
-      if (action === "print") return requested ? remaining : active;
+      if (action === "print") return requested ? remaining : idle;
       assert.equal(action, "bootout");
       assert(!requested);
       requested = true;
@@ -599,6 +660,7 @@ async function assertInstalledLifecycle(node) {
     node,
     desiredState: "stopped",
   });
+  await assertCooperativeStop(stoppedFixture);
   await assertStopManagerExit(stoppedFixture);
   await assertStoppedEvidence(stoppedFixture);
   const stoppedWhileLoaded = await inspectCompanionService({
@@ -759,6 +821,16 @@ async function assertInstalledLifecycle(node) {
     stoppedFixture.layout.manager_state_path,
     historicalLiveManagerState,
   );
+  // Interrupted shutdown can leave only a live record and its matching lock.
+  // Without a verified residual runtime even explicit uninstall must preserve both.
+  const retained = managerLockFor(historicalLiveManagerState);
+  writeJson(stoppedFixture.layout.manager_lock_path, retained);
+  for (const command of [stopCompanionService, uninstallCompanionService]) {
+    await assert.rejects(command({ ...options, launchctl }), { code: "companion_service_stopped_manager_unsettled" });
+    assert.deepEqual(JSON.parse(readFileSync(stoppedFixture.layout.manager_state_path)), historicalLiveManagerState);
+    assert.deepEqual(JSON.parse(readFileSync(stoppedFixture.layout.manager_lock_path)), retained);
+  }
+  rmSync(stoppedFixture.layout.manager_lock_path);
   await assertMaintenanceNotRequired({
     options,
     launchctl,

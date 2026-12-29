@@ -1158,7 +1158,13 @@ export async function stopCompanionService(options = {}) {
   }
 }
 
-async function stopCompanionServiceUnlocked({
+async function stopCompanionServiceUnlocked(options) {
+  const { after, changed } = await requestCompanionStop(options);
+  if (after.status !== "not_installed") assertStopCompleted(after);
+  return lifecycleCommandResult("stop", after, changed);
+}
+
+async function requestCompanionStop({
   repositoryRoot,
   environment = process.env,
   platform = process.platform,
@@ -1168,7 +1174,7 @@ async function stopCompanionServiceUnlocked({
   launchctl = defaultLaunchctl,
   waitMs = STOP_WAIT_MS,
   operationLayout = null,
-} = {}) {
+}, uninstallConfiguration = null) {
   const before = await inspectCompanionService({
     repositoryRoot,
     environment,
@@ -1179,7 +1185,7 @@ async function stopCompanionServiceUnlocked({
     launchctl,
   });
   if (before.status === "not_installed") {
-    return lifecycleCommandResult("stop", before, false);
+    return { after: before, changed: false };
   }
   if (operationLayout) assertCurrentCheckoutObservation(operationLayout);
   if (!before.configuration || before.checkout_relation !== "exact") {
@@ -1194,26 +1200,18 @@ async function stopCompanionServiceUnlocked({
     throw new PublicCompanionServiceError("companion_service_stop_refused");
   }
   const { layout, configuration } = before;
+  if (uninstallConfiguration && !staleManagerEqual(configuration, uninstallConfiguration)) {
+    throw new PublicCompanionServiceError("companion_service_uninstall_refused");
+  }
+  let residualOwner = null;
   let { changed } = setExactDesiredState({ layout, configuration, desiredState: "stopped" });
   if (before.loaded === null) {
     throw new PublicCompanionServiceError("companion_service_stopped_job_unverifiable");
   }
   if (before.loaded) {
     const manager = readRegularJson(layout.manager_state_path);
-    // Check the loaded definition immediately before acting on its label.
-    let job;
-    try {
-      job = recoveryJob(layout, configuration, launchctl);
-    } catch {
-      throw new PublicCompanionServiceError("companion_service_stopped_job_unverifiable");
-    }
-    if (job) {
-      const result = launchctl(["bootout", `gui/${currentUid()}/${layout.service_label}`]);
-      if (result.status !== 0 && launchJobLoadState(printLaunchJob(layout, launchctl)) !== false) {
-        throw new PublicCompanionServiceError("companion_service_stop_failed");
-      }
-      changed ||= result.status === 0;
-    }
+    // The manager polls durable intent. Let it drain its supervisor, publish
+    // the stopped record and release its lock before launchd can interrupt it.
     if (manager.state !== "missing") {
       if (manager.state !== "valid" || !exactRecordedManagerIdentity(manager.value, configuration)) {
         throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
@@ -1224,13 +1222,36 @@ async function stopCompanionServiceUnlocked({
         throw new PublicCompanionServiceError("companion_service_manager_stop_timeout");
       }
     }
+    assertCurrentCheckoutObservation(layout);
+    if (!staleManagerEqual(readRegularJson(layout.configuration_path).value, configuration) ||
+        readRegularText(layout.launch_agent_path).contents !== buildLaunchAgentPlist(configuration) ||
+        readExactDesiredState(layout, configuration).desired_state !== "stopped") {
+      throw new PublicCompanionServiceError("companion_service_stop_failed");
+    }
+    // Check the loaded definition immediately before acting on its label.
+    let job;
+    try {
+      job = recoveryJob(layout, configuration, launchctl, true);
+    } catch {
+      throw new PublicCompanionServiceError("companion_service_stopped_job_unverifiable");
+    }
+    if (job) {
+      const result = launchctl(["bootout", `gui/${currentUid()}/${layout.service_label}`]);
+      if (result.status !== 0 && launchJobLoadState(printLaunchJob(layout, launchctl)) !== false) {
+        throw new PublicCompanionServiceError("companion_service_stop_failed");
+      }
+      changed ||= result.status === 0;
+    }
   } else if (before.runtime?.verified) {
     const residual = exactResidualSupervisor(before);
     if (!residual) {
       throw new PublicCompanionServiceError("companion_service_supervisor_ownership_unverifiable");
     }
+    if (uninstallConfiguration) residualOwner = bindResidualUninstallOwner(before, residual);
     await stopManagedSupervisor({
       child: null, childIdentity: null, adoptedPid: residual, layout, configuration,
+      expectedOwnership: residualOwner?.manager.runtime_ownership,
+      beforeSignal: residualOwner ? () => assertResidualOwnerCurrent(before, residualOwner, launchctl) : null,
     });
     changed = true;
   } else {
@@ -1250,6 +1271,10 @@ async function stopCompanionServiceUnlocked({
       readExactDesiredState(layout, configuration).desired_state !== "stopped") {
     throw new PublicCompanionServiceError("companion_service_stop_failed");
   }
+  return { after, changed, residualOwner };
+}
+
+function assertStopCompleted(after) {
   if (after.status === "service_update_required") {
     // Stale-source and legacy observations precede normal stopped inspection.
     const conflict = stoppedServiceConflict(after);
@@ -1258,7 +1283,49 @@ async function stopCompanionServiceUnlocked({
       after.reason !== "companion_service_stale_maintenance_recovery_required") {
     throw new PublicCompanionServiceError(after.reason);
   }
-  return lifecycleCommandResult("stop", after, changed);
+}
+
+// Only an explicit uninstall can remove a dead manager's matching lock
+// alongside the verified runtime it left behind. A lock alone is never proof.
+function bindResidualUninstallOwner({ layout, configuration, runtime }, supervisor) {
+  const lock = readRegularJson(layout.manager_lock_path);
+  if (lock.state === "missing") return null;
+  const manager = readRegularJson(layout.manager_state_path).value;
+  if (!structurallyExactManagerState(manager, configuration) ||
+      manager.status !== "live" || manager.reason !== "companion_service_live" || manager.restart_after !== null ||
+      !validManagerLock(lock.value, configuration) || lock.value.owner_pid !== manager.manager_pid ||
+      lock.value.owner_process_identity !== manager.manager_process_identity ||
+      manager.supervisor_pid !== supervisor.pid || manager.supervisor_process_identity !== supervisor.identity ||
+      !validManagerRuntimeOwnership(manager.runtime_ownership) ||
+      manager.runtime_ownership.generation_id !== runtime.generation_id ||
+      manager.runtime_ownership.instance_id !== runtime.instance_id) {
+    throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+  }
+  return { manager, lock: lock.value };
+}
+
+function assertResidualOwnerCurrent(observation, { manager, lock }, launchctl) {
+  const { layout, configuration } = observation;
+  assertCurrentCheckoutObservation(layout);
+  if (!installedConfigurationOwnershipStillExact(observation) ||
+      readExactDesiredState(layout, configuration).desired_state !== "stopped" ||
+      launchJobLoadState(printLaunchJob(layout, launchctl)) !== false ||
+      classifyMaintenanceLease({ leasePath: layout.maintenance_lease_path, configuration }).status !== "none" ||
+      readProcessBirthIdentity(manager.manager_pid).state !== "missing" ||
+      !staleManagerEqual(readRegularJson(layout.manager_state_path).value, manager) ||
+      !staleManagerEqual(readRegularJson(layout.manager_lock_path).value, lock)) {
+    throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+  }
+}
+
+function assertResidualUninstallSettled(after, owner, launchctl) {
+  const { layout, configuration, runtime } = after;
+  if ((after.status !== "service_update_required" && after.reason !== "companion_service_stopped_manager_unsettled") ||
+      runtime?.verified !== false || runtime.supervisor_pid !== null || !runtimeGenerationMaterialMissing(layout) ||
+      !stoppedInertManagerOwnershipExact({ layout, configuration })) {
+    throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+  }
+  assertResidualOwnerCurrent(after, owner, launchctl);
 }
 
 export async function uninstallCompanionService(options = {}) {
@@ -1295,19 +1362,27 @@ export async function uninstallCompanionService(options = {}) {
   const lock = await acquireLifecycleLock(layout, before.configuration, options.waitMs ?? STOP_WAIT_MS);
   try {
     assertCurrentCheckoutObservation(layout);
-    await stopCompanionServiceUnlocked({ ...options, operationLayout: layout });
+    const { after, residualOwner } = await requestCompanionStop(
+      { ...options, operationLayout: layout }, before.configuration,
+    );
+    if (residualOwner) assertResidualUninstallSettled(after, residualOwner, options.launchctl ?? defaultLaunchctl);
+    else assertStopCompleted(after);
     assertCurrentCheckoutObservation(layout);
+    if (!residualOwner && readRegularJson(layout.manager_lock_path).state !== "missing") {
+      throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+    }
     removeOwnedRegularFile(
       layout.launch_agent_path,
       buildLaunchAgentPlist(before.configuration),
     );
-    for (const file of [
-      layout.manager_state_path,
-      layout.manager_lock_path,
-      layout.maintenance_lease_path,
-    ]) {
-      removeServiceOwnedStateFile(file, before.configuration);
+    if (residualOwner) {
+      removeOwnedRegularJson(layout.manager_state_path, residualOwner.manager);
+      removeOwnedRegularJson(layout.manager_lock_path, residualOwner.lock);
+    } else {
+      // Ordinary Stop already proved the lock absent. Never unlink a new one.
+      removeServiceOwnedStateFile(layout.manager_state_path, before.configuration);
     }
+    removeServiceOwnedStateFile(layout.maintenance_lease_path, before.configuration);
     removeServiceOwnedDesiredState(
       layout.desired_state_path,
       before.configuration,
@@ -5335,6 +5410,8 @@ async function stopManagedSupervisor({
   adoptedPid,
   layout,
   configuration,
+  expectedOwnership = null,
+  beforeSignal = null,
 }) {
   const pid = child?.pid ?? adoptedPid?.pid ?? null;
   if (!pid) return;
@@ -5358,7 +5435,17 @@ async function stopManagedSupervisor({
     configuration,
     supervisorPid: pid,
   });
+  if (expectedOwnership) {
+    const current = readRegularJson(layout.runtime_manifest_path).value;
+    if (expectedOwnership.generation_id !== current?.generation_id ||
+        expectedOwnership.instance_id !== current?.instance_id ||
+        !expectedOwnership.process_groups.every(expected => runtimeProcessGroups.some(group =>
+          group.role === expected.role && group.pid === expected.pid && group.identity === expected.identity))) {
+      throw new PublicCompanionServiceError("companion_service_runtime_ownership_changed");
+    }
+  }
   await stopExactProcessGroup({
+    beforeSignal,
     pid,
     identity: exactManagedChild ? childIdentity : adoptedPid.identity,
     timeoutMs: 12_000,
@@ -5380,6 +5467,7 @@ async function stopManagedSupervisor({
   }
   for (const group of runtimeProcessGroups) {
     await stopExactProcessGroup({
+      beforeSignal,
       pid: group.pid,
       identity: group.identity,
       processGroup: group.process_group,
