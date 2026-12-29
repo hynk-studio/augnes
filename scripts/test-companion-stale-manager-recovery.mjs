@@ -548,9 +548,27 @@ run("prior-boot-startup-recovery-with-settled-history", async f => {
 });
 
 run("starting-manager-identity-and-recovery-refusals", async f => {
+  // launchctl prints event mappings with an arrow. Coalition activity
+  // following that block belongs to the coalition, even on an idle job.
+  const nested = [
+    " event triggers = {", "  example => {", "   stream = example", "  }", " }",
+    " resource coalition = {", "  active count = 1", " }",
+    " jetsam coalition = {", "  active count = 1", " }",
+  ].join("\n");
+  const withTriggers = (activity = "active count = 0") => ({
+    ...f.options,
+    launchctl: args => {
+      assert.equal(args[0], "print");
+      const result = f.options.launchctl(args);
+      return { ...result, stdout: result.stdout
+        .replace("active count = 0", activity)
+        .replace(" arguments = {", nested + "\n arguments = {") };
+    },
+  });
   const current = retainStartup(f, { manager_process_identity: f.unrelated.identity });
   f.setJobPid(current.manager_pid);
   assert.equal((await core.inspectCompanionService(f.options)).status, "starting");
+  assert.equal((await core.inspectCompanionService(withTriggers())).status, "starting");
   await assert.rejects(core.prepareCompanionStaleManagerRecovery(f.options), /loaded_manager_present/u);
   f.setJobPid(null);
   await assert.rejects(core.prepareCompanionStaleManagerRecovery(f.options), /process_still_live/u);
@@ -562,14 +580,12 @@ run("starting-manager-identity-and-recovery-refusals", async f => {
   retainStartup(f, { supervisor_process_identity: null });
   await assert.rejects(core.prepareCompanionStaleManagerRecovery(f.options), /process_record_invalid/u);
   retainStartup(f);
+  assert.equal((await core.inspectCompanionStaleManagerRecovery(withTriggers())).result, "retirement_available");
   for (const replacement of ["active count = 1", "coalition = {\n active count = 0\n }",
-    "active count = 0\n active count = 1", "active count = 0\n pid = unavailable"]) {
-    const launchctl = args => {
-      assert.equal(args[0], "print");
-      const result = f.options.launchctl(args);
-      return { ...result, stdout: result.stdout.replace("active count = 0", replacement) };
-    };
-    await assert.rejects(core.prepareCompanionStaleManagerRecovery({ ...f.options, launchctl }),
+    "active count = 0\n active count = 1", "active count = 0\n pid = unavailable",
+    "active count = 0\n pid = 21", "active count = 0\n pid = 21\n pid = 22",
+    "active count = 0\n trigger => {", "active count = 0\n }\n second = {"]) {
+    await assert.rejects(core.prepareCompanionStaleManagerRecovery(withTriggers(replacement)),
       /loaded_manager_present_or_unverifiable/u);
   }
   const syscall = childProcess.spawnSync;
