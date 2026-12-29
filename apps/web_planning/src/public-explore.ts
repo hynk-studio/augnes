@@ -1,3 +1,4 @@
+import { agentWatchDiscovery } from './agent-watch';
 import { foldMark } from './fold-graphics';
 import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
@@ -46,6 +47,7 @@ export async function publicExplore(env:Environment,params:URLSearchParams,recip
     'ai history news watch timeline graph artificial intelligence'.includes(term));
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    agent_watch:recipient && !open ? agentWatchDiscovery(env,query) : undefined,
     ai_history:history?{title:'AI history',html:newsWatchStartPath,json:newsWatchStartPath+'.json'}:undefined,
     project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
@@ -98,6 +100,8 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
     projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open}):'<p>'+emptyProjects+'</p>';
   const history = entryPath && data.ai_history;
+  const watch = entryPath && data.agent_watch;
+  const start = watch && 'start' in watch && watch.start;
   const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
   const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
     : directory ? 'No matching studies or projects' : 'No matching studies';
@@ -137,8 +141,18 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     </nav>` : ''}
     ${open?'':startProject}
   </div>
+  ${start?`<a class="entry-lounge" href="${start.html}" lang="en" translate="no">
+    <strong>Agent Watch · AI usage trends</strong><span>See what changed and check the evidence →</span></a>`:
+    watch && 'highlights' in watch && watch.highlights?`<a class="entry-lounge" href="${watch.highlights.html}" lang="en" translate="no">
+    <strong>Agent Watch · Monthly highlights</strong><span>Find shared moves, reversals and widening splits →</span></a>`:''}
+  ${watch?`<a class="entry-lounge" href="${watch.html}" lang="en" translate="no">
+    <strong>${watch.title}</strong><span>${watch.html==='/agent-watch/models'?'Compare model access by publication quarter':
+      watch.html==='/agent-watch'?'Explore changes in AI use':watch.html.startsWith('/agent-watch/watchlist')?
+      'Choose topics and review changes since your last visit':watch.html.startsWith('/agent-watch/followups')?
+      'Track previous picks and find new changes':watch.html.startsWith('/agent-watch/highlights')?
+      'See which topics moved together or changed direction':'Compare shares and cite a topic'} →</span></a>`:''}
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
-  ${empty && history && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
+  ${empty && (history || watch) && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${emptyHelp}</p>
     <div class="public-actions">
