@@ -162,19 +162,24 @@
       <div>${revLabel(rev)} · 두 판본에서 값이 달라진 기록</div>
       <p>${rev.comparable ? `월별 증감 방향이 뒤집힌 ${rev.flips.length}개 구간 보기` : "판본별 관측과 분류 기준 확인"}</p></a>`;
   }
+  const fieldEntries = data.studies || [];
+  const visibleStudies = () => fieldEntries.filter(x => x.study && !skip.has(x.key));
+  /*FIELD*/
   function home() {
     const active = Object.keys(providers).filter(k => Object.keys(data.editions).some(x => provider(x)===k && doc(x)));
     const absent = Object.values(sections).filter(s => !doc(s.key));
-    const hold = absent.length || data.unavailable.length || skip.size;
+    const fieldCount = visibleStudies().length;
+    const hold = absent.length || data.unavailable.length || skip.size || fieldCount < fieldEntries.length;
     const topics = ["business","personal","api"].map(lead).join("");
     return `<div class="intro"><div><h1>AI는 어디에 쓰이고 있을까?</h1>
-      <p>기업의 활용부터 개인의 질문, API에 맡긴 일까지 각 표본의 변화를 살펴보세요.</p></div>
-      <a class="button" href="#sources">${icon("filter")} 자료 범위 · ${active.length}개 출처</a></div>
-      ${hold ? `<div class="alert">${skip.size?"일부 출처를 화면에서 숨겼습니다. ":""}${absent.length?"현재 빠진 관측 · "+absent.map(s=>s.tag).join(", "):"일부 이전 판본을 사용할 수 없습니다."}
+      <p>${fieldEntries.length ? "개발과 상담 현장, 기업과 개인의 AI 활용을 살펴보세요. 각 수치의 기간과 분모가 다릅니다." : "기업의 활용부터 개인의 질문, API에 맡긴 일까지 각 표본의 변화를 살펴보세요."}</p></div>
+      <a class="button" href="#sources">${icon("filter")} 자료 범위 · ${active.length + fieldCount}개 출처</a></div>
+      ${hold ? `<div class="alert">${skip.size?"일부 출처를 화면에서 숨겼습니다. ":""}${absent.length?"현재 빠진 관측 · "+absent.map(s=>s.tag).join(", "):data.unavailable.length?"일부 이전 판본을 사용할 수 없습니다.":fieldEntries.some(x=>!x.study)?"일부 현장 자료를 확인할 수 없습니다.":""}
       <a href="#sources">상태 보기 →</a></div>` : ""}
+      ${fieldCount ? fieldStrip() : ""}
       ${topics ? `<div class="leads">${topics}</div>` : ""}
       <div class="lows">${supportSummary()}${revisionSummary()}</div>
-      ${!topics && !supportSummary() && !revisionSummary() ? missing("현재 표시할 관측이 없습니다.", "자료 범위에서 숨긴 출처를 다시 선택하거나, 검증된 원본으로 화면을 새로 만들어 주세요.") : ""}
+      ${!fieldCount && !topics && !supportSummary() && !revisionSummary() ? missing("현재 표시할 관측이 없습니다.", "자료 범위에서 숨긴 출처를 다시 선택하거나, 검증된 원본으로 화면을 새로 만들어 주세요.") : ""}
       <p class="fine">%p는 두 비율의 차이입니다. 그래프마다 세로축 범위가 다르며, 공표값의 작은 차이에는 표본오차와 반올림이 영향을 줍니다.</p>`;
   }
   function evidence(p, key, caption = "출처 및 인용") {
@@ -299,13 +304,14 @@
     });
     return `${back}<h1>자료와 범위</h1><p class="subtitle">원본을 확인한 시점에 고정한 비공개 사본입니다. 같은 출처의 다른 시기와 분류가 함께 들어 있어 관측 건수를 합산해 이용자 수로 볼 수 없습니다.</p>
       <section class="panel filters"><h2>표시할 출처</h2>
-        <p>선택을 해제하면 해당 출처를 탐색 화면에서만 숨깁니다. 파일 속 원자료와 인용 정보는 그대로 유지됩니다.</p>
+        <p>선택을 해제하면 해당 출처를 탐색 화면에서만 숨깁니다. 파일 속 원자료와 인용 정보는 그대로 유지됩니다.${fieldEntries.length ? " 다른 출처가 관측한 같은 회사의 도구 사용 기록도 남습니다." : ""}</p>
         <div class="controls">${Object.entries(providers).map(([id,label])=>{
           const present = active.some(k=>provider(k)===id);
           return `<label><input type="checkbox" value="${id}" ${present&&!skip.has(id)?"checked":""} ${!present?"disabled":""}>${label}</label>`;
-        }).join("")}<button id="apply">선택 적용</button><button id="reset">전체 표시</button></div></section>
+        }).join("")}${fieldEntries.length ? fieldFilters() : ""}<button id="apply">선택 적용</button><button id="reset">전체 표시</button></div></section>
       ${data.unavailable.length ? `<p class="alert">누락 또는 검증 보류 · ${e(data.unavailable.join(", "))}</p>` : ""}
       <div class="leads">${cards.join("")}</div>
+      ${fieldEntries.length ? fieldSources() : ""}
       <section class="notes"><h2>자료 이용과 인용</h2>
       <p>측정 대상과 기간이 같은 경우에만 전기 대비 증감을 표시합니다. 각 관측의 인용 번호에는 판본 지문이 포함됩니다. 보관본에서 원래 값을 확인하려면 이 번호와 해당 원본이 필요합니다.</p>
       <p>자료별 기간과 분류를 선별하고 비중을 백분율로 환산해 한국어로 요약했습니다. 공표값과 분모, 출처, 표본 변경 정보는 이 파일의 <code>#evidence</code>에도 담았습니다.</p>
@@ -319,7 +325,7 @@
     if (page==="content") {main.focus();return;}
     const top = ["business","personal","api"].includes(page);
     main.innerHTML = top ? detail(page,a,b) : page==="support" ? support(a,b) :
-      page==="revision" ? revision(a,b,c) : page==="sources" ? sources() : home();
+      page==="field" && fieldEntries.length ? fieldView(a,b,c) : page==="revision" ? revision(a,b,c) : page==="sources" ? sources() : home();
     for (const link of document.querySelectorAll("nav a")) {
       if (link.hash==="#"+(top||!page ? "home" : page)) link.setAttribute("aria-current","page");
       else link.removeAttribute("aria-current");
@@ -332,7 +338,7 @@
       const box = target.getBoundingClientRect();
       if (box.top < 0 || box.bottom > innerHeight - 160) target.scrollIntoView({block:"center"});
       const panel = target.closest(".focus");
-      $("#notice").textContent = panel ? panel.querySelector("h2").textContent+" "+panel.querySelector(".facts").innerText : target.value;
+      $("#notice").textContent = panel ? panel.querySelector("h2").textContent+" "+panel.querySelector(".facts").innerText : target.selectedOptions[0].textContent;
     } else {
       main.focus({preventScroll:true});
       window.scrollTo(0,0);
@@ -350,6 +356,11 @@
   }
   document.addEventListener("change", event => {
     const t = event.target;
+    if (t.id==="field-window") {
+      pendingFocus = "#field-window";
+      location.hash = t.value;
+      return;
+    }
     if (t.id==="revision-choice") {
       pendingFocus = "#revision-choice";
       location.hash = "revision/"+t.value;
@@ -364,6 +375,11 @@
     }
     const b = event.target.closest("button");
     if (!b) return;
+    if (b.dataset.jump) {
+      const sel = $("#field-window");
+      pendingFocus = "#field-window";
+      location.hash = sel.options[sel.selectedIndex+Number(b.dataset.jump)].value;
+    }
     if (b.dataset.date) move(b.dataset.id,b.dataset.date);
     if (b.dataset.step) {
       const sel = b.parentNode.querySelector("select");

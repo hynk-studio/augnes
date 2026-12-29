@@ -143,3 +143,26 @@ Run the synthetic tests from the repository root with
 
 The readers select periods and categories, express shares as percentages,
 shorten labels and annotate coverage and comparison boundaries.
+
+## Optional private field studies
+
+With a trusted copy of the separately reviewed selections, set `study_dir`
+to the extracted `packs` directory. Keep input and output outside the repository.
+
+```sh
+python3 -B scripts/agent-watch/watch_explore.py "$dir" --studies "$study_dir" > "$dir/field.html"
+python3 -B scripts/agent-watch/study_packs.py "$study_dir" "$ref"
+```
+
+The first command adds `studies` to the embedded evidence (questions schema 2).
+Omitting the option keeps schema 1. The second resolves a copied `field1` row
+against the pinned selection, including the denominator, upstream locator,
+credit and limitations. Existing archive references still use the archive
+reader. A missing or changed selection is held independently. Local hashes
+cover the reviewed aggregates. Full upstream validation needs the acquisition
+records and original files. A visibility filter leaves the file intact.
+
+AIDev-pop, OpenRouter, the Korean enterprise survey, the Taobao experiment and
+Generative AI at Work have different populations and reporting periods.
+Keep them separate. Preserve the citations and source-specific reuse limits
+in each selection. The research view has no public distribution approval.

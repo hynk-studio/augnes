@@ -5,6 +5,7 @@ from html import escape
 from pathlib import Path
 
 from model import encode
+from study_packs import disclosures, studies
 from vintage_archive import Archive, reference
 from vintage_read import difference, trend
 
@@ -52,7 +53,7 @@ def _revision(earlier, later, editions, before, after):
                 flips=flips, beyond_rounding=robust)
 
 
-def project(archive):
+def project(archive, field_dir=None):
     """Verify each available original once. A failed release cannot replace another."""
     docs, selected, missing = {}, {}, []
     for keys in SLOTS:
@@ -68,8 +69,11 @@ def project(archive):
     editions = {k: _edition(doc) for k, doc in docs.items()}
     revisions = [_revision(selected[a], b, editions, docs[selected[a]], docs[b])
                  for a, b in PAIRS if a in selected and b in selected]
-    return dict(schema="agent-watch.questions.1", editions=editions, unavailable=missing,
-                revisions=revisions)
+    result = dict(schema="agent-watch.questions.1", editions=editions, unavailable=missing,
+                  revisions=revisions)
+    if field_dir is not None:
+        result.update(schema="agent-watch.questions.2", studies=studies(field_dir))
+    return result
 
 
 def _static(data):
@@ -93,7 +97,10 @@ def _static(data):
         yield (f'<article class="panel"><h2>{title}</h2><p>{p["start"]} ~ {p["end"]}</p>'
                f'<strong class="number">{p["value"]}%</strong><p>{escape(p["label"])}</p>'
                f'<p>{base}</p></article>')
-    yield '</div><h2 class="archive-title">보관 기록</h2>'
+    yield '</div>'
+    if "studies" in data:
+        yield from disclosures(data["studies"])
+    yield '<h2 class="archive-title">보관 기록</h2>'
     if data["unavailable"]:
         yield '<p>읽을 수 없는 판본 · ' + escape(", ".join(data["unavailable"])) + '</p>'
     for key, doc in data["editions"].items():
@@ -120,8 +127,13 @@ def _static(data):
 
 def render(data):
     page = (HERE / "questions.html").read_text(encoding="utf-8")
-    return (page.replace("/*STYLE*/", (HERE / "questions.css").read_text(encoding="utf-8"))
-            .replace("/*CLIENT*/", (HERE / "questions.js").read_text(encoding="utf-8"))
+    style = (HERE / "questions.css").read_text(encoding="utf-8")
+    script = (HERE / "questions.js").read_text(encoding="utf-8")
+    if "studies" in data:
+        style += (HERE / "field.css").read_text(encoding="utf-8")
+        script = script.replace("/*FIELD*/", (HERE / "field.js").read_text(encoding="utf-8"))
+        page = page.replace("<!--FIELD-->", '<a href="#field">현장 자료</a>')
+    return (page.replace("/*STYLE*/", style).replace("/*CLIENT*/", script)
             .replace("<!--STATIC-->", "".join(_static(data)))
             .replace("<!--EVIDENCE-->", encode(data).replace("<", r"\u003c")))
 
@@ -129,11 +141,12 @@ def render(data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
+    parser.add_argument("--studies", type=Path, help="private directory of pinned field selections")
     parser.add_argument("--json", action="store_true", help="write the embedded evidence only")
     args = parser.parse_args()
     if not args.archive.is_dir():
         parser.error("expected an existing private archive directory")
-    data = project(Archive(args.archive))
+    data = project(Archive(args.archive), args.studies)
     print(encode(data) if args.json else render(data))
 
 

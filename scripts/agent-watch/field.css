@@ -1,0 +1,72 @@
+/* Optional field studies use independent scales and observation dates. */
+.studystrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:1px;border:1px solid #cfdbe6;background:#dbe4ed;border-radius:14px;overflow:hidden;margin-bottom:20px}
+.dev{--tone:#2b4e9c;--tint:#eaf1ff}
+.router{--tone:#10655d;--tint:#e2f4ee}
+.kr{--tone:#654699;--tint:#f0ebf9}
+.taobao{--tone:#904722;--tint:#fff1df}
+.qje{--tone:#215c80;--tint:#e4f4fb}
+.tile{padding:17px 20px;display:flex;flex-direction:column;background:white;color:var(--sub);font-size:13px}
+.tile:hover,.tile:focus-visible{background:var(--tint);text-decoration:none;outline-offset:-4px}
+.tile strong{font-size:28px;font-weight:700;letter-spacing:-.045em;color:var(--ink);line-height:1.32}
+.tile .between{color:var(--tone);font-size:14px;margin-bottom:8px}
+.tile svg{width:17px}
+.tiletitle{color:var(--ink);font-size:14px}
+.tiledate{font-size:12px;letter-spacing:0;margin:6px 0 0}
+.tabs.areas{margin:6px 0 22px}
+.studygrid{display:grid;grid-template-columns:minmax(0,1.95fr) minmax(0,1fr);gap:18px;align-items:start}
+.studygrid aside{min-width:0}
+.studygrid aside p,.fieldsrc p,.rowtip,.fieldref p{margin:10px 0;font-size:14px}
+.studygrid aside h2{font-size:18px}
+.brief{background:var(--tint);border-color:transparent}
+.brief h2,.brief p{color:var(--tone)}
+.brief p{margin-bottom:0}
+.attribution,.fieldsrc{margin-top:16px}
+.measures .between{flex-wrap:wrap;gap:10px}
+.measures .tabs{margin:0}
+.measures .tabs a{padding:7px 10px}
+.measures .tabs a[aria-current]{background:var(--tone);border-color:var(--tone)}
+.measures .rowtip{margin:12px 0;color:var(--sub);font-size:13px}
+.fieldrow summary{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:11px 4px}
+.fieldrow summary::-webkit-details-marker{display:none}
+.fieldrow summary:after{content:"+";color:var(--tone);font-size:20px;font-weight:400}
+.fieldrow[open] summary:after{content:"−"}
+.fieldrow summary:hover{background:#f7f9fc}
+.reading{flex:1;min-width:0}
+.rowhead{display:flex;align-items:baseline;gap:12px}
+.rowhead b{font-size:16px}
+.rowhead strong{margin-left:auto;font-size:21px;line-height:1.2;letter-spacing:-.04em;color:var(--tone);white-space:nowrap}
+.sample,.motion{color:var(--sub);font-weight:400;display:block}
+.sample{font-size:13px;margin-top:5px}
+.track,.track i{display:block;height:6px;border-radius:4px}
+.track{background:#eef2f6;margin:9px 0;width:100%}
+.track i{background:var(--tone);opacity:.87}
+.fieldref{padding:12px 16px;border-radius:10px;background:#f7f9fc;margin-bottom:15px}
+@media(max-width:980px){
+  .studystrip{grid-template-columns:repeat(6,1fr)}
+  .tile{grid-column:span 2}
+  .tile:nth-last-child(2):nth-child(4),.tile:last-child:nth-child(5){grid-column:span 3}
+  .tile:last-child:nth-child(3n+1){grid-column:1/-1}
+  .studygrid{grid-template-columns:minmax(0,1fr)}
+  .studygrid aside{display:contents}
+  .brief{grid-row:1;padding:13px 16px}
+  .brief h2{display:none}.brief p{margin:0!important}.attribution{margin:0}
+}
+@media(max-width:680px){
+  .studystrip{grid-template-columns:repeat(2,minmax(0,1fr));margin-bottom:12px}
+  .studystrip .tile:nth-child(n){grid-column:span 1;padding:12px}
+  .studystrip .tile:last-child:nth-child(odd){grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+  .tile:last-child:nth-child(odd) .between{grid-column:1/-1}
+  .tile:last-child:nth-child(odd) .tiledate{grid-row:2;grid-column:2;margin:0}
+  .tile:last-child:nth-child(odd) strong{grid-row:3;grid-column:1}
+  .tile:last-child:nth-child(odd) span:last-child{align-self:center}
+  .tile .between{font-size:13px;margin-bottom:5px}.tile strong{font-size:23px}.tile,.tiletitle{font-size:12px}
+  .studygrid{gap:10px}.tabs.areas{gap:6px;margin:3px 0 15px}
+  .tabs.areas a{font-size:12px;padding:5px 8px}
+  .fieldrow summary{gap:7px;padding:11px 2px}
+  .rowhead{display:grid;grid-template-columns:1fr auto;gap:2px 5px}
+  .rowhead b{font-size:14px}.rowhead strong{font-size:18px;grid-column:2;grid-row:1}
+  .motion{grid-column:1/-1;font-size:13px}
+  .sample{font-size:12px}.measures .tabs{gap:6px}.measures .tabs a{font-size:12px;padding:6px 8px}
+  .study .picker{max-width:100%}.study select{min-width:0}
+}
+@media(max-width:370px){nav a{font-size:12px}.tile .between{gap:3px}.tiletitle{font-size:11px}}

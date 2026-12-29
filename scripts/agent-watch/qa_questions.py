@@ -10,6 +10,58 @@ def fits(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
 
 
+def exercise_fields(page, entries):
+    expect(page.locator(".tile")).to_have_count(len(entries))
+    page.locator(".tile.dev").click()
+    select = page.locator("#field-window")
+    page.locator('[data-jump="-1"]').click()
+    expect(select).to_be_focused()
+    assert select.evaluate("s=>s.selectedIndex") == 6
+    select.select_option(index=0)
+    expect(page.locator('[data-jump="-1"]')).to_be_disabled()
+    expect(select).to_be_focused()
+    expect(page.locator("#notice")).to_have_text(select.locator("option:checked").text_content())
+    page.locator(".measures .tabs a").nth(1).click()
+    expect(select.locator("option")).to_have_count(9)
+    page.locator(".fieldrow summary").first.click()
+    ref = page.locator(".fieldref code").first.text_content()
+    page.locator(".copy").first.click()
+    assert page.evaluate("window.copied || String(getSelection())") == ref
+    fits(page)
+    checked = 0
+    for entry in entries:
+        for i, group in enumerate(entry["study"]["groups"]):
+            for j, window in enumerate(group["windows"]):
+                page.evaluate("h => {location.hash = h}", f"field/{entry['key']}/{i}/{j}")
+                rows = window["rows"]
+                page.wait_for_function("s => document.querySelector('.fieldref code')?.textContent === s",
+                                       arg=rows[0]["citation"], timeout=3000)
+                assert page.locator(".fieldref code").all_text_contents() == [r["citation"] for r in rows]
+                assert page.locator(".rowhead strong").all_text_contents() == [
+                    r["value"].replace("-", "−") + r["unit"] for r in rows]
+                fits(page)
+                checked += len(rows)
+    assert checked == 403
+    page.locator('nav [href="#sources"]').click()
+    expect(page.locator(".filters input")).to_have_count(8)
+    page.locator("input[value=anthropic]").uncheck()
+    page.locator("#apply").click()
+    expect(page.locator(".lead")).to_have_count(2)
+    expect(page.locator(".tile")).to_have_count(5)
+    expect(page.locator(".supportline")).to_have_count(1)
+    page.locator('nav [href="#sources"]').click()
+    page.locator(".fieldsrc summary").first.click()
+    fits(page)
+    for entry in entries:
+        page.locator(f'input[value="{entry["key"]}"]').uncheck()
+    page.locator("#apply").click()
+    expect(page.locator(".tile")).to_have_count(0)
+    page.locator('nav [href="#sources"]').click()
+    page.locator("#reset").click()
+    expect(page.locator(".tile")).to_have_count(5)
+    fits(page)
+
+
 def exercise(page, uri):
     page.goto(uri)
     expect(page.locator(".lead")).to_have_count(3)
@@ -17,6 +69,8 @@ def exercise(page, uri):
     data = json.loads(page.locator("#evidence").text_content())
     assert sum(len(d["rows"]) for d in data["editions"].values()) == 609
     fits(page)
+    if "studies" in data:
+        exercise_fields(page, data["studies"])
     page.locator(".lead.business").click()
     expect(page.locator(".rank")).to_have_count(2)
     page.locator(".rank").last.click()
@@ -111,7 +165,10 @@ def main():
                 else:
                     page.goto(uri)
                     expect(page.locator("main article")).to_have_count(5)
-                    expect(page.locator("main details details")).to_have_count(609)
+                    refs = page.locator("main details details code").all_text_contents()
+                    assert len([r for r in refs if r.startswith("aw1")]) == 609
+                    expected = 403 if page.locator('nav [href="#field"]').count() else 0
+                    assert len([r for r in refs if r.startswith("field1:")]) == expected
                     page.locator("main > details > summary").first.click()
                     page.locator("main details details summary").first.click()
                     fits(page)
