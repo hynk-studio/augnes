@@ -1,5 +1,5 @@
 import {
-  createInteractiveOwnerV01, interactiveRecoveryBasisV01, interactiveRecoverySnapshotV01,
+  assertInteractiveRuntimeV01, createInteractiveOwnerV01, interactiveRecoveryBasisV01, interactiveRecoverySnapshotV01,
   ownsInteractiveRunV01, type InteractiveOwnerV01,
 } from "./live-interactive-owner";
 import { fingerprintNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
@@ -1446,7 +1446,7 @@ export class LiveNativeHostRunServiceV01 {
           controller_generation: input.controller_generation ?? 1,
           runtime_instance_fingerprint: this.runtimeInstanceFingerprint,
           runtime_generation_fingerprint: this.runtimeGenerationFingerprint,
-        })
+        }, delegate.interactive_runtime)
       : undefined;
     const db = this.openDatabase(input.config);
     const controller = new LiveRunControllerV01({
@@ -1863,7 +1863,9 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       capability_version: input.delegate.capability_version,
       execution_profile: input.delegate.execution_profile,
       provider_egress: input.delegate.provider_egress,
-      resume_capability: input.delegate.resume_capability,
+      // Re-read the delegate inside admission after asynchronous preflight.
+      get resume_capability() { return input.delegate.resume_capability; },
+      get interactive_runtime() { return input.delegate.interactive_runtime; },
       invoke: (request, control) => {
         if (!this.request) this.request = request;
         else if (canonicalizeProtocolValueV01(this.request) !== canonicalizeProtocolValueV01(request)) {
@@ -1873,6 +1875,7 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
           );
         }
         try {
+          if (input.owner) assertInteractiveRuntimeV01(input.owner, input.delegate);
           const invocation = input.delegate.invoke(request, control);
           this.ownershipAccepted = true;
           this.owned.resolve();
@@ -2241,14 +2244,16 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       ) {
         refuseV01("live_host_repository_checkpoint_operation_missing", 422);
       }
-      const capabilityMetadata =
-        event.event_kind === "capability_confirmed"
-          ? {
-              host_cli_version: boundedVersionMetadataV01(
-                event.bounded_metadata.cli_version,
-              ),
-            }
-          : {};
+      const capabilityMetadata: { host_cli_version?: string | null } = {};
+      if (event.event_kind === "capability_confirmed") {
+        const observed = boundedVersionMetadataV01(event.bounded_metadata.cli_version);
+        const selected = this.input.owner?.runtime;
+        if (selected && (observed !== selected.version ||
+            (run.metadata.host_cli_version != null && run.metadata.host_cli_version !== observed))) {
+          refuseV01("live_host_runtime_observation_mismatch", 409);
+        }
+        capabilityMetadata.host_cli_version = observed;
+      }
       updateAutonomyRunLedgerFields(
         run.run_id,
         {

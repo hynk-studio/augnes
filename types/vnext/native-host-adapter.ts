@@ -409,7 +409,15 @@ export interface NativeHostInvocationV01 {
   settled: Promise<void>;
 }
 
+/** Local admission evidence only. No path, launch parameters or authority. */
+export interface NativeHostInteractiveRuntimeV01 {
+  readonly version: string;
+  readonly fingerprint: string;
+}
+
 export interface NativeHostAdapterV01 {
+  /** Identity of the runtime selected for a new ordinary interactive run. */
+  readonly interactive_runtime?: NativeHostInteractiveRuntimeV01;
   readonly adapter_version: string;
   readonly capability_version: string;
   readonly execution_profile: NativeHostExecutionProfileV01;

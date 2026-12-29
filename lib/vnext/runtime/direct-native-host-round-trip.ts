@@ -1,5 +1,5 @@
 import {
-  confirmInteractiveRecoveryV01, interactiveOwnerMetadataV01, interactiveReleaseV01, ownsInteractiveRunV01,
+  assertInteractiveRuntimeV01, confirmInteractiveRecoveryV01, interactiveOwnerMetadataV01, interactiveReleaseV01, ownsInteractiveRunV01,
   type InteractiveOwnerV01,
 } from "./live-interactive-owner";
 import { handoffEntries } from "../work-handoff";
@@ -983,6 +983,7 @@ export async function runDirectNativeHostRoundTripV01(
         dependencies.proposal_admission,
       );
     }
+    if (interactiveOwner) assertInteractiveRuntimeV01(interactiveOwner, adapter);
     const existingRun = readAutonomyRunLedgerRecord(identity.run_id, { db });
     if (existingRun) {
       if (preAdmittedResume) {
@@ -1027,7 +1028,7 @@ export async function runDirectNativeHostRoundTripV01(
         )) refuse("direct_host_run_conflict", 409);
         const recovery = interactiveOwner ? confirmInteractiveRecoveryV01(
           existingRun, input.config.database_path, interactiveOwner,
-          dependencies.interactive_recovery_snapshot, dependencies.resume_binding,
+          dependencies.interactive_recovery_snapshot, dependencies.resume_binding, adapter,
         ) : null;
         resumeManagedLiveRunInsideTransactionV01(db, {
           run: existingRun,
