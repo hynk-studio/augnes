@@ -14,6 +14,7 @@ import { createPrivateReviewExport, inspectPrivateReviewExport } from "./local-c
 import { canonicalSerialize, finalizeReceipt, inspectReceiptForDecision, verifyReceiptIntegrity } from "./local-canonical-receipt.mjs";
 import { createMaintenanceFixture } from "./fixtures/local-canonical-maintenance.mjs";
 import { seedFailedIntegrationFixtureSources, createFailedIntegrationMaintenanceFixture } from "./fixtures/local-canonical-failed-integration-maintenance.mjs";
+import { maintenanceReaderContractRegistration } from "./local-canonical-maintenance-reader-observer.mjs";
 import { completeSyntheticReceipt, write } from "./fixtures/local-canonical-improvement.mjs";
 import { digest, observePreparedDependencyInputs, freezeInputContract } from "./local-canonical-inputs.mjs";
 import { runCanonicalChild, canonicalChildAcceptanceFailure } from "./canonical-child-runner.mjs";
@@ -379,6 +380,11 @@ async function reviewedIntegrationControls() {
     try {
       git("checkout","-b","reviewed-accepted-main",c.base);write(path.join(c.checkout,"lib/work.mjs"),"export const incoming=true;\n");
       const partitionSources=seedFailedIntegrationFixtureSources(c);
+      const suitePath="scripts/run-canonical-test-suite.mjs";
+      const beforeSuite=fs.readFileSync(path.join(c.checkout,suitePath),"utf8");
+      for(const suite of [beforeSuite,partitionSources.sources.get(suitePath)]){
+        assert.equal(maintenanceReaderContractRegistration(suite).bound_ms,30_000);
+      }
       git("add","lib/work.mjs");commit();
       const main=git("rev-parse","HEAD");git("checkout",c.branch);
       try{git("merge","--no-ff","--no-commit",main);}catch{/* Deliberately differing overlap; resolve both behaviors in this isolated repository. */}

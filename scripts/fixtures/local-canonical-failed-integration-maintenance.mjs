@@ -19,10 +19,11 @@ import {maintenanceAggregateBudgetSource,maintenanceSequenceBudgetSource,mainten
 import { projectReviewChildResult, REVIEW_CHILD_RESULT_PREFIX } from "./local-canonical-review-child-result.mjs";
 
 const repository=path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
+const suitePath="scripts/run-canonical-test-suite.mjs";
 export const fixturePartitionPaths=[
   "scripts/fixtures/local-canonical-material-source.mjs",
   "scripts/fixtures/local-canonical-reviewed-revision.mjs",
-  "scripts/run-canonical-test-suite.mjs",
+  suitePath,
   "scripts/test-local-canonical-review-corrections.mjs",
   "scripts/test-local-canonical-verification-contract.mjs",
 ];
@@ -54,9 +55,15 @@ export function seedFailedIntegrationFixtureSources(c) {
   for (const [name, source] of sources) {
     sources.set(name, source.replaceAll(/, ?"(?:ordinary-watchdog-integration|git-input-whole-file)"/gu, ""));
   }
+  // Both synthetic revisions predate the live contract's 120-second budget.
+  // Remove its newer rationale along with the limit in the copied suite only.
+  const suite=sources.get(suitePath);
+  const contract=/^( *\.\.\.rootNode\(\s*"scripts\/test-local-canonical-verification-contract\.mjs",?\s*\),\n)(?: *\/\/[^\n]*\n)*( *)timeoutMs: 120_000,$/gmu;
+  assert.equal([...suite.matchAll(contract)].length,1,"expected one live verification contract with a 120 s bound");
+  sources.set(suitePath,suite.replace(contract,(_,call,indent)=>call+indent+"timeoutMs: 30_000,"));
   // These pre-existing incidents and their reader remedy retain 90 seconds.
   // Current 120-second source is not historical execution evidence.
-  for(const file of ["scripts/run-canonical-test-suite.mjs","scripts/test-local-canonical-verification-contract.mjs"]){
+  for(const file of [suitePath,"scripts/test-local-canonical-verification-contract.mjs"]){
     let source=sources.get(file);
     // Reconstruct both historical reader/following registrations before the
     // direct 120-to-90 transform. No retained proof or source commit is edited.
