@@ -972,7 +972,7 @@ const suites = {
     {
       id: "project-client-runs",
       group: "supporting-serial",
-      requirements: ["database", "migrations", "filesystem", "deterministic-fake-transport", "mutable-module-state"],
+      requirements: ["database", "migrations", "filesystem", "process-owning", "deterministic-fake-transport", "mutable-module-state"],
       label: "overlapping project runs with independent status, approval, cancellation and readback",
       ...rootNode("scripts/test-project-client-runs.ts"),
       timeoutMs: 30_000,

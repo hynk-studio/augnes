@@ -1,0 +1,148 @@
+import { ChildProcess } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
+
+import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
+import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
+import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
+
+const protocol = "augnes.codex.retirement.v1";
+const sha = /^sha256:[0-9a-f]{64}$/u;
+const nonce = /^[0-9a-f-]{36}$/u;
+type Evidence = ReturnType<LiveNativeHostRunServiceV01["observeInteractiveRetirementV01"]>;
+type Request = {
+  protocol: string; generation: string; challenge: string; target: Runtime | null;
+};
+type Reply = {
+  protocol: string; generation: string; challenge: string; pid: number; host: string; result: Evidence | null;
+};
+type Owner = { child: ChildProcess; generation: string; host: string; identity: string };
+
+function unavailable(): never { throw new Error("retirement_owner_unavailable"); }
+function live(child: ChildProcess) {
+  return child.connected && !!child.channel && !child.killed && child.exitCode === null && child.signalCode === null;
+}
+
+// Dedicated, inherited IPC only. The parent already trusts the launched code.
+// No runtime selection, service replacement or shutdown over this protocol.
+let serving = false;
+export function serveCodexRetirementOwnerV01(service: LiveNativeHostRunServiceV01) {
+  if (serving || !process.connected || !process.send) unavailable();
+  serving = true;
+  let bound: string | undefined;
+  function receive(message: Request) {
+    if (message?.protocol !== protocol || !process.connected ||
+        typeof message.generation !== "string" || !nonce.test(message.generation) ||
+        typeof message.challenge !== "string" || !nonce.test(message.challenge)) return;
+    const { generation, challenge, target } = message;
+    if (target === null && !bound) bound = generation;
+    if (generation !== bound) return;
+    if (target !== null && (typeof target?.version !== "string" || target.version.length > 64 ||
+        typeof target.fingerprint !== "string" || !sha.test(target.fingerprint))) return;
+    const result = target === null ? null :
+      LiveNativeHostRunServiceV01.prototype.observeInteractiveRetirementV01.call(service, target, challenge);
+    const reply: Reply = {
+      protocol, pid: process.pid, generation, challenge, host: service.retirementHostFingerprint, result,
+    };
+    // The parent retains on any missing reply, including a channel closing mid-send.
+    process.send!(reply, () => {});
+  }
+  process.on("message", receive);
+  process.once("disconnect", () => process.off("message", receive));
+}
+
+function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
+  const { child, generation } = owner;
+  const challenge = randomUUID();
+  const request: Request = { protocol, generation, challenge, target };
+  const until = performance.now() + timeoutMs;
+  return new Promise<Reply>((resolve, reject) => {
+    const timer = setTimeout(fail, timeoutMs);
+    function finish(reply?: Reply) {
+      clearTimeout(timer);
+      child.off("message", receive);
+      child.off("error", fail);
+      child.off("exit", fail);
+      child.off("disconnect", fail);
+      if (reply) resolve(reply);
+      else reject(new Error("retirement_owner_unavailable"));
+    }
+    function fail() { finish(); }
+    function receive(message: unknown) {
+      const reply = message as Reply;
+      // Late replies cannot answer a later request, even on the same channel.
+      if (reply?.protocol !== protocol || reply.challenge !== challenge) return;
+      if (!live(child) || performance.now() >= until || reply.generation !== generation ||
+          reply.pid !== child.pid || typeof reply.host !== "string" || !sha.test(reply.host)) return fail();
+      const result = reply.result;
+      if (target === null ? result !== null :
+        (!result || reply.host !== owner.host || result.host !== owner.host ||
+         result.challenge !== challenge || result.target !== target.fingerprint)) return fail();
+      finish({ ...reply, result: result && { ...result } });
+    }
+    child.on("message", receive);
+    child.once("error", fail);
+    child.once("exit", fail);
+    child.once("disconnect", fail);
+    try {
+      if (!live(child)) return fail();
+      child.send(request, error => { if (error) fail(); });
+    } catch { fail(); }
+  });
+}
+
+/** The supervisor names every expected slot before any registration. One
+ * directly owned child per slot. Its lifecycle remains with the supervisor. */
+export class CodexRetirementOwnersV01 {
+  readonly #slots: readonly string[];
+  readonly #owners = new Map<string, Owner>();
+  readonly #timeoutMs: number;
+
+  constructor(slots: readonly string[], timeoutMs = 2_000) {
+    if (!Array.isArray(slots) || !slots.length || new Set(slots).size !== slots.length ||
+        !Array.from(slots).every(s => typeof s === "string" && /^[a-z][a-z0-9_-]{0,63}$/u.test(s)) ||
+        !Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 10_000) unavailable();
+    this.#slots = [...slots];
+    this.#timeoutMs = timeoutMs;
+  }
+
+  /** Persist the returned identity in the caller's independent inventory.
+   * A lost channel, failed registration or kill request is not proof of exit. */
+  async register(slot: string, child: ChildProcess) {
+    const previous = this.#owners.get(slot);
+    if (!this.#slots.includes(slot) || !(child instanceof ChildProcess) || !live(child) ||
+        (previous && previous.child.exitCode === null && previous.child.signalCode === null) ||
+        [...this.#owners.values()].some(o => o.child === child)) unavailable();
+    const owner: Owner = { child, generation: randomUUID(), host: "", identity: "" };
+    this.#owners.set(slot, owner);
+    const { host } = await exchange(owner, null, this.#timeoutMs);
+    if (this.#owners.get(slot) !== owner || !live(child) ||
+        [...this.#owners.values()].some(o => o.host === host)) unavailable();
+    owner.host = host;
+    owner.identity = createProtocolSha256V01(canonicalizeProtocolValueV01({
+      slot, host, generation: owner.generation,
+    }));
+    return owner.identity;
+  }
+
+  /** Pin an entire cohort for the duration of one assessment. */
+  snapshot() {
+    const owners = this.#slots.map(slot => this.#owners.get(slot) ?? unavailable());
+    const current = () => owners.every((o, i) => o.identity && live(o.child) &&
+      this.#owners.get(this.#slots[i]!) === o);
+    if (!current()) unavailable();
+    return {
+      identities: owners.map(o => o.identity),
+      current,
+      observe: async (target: Runtime) => {
+        if (!current()) unavailable();
+        const batch = await Promise.allSettled(owners.map(o => exchange(o, target, this.#timeoutMs)));
+        if (!current()) unavailable();
+        return batch.map((item, i) => {
+          if (item.status !== "fulfilled" || !item.value.result) unavailable();
+          return { challenge: item.value.challenge, result: { ...item.value.result, host: owners[i]!.identity } };
+        });
+      },
+    };
+  }
+}

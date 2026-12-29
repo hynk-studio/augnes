@@ -6,6 +6,7 @@ import type { NativeHostInteractiveRuntimeV01 } from "@/types/vnext/native-host-
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
 import { assessInteractiveRuntimeRetentionV01 } from "../runtime/live-interactive-owner";
 import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
+import { CodexRetirementOwnersV01 } from "./codex-retirement-ipc";
 import {
   inspectCodexRetirementStoreForTestV01, inspectCodexRetirementStoreV01, type CodexRetirementStoreV01,
 } from "./codex-managed-runtime-store";
@@ -52,9 +53,13 @@ function dataVersion(db: Database.Database) {
   return value;
 }
 
+type Inspector = (root: string, entry: string) => CodexRetirementStoreV01;
+type Cohort = ReturnType<CodexRetirementOwnersV01["snapshot"]>;
+type Batch = Awaited<ReturnType<Cohort["observe"]>>;
+
 /** Point-in-time, ordinary interactive scope only. No result authorizes
  * deletion. Inspect fresh handles, never a cached verdict or a writer's view. */
-function assess(input: RetirementInput, inspect: (root: string, entry: string) => CodexRetirementStoreV01) {
+function* collect(input: RetirementInput, inspect: Inspector, cohort?: Cohort) {
   const opened: Database.Database[] = [];
   let failure: Reason = "inventory";
   try {
@@ -64,7 +69,8 @@ function assess(input: RetirementInput, inspect: (root: string, entry: string) =
     if (new Set(readers).size !== readers.length) return retain("inventory");
     const entry = input.entry_id;
     const target = Object.freeze({ version: input.target.version, fingerprint: input.target.fingerprint });
-    if (!complete(hosts) || readers.length !== hosts.length || !complete(databases.map(d => d.identity)) ||
+    if (!complete(hosts) || readers.length + (cohort?.identities.length ?? 0) !== hosts.length ||
+        cohort?.identities.some(id => !hosts.includes(id)) || !complete(databases.map(d => d.identity)) ||
         !complete(stores.map(s => s.identity))) return retain("inventory");
 
     failure = "database_unavailable";
@@ -90,13 +96,16 @@ function assess(input: RetirementInput, inspect: (root: string, entry: string) =
     if (initial.some(s => s.pin.fingerprint !== pin)) return retain("store_unverified");
 
     const admissions = new Map<string, number>();
-    function checkHosts(recheck: boolean): Reason | undefined {
+    function checkHosts(recheck: boolean, batch: Batch): Reason | undefined {
       const missing = new Set(hosts);
-      for (const reader of readers) {
+      const local = readers.map(reader => {
         const challenge = randomUUID();
         // Bind to the local service itself, never a caller-supplied cached
         // response or an adapter that merely echoes a challenge.
         const result = LiveNativeHostRunServiceV01.prototype.observeInteractiveRetirementV01.call(reader, target, challenge);
+        return { result, challenge };
+      });
+      for (const { result, challenge } of [...local, ...batch]) {
         if (!missing.delete(result.host) || result.target !== target.fingerprint ||
             result.challenge !== challenge || !Number.isSafeInteger(result.admissions) ||
             result.admissions < 0) return "host_unavailable";
@@ -109,7 +118,10 @@ function assess(input: RetirementInput, inspect: (root: string, entry: string) =
       if (missing.size) return "host_unavailable";
     }
     failure = "host_unavailable";
-    const blocked = checkHosts(false);
+    // Yield only at IPC barriers. Keep the exact same read-only handles and
+    // installation evidence across both rounds, including delayed replies.
+    const first: Batch = cohort ? yield cohort.observe(target) : [];
+    const blocked = checkHosts(false, first);
     if (blocked) return retain(blocked);
 
     failure = "database_unavailable";
@@ -117,16 +129,19 @@ function assess(input: RetirementInput, inspect: (root: string, entry: string) =
       if (assessInteractiveRuntimeRetentionV01(db, target).disposition !== "review")
         return retain("database_in_use_or_unknown");
     }
+    failure = "host_unavailable";
+    const second: Batch = cohort ? yield cohort.observe(target) : [];
     failure = "evidence_changed";
     const final = readStores();
     if (initial.some((s, index) => s.evidence_fingerprint !== final[index]!.evidence_fingerprint))
       return retain(failure);
-    const changed = checkHosts(true);
+    const changed = checkHosts(true, second);
     if (changed) return retain(changed);
     for (const { source, db, version } of sessions) {
       if (dataVersion(db) !== version ||
           bindRetirementLocationV01("database", source.path).identity !== source.identity) return retain(failure);
     }
+    if (cohort && !cohort.current()) return retain(failure);
     const bytes = initial.reduce((sum, s) => sum + s.target_bytes, 0);
     if (!Number.isSafeInteger(bytes) || bytes <= 0) return retain("store_unverified");
     return {
@@ -142,6 +157,40 @@ function assess(input: RetirementInput, inspect: (root: string, entry: string) =
   } finally {
     for (const db of opened) db.close();
   }
+}
+
+function assess(input: RetirementInput, inspect: Inspector) {
+  const result = collect(input, inspect).next();
+  if (!result.done) throw new Error("unexpected_retirement_ipc");
+  return result.value;
+}
+
+async function assessProcesses(input: RetirementInput, owners: CodexRetirementOwnersV01, inspect: Inspector) {
+  try {
+    const cohort = CodexRetirementOwnersV01.prototype.snapshot.call(owners);
+    const review = collect(input, inspect, cohort);
+    let step = review.next();
+    while (!step.done) {
+      // Throw into the collector so failure also releases every SQLite handle.
+      const observations: Batch | null = await step.value.catch(() => null);
+      step = observations ? review.next(observations) : review.throw(new Error("retirement_ipc_unavailable"));
+    }
+    return step.value;
+  } catch {
+    return retain("host_unavailable");
+  }
+}
+
+export function assessCodexProcessRetirementV01(input: RetirementInput, owners: CodexRetirementOwnersV01) {
+  return assessProcesses(input, owners, (root, entry_id) => inspectCodexRetirementStoreV01({ root, entry_id }));
+}
+
+export function assessCodexProcessRetirementForTestV01(
+  input: RetirementInput, owners: CodexRetirementOwnersV01,
+  fixture: Pick<Parameters<typeof inspectCodexRetirementStoreForTestV01>[0], "observed_at" | "dependencies">,
+) {
+  return assessProcesses(input, owners, (root, entry_id) =>
+    inspectCodexRetirementStoreForTestV01({ ...fixture, root, entry_id }));
 }
 
 export function assessCodexRuntimeRetirementV01(input: RetirementInput) {

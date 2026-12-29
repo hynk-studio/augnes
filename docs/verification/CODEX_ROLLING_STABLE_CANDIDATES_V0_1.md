@@ -63,6 +63,40 @@ is part of the assessment.
   reversible quarantine with two local services, a delayed database copy and
   a disposable synthetic store. It never touches the installed runtime.
 
+### Direct child services sharing the same local files
+
+For a trusted supervisor that owns the service processes directly, use
+`assessCodexProcessRetirementV01(input, owners)`. Keep local services in
+`input.hosts`. Include both their fingerprints and the separately registered
+child identities in `input.inventory.hosts`.
+
+1. Declare every expected child slot in `CodexRetirementOwnersV01` before
+   collection. Keep this roster for the supervisor's lifetime. Each child
+   runs one service and calls `serveCodexRetirementOwnerV01(service)` once
+   on its dedicated inherited IPC channel. The supervisor owns the child,
+   startup, error handling, shutdown and exit verification.
+2. At startup, call `owners.register(slot, child)` with the direct Node child
+   handle and save the returned identity in the inventory. It binds the slot,
+   registration generation and service. Block replacement until exit is
+   observed. A disconnect or a kill request alone leaves the slot occupied.
+   After restart, explicitly enrol the replacement and update the inventory.
+   A failed registration leaves that generation unavailable.
+3. Await the assessment. Each child must answer two fresh challenges about
+   the same build over its original channel. The default deadline is two
+   seconds per exchange. Missing, stale or inconsistent evidence retains the
+   build. The check spans both rounds with the same read-only SQLite handles,
+   compares admissions and rechecks store evidence and database versions.
+
+The trust boundary is the supervisor's choice of code and child handle.
+There is no discovery, remote attestation or persistent reconnect. A launcher
+that starts another service process cannot answer for that service. Keep
+the build if any owner is outside the inventory, including after supervisor
+loss. The installed supervisor and its launcher are unchanged.
+
+The project run test also forks two services and replaces one. It exercises
+a real assignment fence, delayed ledger and disconnect, and injects dropped,
+replayed and altered messages at the receiving end of the test channels.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

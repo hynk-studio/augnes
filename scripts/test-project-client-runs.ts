@@ -414,8 +414,8 @@ void (async () => {
     assert.equal(retention(), "review");
     // A local clear cannot outrun a second enrolled ledger's paused copy.
     assert.equal(lab.assess(inventory).reason, "database_in_use_or_unknown");
-    await lab.capture();
-    const retirement = lab.finish(inventory);
+    const processes = await lab.processes(inventory);
+    const retirement = { ...lab.finish(inventory), processes };
     await peer.shutdown();
     assert.equal(state(), "withdrawn");
     assert.equal(opened, closed);
