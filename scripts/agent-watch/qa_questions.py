@@ -10,6 +10,52 @@ def fits(page):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.url
 
 
+def exercise_review(page, data):
+    check = data["review"]
+    assert not check["approved_for_release"] and not any(s["publish"] for s in check["sources"])
+    page.locator(".verifystrip").click()
+    expect(page.locator(".auditcounts b").first).to_have_text("70 / 266")
+    expect(page.locator(".timecheck .verdict").first).to_have_text("역전")
+    page.locator(".timecheck > summary").first.click()
+    expect(page.locator(".timecheck[open] code").filter(has_text="aw1:")).to_have_count(3)
+    pick = page.locator("#check-time")
+    pick.select_option(value="#review/time/signals-v3/kr-work")
+    expect(pick).to_be_focused()
+    expect(page.locator(".timecheck").first).to_contain_text("0.041%p")
+    fits(page)
+    page.locator('nav [href="#review"]').click()
+    expect(page.locator(".remaining strong")).to_have_text("8")
+    if page.locator("#check-depend").is_visible():
+        page.locator("#check-depend").select_option(value="#review/depend/router")
+    else:
+        page.locator('.losslist a[href$="/router"]').click()
+    expect(page.locator(".remaining strong")).to_have_text("9")
+    expect(page.locator(".splitbar+div")).to_contain_text("778건")
+    page.locator('a[href="#review/sample"]').click()
+    page.locator(".monthbars a").first.click()
+    expect(page.locator(".stress")).to_have_count(15)
+    page.locator(".stress > summary").first.click()
+    page.locator(".copy").first.click()
+    assert page.evaluate("window.copied || String(getSelection())") == "stress1:" + check["sensitivity_digest"] + ":0:0"
+    fits(page)
+    page.locator('a[href="#review/edition"]').click()
+    expect(page.locator(".reviewlink")).to_have_count(18)
+    page.locator(".subject > summary").first.click()
+    page.locator(".reviewlink").first.click()
+    expect(page.locator(".edition code").filter(has_text="aw1:")).to_have_count(4)
+    page.locator('nav [href="#review"]').click()
+    page.locator('a[href="#review/units"]').click()
+    expect(page.locator(".metricchange")).to_have_count(11)
+    expect(page.locator(".metricchange .flip")).to_have_count(5)
+    fits(page)
+    page.locator('a[href="#review/scope"]').click()
+    expect(page.locator(".scopeitem")).to_have_count(8)
+    page.locator(".scopeitem summary").last.click()
+    fits(page)
+    page.locator(".back").click()
+    expect(page.locator(".tile")).to_have_count(5)
+
+
 def exercise_fields(page, entries):
     expect(page.locator(".tile")).to_have_count(len(entries))
     page.locator(".tile.dev").click()
@@ -69,6 +115,8 @@ def exercise(page, uri):
     data = json.loads(page.locator("#evidence").text_content())
     assert sum(len(d["rows"]) for d in data["editions"].values()) == 609
     fits(page)
+    if "review" in data:
+        exercise_review(page, data)
     if "studies" in data:
         exercise_fields(page, data["studies"])
     page.locator(".lead.business").click()
@@ -169,7 +217,9 @@ def main():
                     assert len([r for r in refs if r.startswith("aw1")]) == 609
                     expected = 403 if page.locator('nav [href="#field"]').count() else 0
                     assert len([r for r in refs if r.startswith("field1:")]) == expected
-                    page.locator("main > details > summary").first.click()
+                    if page.locator('nav [href="#review"]').count():
+                        expect(page.locator('main code').filter(has_text="stress1:")).to_have_count(120)
+                    page.locator("main > details:has(details) > summary").first.click()
                     page.locator("main details details summary").first.click()
                     fits(page)
                 assert not errors, errors

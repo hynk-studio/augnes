@@ -165,6 +165,7 @@
   const fieldEntries = data.studies || [];
   const visibleStudies = () => fieldEntries.filter(x => x.study && !skip.has(x.key));
   /*FIELD*/
+  /*CHECKS*/
   function home() {
     const active = Object.keys(providers).filter(k => Object.keys(data.editions).some(x => provider(x)===k && doc(x)));
     const absent = Object.values(sections).filter(s => !doc(s.key));
@@ -176,6 +177,7 @@
       <a class="button" href="#sources">${icon("filter")} 자료 범위 · ${active.length + fieldCount}개 출처</a></div>
       ${hold ? `<div class="alert">${skip.size?"일부 출처를 화면에서 숨겼습니다. ":""}${absent.length?"현재 빠진 관측 · "+absent.map(s=>s.tag).join(", "):data.unavailable.length?"일부 이전 판본을 사용할 수 없습니다.":fieldEntries.some(x=>!x.study)?"일부 현장 자료를 확인할 수 없습니다.":""}
       <a href="#sources">상태 보기 →</a></div>` : ""}
+      ${data.review ? reviewStrip() : ""}
       ${fieldCount ? fieldStrip() : ""}
       ${topics ? `<div class="leads">${topics}</div>` : ""}
       <div class="lows">${supportSummary()}${revisionSummary()}</div>
@@ -325,6 +327,7 @@
     if (page==="content") {main.focus();return;}
     const top = ["business","personal","api"].includes(page);
     main.innerHTML = top ? detail(page,a,b) : page==="support" ? support(a,b) :
+      page==="review" && data.review ? checkView(a,b,c) :
       page==="field" && fieldEntries.length ? fieldView(a,b,c) : page==="revision" ? revision(a,b,c) : page==="sources" ? sources() : home();
     for (const link of document.querySelectorAll("nav a")) {
       if (link.hash==="#"+(top||!page ? "home" : page)) link.setAttribute("aria-current","page");
@@ -356,8 +359,8 @@
   }
   document.addEventListener("change", event => {
     const t = event.target;
-    if (t.id==="field-window") {
-      pendingFocus = "#field-window";
+    if (t.id==="field-window" || t.matches("select.checkpick")) {
+      pendingFocus = "#"+t.id;
       location.hash = t.value;
       return;
     }

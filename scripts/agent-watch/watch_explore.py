@@ -8,6 +8,7 @@ from model import encode
 from study_packs import disclosures, studies
 from vintage_archive import Archive, reference
 from vintage_read import difference, trend
+from watch_checks import review, static_review
 
 HERE = Path(__file__).resolve().parent
 # Alternative captures are one logical slot. Resolve each citation against its own key.
@@ -98,6 +99,8 @@ def _static(data):
                f'<strong class="number">{p["value"]}%</strong><p>{escape(p["label"])}</p>'
                f'<p>{base}</p></article>')
     yield '</div>'
+    if "review" in data:
+        yield from static_review(data["review"])
     if "studies" in data:
         yield from disclosures(data["studies"])
     yield '<h2 class="archive-title">보관 기록</h2>'
@@ -133,6 +136,10 @@ def render(data):
         style += (HERE / "field.css").read_text(encoding="utf-8")
         script = script.replace("/*FIELD*/", (HERE / "field.js").read_text(encoding="utf-8"))
         page = page.replace("<!--FIELD-->", '<a href="#field">현장 자료</a>')
+    if "review" in data:
+        style += (HERE / "checks.css").read_text(encoding="utf-8")
+        script = script.replace("/*CHECKS*/", (HERE / "checks.js").read_text(encoding="utf-8"))
+        page = page.replace('</nav>', '<a href="#review">검증</a></nav>')
     return (page.replace("/*STYLE*/", style).replace("/*CLIENT*/", script)
             .replace("<!--STATIC-->", "".join(_static(data)))
             .replace("<!--EVIDENCE-->", encode(data).replace("<", r"\u003c")))
@@ -143,11 +150,21 @@ def main():
     parser.add_argument("archive", type=Path)
     parser.add_argument("--studies", type=Path, help="private directory of pinned field selections")
     parser.add_argument("--json", action="store_true", help="write the embedded evidence only")
+    parser.add_argument("--review", type=Path, help="private directory of pinned review files")
+    parser.add_argument("--scope-only", action="store_true", help="emit a private review inventory without observations")
     args = parser.parse_args()
+    if args.scope_only and not args.review:
+        parser.error("--scope-only requires --review")
     if not args.archive.is_dir():
         parser.error("expected an existing private archive directory")
     data = project(Archive(args.archive), args.studies)
-    print(encode(data) if args.json else render(data))
+    if args.review:
+        data.update(schema="agent-watch.questions.3", review=review(data, args.review))
+    if args.scope_only:
+        print(encode(dict(schema="agent-watch.scope.1", approved_for_release=False,
+                          sources=data["review"]["sources"])))
+    else:
+        print(encode(data) if args.json else render(data))
 
 
 if __name__ == "__main__":

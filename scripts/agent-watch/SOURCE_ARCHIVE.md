@@ -166,3 +166,38 @@ AIDev-pop, OpenRouter, the Korean enterprise survey, the Taobao experiment and
 Generative AI at Work have different populations and reporting periods.
 Keep them separate. Preserve the citations and source-specific reuse limits
 in each selection. The research view has no public distribution approval.
+
+## Review observation sensitivity locally
+
+With the reviewed 39-B7 directory containing `sensitivity.json` and
+`rights.json`, run the following from the project root. All inputs and outputs
+stay outside the repository.
+
+```sh
+reader=scripts/agent-watch/watch_explore.py
+python3 -B "$reader" "$dir" --studies "$study_dir" --review "$review_dir" > "$dir/review.html"
+python3 -B "$reader" "$dir" --studies "$study_dir" --review "$review_dir" --scope-only
+python3 -B scripts/agent-watch/watch_checks.py "$review_dir" "$ref"
+```
+
+With `--review`, the private reader uses questions schema 3. The scope-only
+command emits a private inventory with source counts, current questions,
+selection identities and reuse notes. It grants no publication authority.
+Checks are independent. A missing or unrecognized policy file holds every
+reuse assessment. An unavailable developer selection or a mismatched
+sensitivity file holds the additional repository comparisons.
+
+Source omission removes every edition by the same provider. It does not remove
+a tool label measured by a separate study. The developer check compares each
+alternative directly with the seven-day baseline. A `stress1` reference
+identifies the fixed aggregate file, month pair and condition. The resolver
+returns the corresponding inputs and baseline. Original archive and field
+references continue to use their own readers.
+
+Time checks compare the latest value in each triple with the previous two
+starting points. Both steps must be comparable for a two-step change.
+Only mapped topics with matching endpoints qualify for the cross-edition
+direction check. Opposite nonzero signs count as a reversal. The rounding
+screen uses half the displayed unit per endpoint. It cannot assess sampling
+error. Overlapping windows and repeated tests on the same population are
+dependent. Keep different routing denominators separate.
