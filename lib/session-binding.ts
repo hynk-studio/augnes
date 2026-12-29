@@ -98,10 +98,14 @@ export type SessionTraceItem = {
   };
   work_event_counts: {
     total: number;
+    has_more: boolean;
     by_event_type: Record<string, number>;
     with_related_action_id: number;
     with_related_pr: number;
   };
+  recent_work_event_refs: Array<Pick<WorkEvent,
+    "id" | "created_at" | "event_type" | "result_kind" | "result_status" | "related_pr" | "related_action_id"
+  > & { timestamp_tied: boolean }>;
   proof_visibility: {
     session_owned_action_ids: string[];
     work_linked_proof_action_ids: string[];
@@ -236,6 +240,8 @@ export function buildSessionTrace(filters: SessionTraceFilters = {}): SessionTra
       gaps,
       boundaries: [
         "Session trace is a bounded read-only view over existing Augnes Core records.",
+        "Work events belong to the linked work across sessions. Counts cover the returned window. Match event IDs in the scoped work brief for notes.",
+        "The latest work event is a display choice. Timestamps and ID tie-breaks cannot establish external effect order or verify completion.",
         "POST /api/sessions/bind only updates session metadata fields.",
         "Completion proof recording does not create or bind sessions and does not set source_session_id automatically.",
         "action_records_by_session counts only action_records whose source_session_id matches the session.",
@@ -321,13 +327,28 @@ function buildSessionTraceItem(row: SessionRow): SessionTraceItem {
   const work = row.related_work_id
     ? getWorkItem(row.related_work_id, row.scope)
     : null;
-  const workEvents = row.related_work_id
+  // Look one row beyond the window to detect truncation and ties at the cut.
+  // Only the visible rows may contribute counts, references or proof links.
+  const candidates = row.related_work_id
     ? listWorkEvents({
         workId: row.related_work_id,
         scope: row.scope,
-        limit: RECENT_WORK_EVENT_LIMIT,
+        limit: RECENT_WORK_EVENT_LIMIT + 1,
       })
     : [];
+  const workEvents = candidates.slice(0, RECENT_WORK_EVENT_LIMIT);
+  const hasMore = candidates.length > workEvents.length;
+  const eventRefs = workEvents.map((event, index) => ({
+    id: event.id,
+    created_at: event.created_at,
+    event_type: event.event_type,
+    result_kind: event.result_kind,
+    result_status: event.result_status,
+    related_pr: event.related_pr,
+    related_action_id: event.related_action_id,
+    timestamp_tied: candidates[index - 1]?.created_at === event.created_at ||
+      candidates[index + 1]?.created_at === event.created_at,
+  }));
   const evidenceForWork = row.related_work_id
     ? listEvidenceRecords({
         scope: row.scope,
@@ -360,6 +381,8 @@ function buildSessionTraceItem(row: SessionRow): SessionTraceItem {
     evidenceRecords,
     messageCount: messageSummary.count,
   });
+  if (hasMore) gaps.push("work_event_window_truncated");
+  if (eventRefs.some((ref) => ref.timestamp_tied)) gaps.push("work_event_timestamp_tie");
 
   return {
     session_id: row.id,
@@ -382,10 +405,12 @@ function buildSessionTraceItem(row: SessionRow): SessionTraceItem {
     },
     work_event_counts: {
       total: workEvents.length,
+      has_more: hasMore,
       by_event_type: countBy(workEvents.map((event) => event.event_type)),
       with_related_action_id: workEvents.filter((event) => event.related_action_id).length,
       with_related_pr: workEvents.filter((event) => event.related_pr).length,
     },
+    recent_work_event_refs: eventRefs,
     proof_visibility: {
       session_owned_action_ids: actionRecords.map((record) => record.id),
       work_linked_proof_action_ids: workLinkedProofActions.map((record) => record.id),
@@ -669,6 +694,9 @@ function collectTraceGaps({
   }
   if (sessions.some((session) => session.gaps.includes("unbound_session"))) {
     gaps.push("one_or_more_sessions_unbound");
+  }
+  for (const gap of ["work_event_window_truncated", "work_event_timestamp_tie"]) {
+    if (sessions.some((session) => session.gaps.includes(gap))) gaps.push(gap);
   }
 
   return gaps;

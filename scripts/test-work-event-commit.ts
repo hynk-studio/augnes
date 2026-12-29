@@ -4,8 +4,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
+import { GET as controlBrief } from "../app/api/control/brief/route";
+import { GET as sessionById } from "../app/api/sessions/[session_id]/trace/route";
+import { GET as sessionList } from "../app/api/sessions/trace/route";
 import { POST } from "../app/api/work/[work_id]/events/route";
+import { buildControlPacket } from "../lib/control-packet";
 import { withOwnedDatabaseAsync } from "../lib/db/connection-ownership.mjs";
+import { buildSessionTrace } from "../lib/session-binding";
 import { appendWorkEvent, listWorkEvents } from "../lib/work";
 import { applyCanonicalDatabaseMigrations } from "./canonical-database-migrations.mjs";
 
@@ -161,6 +166,93 @@ async function verifyCommit(db: Database.Database) {
 
   assert.deepEqual(timestamps(), before);
   assert.deepEqual(counts(), { work: 6, trace: 6 });
+
+  verifyEventViews(db);
+  await verifyReadScopes();
+}
+
+async function verifyReadScopes() {
+  const read = (route: string, query = "") => new Request(`http://localhost/api/${route}${query}`);
+  const single = (query: string, session_id = "shift") => sessionById(
+    read(`sessions/${encodeURIComponent(session_id)}/trace`, query), { params: Promise.resolve({ session_id }) },
+  );
+  for (const query of ["?scope=", "?scope=%20", "?scope=project:trace&scope=project:other"]) {
+    assert.equal(sessionList(read("sessions/trace", query)).status, 400);
+    assert.equal((await single(query)).status, 400);
+    assert.equal(controlBrief(read("control/brief", query)).status, 400);
+  }
+  assert.equal((await single("?scope=project:trace", " ")).status, 400);
+  assert.equal((await single("")).status, 404);
+  assert.equal((await single("?scope=%20project:trace%20")).status, 200);
+  assert.equal((await sessionList(read("sessions/trace")).json()).scope, scope);
+  assert.equal((await controlBrief(read("control/brief")).json()).scope, scope);
+}
+
+function verifyEventViews(db: Database.Database) {
+  // The other scopes already have events for the same work ID.
+  const scope = "project:trace";
+  const work = { scope, work_id: workId };
+  db.prepare("INSERT INTO work_items (scope, work_id, title, links) VALUES (?, ?, 'Review', ?)")
+    .run(scope, workId, JSON.stringify({ prs: ["PR-C"] }));
+  db.prepare("INSERT INTO sessions (id, scope, title, related_work_id) VALUES ('shift', ?, 'Handoff', ?)")
+    .run(scope, workId);
+  const trace = () => buildSessionTrace({ scope, session_id: "shift" });
+  const packet = () => buildControlPacket({ scope });
+  const at = (ms: number) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
+  const failed = appendWorkEvent({
+    ...work, idempotency_key: "verification", created_at: at(1), event_type: "verification", summary: "Earlier details",
+    result_status: "failed", related_pr: "PR-A", related_action_id: "check-a",
+  });
+  appendWorkEvent({
+    ...work, created_at: at(2), event_type: "handoff", summary: "Delivered", result_status: "completed",
+  });
+  assert.deepEqual(packet().recent_completed_prs.items, []);
+  const delivered = appendWorkEvent({
+    ...work, created_at: at(3), event_type: "handoff", summary: "Handoff for B",
+    result_status: "completed", related_pr: "PR-B",
+  });
+  const version = db.pragma("data_version", { simple: true });
+  const [session] = trace().sessions;
+  assert.deepEqual(session.latest_work_event, delivered);
+  assert.equal(session.work_event_counts.total, 3);
+  assert.deepEqual(session.recent_work_event_refs[2], {
+    id: failed.id, created_at: at(1), event_type: "verification", result_kind: null,
+    result_status: "failed", related_pr: "PR-A", related_action_id: "check-a", timestamp_tied: false,
+  });
+  assert.ok(!JSON.stringify(session).includes(failed.summary));
+  const active = packet();
+  assert.deepEqual(active.current_work_items[0].related_prs.sort(), ["PR-A", "PR-B", "PR-C"]);
+  assert.deepEqual(active.recent_completed_prs.items.map(p => [p.pr, p.event_ids]), [["PR-B", [delivered.id]]]);
+  assert.equal(db.pragma("data_version", { simple: true }), version);
+
+  db.prepare("UPDATE work_items SET status = 'completed' WHERE scope = ? AND work_id = ?").run(scope, workId);
+  assert.deepEqual(packet().recent_completed_prs.items.map(p => [p.pr, p.event_ids]), [
+    ["PR-C", []], ["PR-B", [delivered.id]],
+  ]);
+
+  // At exactly 12, both tied rows are visible. The 13th read must detect
+  // a tie across the cut without returning the hidden row or counting it.
+  const peer = appendWorkEvent({ ...work, idempotency_key: "peer", created_at: at(1), summary: "Same timestamp" });
+  for (let i = 4; i <= 11; i++) appendWorkEvent({ ...work, created_at: at(i), summary: "Note" });
+  const exact = trace();
+  const tail = exact.sessions[0].recent_work_event_refs.slice(-2);
+  assert.deepEqual(tail.map(ref => ref.id), [failed.id, peer.id].sort());
+  assert.ok(tail.every(ref => ref.timestamp_tied));
+  assert.equal(exact.sessions[0].work_event_counts.has_more, false);
+  assert.ok(!exact.gaps.includes("work_event_window_truncated"));
+  appendWorkEvent({ ...work, created_at: at(12), summary: "One more" });
+  const bounded = buildSessionTrace({ scope });
+  const [item] = bounded.sessions;
+  assert.equal(item.work_event_counts.total, 12);
+  assert.equal(item.work_event_counts.has_more, true);
+  assert.equal(item.recent_work_event_refs.length, 12);
+  assert.deepEqual(item.recent_work_event_refs.at(-1), tail[0]);
+  assert.equal(item.work_event_counts.with_related_action_id, Number(tail[0].id === failed.id));
+  assert.ok(!JSON.stringify(item).includes(tail[1].id));
+  for (const gap of ["work_event_timestamp_tie", "work_event_window_truncated"]) {
+    assert.ok(item.gaps.includes(gap));
+    assert.ok(bounded.gaps.includes(gap));
+  }
 }
 
 export async function testWorkEventCommit() {
@@ -170,7 +262,7 @@ export async function testWorkEventCommit() {
     const databasePath = path.join(root, "fixture.db");
     process.env.AUGNES_DB_PATH = databasePath;
     await withOwnedDatabaseAsync(new Database(databasePath), verifyCommit);
-    console.log("work-event scope isolation, commit, trace recovery, keyed replay and rollback passed");
+    console.log("work-event scope isolation, commit, trace recovery, keyed replay, rollback and scoped read views passed");
   } finally {
     if (previous === undefined) delete process.env.AUGNES_DB_PATH;
     else process.env.AUGNES_DB_PATH = previous;

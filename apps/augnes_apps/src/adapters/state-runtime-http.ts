@@ -17,6 +17,7 @@ import {
   PendingProposalsResultSchema,
   PlanResultSchema,
   PublicationSummaryResultSchema,
+  SessionTraceIdSchema,
   SessionTraceResultSchema,
   StateBriefSchema,
   StateRuntimeLimitSchema,
@@ -478,14 +479,17 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
   }
 
   async getSessionTrace(input: StateRuntimeSessionTraceInput): Promise<SessionTraceResult> {
-    const scope = parseScope(input.scope);
+    const scope = parseWorkScope(input.scope);
     const limit = parseLimit(input.limit);
-    const normalizedSessionId = input.sessionId?.trim();
+    const sessionId = SessionTraceIdSchema.optional().safeParse(input.sessionId);
+    if (!sessionId.success) {
+      throw new AugnesStateRuntimeHttpError("Invalid Augnes session_id.");
+    }
 
-    if (normalizedSessionId) {
+    if (sessionId.data !== undefined) {
       return this.requestJson(
         endpointContract.sessionTraceById.method,
-        `${endpointContract.sessionTraceById.path}/${encodeURIComponent(normalizedSessionId)}/trace`,
+        `${endpointContract.sessionTraceById.path}/${encodeURIComponent(sessionId.data)}/trace`,
         SessionTraceResultSchema,
         "session trace",
         {
@@ -721,7 +725,7 @@ export class StateRuntimeHttpAdapter implements StateRuntimeBridgeAdapter {
       ControlPacketSchema,
       "control packet",
       {
-        query: { scope: parseScope(scope) },
+        query: { scope: parseWorkScope(scope) },
       }
     );
   }

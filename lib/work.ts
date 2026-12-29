@@ -182,6 +182,12 @@ export function normalizeWorkReadScope(scope: string | null) {
   return scope?.trim() ?? DEFAULT_SCOPE;
 }
 
+// A scoped view must not choose a project from conflicting query parameters.
+export function workReadScopeFromQuery(query: URLSearchParams) {
+  const scope = normalizeWorkReadScope(query.get("scope"));
+  return scope && query.getAll("scope").every(value => value.trim() === scope) ? scope : null;
+}
+
 // Only an omitted work-event scope may select the default project.
 export function normalizeWorkEventScope(scope: unknown = DEFAULT_SCOPE) {
   if (typeof scope !== "string") throw new Error("scope must be a string.");

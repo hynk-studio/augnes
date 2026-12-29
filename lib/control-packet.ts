@@ -227,7 +227,7 @@ export function buildControlPacket({
       items: recentCompletedPrs,
       summary_reason:
         recentCompletedPrs.length > 0
-          ? "Derived from work item links and recent work events with PR refs."
+          ? "PRs linked directly from completed work items or recent completed events. GitHub status is unverified."
           : "Runtime work links/events included no completed PR refs in the bounded read window.",
     },
     active_open_loops: buildActiveOpenLoops({
@@ -378,7 +378,7 @@ function buildCurrentWorkItems(
         related_state_keys: work.related_state_keys,
         updated_at: work.updated_at,
         recent_event_ids: events.map((event) => event.id),
-        related_prs: collectPrsForWork(work, events),
+        related_prs: collectPrsForWork(work.links, events),
         summary_reason:
           "Included because work status is not completed or archived in runtime work storage.",
       };
@@ -393,18 +393,16 @@ function buildRecentCompletedPrs(
 
   for (const work of workItems) {
     const events = workEventsById.get(work.work_id) ?? [];
-    const workPrs = collectPrsForWork(work, events);
     const completedEvents = events.filter(
       (event) => event.result_status === "completed",
     );
-    const shouldIncludeWorkPrs =
-      work.status === "completed" || completedEvents.length > 0;
+    // A completed event only supports its own PR, even on a multi-PR work item.
+    const workPrs = collectPrsForWork(
+      work.status === "completed" ? work.links : {},
+      completedEvents,
+    );
 
     for (const pr of workPrs) {
-      if (!shouldIncludeWorkPrs && !completedEvents.some((event) => event.related_pr === pr)) {
-        continue;
-      }
-
       const existing = prs.get(pr) ?? {
         pr,
         work_ids: [],
@@ -417,7 +415,7 @@ function buildRecentCompletedPrs(
       existing.event_ids = uniqueStrings([
         ...existing.event_ids,
         ...completedEvents
-          .filter((event) => !event.related_pr || event.related_pr === pr)
+          .filter((event) => event.related_pr === pr)
           .map((event) => event.id),
       ]);
       prs.set(pr, existing);
@@ -697,10 +695,10 @@ function collectStateKeysFromBrief(stateBrief: ReturnType<typeof buildStateBrief
   ]);
 }
 
-function collectPrsForWork(work: WorkItem, events: WorkEvent[]) {
+function collectPrsForWork(links: WorkItem["links"], events: WorkEvent[]) {
   return uniqueStrings([
-    ...extractStringArray(work.links.prs),
-    ...extractStringArray(work.links.github_prs),
+    ...extractStringArray(links.prs),
+    ...extractStringArray(links.github_prs),
     ...events
       .map((event) => event.related_pr)
       .filter((value): value is string => Boolean(value)),
