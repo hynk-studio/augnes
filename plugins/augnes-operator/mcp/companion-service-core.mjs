@@ -4452,9 +4452,13 @@ function launchctlPrintScalar(output, key) {
 // an absent field so it cannot authorize an offline retirement.
 function launchJobActivity(result) {
   if (result.status !== 0 || result.error || result.signal) return null;
+  // Consume one complete job. A second root must not supply missing fields
+  // or balance a premature close in the first job.
+  const lines = String(result.stdout ?? "").trim().split("\n");
+  if (!/^[^\s=]+\s*=\s*\{\s*$/u.test(lines[0]) || lines.at(-1).trim() !== "}") return null;
   const activity = { pid: null, activeCount: null };
-  let depth = 0;
-  for (const raw of String(result.stdout ?? "").split("\n")) {
+  let depth = 1;
+  for (const raw of lines.slice(1, -1)) {
     const line = raw.trim();
     if (depth === 1) {
       const field = /^(pid|active count)\s*=(.*)$/u.exec(line);
@@ -4464,11 +4468,12 @@ function launchJobActivity(result) {
         activity[key] = field[2].trim();
       }
     }
-    if (line.endsWith("= {")) depth++;
+    // Event trigger mappings use "=> {" inside an ordinary "= {" block.
+    if (line.endsWith("= {") || line.endsWith("=> {")) depth++;
     if (line === "}") depth--;
-    if (depth < 0) return null;
+    if (depth < 1) return null;
   }
-  return depth === 0 ? activity : null;
+  return depth === 1 ? activity : null;
 }
 
 function launchctlPrintLabel(output) {
