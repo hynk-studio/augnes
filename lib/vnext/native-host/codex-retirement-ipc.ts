@@ -1,10 +1,12 @@
 import { ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import type { NativeHostInteractiveRuntimeV01 as Runtime } from "@/types/vnext/native-host-adapter";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "../protocol-primitives";
-import { LiveNativeHostRunServiceV01 } from "../runtime/live-native-host-run-service";
+import { launchFrameV01, waitForLaunchV01 } from "./codex-enrolled-start";
+import { LiveNativeHostRunServiceV01, type LiveNativeHostRunServiceOptionsV01 } from "../runtime/live-native-host-run-service";
 import type { LaunchRecoveryApprovalV01 } from "./codex-retirement-recovery";
 import { recoverLauncherEnrollmentV01, reserveLauncherEnrollmentV01, type EnrollmentLocationsV01 } from "./codex-retirement-enrollment";
 import {
@@ -37,6 +39,26 @@ function live(child: ChildProcess) {
 // No runtime selection, service replacement or shutdown over this protocol.
 let serving = false;
 export function serveCodexRetirementOwnerV01(service: LiveNativeHostRunServiceV01) {
+  serve(service);
+}
+
+/** Entrypoint for a trusted, dedicated service. Keep the only instance
+ * private until registration and the separate startup permit are complete. */
+export async function startEnrolledCodexServiceV01(options: LiveNativeHostRunServiceOptionsV01, timeoutMs = 10_000) {
+  if (serving) unavailable();
+  const service = new LiveNativeHostRunServiceV01(options);
+  try {
+    const generation = serve(service);
+    await waitForLaunchV01(service.retirementHostFingerprint, generation, timeoutMs);
+    return service;
+  } catch {
+    if (process.connected) process.disconnect?.();
+    await service.shutdown();
+    throw new Error("codex_service_start_refused");
+  }
+}
+
+function serve(service: LiveNativeHostRunServiceV01) {
   if (serving || !process.connected || !process.send) unavailable();
   serving = true;
   let bound: string | undefined;
@@ -59,6 +81,7 @@ export function serveCodexRetirementOwnerV01(service: LiveNativeHostRunServiceV0
   }
   process.on("message", receive);
   process.once("disconnect", () => process.off("message", receive));
+  return () => bound;
 }
 
 function exchange(owner: Owner, target: Runtime | null, timeoutMs: number) {
@@ -220,6 +243,39 @@ export class CodexRetirementOwnersV01 {
       slot, host, generation: owner.generation,
     }));
     return owner;
+  }
+
+  readonly #issued = new Set<Owner>();
+
+  /** One write per slot, after the entire enrollment has committed. A
+   * completed write does not prove receipt or application readiness. */
+  async permitLaunch(slot: string) {
+    const owner = this.#owners.get(slot);
+    if (!owner?.registration || !this.#enrollment?.recoverable || this.#issued.has(owner) ||
+        owner.child.spawnargs[2] !== "--codex-enrolled-start-v1" ||
+        basename(owner.child.spawnargs[1] ?? "") !== "runtime-child-launcher.mjs") unavailable();
+    const pipe = owner.child.stdin;
+    if (!pipe?.writable || pipe.destroyed) unavailable();
+    const frame = launchFrameV01(owner.registration);
+    this.snapshot(); // Synchronous roster, ledger, predecessor and live process checks.
+    this.#issued.add(owner);
+    await new Promise<void>((resolve, reject) => {
+      const fail = () => {
+        clearTimeout(timer);
+        pipe.destroy();
+        reject(new Error("codex_service_start_refused"));
+      };
+      const timer = setTimeout(fail, this.#timeoutMs);
+      pipe.once("error", fail);
+      pipe.once("close", () => pipe.off("error", fail));
+      try {
+        pipe.end(frame, (error?: Error | null) => {
+          if (error) return fail();
+          clearTimeout(timer);
+          resolve();
+        });
+      } catch { fail(); }
+    });
   }
 
   /** Pin an entire cohort for the duration of one assessment. */

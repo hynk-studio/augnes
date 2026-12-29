@@ -2,15 +2,18 @@
 
 import { timingSafeEqual } from "node:crypto";
 import { spawn } from "node:child_process";
+import { closeSync, fstatSync } from "node:fs";
 import { createServer } from "node:http";
 
 const LOOPBACK_HOST = "127.0.0.1";
 const childArguments = process.argv.slice(2);
-const retirementRelay = childArguments[0] === "--codex-retirement-ipc-v1";
+const enrolledStart = childArguments[0] === "--codex-enrolled-start-v1";
+const retirementRelay = enrolledStart || childArguments[0] === "--codex-retirement-ipc-v1";
 if (retirementRelay) childArguments.shift();
 let finishing = false;
 
-if (childArguments.length === 0 || (retirementRelay && !process.connected)) {
+if (childArguments.length === 0 || (retirementRelay && !process.connected) ||
+    (enrolledStart && !fstatSync(0).isSocket())) {
   process.exitCode = 2;
 } else {
   const ownershipServer = createServer((request, response) => {
@@ -71,9 +74,17 @@ if (childArguments.length === 0 || (retirementRelay && !process.connected)) {
       ...process.env,
       AUGNES_RUNTIME_CHILD_ROOT_PID: String(process.pid),
     },
-    stdio: retirementRelay ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
+    // In gated mode the supervisor owns the only writer. The launcher
+    // passes the socket through without reading or generating a permit.
+    stdio: retirementRelay ? [enrolledStart ? 0 : "ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
     windowsHide: true,
   });
+  if (enrolledStart) {
+    closeSync(0);
+    const lost = () => { if (child.connected) child.disconnect(); };
+    if (process.connected) process.once("disconnect", lost);
+    else lost();
+  }
   if (retirementRelay) relayRetirementObservations(child);
   forwardWithoutOwningLifetime(child.stdout, process.stdout);
   forwardWithoutOwningLifetime(child.stderr, process.stderr);

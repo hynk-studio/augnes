@@ -218,6 +218,42 @@ installed signer or automatic recovery job.
    repeat the full retirement assessment. No step signals a process to
    stop, removes an artifact or authorizes a version change.
 
+### Hold the direct service until registration commits
+
+A dedicated service can opt into a startup barrier on Linux or macOS.
+This uses the recoverable enrollment above. The installed supervisor,
+the legacy observation relay and the development server do not select it.
+
+1. Reserve every slot before launching. Fork `scripts/runtime-child-launcher.mjs`
+   with `execArgv: []`, a detached process group, piped stdin, a dedicated
+   IPC channel and `--codex-enrolled-start-v1` as the first launcher argument.
+   The supervisor must exclusively own the input writer. The launcher
+   forwards the socket directly to the service and closes its own copy.
+2. In the dedicated child, await `startEnrolledCodexServiceV01(options)`
+   before exposing any work handler. Use only the returned service.
+   It answers registration challenges while the instance is still private.
+   Do not start a second instance or expose an independent singleton.
+   Finish the entrypoint on refusal. The default wait is ten seconds.
+3. Register every launcher using the durable supervisor. Then call
+   `owners.permitLaunch(slot)` once per child. A synchronous check requires
+   current committed records, live services and a clear predecessor.
+   Each socket carries one fixed-length digest of the startup action,
+   service identity, generation and process pair followed by EOF. The
+   socket conveys authority. The digest correlates this particular launch.
+   Observation messages cannot grant startup.
+4. A missing, truncated, extra or mismatched frame, lost connection
+   before permission or expired deadline leaves the service unavailable.
+   A completed write alone cannot establish that the application is ready.
+   Treat any interrupted send as a possible start. Check the existing
+   service and its group before considering a successor.
+
+A permit releases one service. It confers no operator, provider, recovery
+or retirement authority. A granted service can survive supervisor loss.
+Keep the previous build while its owners remain uncertain. A missing first
+record still blocks recovery even if the waiting child exited. This relies
+on trusted entrypoints and handles. It does not constrain other services
+or code that starts work independently of the gated instance.
+
 ## Run boundary
 
 Use the canonical clean checkout on a task branch, with local `main` equal to

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createCodexInteractiveRuntimePolicyForTestV01 } from "../../lib/vnext/native-host/codex-interactive-runtime-policy";
-import { serveCodexRetirementOwnerV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
+import { setTimeout as delay } from "node:timers/promises";
+import { serveCodexRetirementOwnerV01, startEnrolledCodexServiceV01 } from "../../lib/vnext/native-host/codex-retirement-ipc";
 import { LiveNativeHostRunServiceV01 } from "../../lib/vnext/runtime/live-native-host-run-service";
 import type { NativeHostInteractiveRuntimeV01 } from "../../types/vnext/native-host-adapter";
 import { reserveAndWait, runLaunchedFixture, runSuccessor } from "./codex-retirement-supervision";
@@ -32,7 +33,41 @@ function start(input: {
   serveCodexRetirementOwnerV01(service);
 }
 
-if (process.argv[2] === "service") {
+async function gatedService(prefix: string, timeout: number) {
+  const forbidden = (): never => { throw new Error("execution_forbidden"); };
+  const began = performance.now();
+  const pending = startEnrolledCodexServiceV01({ open_database: forbidden, adapter_factory: forbidden }, timeout);
+  writeFileSync(prefix + ".ready", "");
+  let host: LiveNativeHostRunServiceV01;
+  try {
+    host = await pending;
+  } catch (error) {
+    assert(error instanceof Error && error.message === "codex_service_start_refused");
+    if (prefix.endsWith(".deadline")) assert(performance.now() - began >= timeout - 1);
+    writeFileSync(prefix + ".denied", "");
+    return;
+  }
+  try {
+    // Startup must leave the ordinary interactive authority check intact.
+    writeFileSync(prefix + ".entered", "");
+    const config = {} as Parameters<typeof host.start>[0]["config"];
+    await assert.rejects(host.start({ mode: "interactive", config }),
+      { code: "live_host_operator_authority_required", status: 401 });
+    writeFileSync(prefix + ".started", "");
+    const deadline = performance.now() + 10_000;
+    while (!existsSync(prefix + ".stop")) {
+      assert(performance.now() < deadline, "missing fixture cleanup");
+      await delay(10);
+    }
+  } finally {
+    await host.shutdown();
+    if (process.connected) process.disconnect?.();
+  }
+}
+
+if (process.argv[2] === "gated") {
+  void gatedService(process.argv[3]!, Number(process.argv[4]));
+} else if (process.argv[2] === "service") {
   runLaunchedFixture(__filename, process.argv[3]!, ({ input, registry }) =>
     start({ init: true, registry, mode: "withdrawn", target: input.target }));
 } else if (process.argv[2] === "interrupt") {

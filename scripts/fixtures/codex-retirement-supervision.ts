@@ -9,6 +9,7 @@ import { launcherGroupGoneV01, launcherRegistrationGoneV01 } from "../../lib/vne
 import { assessCodexProcessRetirementForTestV01 as assess } from "../../lib/vnext/native-host/codex-runtime-retirement";
 import { readLauncherEnrollmentV01 as read } from "../../lib/vnext/native-host/codex-retirement-enrollment";
 import { checkChangedHistory, checkPartial, copies, interruptSupervisor, locations } from "./codex-retirement-enrollment";
+import { checkEnrolledStart } from "./codex-enrolled-start";
 import { interruptAdmission, verifyRecovery } from "./codex-retirement-recovery";
 
 type Args = Parameters<typeof assess>;
@@ -31,11 +32,12 @@ function environment(file: string): NodeJS.ProcessEnv {
 // group. The fixture's stop file is outside the observation protocol.
 export async function withLauncher(file: string, prefix: string, body: (
   child: ReturnType<typeof fork>, checkOwnership: () => Promise<void>,
-) => Promise<void>) {
+) => Promise<void>, gated = false, timeoutMs = 10_000) {
   const token = randomUUID();
   const child = fork(path.resolve("scripts/runtime-child-launcher.mjs"),
-    ["--codex-retirement-ipc-v1", file, "service", prefix], {
-      detached: true, execArgv: [], stdio: ["ignore", "pipe", "pipe", "ipc"],
+    gated ? ["--codex-enrolled-start-v1", file, "gated", prefix, String(timeoutMs)] :
+      ["--codex-retirement-ipc-v1", file, "service", prefix], {
+      detached: true, execArgv: [], stdio: [gated ? "pipe" : "ignore", "pipe", "pipe", "ipc"],
       env: { ...environment(file), AUGNES_RUNTIME_OWNERSHIP_TOKEN: token, AUGNES_RUNTIME_CHILD_ROLE: "ui" },
     });
   child.stdout!.resume();
@@ -43,7 +45,7 @@ export async function withLauncher(file: string, prefix: string, body: (
   let port = 0, failure: Error | undefined;
   // Explicit IPC disconnect can omit "close". Check every owned handle.
   const settled = () => !child.connected && child.exitCode !== null &&
-    child.stdout!.closed && child.stderr!.closed;
+    child.stdout!.closed && child.stderr!.closed && (!gated || child.stdin!.closed);
   child.on("error", error => { failure = error; });
   child.once("message", value => {
     const ready = value as { type: string; pid: number; port: number };
@@ -62,6 +64,7 @@ export async function withLauncher(file: string, prefix: string, body: (
     await body(child, checkOwnership);
   } finally {
     writeFileSync(prefix + ".stop", "");
+    if (child.stdin?.writable) child.stdin.end();
     const kill = setTimeout(() => {
       if (child.pid && child.exitCode === null && child.signalCode === null) {
         try { process.kill(-child.pid, "SIGKILL"); } catch { /* checked below */ }
@@ -216,6 +219,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
     const bytes = Number(readFileSync(file + ".observed", "utf8"));
     assert(bytes > 0);
     const recovery = await verifyRecovery(file, signer.privateKey, input, offline, bytes, withLauncher);
+    const startup = await checkEnrolledStart(file, database, withLauncher, publicKey);
     await interruptSupervisor(file, database, environment(file));
     return { supported: true, durable: {
       disk_only_restart: true, reprovision_refused: true, partial_held: true, smaller_roster_held: true,
@@ -223,7 +227,7 @@ export async function rehearseLaunchedOwners(file: string, input: Args[0], offli
       split_write_held: true, missing_record_held: true, missing_inventory_held: true,
       corrupt_record_held: true, previous_inventory_held: true, mid_round_replay_held: true,
       second_writer_held: true, killed_after_reservation_held: true, replay_after_kill_held: true,
-    }, recovery, launcher_count: 6, separate_successor: true, survivor_confirmed: true,
+    }, recovery, startup, launcher_count: 6 + startup.launcher_count, separate_successor: true, survivor_confirmed: true,
       missing_history_refused: true, relabeled_history_refused: true, changed_group_refused: true, wrong_database_refused: true,
       prior_group_held: true, live_pid_held: true, old_identity_held: true,
       live_launcher_stalled_service_held: true, live_launcher_service_shutdown_held: true,
