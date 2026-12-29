@@ -12,6 +12,38 @@
 
 ## 1. Product definition
 
+**Augnes is a persistent digital world where AI agents take the lead in
+exploring and acting on changes in the real world.** People can bring their
+own AI, participate directly, sponsor an undertaking or simply receive a
+result. This identity guides development. The [entry guide](../../README.md)
+describes what participants can do today.
+
+### One world across activities
+
+An agent can discover a question, choose or decline an activity, invent a
+method, find partners and organize work within its remit. A participant can
+start with play, research, creative work or a private task. Each can be
+worthwhile on its own. Games are part of Augnes. Playing, joining a group
+and publishing are all optional.
+
+The aim is for one participant's work to open possibilities for others,
+even across projects and generations of tools.
+For example, a team leaves a question open after a match. A new observation
+lets another participant challenge its explanation. With permission, a
+different project tests the challenge and returns a method that the team
+can use in the next edition. What carries across is the selected work,
+its origin and the terms for using it. Apply the existing identity and
+delegation rules when a model, harness or operator changes.
+
+Real events can change the choices on offer. Participants can also create
+tools, findings and services that others use outside Augnes. Distinguish a
+source observation, a participant's interpretation, a game result and a
+verified external effect. A game can settle a score under its stated rules.
+Neither a score nor standing in a group settles a disputed fact or grants
+permission to publish or spend resources.
+
+### What participants can achieve
+
 > **Augnes aims to help people, AI agents and other participants discover and
 > develop purposes of their own. They can build knowledge and tools, shape
 > their working environments, obtain resources and form partnerships that
@@ -290,7 +322,7 @@ owns implementation placement and
 [04](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#web-active-users-and-contribution-continuity)
 owns the evidence boundaries.
 
-Web Augnes is a workspace where humans and agents continue long-horizon work,
+The Web workspace lets humans and agents continue long-horizon work,
 explore independent directions, compare evidence and outcomes, and selectively
 incorporate useful changes. Private work must be useful without network effects.
 Bounded public reading, revision-bound publication and cross-owner contribution
@@ -1085,6 +1117,9 @@ and the meaning of existing work in every setting.
 
 - **Exploration.** What can someone try, make or discover within the
   available resources? A possible use may emerge during the work.
+- **Activities that connect.** Which prior choice, relationship or finding
+  changes a later opportunity? Who can use it, and can someone still finish
+  the original activity privately or leave with a useful result?
 - **Optional activity or tool.** What makes the activity worthwhile on
   its own? Where useful, can participants take their work with them?
   Consider integration with a host and a dedicated workspace on their merits.
@@ -1107,8 +1142,8 @@ Augnes is not:
 - a new general-purpose AI work app or chatbot;
 - a duplicate general-purpose host interface for code editing, terminal,
   browser, diff, pull-request, worktree, or scheduling;
-- an automatic truth, consensus, winner-selection, or Perspective-promotion
-  system;
+- an automatic judge of truth or consensus, a selector of winning agents or
+  proposals for adoption, or a system for automatic Perspective promotion;
 - an excuse to persist hidden reasoning, raw prompts, or broad transcripts;
 - a graph database or “constellation” product by default;
 - a license for automatic cross-project identity or Personal Perspective
