@@ -13,17 +13,25 @@ const local=(ko:boolean)=>(en:string,kr:string)=>ko?kr:en;
 // A saved list is a public path. Never restore numbers, HTML,
 // verification status or an arbitrary destination from storage.
 export const listScript=String.raw`{
+  const store='augnes.agent-watch.watchlist.v1';
+  const isSaved=path=>path && path.length<1025 && /^\/agent-watch\/watchlist\/m\/2026-(?:0[6-9]|10)\/[a-z+-]+(?:\/topics)?\/v\/[a-f0-9.]+(?:\.ko)?$/.test(path);
+  const shortcut=document.getElementById('az-resume');
+  if(shortcut){
+    try{
+      const path=localStorage.getItem(store);
+      if(isSaved(path)){shortcut.setAttribute('href',path);shortcut.hidden=false}
+    }catch{}
+  }
   const picker=document.querySelector('#choose');
   if(picker){
     const ko=document.documentElement.lang==='ko';
     const get=s=>document.querySelector('.aw-list .al-'+s);
-    const store='augnes.agent-watch.watchlist.v1';
     const share=get('share'),save=get('save'),resume=get('resume'),clear=get('clear');
     const status=get('message'),manual=get('manual');
     const note=(en,kr)=>{status.textContent=ko?kr:en;manual.hidden=true};
     const current=share.getAttribute('href');
     function display(path){
-      const valid=path && path.length<1025 && /^\/agent-watch\/watchlist\/m\/2026-(?:0[6-9]|10)\/[a-z+-]+(?:\/topics)?\/v\/[a-f0-9.]+(?:\.ko)?$/.test(path);
+      const valid=isSaved(path);
       resume.hidden=clear.hidden=!valid;
       if(valid)resume.setAttribute('href',path);
       else resume.removeAttribute('href');
@@ -165,6 +173,9 @@ export function watchPage(d:Watchlist,ko:boolean) {
     return `<div data-stat="${key}">${stats[key]} <b>${value}</b></div>`;
   };
   return `${controls(d,ko)}
+    ${!same && d.rows.length===1?`<p class="al-baseline">${t(
+      'Save to keep the comparison from '+monthLabel(d.since,false,false)+'. For future changes only, set '+end+' as baseline before saving.',
+      '지금 저장하면 '+monthLabel(d.since,true,false)+'부터 비교합니다. 이후 변화만 보려면 '+end+'로 기준을 바꾼 뒤 저장하세요.')}</p>`:''}
     <div class="al-recap">
       <div class="al-window"><strong>${range}</strong>
       ${same?t('Latest month','최신 자료'):`<a class="al-advance" href="${d.advance[lang]}">${t('Set '+end+' as baseline',end+'로 기준 변경')} →</a>`}</div>

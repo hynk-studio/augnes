@@ -967,3 +967,60 @@ test('the API view preserves the fixed citation while isolating cross-product na
   const paused={...api,AGENT_WATCH_CHAT_REVIEW:'hold'};
   assert.equal((await json(root+'/m/2026-09.json',paused)).timeline.at(-2).related,undefined);
 });
+
+test('overview derives from current pairs and keeps existing fixed readings', async () => {
+  const env=topics();
+  const entry=(await json('/public-entry.json',env)).agent_watch;
+  assert.equal(entry.html,board);
+  assert.equal(entry.start.json,'/agent-watch.json');
+  assert.ok((await html('/explore',env)).includes('href="'+entry.start.html+'"'));
+  assert.equal((await json('/explore.json?q=agent+watch',env)).agent_watch.html,entry.start.html);
+  const start=await json(entry.start.json,env);
+  const view=await json(entry.json,env);
+  assert.deepEqual(start.filters,view.filters);
+  assert.deepEqual(start.months,view.months);
+  assert.deepEqual(start.topics.map(t=>t.links),view.rows.map(t=>t.links));
+  for (const [field,key] of [['increase','up'],['decrease','down']])
+    assert.deepEqual(start[field],view.rows.find(t=>t.direction===key));
+  assert.deepEqual(start.reversal,view.rows.find(t=>t.reversal));
+  const ko=await html(entry.start.ko,env);
+  for (const t of start.topics) assert.ok(ko.includes('href="'+t.links.ko+'"'));
+  assert.equal(start.products,undefined);
+  assert.equal(start.watchlist,undefined);
+  for (const path of ['/agent-watch','/agent-watch.ko','/agent-watch.json']) {
+    await read(path,{},404);
+    await read(path,approved,404);
+    await read(path+'?x=1',env,404);
+    await read(path,env,405,'POST');
+    assert.equal(await html(path,env,200,'HEAD'),'');
+  }
+  const paused=topics(pairs.map((r,i)=>i===pairs.length-1?held(r,i):r));
+  assert.equal((await json('/public-entry.json',paused)).agent_watch.start,undefined);
+  const hold=await json(entry.start.json,paused,503);
+  assert.equal(hold.state,'hold');
+  assert.equal(hold.topics,undefined);
+});
+
+test('model disclosure requires an independent grant and pinned payload',async()=>{
+  const env=topics(), root='/agent-watch/models';
+  const marker='private-model-content';
+  const raw=JSON.stringify({quarters:[marker]});
+  const forged=createHash('sha256').update('augnes.agent-watch.model-access.v1\n'+raw).digest('hex');
+  for (const [state,extra,status] of [
+    ['off',{},404],['withdrawn',{AGENT_WATCH_MODELS_REVIEW:'withdrawn'},410],
+    ['hold',{AGENT_WATCH_MODELS:raw},503],
+    ['hold',{AGENT_WATCH_MODELS:raw,AGENT_WATCH_MODELS_REVIEW:'sha256:'+forged},503],
+  ]) {
+    const e={...env,...extra};
+    assert.equal((await json('/agent-watch.json',e)).models,undefined);
+    assert.equal((await json('/explore.json?q=open+weights',e)).agent_watch,undefined);
+    for (const path of [root,root+'/v/'+forged,root+'/check/'+forged]) {
+      const result=await json(path+'.json',e,status);
+      if (state!=='off') {
+        assert.equal(result.state,state);
+        assert.equal(result.reusable,false);
+      }
+      assert.equal(JSON.stringify(result).includes(marker),false);
+    }
+  }
+});

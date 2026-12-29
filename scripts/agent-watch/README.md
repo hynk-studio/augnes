@@ -1574,3 +1574,75 @@ and watchlist when the combined view is available. A reading starts a
 single-topic watchlist at the prior month where supported. Language and
 denominator travel with the links. See `use` and `related` on the selected
 timeline point for machine discovery. Keep archived citation JSON unchanged.
+
+## Starting from the public site
+
+A first-time reader can follow Explore from the signed-out home to
+Agent Watch. The homepage alternate JSON link leads to the public index.
+When a reviewed topic matrix covers the latest interval, follow
+`agent_watch.start.html`, `.ko` or `.json` for the overview. Existing
+`agent_watch.html` and `.json` consumers still reach the topic comparison.
+The overview is served at `/agent-watch`, `/agent-watch.ko` and
+`/agent-watch.json`. The same public read, no-store and robots rules apply.
+
+The twenty cells count topics by direction. Each count links to the
+matching filter. The two lead observations use the largest increase and
+decrease in full-sample share. The denominator example is the largest
+absolute full-sample movement with the opposite sign within twenty topics.
+Ties follow roster order. A missing sign yields no pick for that sign.
+The overview withholds results if the last interval is on hold. Product
+comparisons, saved lists and regional context retain their additional grants.
+
+Find a topic in either language, then open a fixed reading. Copy its link
+or citation with its denominator and edition. Without clipboard permission
+select the displayed text. Plain links work without scripts. Use the check
+link before citing. On eligible readings the watchlist starts with one
+topic at the start month of that comparison. Move the baseline forward
+before saving to track only later changes. The overview can reopen the
+public path saved in this browser. The host verifies it on the next read.
+No path, visitor identity or selection is sent to an analytics service.
+
+### Separate model access observation
+
+[Epoch AI, Data on AI models](https://epoch.ai/data/ai-models), accessed
+29 December 2026 KST, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Augnes selected and grouped the [CSV](https://epoch.ai/data/all_ai_models.csv)
+by [publication date and access label](https://epoch.ai/data/ai-models-documentation/records).
+The snapshot describes a curated catalogue. Entries may be backfilled,
+publication dates may be imputed, and the conditions recorded at collection
+may differ from those at release. The metadata license grants no model rights.
+
+[model_access.py](model_access.py) verifies the original digest and the
+157-row selection. Each selected model label occurs once. In 2026 Q2,
+31/73 entries explicitly offered downloadable weights. In Q3 the count
+was 22/84. Include all three open-weight categories (unrestricted,
+restricted use and non-commercial). Retain unknowns in the denominator
+(three in each quarter). The change of −16.28 percentage points uses
+unrounded fractions. Keep this measure separate from Anthropic request
+shares, product samples, country activity and topic rankings.
+
+Run from the repository root against the reviewed local snapshot.
+The provider updates the CSV. A different digest requires a fresh review.
+
+```sh
+python3 -B scripts/agent-watch/model_access.py "$dir/all_ai_models.csv"
+python3 -B scripts/agent-watch/model_access.py --selection "$dir/model-access-rows.csv"
+```
+
+The second command reproduces arithmetic only. For isolated tests,
+capture the first command's `--compact` output without its terminating
+newline. `AGENT_WATCH_MODELS` accepts only those exact bytes.
+`AGENT_WATCH_MODELS_REVIEW` is a separate host decision. The expected
+identity is `sha256:` plus the lowercase SHA-256 of the UTF-8 string
+`augnes.agent-watch.model-access.v1`, one LF, and the compact payload.
+A digest alone provides no authorization. No production setting is added.
+
+With both inputs absent the model source is off. Incomplete or altered
+inputs hold it. A `withdrawn` disposition removes its readings. The
+`agent_watch.models` link leads to `/agent-watch/models.json` when both
+sources are available. A model-only listing can be found directly through
+Explore or the public index. Follow `citation.json` and
+`citation.check.json` for the fixed edition and value-free current check.
+An API hold leaves an independently reviewed model edition readable.
+A model hold removes its values and links from the overview while the
+reviewed API data stays available.

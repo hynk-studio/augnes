@@ -1,3 +1,7 @@
+import { frontPage, modelPage, findScript } from './agent-watch-start-page';
+import { citationBox } from './agent-watch-share';
+import type { FrontPage } from './agent-watch';
+import type { ModelAccess } from './agent-watch-models';
 import { watchPage, checkPage, updatesPage, listScript } from './agent-watch-list-page';
 import type { Watchlist, WatchCheck, WatchUpdates } from './agent-watch-watchlist';
 import { followPage } from './agent-watch-follow-page';
@@ -9,7 +13,7 @@ import type { SourceView } from './agent-watch-sources';
 import type { Trends } from './agent-watch-trends';
 import { trendPage } from './agent-watch-trend-page';
 import { createHash } from 'node:crypto';
-import { comparison, deltaLabel, direction, formatted, type Notice, type Reading, type Overview } from './agent-watch';
+import { hasOverview, comparison, deltaLabel, direction, formatted, type Notice, type Reading, type Overview } from './agent-watch';
 import { comparisonPage, nextViews } from './agent-watch-compare';
 import { support, type Subject } from './agent-watch-topics';
 import { interval, monthLabel, timeline } from './agent-watch-timeline';
@@ -40,16 +44,22 @@ for(const item of evidence){
   });
 }
 ${listScript}
-const copy=document.getElementById('copy-citation');
-if(copy){
+${findScript}
+const fixedUrl=document.getElementById('fixed-url');
+for(const [buttonId,fieldId] of [['copy-link','fixed-url'],['copy-citation','citation']]){
+  const copy=document.getElementById(buttonId);
+  if(!copy) continue;
   copy.hidden=false;
   copy.addEventListener('click',async()=>{
-    const text=document.getElementById('citation');
+    const text=document.getElementById(fieldId);
     const status=document.getElementById('copy-status');
+    fixedUrl.hidden=true;
+    status.textContent='';
     try {
       await navigator.clipboard.writeText(text.value);
       status.textContent=copy.dataset.done;
     } catch {
+      text.hidden=false;
       text.focus();
       text.select();
       status.textContent=copy.dataset.manual;
@@ -107,6 +117,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
     `<a class="action-link" href="${r.bases[basis][lang]}"${basis===r.basis?' aria-current="page"':''}>${label}</a>`;
   const fixed=r.citation.html+(ko?'.ko':'');
   const recheck=r.citation.check_html+(ko?'.ko':'');
+  const watch=active?.related?.watchlist?.[lang];
   const sampleTrend=trend('sample'), topicTrend=trend('topics');
   const split=sampleTrend!=='flat' && topicTrend!=='flat' && sampleTrend!==topicTrend;
   const note=sampleTrend==='down' ? t('The share fell in the full sample but rose within the 20 published topics.',
@@ -123,7 +134,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
     ${nextViews(active?.related,ko)}
     <div class="aw-toolbar">
       <nav class="public-actions" aria-label="${t('Choose a denominator','분모 선택')}">${button('sample',sample)}${button('topics',t('Within 20 topics','공개 20개 주제 중'))}</nav>
-      <a href="#cite">${t('Cite','인용')} ↓</a>
+      <a href="#cite">${t('Cite/share','인용·공유 ↓')}</a>
     </div>
     <div class="aw-card">
       <section class="aw-figures" aria-label="${selected}">
@@ -143,16 +154,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
     </div>
     <p class="hint">${t('Change is in percentage points (pp), calculated before rounding. '+r.sample.sampling+' '+r.limits,
       '증감은 반올림 전에 계산한 퍼센트포인트(pp)입니다. 매시간 일정 수를 추출해 한산한 시간대의 비중이 커집니다. 실제 요청 건수나 요청자, 작업 시간, 문제 해결 여부는 알 수 없습니다.')}</p>
-    <section aria-labelledby="cite"><h2 id="cite">${t('Cite this comparison','이 비교 인용하기')}</h2>
-      <p>${t('This citation keeps the selected denominator and edition. Check for corrections before reuse.',
-        '선택한 분모와 판본이 인용에 포함됩니다. 다시 사용하기 전에 정정 여부를 확인하세요.')}</p>
-      <div class="public-actions">
-        <button type="button" id="copy-citation" hidden data-done="${t('Copied','복사했습니다')}" data-manual="${t('Text selected. Copy it manually.','선택된 인용문을 직접 복사하세요.')}">${t('Copy citation','인용문 복사')}</button>
-        <span role="status" id="copy-status"></span>
-        <a class="action-link" href="${recheck}">${t('Check for corrections','정정 여부 확인')} →</a>
-        <a href="${fixed}">${t('Fixed edition','고정 판본')}</a><a type="application/json" href="${r.citation.json}">${t('Fixed JSON','고정 JSON')}</a>
-      </div>
-      <textarea id="citation" readonly rows="10" aria-labelledby="cite" dir="ltr">${escape(text)}</textarea></section>
+    ${citationBox(ko,r.citation.origin+fixed,fixed,recheck,r.citation.json,text,watch)}
     <section aria-labelledby="source"><h2 id="source">${t('Source and method','원자료와 방법')}</h2>
       <p><a lang="en" rel="noreferrer" href="${r.source.homepage}">${r.source.credit}</a>
         ${t(r.source.changes,'Augnes가 전 세계 표본을 선별하고 항목을 번역해 비중과 증감을 계산했습니다.')}</p>
@@ -165,7 +167,7 @@ function article(r:Reading,ko:boolean,subject:Subject) {
         <p>SHA-256 · <code>${r.source.sha256}</code></p></details></section>`;
 }
 
-export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Trends|SourceView|Highlights|Followups|Watchlist|WatchCheck|WatchUpdates,page:string,ko:boolean,
+export function agentWatchPage(env:Environment,body:FrontPage|ModelAccess|Reading|Notice|Overview|Trends|SourceView|Highlights|Followups|Watchlist|WatchCheck|WatchUpdates,page:string,ko:boolean,
   subject?:Subject,back?:{html:string;ko:string}) {
   const history='span' in body && 'monthly' in body?body:undefined;
   const list='review' in body?body:undefined;
@@ -173,12 +175,14 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
   const feature='sources' in body && 'examples' in body?body:undefined;
   const multi='sources' in body && 'span' in body?body:undefined;
   const lang=ko?'ko':'html';
-  const label=page.startsWith('/agent-watch/watchlist/updates/')?(ko?'월별 소식':'Monthly updates'):
+  const start=page==='/agent-watch', models=page.startsWith('/agent-watch/models');
+  const label=start?(ko?'AI 사용 동향':'AI usage overview'):models?(ko?'모델 가중치 공개':'Model weights'):
+    page.startsWith('/agent-watch/watchlist/updates/')?(ko?'월별 소식':'Monthly updates'):
     list || page.startsWith('/agent-watch/watchlist')?(ko?'관심 목록':'Watchlist'):
     follow || page.startsWith('/agent-watch/followups')?(ko?'후속 관측':'Follow-ups'):
     feature || page.startsWith('/agent-watch/highlights')?(ko?'주목할 변화':'Monthly highlights'):subject?escape((ko?subject.ko:subject.en)+(multi?(ko?' 제품별 비교':' by product'):(ko?' 관측':' observation'))):
     multi?(ko?'제품별 비교':'Product comparison'):history?(ko?'추세와 순위':'Trends and ranks'):(ko?'주제 비교':'Topic comparison');
-  const home=list?('board' in list?
+  const home=models && hasOverview(env)?`<a href="/agent-watch${ko?'.ko':''}">← ${ko?'동향':'Overview'}</a>`:list?('board' in list?
     `<a href="${list.board[lang]}">← ${ko?'관심 목록':'Watchlist'}</a>`:
     `<a href="${list.follow[lang]}">← ${ko?'후속 관측':'Follow-ups'}</a>`):follow?`<a href="${follow.current[lang]}">← ${ko?'주목할 변화':'Highlights'}</a>`:
     feature?`<a href="${feature.comparison[lang]}">← ${ko?'제품 비교':'Products'}</a>`:multi?(subject?
@@ -192,7 +196,9 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
   const dates='months' in body?body.months:undefined;
   const recheck='state' in body && body.state==='hold' && /^\/agent-watch\/watchlist\/(updates\/)?m\//.test(page) && page.includes('/v/')?
     `<a class="al-check" href="${page.replace(/watchlist\/(updates\/)?m\//, 'watchlist/check/m/')}${ko?'.ko':''}">${ko?'API 판본 확인':'Check API editions'} →</a>`:'';
-  const reading='state' in body?statusPage(body,ko,label)+recheck:
+  const reading='increase' in body?frontPage(body,ko):
+    'quarters' in body?modelPage(body,ko,env):
+    'state' in body?statusPage(body,ko,label)+recheck:
     'review' in body?('checks' in body?checkPage(body,ko):'timeline' in body?updatesPage(body,ko):watchPage(body,ko)):
     'sources' in body?('span' in body?sourcePage(body,ko):'examples' in body?highlightPage(body,ko):followPage(body,ko)):
     'span' in body?trendPage(body,ko):'rows' in body?comparisonPage(body,ko):article(body,ko,subject??support);
@@ -202,8 +208,9 @@ export function agentWatchPage(env:Environment,body:Reading|Notice|Overview|Tren
     <link rel="alternate" type="application/json" href="${page}.json">
     <link rel="stylesheet" href="/auth/style.css"></head>
     <body class="public-page">${publicHeader({env,recipient:true,active:'explore-section'})}
-    <main id="main" tabindex="-1" class="aw-reading${list?' aw-compare aw-trends aw-sources aw-list':follow?' aw-compare aw-trends aw-sources aw-follow':feature?' aw-compare aw-trends aw-sources aw-highlights':multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
-      <nav class="public-actions" aria-label="Agent Watch">${home}<strong>Agent Watch</strong>
+    <main id="main" tabindex="-1" class="aw-reading${start || models?' aw-start':list?' aw-compare aw-trends aw-sources aw-list':follow?' aw-compare aw-trends aw-sources aw-follow':feature?' aw-compare aw-trends aw-sources aw-highlights':multi?' aw-compare aw-trends aw-sources':history?' aw-compare aw-trends':'rows' in body?' aw-compare':''}" translate="no">
+      <nav class="public-actions" aria-label="Agent Watch">${home}<strong>${'published_total_bp' in body && body.periods.at(-1)?.links?
+        `<a href="/agent-watch${ko?'.ko':''}">Agent Watch</a>`:'Agent Watch'}</strong>
         <a href="${page}${ko?'':'.ko'}" lang="${ko?'en':'ko'}">${ko?'English':'한국어'}</a>
         <a href="${page}.json" type="application/json">JSON</a></nav>
       ${reading}

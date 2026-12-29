@@ -24,6 +24,7 @@ export interface Environment extends AgenticInferenceEnvironment {
   AGENT_WATCH_SUPPORT?: string; AGENT_WATCH_REVIEW?: string;
   AGENT_WATCH_CODE?: string; AGENT_WATCH_CODE_REVIEW?: string;
   AGENT_WATCH_CHAT?: string; AGENT_WATCH_CHAT_REVIEW?: string;
+  AGENT_WATCH_MODELS?: string; AGENT_WATCH_MODELS_REVIEW?: string;
   AGENT_WATCH_KOREA?: string; AGENT_WATCH_KOREA_REVIEW?: string;
   AGENT_WATCH_TOPICS?: string; AGENT_WATCH_TOPICS_REVIEW?: string;
   NEWS_WATCH_INBOX?: string; NEWS_WATCH_REVIEWERS?: string;

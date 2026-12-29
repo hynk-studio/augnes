@@ -210,7 +210,7 @@ export async function researchResponse(request:Request, url:URL, env:Environment
       return readResponse(request,'',type,503);
     }
   }
-  if (recipient && (url.pathname==='/agent-watch' || url.pathname.startsWith('/agent-watch/'))) {
+  if (recipient && (/^\/agent-watch(?:\.ko|\.json)?$/.test(url.pathname) || url.pathname.startsWith('/agent-watch/'))) {
     if (request.method!=='GET' && request.method!=='HEAD') return readOnly();
     const result=lookup(env,url,publicOrigin(env));
     if (!result || ('state' in result.body && result.body.state==='off'))

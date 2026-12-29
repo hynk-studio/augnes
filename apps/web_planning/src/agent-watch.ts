@@ -1,3 +1,4 @@
+import { modelAccess, modelLinks, modelPath } from './agent-watch-models';
 import { watchRequest, watchEntry, watchlist, watchCheck, watchUpdates } from './agent-watch-watchlist';
 import { followEntry, followRequest, followups, type Followups } from './agent-watch-followups';
 import { highlightEntry, highlightRequest, highlightState, highlights, type Highlights } from './agent-watch-highlights';
@@ -128,9 +129,21 @@ function dateKeywords(month:string) {
   return [year,year+'년',mm,mm+'월',Number(mm)+'월',name,name.slice(0,3)];
 }
 
-export function agentWatchDiscovery(env:Environment,query='') {
+export function hasOverview(env:Environment) {
   const result=reviewed(env);
-  if (typeof result==='string' || !result.current.length) return;
+  return typeof result!=='string' && !!result.matrix?.at(-1);
+}
+
+export function agentWatchDiscovery(env:Environment,query='') {
+  const term=tokenise(query).join(' ');
+  const general=['agent watch','에이전트 워치','에이전트워치','ai usage','ai 사용'].includes(term);
+  const models=typeof modelAccess(env)!=='string'?modelLinks:undefined;
+  const modelEntry=models?{title:'Agent Watch · Downloadable model weights',...models}:undefined;
+  if (['epoch ai','model access','open weights','모델 공개','가중치 공개'].includes(term)) return modelEntry;
+  const result=reviewed(env);
+  if (typeof result==='string' || !result.current.length) return !query || general?modelEntry:undefined;
+  const start=result.matrix?.at(-1)?links('/agent-watch','sample'):undefined;
+  if (start && general) return {title:'Agent Watch · AI usage',...start};
   let subject=result.matrix?undefined:customer;
   let ending='';
   let wantsTrends=false, wantsSources=false, wantsList=false;
@@ -190,13 +203,13 @@ export function agentWatchDiscovery(env:Environment,query='') {
   const featureLinks=result.matrix && highlightEntry(result.rows,result.matrix,grants,end,'sample',feature);
   if (feature) return featureLinks?{title:'Agent Watch · Monthly highlights',...featureLinks}:undefined;
   const extra=history && typeof grants!=='string'?sourceLinks(history):undefined;
-  const links=extra?{source_comparison:extra}:{};
+  const productLinks=extra?{source_comparison:extra}:{};
   if (wantsSources) return extra?{title:'Agent Watch · '+(subject?subject.en+' across products':'Compare product samples'),...extra}:undefined;
   if (wantsTrends && history)
-    return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...links};
-  return {title,html,json:html+'.json',...(history?{trends:history}:{}),...links,
+    return {title:'Agent Watch · '+(subject?subject.en+' trends':'Topic trends and ranks'),...history,trends:history,...productLinks};
+  return {title,html,json:html+'.json',...(history?{trends:history}:{}),...productLinks,
     ...(!query && featureLinks?{highlights:featureLinks}:{}),...(!query && followLinks?{followups:followLinks}:{}),
-    ...(!query && list?{watchlist:list}:{})};
+    ...(!query && list?{watchlist:list}:{}),...(!query?{start,models}:{})};
 }
 
 function links(path:string,basis:Basis) {
@@ -378,8 +391,48 @@ function overview(entries:Entry[],matrix:Matrix,row:Approved,basis:Basis,filter:
 }
 export type Overview=ReturnType<typeof overview>;
 
+function frontPage(env:Environment,entries:Entry[],matrix:Matrix,row:Approved) {
+  const view=overview(entries,matrix,row,'sample','all',env);
+  const access=modelAccess(env);
+  const lead=(direction:Direction)=>view.rows.find(item=>item.direction===direction);
+  const reversal=view.rows.find(item=>item.reversal);
+  const grants=sourceGrants(env);
+  return {schema:'augnes.agent-watch.start.v1' as const,access:'public_read',
+    months:view.months,basis:view.basis,source:view.source,use:view.use,scope:view.scope,
+    selection:'Largest increase and decrease in sample share. First opposite sign by absolute sample change. Ties follow roster order.',
+    filters:view.filters,increase:lead('up'),decrease:lead('down'),reversal,
+    topics:view.rows.map(({slug,en,ko,links})=>({slug,en,ko,links})),
+    products:view.related?.products,watchlist:view.related?.watchlist,highlights:view.highlights,
+    korea:view.related && typeof grants!=='string' && grants.korea.state==='current'?
+      {...view.related.products,fragment:'korea',scope:'Separate Korean customer activity. Native months and quarters.'}:undefined,
+    models:typeof access==='string'?undefined:access};
+}
+export type FrontPage=ReturnType<typeof frontPage>;
+
 export function lookup(env:Environment,url:URL,origin:string) {
   if (url.search) return;
+  const first=/^\/agent-watch(\.ko|\.json)?$/.exec(url.pathname);
+  const models=modelPath.exec(url.pathname);
+  if (first || models) {
+    const suffix=first?.[1]??models?.[3]??'';
+    const page=url.pathname.slice(0,url.pathname.length-suffix.length);
+    const root=first?'/agent-watch':modelLinks.html;
+    const serve=(body:FrontPage|Exclude<ReturnType<typeof modelAccess>,string>|Notice,status=200)=>
+      ({body,status,page,ko:suffix==='.ko',json:suffix==='.json',subject:undefined,back:undefined});
+    const unavailable=(state:State)=>serve(notice(root,state,'sample'),state==='hold'?503:state==='withdrawn'?410:404);
+    if (models) {
+      const data=modelAccess(env);
+      if (typeof data==='string') return unavailable(data);
+      if (models[2] && models[2]!==data.edition) return unavailable('unknown');
+      return serve(models[1]==='check'?notice(root,'current','sample',data.edition):data);
+    }
+    const result=reviewed(env);
+    if (typeof result==='string') return unavailable(result);
+    if (!result.matrix) return unavailable(env.AGENT_WATCH_TOPICS || env.AGENT_WATCH_TOPICS_REVIEW?'hold':'off');
+    const row=result.rows.at(-1);
+    if (!row || 'hold' in row) return unavailable('hold');
+    return serve(frontPage(env,result.rows,result.matrix,row));
+  }
   const list=watchRequest(url.pathname);
   if (list) {
     const result=reviewed(env);
