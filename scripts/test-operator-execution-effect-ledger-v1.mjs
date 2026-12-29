@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import {
   OPERATOR_EXECUTION_EFFECT_SNAPSHOT_VERSION_V1,
   assertOperatorExecutionEffectDiffV1,
   buildOperatorExecutionPermittedEffectContractV1,
+  captureOperatorExecutionEffectSnapshotV1,
   diffOperatorExecutionEffectSnapshotsV1,
 } from "./operator-execution-effect-ledger-v1.mjs";
 
@@ -158,6 +162,7 @@ for (const [label, owner] of negativeCases) {
   );
 }
 
+checkNativeApprovalTrace();
 const validNative = nativeSnapshots();
 assert.doesNotThrow(() =>
   validate(
@@ -436,6 +441,7 @@ function nativeSnapshots() {
       key: "approval_trace_path",
       presence: "present",
       public_event_kinds: contract.approval_trace_event_kinds,
+      ordinary_auth_exchange_valid: true,
       content_sha256: sha("approval-trace"),
     },
     {
@@ -454,6 +460,58 @@ function nativeSnapshots() {
     },
   ];
   return value;
+}
+
+function checkNativeApprovalTrace() {
+  const root = mkdtempSync(path.join(tmpdir(), "ag-approval-trace-"));
+  try {
+    const database_path = path.join(root, "empty.db");
+    const approval_trace_path = path.join(root, "trace.jsonl");
+    writeFileSync(database_path, "");
+    const received = (method, id) => ({ kind: "received", value: { method, id } });
+    const reply = (id) => ({
+      kind: "sent", value: { id, method: null, has_result: true, has_error: false },
+    });
+    // Build the startup independently of the ledger. Only the approval suffix is shared.
+    const kinds = buildOperatorExecutionPermittedEffectContractV1(
+      "native_host_execution",
+    ).approval_trace_event_kinds;
+    const startup = [
+      { kind: "fixture_started" },
+      received("initialize", "init"), reply("init"),
+      received("initialized", null),
+      received("account/read", "account"), reply("account"),
+      received("getAuthStatus", "auth"), reply("auth"),
+      received("thread/start", "thread"), reply("thread"),
+      received("turn/start", "turn"), { kind: "sent" }, { kind: "sent" },
+    ];
+    const suffix = kinds.slice(kinds.indexOf("approval_emitted")).map((kind) => ({ kind }));
+    const auth = startup.findIndex((entry) => entry.value?.method === "getAuthStatus");
+    function check(prefix) {
+      const lines = [...prefix, ...suffix].map((entry) => JSON.stringify(entry));
+      writeFileSync(approval_trace_path, lines.join("\n") + "\n");
+      const { seams } = captureOperatorExecutionEffectSnapshotV1({
+        database_path, prepared: { approval_trace_path },
+      });
+      const { before, after } = nativeSnapshots();
+      const trace = after.seams.findIndex((entry) => entry.key === "approval_trace_path");
+      after.seams[trace] = seams[0];
+      validate(before, after, { ...manifest, profile: "native_host_execution" }, result);
+    }
+    check(startup);
+    const pair = startup.slice(auth, auth + 2);
+    assert.throws(() => check(startup.toSpliced(auth, 2)), assert.AssertionError);
+    assert.throws(() => check(startup.toSpliced(auth, 0, ...pair)), assert.AssertionError);
+    const mismatch = /operator_effect_native_auth_exchange_mismatch/u;
+    assert.throws(() => check(startup.with(auth, received("other", "auth"))), mismatch);
+    assert.throws(() => check(startup.with(auth + 1, reply("wrong"))), mismatch);
+    const failed = reply("auth");
+    failed.value.has_result = false;
+    failed.value.has_error = true;
+    assert.throws(() => check(startup.with(auth + 1, failed)), mismatch);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 }
 
 function nativeEventRows() {
