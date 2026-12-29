@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { testCodexCandidateAuthProfilesV01 } from "./test-codex-candidate-auth-profiles";
 import { gzipSync } from "node:zlib";
 import {
   classifyCodexRollingDeltaV01, codexRollingFingerprintV01, codexRollingProbeProfileV01, freezeCodexRollingIdentityV01,
@@ -45,7 +46,7 @@ function tar(name = "codex-aarch64-apple-darwin", type = "0", native = true): Bu
   header.write(`${header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
   return gzipSync(Buffer.concat([header, data, Buffer.alloc(512 - data.length), Buffer.alloc(1024)]));
 }
-const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: "9.8.7", cli_reported_version: "9.8.7",
+const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: "0.154.1", cli_reported_version: "0.154.1",
   observed_policy_fingerprint: `sha256:${"1".repeat(64)}`, runtime_exercised_methods: ["initialize", "initialized", "account/read", "config/read"],
   observed_notifications: [], executable_fingerprint: `sha256:${"2".repeat(64)}`, private_environment_observed: true,
   account_disposition: "unauthenticated_empty_state" as const, process_settled: true, streams_closed: true, cleanup_completed: true, observed_at: "2026-09-05T00:00:00Z" });
@@ -97,6 +98,7 @@ async function main(): Promise<void> {
     check0180Probe();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "9.8.7");
+    await testCodexCandidateAuthProfilesV01(root, freezeCodexRollingIdentityV01(metadata("0.154.1")));
     assert.equal(Object.isFrozen(frozen), true);
     assert.equal(Object.isFrozen(frozen.qualified_provenance_asset), true);
     assert.equal(isNewerCodexRollingStableV01("0.153.3", "0.152.1"), true);
@@ -180,7 +182,8 @@ async function main(): Promise<void> {
 async function fullFailureAndReplay(): Promise<void> {
   const archive = tar(); // Deliberately non-runnable synthetic Mach-O; never an upstream release.
   let reads: string[] = [];
-  let selectedVersion = "9.8.7", latestVersion = selectedVersion;
+  // Exercise the existing synthetic legacy canary before the dedicated-login boundary.
+  let selectedVersion = "0.154.1", latestVersion = selectedVersion;
   let releaseReads = 0, commitReads = 0;
   let conflict: "none" | "release_tag" | "source_tree" | "tag_peel" | "asset" | "bytes" = "none";
   globalThis.fetch = async (input) => {
@@ -197,7 +200,7 @@ async function fullFailureAndReplay(): Promise<void> {
     if (url === `https://api.github.com/repos/openai/codex/git/commits/${m.commit.sha}`) {
       commitReads++;
       // The next stable appears after discovery's exact tuple resolves. It must never be reread in this cycle.
-      latestVersion = "9.8.8";
+      latestVersion = "0.154.2";
       if (commitReads > 1 && conflict === "source_tree") m.commit.tree.sha = "9".repeat(40);
       return new Response(JSON.stringify(m.commit));
     }
@@ -214,27 +217,27 @@ async function fullFailureAndReplay(): Promise<void> {
   const evidence = path.join(root, "evidence"); mkdirSync(evidence, { mode: 0o700 });
   const input = { augnes_source: { base_commit: "0".repeat(40), head_commit: "1".repeat(40), head_tree: "2".repeat(40) }, evidence_directory: evidence };
   const first = await runCodexRollingStableCandidateV01(input);
-  assert.equal(first.receipt.candidate.version, "9.8.7");
-  assert.equal(latestVersion, "9.8.8");
+  assert.equal(first.receipt.candidate.version, "0.154.1");
+  assert.equal(latestVersion, "0.154.2");
   assert.equal(reads.filter((url) => url.endsWith("/releases/latest")).length, 1);
   assert.equal(first.receipt.disposition, "HOLD_PROVIDER_FREE_CONTRACT");
   assert.equal(first.receipt.attempts.length, 2);
   assert.equal(first.receipt.delta, null); assert.equal(first.receipt.authenticated_canary, "not_reached");
   assert.deepEqual(first.receipt.cleanup, { disposable_staging_removed: true, process_settled: true, streams_closed: true });
   assert.equal(reads.filter((url) => url.includes("/releases/download/")).length, 1);
-  assert.equal(reads.some((url) => url.includes("9.8.8")), false);
+  assert.equal(reads.some((url) => url.includes("0.154.2")), false);
   const { receipt_fingerprint, ...material } = first.receipt;
   assert.equal(receipt_fingerprint, codexRollingFingerprintV01(material));
   assert.equal(JSON.parse(readFileSync(first.receipt_path, "utf8")).receipt_fingerprint, receipt_fingerprint);
   await testCodexCandidateCanaryBindingV01(root, first.receipt, archive);
   selectedVersion = "0.153.4";
   await testCodexNativeCandidateCanaryV01(root, { ...first.receipt, candidate: freezeCodexRollingIdentityV01(metadata(selectedVersion, archive)) }, archive);
-  selectedVersion = "9.8.7";
+  selectedVersion = "0.154.1";
   // Distinct explicit review after a consumed terminal canary. Synthetic
   // evidence only; the deliberately non-runnable native makes the new cheap
   // gate HOLD. No historical file, claim, or follow_stable policy is changed.
   const historyRoot = path.join(root, "reviewed-history"); mkdirSync(historyRoot, { mode: 0o700 });
-  const history = path.join(historyRoot, "rust-v9.8.7-darwin-arm64.json");
+  const history = path.join(historyRoot, "rust-v0.154.1-darwin-arm64.json");
   const prior = { ...first.receipt, attempts: [pass()], disposition: "HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA" as const };
   const { receipt_fingerprint: _prior, ...priorMaterial } = prior; void _prior;
   prior.receipt_fingerprint = codexRollingFingerprintV01(priorMaterial);
@@ -270,7 +273,7 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.equal(replay.reused, true); assert.deepEqual(replay.receipt, first.receipt);
   assert.equal(reads.some((url) => url.includes("/releases/download/")), false);
   assert.equal(reads.some((url) => url.includes("0.153.2")), false);
-  for (const olderVersion of ["0.1.0", "0.153.2", "9.8.6"]) {
+  for (const olderVersion of ["0.1.0", "0.153.2", "0.154.0"]) {
     selectedVersion = latestVersion = olderVersion; reads = []; releaseReads = commitReads = 0;
     const older = await runCodexRollingStableCandidateV01(input);
     assert.equal(older.receipt.disposition, "NO_NEWER_STABLE"); assert.equal(older.receipt.attempts.length, 0);
@@ -278,7 +281,7 @@ async function fullFailureAndReplay(): Promise<void> {
     const { receipt_fingerprint: olderHash, ...olderMaterial } = older.receipt;
     assert.equal(olderHash, codexRollingFingerprintV01(olderMaterial));
   }
-  selectedVersion = "9.8.7";
+  selectedVersion = "0.154.1";
   for (const mutation of ["release_tag", "source_tree", "tag_peel", "asset", "bytes"] as const) {
     conflict = mutation; latestVersion = selectedVersion; reads = []; releaseReads = commitReads = 0;
     const isolated = path.join(root, `conflict-${mutation}`); mkdirSync(isolated, { mode: 0o700 });

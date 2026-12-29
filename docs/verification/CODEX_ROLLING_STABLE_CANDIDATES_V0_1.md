@@ -108,6 +108,44 @@ separate cleanup rather than claiming successful removal. Neither preparation
 nor a future successful canary qualifies or adopts a runtime. Actual
 authenticated execution always requires separate authority.
 
+### Review the login contract and the exact build
+
+Use [the ordinary login and state profiles](../../lib/vnext/native-host/codex-ordinary-auth-profile.ts)
+to compare releases. The adapter checks the ChatGPT account before requesting
+the actual authentication method. Both reads disable refresh. The status read
+requests no token and must return a null token. These checks also apply to
+ordinary recovery. They leave Strict Agent Identity on its own path.
+
+For a proposed run, inspect `codexCandidateAuthEvidenceV01` with the receipt,
+the intended route and any approved instruction files. Compare the following
+values separately.
+
+| Value | What the reviewer checks |
+| --- | --- |
+| `contract` | Login requirements and the route's credential source, state, refresh, writeback and cleanup rules still apply. |
+| `binding` | The receipt, Augnes revision, registry, release, archive, native bytes, adapter profile and instruction approvals match the review. Use this value as `auth_binding_fingerprint` in a new canary review. |
+| `adapter_implemented` | The requested compatibility fingerprint has an implementation. This check alone says nothing about the candidate's behavior. |
+| `native_profile_fingerprint` | Native preparation needs an exact reviewed build and a reviewed re-entry. An absent match blocks this route. |
+
+The review must still carry the exact credential and observed configuration
+fingerprints. A matching digest provides no account access or permission to
+run. Keep the original profile fingerprints, receipts and consumed attempts.
+An older review without the new binding cannot prepare another canary.
+
+For a later native build, review the release metadata, extracted bytes, source
+changes, login behavior, effective restrictions and adapter semantics before
+adding an exact entry. A scoped-task entry alone cannot enable a native canary.
+Both routes share restriction code while keeping their artifact reviews separate.
+The only native entry here is the historical 0.153.4 build. The newer-than-pin
+rule prevents replay. The legacy file broker is closed from 0.180.0 onward.
+A dedicated-login release still needs its own authenticated implementation
+and review. Never try a different route after refusal.
+
+The adapter spends the in-memory token on consumption. It rechecks the
+credential profile and any native context before creating the exclusive claim.
+A refusal at that point discards the preparation. After the claim, failures
+remain charged, including failures before the first thread.
+
 ## Explicit reviewed re-entry under #1234
 
 `runCodexReviewedCandidateReentryV01` is a trusted local entry in the same
@@ -344,7 +382,8 @@ Synthetic tests cover one-time freeze, later latest drift, frozen identity
 conflicts, supported acquisition,
 archive safety, first-pass/two-failure/fail-pass outcomes, cleanup refusal,
 replay budgets, conservative source classification, and production isolation.
-The rolling test also invokes `scripts/test-codex-candidate-canary-binding.ts`
+The rolling test checks review bindings and refusal before reservation on all
+platforms. On macOS arm64 it also invokes `scripts/test-codex-candidate-canary-binding.ts`
 for synthetic candidate admission, pre-thread gates, refusal, replay, and
 descendant cleanup. Its fixture substitution is test-only and cannot select an
 arbitrary executable or access ordinary authentication state.
