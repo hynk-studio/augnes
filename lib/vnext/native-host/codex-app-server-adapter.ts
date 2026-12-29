@@ -32,6 +32,9 @@ import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
   type CodexCandidateCanaryBindingV01,
 } from "./codex-rolling-stable-candidate";
+import {
+  assertRollingAuthStatusV01, assertRollingLoginRequirementsV01, codexRollingProfileV01, CODEX_READ_ONLY_PROBE_V01,
+} from "./codex-rolling-profile";
 import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
 import {
   CodexManagedRuntimeStoreErrorV01,
@@ -1671,7 +1674,9 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
     );
     transport.notify("initialized", {});
     runtimeExercisedMethods.push("initialized");
-    if (input.require_unauthenticated_account) {
+    const readOnlyProbe = input.executable_identity_class === "qualification_candidate_rolling_stable" &&
+      codexRollingProfileV01(input.expected_cli_version) === CODEX_READ_ONLY_PROBE_V01;
+    if (input.require_unauthenticated_account || readOnlyProbe) {
       runtimeExercisedMethods.push("account/read");
       const account = objectV01(
         await transport.request("account/read", { refreshToken: false }),
@@ -1682,6 +1687,13 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
           "codex_candidate_account_disposition_mismatch",
         );
       accountDisposition = "unauthenticated_empty_state";
+    }
+    if (readOnlyProbe) {
+      runtimeExercisedMethods.push("getAuthStatus");
+      assertRollingAuthStatusV01(objectV01(
+        await transport.request("getAuthStatus", { includeToken: false, refreshToken: false }),
+        "codex_auth_status_invalid",
+      ));
     }
     runtimeExercisedMethods.push("config/read");
     const config = objectV01(
@@ -1696,6 +1708,14 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       config,
       sqlite_home: sqliteHome,
     });
+    if (readOnlyProbe) {
+      runtimeExercisedMethods.push("configRequirements/read");
+      assertRollingLoginRequirementsV01(objectV01(
+        await transport.request("configRequirements/read", {}), "codex_config_requirements_invalid",
+      ));
+      await transport.settleNotifications();
+      if (transport.failure) throw transport.failure;
+    }
     observedCliVersion = profile.observed_cli_version;
     observedPolicyFingerprint =
       profile.observed_security_policy_fingerprint;
@@ -1728,8 +1748,14 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       state = "method_shape_mismatch";
     else state = "unavailable";
   } finally {
-    if (transport)
+    if (transport) {
       processSettled = await transport.shutdown().catch(() => false);
+      // EOF can deliver a prohibited request after the final RPC response.
+      // Successful process cleanup alone cannot certify a clean protocol.
+      if (input.executable_identity_class === "qualification_candidate_rolling_stable" &&
+          state === "compatible_exact" && transport.failure)
+        state = "unavailable";
+    }
     if (root) {
       try {
         rmSync(root, { recursive: true, force: false });

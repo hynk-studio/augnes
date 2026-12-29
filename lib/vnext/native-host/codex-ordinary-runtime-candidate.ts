@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync, readdirSync } from "node:fs";
 import path from "node:path";
+import { CODEX_READ_ONLY_PROBE_V01, codexRollingProfileV01 } from "./codex-rolling-profile";
 
 import {
   CODEX_APP_SERVER_ADAPTER_VERSION_V01,
@@ -767,9 +768,9 @@ function assertExactCandidateInputV01(
     throw new Error("codex_candidate_acquisition_accounting_invalid");
 }
 
-// The 0.180.0 probe owns an empty, disposable home. Its evidence is never
+// The read-only probe owns an empty, disposable home. Its evidence is never
 // interchangeable with a historical broker or native credential canary.
-export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
+export const CODEX_READ_ONLY_PROBE_ARGS_V01 = Object.freeze([
   "--strict-config",
   ...COMMON_CANDIDATE_OVERRIDES_V01.map(arg =>
     arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
@@ -786,9 +787,9 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
   "-c", "analytics.enabled=false",
 ]);
 
-// 0.180.0 deprecates passing this setting with -c. The dedicated option
-// belongs after the subcommand and still needs a matching config/read.
-const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+// Keep the original public names and configuration digest for existing evidence.
+export const CODEX_0180_PROBE_ARGS_V01 = CODEX_READ_ONLY_PROBE_ARGS_V01;
+export const observeCodex0180ProbePolicyV01 = observeReadOnlyProbePolicyV01;
 
 export function codexCredentialFreeServerArgsV01(input: {
   executable_identity_class: string;
@@ -796,31 +797,31 @@ export function codexCredentialFreeServerArgsV01(input: {
   config_override_args: readonly string[];
 }): string[] {
   const args = input.config_override_args;
-  if (input.executable_identity_class !== "qualification_candidate_rolling_stable" ||
-      input.expected_cli_version !== "0.180.0")
+  if (input.executable_identity_class !== "qualification_candidate_rolling_stable")
     return [...args, "app-server", "--stdio"];
-  if (args.length !== CODEX_0180_PROBE_ARGS_V01.length ||
-      !CODEX_0180_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
-    throw new Error("codex_candidate_0180_probe_args_mismatch");
-  return [...CODEX_0180_PROBE_ARGS_V01, ...CODEX_0180_SERVER_ARGS_V01];
+  const profile = codexRollingProfileV01(input.expected_cli_version);
+  const expected = profile === CODEX_READ_ONLY_PROBE_V01 ? CODEX_READ_ONLY_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01;
+  if (args.length !== expected.length || !expected.every((arg, index) => arg === args[index]))
+    throw new Error("codex_candidate_probe_args_mismatch");
+  return [...expected, ...profile.serverArgs];
 }
 
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {
   return observeConfigPolicy(value, false);
 }
 
-export function observeCodex0180ProbePolicyV01(value: Record<string, unknown>): string {
+export function observeReadOnlyProbePolicyV01(value: Record<string, unknown>): string {
   return observeConfigPolicy(value, true);
 }
 
-function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+function observeConfigPolicy(value: Record<string, unknown>, readOnly: boolean): string {
   const config = recordV01(value.config);
   const features = recordV01(config?.features);
   const shell = recordV01(config?.shell_environment_policy);
   const orchestrator = recordV01(config?.orchestrator);
   const otel = recordV01(config?.otel);
   const skills = recordV01(config?.skills);
-  if (probe0180 && (
+  if (readOnly && (
       recordV01(recordV01(config?.cloud)?.skills)?.enabled !== false ||
       recordV01(skills?.bundled)?.enabled !== false || skills?.include_instructions !== false ||
       hasActiveLeafV01(skills?.config) || recordV01(config?.agents)?.enabled !== false ||
@@ -850,9 +851,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     shell.ignore_default_excludes !== false ||
     !emptyRecordV01(config.mcp_servers) ||
     !emptyRecordV01(config.plugins) ||
-    (!probe0180 && !emptyRecordV01(config.skills)) ||
+    (!readOnly && !emptyRecordV01(config.skills)) ||
     hasActiveLeafV01(config.apps) ||
-    (!probe0180 && recordV01(orchestrator.skills)?.enabled !== false) ||
+    (!readOnly && recordV01(orchestrator.skills)?.enabled !== false) ||
     recordV01(orchestrator.mcp)?.enabled !== false ||
     otel.exporter !== "none" ||
     otel.trace_exporter !== "none" ||
@@ -862,9 +863,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     throw new Error("codex_candidate_config_policy_mismatch");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
-      policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",
-      config_override_args: probe0180 ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
-      ...(probe0180 ? { app_server_args: CODEX_0180_SERVER_ARGS_V01 } : {}),
+      policy_version: readOnly ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",
+      config_override_args: readOnly ? CODEX_READ_ONLY_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+      ...(readOnly ? { app_server_args: CODEX_READ_ONLY_PROBE_V01.serverArgs } : {}),
       required_disabled_features: REQUIRED_DISABLED_FEATURES_V01,
       observed: {
         forced_login_method: config.forced_login_method,
