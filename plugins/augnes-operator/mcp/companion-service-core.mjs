@@ -1164,6 +1164,115 @@ async function stopCompanionServiceUnlocked(options) {
   return lifecycleCommandResult("stop", after, changed);
 }
 
+function stoppedJobRefused(reason) {
+  // Keep the public refusal stable and retain a bounded diagnostic for native callers.
+  return new PublicCompanionServiceError("companion_service_stopped_job_unverifiable", new Error(reason));
+}
+
+function stopJobObservation(layout, configuration, launchctl, manager) {
+  const result = printLaunchJob(layout, launchctl);
+  const loaded = launchJobLoadState(result);
+  if (loaded === false) return null;
+  if (loaded === null) throw stoppedJobRefused("launch_job_read_failed");
+  try {
+    // Every observation must match the full installed definition, including argv.
+    recoveryJob(layout, configuration, () => result);
+  } catch {
+    throw stoppedJobRefused("launch_job_definition_changed");
+  }
+  const activity = launchJobActivity(result, true);
+  if (!activity || !["0", "1"].includes(activity.activeCount) ||
+      (activity.runs !== null && !/^(0|[1-9]\d*)$/u.test(activity.runs)) ||
+      (activity.pid === null && activity.activeCount !== "0")) {
+    throw stoppedJobRefused("launch_job_activity_unknown");
+  }
+  if (activity.pid !== null && (!manager || activity.pid !== String(manager.manager_pid))) {
+    throw stoppedJobRefused("launch_job_pid_changed");
+  }
+  return activity;
+}
+
+function managerStopPublished(layout, configuration, state) {
+  return state.state === "valid" &&
+    structurallyExactManagerState(state.value, configuration) &&
+    exactManagerStateExplicitlyStopped({ layout, configuration, state }) &&
+    state.value.reason === "companion_service_explicitly_stopped" &&
+    state.value.restart_after === null &&
+    readRegularJson(layout.manager_lock_path).state === "missing" &&
+    runtimeGenerationMaterialMissing(layout);
+}
+
+async function waitForStoppedJob({ layout, configuration, launchctl, desired, waitMs }) {
+  // One deadline covers both the process and launchd. A zero budget still
+  // permits immediate observations, but never an additional polling interval.
+  const deadline = performance.now() + waitMs;
+  let waited = false;
+  const nextSample = async () => {
+    const remaining = deadline - performance.now();
+    if (!(remaining > 0)) return false;
+    waited = true;
+    await delay(Math.min(50, remaining));
+    return performance.now() < deadline;
+  };
+  const state = readRegularJson(layout.manager_state_path);
+  if (state.state !== "missing" &&
+      (state.state !== "valid" || !exactRecordedManagerIdentity(state.value, configuration))) {
+    throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+  }
+  const manager = state.value;
+  const observe = () => stopJobObservation(layout, configuration, launchctl, manager);
+  const initial = observe();
+  // Let the manager drain its supervisor, publish completion and unlock.
+  // A different birth ends the process wait but cannot explain a printed PID.
+  if (manager) {
+    for (;;) {
+      const owner = readProcessBirthIdentity(manager.manager_pid);
+      if (owner.state === "missing") break;
+      if (owner.state === "present" && owner.identity !== manager.manager_process_identity) {
+        if (initial?.pid) throw stoppedJobRefused("launch_job_pid_reused");
+        break;
+      }
+      if (owner.state === "unavailable" && initial?.pid) throw stoppedJobRefused("launch_job_identity_unknown");
+      if (!(await nextSample())) throw new PublicCompanionServiceError("companion_service_manager_stop_timeout");
+    }
+  }
+
+  let draining = null;
+  for (;;) {
+    assertCurrentCheckoutObservation(layout);
+    if (!staleManagerEqual(readRegularJson(layout.configuration_path).value, configuration) ||
+        readRegularText(layout.launch_agent_path).contents !== buildLaunchAgentPlist(configuration) ||
+        !staleManagerEqual(readExactDesiredState(layout, configuration), desired)) {
+      throw new PublicCompanionServiceError("companion_service_stop_failed");
+    }
+    const current = readRegularJson(layout.manager_state_path);
+    if (state.state !== current.state || (manager &&
+        (!exactRecordedManagerIdentity(current.value, configuration) ||
+         current.value.manager_pid !== manager.manager_pid ||
+         current.value.manager_process_identity !== manager.manager_process_identity))) {
+      throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
+    }
+    const job = observe();
+    if (!job) return false;
+    if (!initial || initial.runs !== job.runs || (initial.pid === null && job.pid !== null)) {
+      throw stoppedJobRefused("launch_job_run_changed");
+    }
+    // A dead manager can still appear in launchctl print. Only wait through
+    // that specific lag, never through a replacement or an unknown identity.
+    if (job.pid !== null || draining) {
+      if (!managerStopPublished(layout, configuration, current) ||
+          (draining && !staleManagerEqual(draining, current.value)) ||
+          readProcessBirthIdentity(manager.manager_pid).state !== "missing") {
+        throw stoppedJobRefused("launch_job_exit_unconfirmed");
+      }
+      draining = current.value;
+    }
+    if (waited && performance.now() >= deadline) throw stoppedJobRefused("launch_job_idle_timeout");
+    if (job.pid === null) return true;
+    if (!(await nextSample())) throw stoppedJobRefused("launch_job_idle_timeout");
+  }
+}
+
 async function requestCompanionStop({
   repositoryRoot,
   environment = process.env,
@@ -1204,38 +1313,10 @@ async function requestCompanionStop({
     throw new PublicCompanionServiceError("companion_service_uninstall_refused");
   }
   let residualOwner = null;
-  let { changed } = setExactDesiredState({ layout, configuration, desiredState: "stopped" });
-  if (before.loaded === null) {
-    throw new PublicCompanionServiceError("companion_service_stopped_job_unverifiable");
-  }
+  let { changed, record: desired } = setExactDesiredState({ layout, configuration, desiredState: "stopped" });
+  if (before.loaded === null) throw stoppedJobRefused("launch_job_read_failed");
   if (before.loaded) {
-    const manager = readRegularJson(layout.manager_state_path);
-    // The manager polls durable intent. Let it drain its supervisor, publish
-    // the stopped record and release its lock before launchd can interrupt it.
-    if (manager.state !== "missing") {
-      if (manager.state !== "valid" || !exactRecordedManagerIdentity(manager.value, configuration)) {
-        throw new PublicCompanionServiceError("companion_service_stopped_manager_unsettled");
-      }
-      const { manager_pid: pid, manager_process_identity: identity } = manager.value;
-      // A new birth ends this wait only. Never signal it or retire a retained lock.
-      if (!(await waitForProcessExit(() => recordedProcessProvenAbsent(pid, identity), waitMs))) {
-        throw new PublicCompanionServiceError("companion_service_manager_stop_timeout");
-      }
-    }
-    assertCurrentCheckoutObservation(layout);
-    if (!staleManagerEqual(readRegularJson(layout.configuration_path).value, configuration) ||
-        readRegularText(layout.launch_agent_path).contents !== buildLaunchAgentPlist(configuration) ||
-        readExactDesiredState(layout, configuration).desired_state !== "stopped") {
-      throw new PublicCompanionServiceError("companion_service_stop_failed");
-    }
-    // Check the loaded definition immediately before acting on its label.
-    let job;
-    try {
-      job = recoveryJob(layout, configuration, launchctl, true);
-    } catch {
-      throw new PublicCompanionServiceError("companion_service_stopped_job_unverifiable");
-    }
-    if (job) {
+    if (await waitForStoppedJob({ layout, configuration, launchctl, desired, waitMs })) {
       const result = launchctl(["bootout", `gui/${currentUid()}/${layout.service_label}`]);
       if (result.status !== 0 && launchJobLoadState(printLaunchJob(layout, launchctl)) !== false) {
         throw new PublicCompanionServiceError("companion_service_stop_failed");
@@ -2612,6 +2693,7 @@ export async function runCompanionServiceManager({
     ? readCompanionSupervisorFailureProvenance(recoverableManagerState.value)
     : null;
   let shutdownSignal = null;
+  let materialChanged = false;
   const publishUnverified = (observation = "unavailable") => writeManagerState(layout, configuration, {
     status: "recovery_required",
     reason: "companion_service_supervisor_ownership_unverifiable",
@@ -2641,9 +2723,8 @@ export async function runCompanionServiceManager({
     });
     while (!shutdown) {
       if (!installedManagerMaterialStillExact(configuration, layout)) {
-        throw new PublicCompanionServiceError(
-          "companion_service_configuration_stale",
-        );
+        materialChanged = true;
+        break;
       }
       // Observation failure is not exit. This gate also protects Stop and
       // maintenance: neither may erase or signal an unsettled relationship.
@@ -3000,6 +3081,9 @@ export async function runCompanionServiceManager({
         process.removeListener(signal, signalHandlers.get(signal));
       }
     }
+  }
+  if (materialChanged && !settledSourceUpdateStop(layout, configuration, managerLock)) {
+    throw new PublicCompanionServiceError("companion_service_configuration_stale");
   }
   return shutdownSignal ? 1 : 0;
 }
@@ -3627,6 +3711,25 @@ function sameInstalledConfiguration(left, right) {
   ];
   return comparable.filter(key => !["repository_device", "repository_inode"].includes(key)).every((key) => left?.[key] === right?.[key]) &&
     JSON.stringify(left?.repository_identity) === JSON.stringify(right?.repository_identity);
+}
+
+// A running manager can observe a source change while Stop is in progress.
+// After successful shutdown, exiting unsuccessfully would ask KeepAlive to
+// launch the stale manager again. Startup and running intent still reject it.
+function settledSourceUpdateStop(layout, configuration, owner) {
+  assertCurrentCheckoutObservation(layout);
+  const installed = readRegularJson(layout.configuration_path).value;
+  const state = readRegularJson(layout.manager_state_path);
+  return isObject(installed) &&
+    typeof installed.service_source_fingerprint === "string" &&
+    /^[a-f0-9]{64}$/u.test(installed.service_source_fingerprint) &&
+    staleManagerEqual(installed, { ...configuration, service_source_fingerprint: installed.service_source_fingerprint }) &&
+    installedConfigurationOwnershipStillExact({ layout, configuration: installed }) &&
+    installed.service_source_fingerprint !== computeServiceSourceFingerprint(configuration.repository_root) &&
+    readExactDesiredState(layout, installed).desired_state === "stopped" &&
+    managerStopPublished(layout, installed, state) &&
+    state.value.manager_pid === owner.owner_pid &&
+    state.value.manager_process_identity === owner.owner_process_identity;
 }
 
 function installedManagerMaterialStillExact(configuration, layout) {
@@ -4450,20 +4553,21 @@ function launchctlPrintScalar(output, key) {
 // Nested launchd coalitions also print an active count. Only a single
 // top-level value describes this job. Keep malformed PID text distinct from
 // an absent field so it cannot authorize an offline retirement.
-function launchJobActivity(result) {
+function launchJobActivity(result, trackRuns = false) {
   if (result.status !== 0 || result.error || result.signal) return null;
   // Consume one complete job. A second root must not supply missing fields
   // or balance a premature close in the first job.
   const lines = String(result.stdout ?? "").trim().split("\n");
   if (!/^[^\s=]+\s*=\s*\{\s*$/u.test(lines[0]) || lines.at(-1).trim() !== "}") return null;
   const activity = { pid: null, activeCount: null };
+  if (trackRuns) activity.runs = null;
   let depth = 1;
   for (const raw of lines.slice(1, -1)) {
     const line = raw.trim();
     if (depth === 1) {
-      const field = /^(pid|active count)\s*=(.*)$/u.exec(line);
-      if (field) {
-        const key = field[1] === "pid" ? "pid" : "activeCount";
+      const field = /^(pid|active count|runs)\s*=(.*)$/u.exec(line);
+      if (field && (trackRuns || field[1] !== "runs")) {
+        const key = field[1] === "active count" ? "activeCount" : field[1];
         if (activity[key] !== null) return null;
         activity[key] = field[2].trim();
       }

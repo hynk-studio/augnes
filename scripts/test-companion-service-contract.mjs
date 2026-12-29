@@ -7,7 +7,7 @@ import { once } from "node:events";
 import { createHash, randomUUID } from "node:crypto";
 import { mock } from "node:test";
 import { assertPublicSafeReceipt } from "./local-canonical-receipt.mjs";
-import {
+import fs, {
   chmodSync,
   closeSync,
   constants,
@@ -65,6 +65,7 @@ import {
   publicCompanionServiceProjection,
   readCompanionSupervisorFailureProvenance,
   resolveCompanionServiceLayout,
+  runCompanionServiceManager,
   selectSupportedNode24Binary,
   snapshotCompanionSupervisorFailureProvenance,
   startCompanionService,
@@ -450,6 +451,7 @@ async function assertCooperativeStop(fixture) {
     writeDesiredState(fixture, "running");
     let live = true;
     let loaded = true;
+    let lag = true;
     let settle;
     const witness = mock.method(childProcess, "spawnSync", (command, args, opts) => {
       if (command !== "/bin/ps" || args.at(-1) !== String(manager.manager_pid)) return spawn(command, args, opts);
@@ -476,10 +478,15 @@ async function assertCooperativeStop(fixture) {
         if (action === "print") {
           if (!loaded) return { status: 113 };
           if (live) return stoppedJob(fixture, `active count = 1\npid = ${manager.manager_pid}`);
-          return replacement ? stoppedJob(fixture, "active count = 1\npid = 42") : stoppedJob(fixture);
+          if (replacement) return stoppedJob(fixture, "active count = 1\npid = 42");
+          if (lag) {
+            lag = false;
+            return stoppedJob(fixture, `active count = 0\npid = ${manager.manager_pid}`);
+          }
+          return stoppedJob(fixture);
         }
         assert.equal(action, "bootout");
-        assert(loaded);
+        assert(loaded && !live && !lag && !replacement);
         loaded = false;
         live = false;
         return { status: 0 };
@@ -497,6 +504,90 @@ async function assertCooperativeStop(fixture) {
     }
     rmSync(layout.manager_state_path);
   }
+}
+
+async function assertStoppedSourceUpdate(fixture) {
+  const { layout, configuration } = fixture;
+  const stale = { ...configuration, service_source_fingerprint: "0".repeat(64) };
+  const run = () => runCompanionServiceManager({ configurationPath: layout.configuration_path, launchEnvironment: environment });
+  // Change the source binding after startup validation. A stopped manager with
+  // a historical supervisor enters the loop without starting a real child.
+  writeDesiredState(fixture, "stopped");
+  writeJson(layout.manager_state_path, makeHistoricalLiveManagerState(fixture));
+  const rename = renameSync;
+  const change = mock.method(fs, "renameSync", (from, to) => {
+    rename(from, to);
+    if (to === layout.manager_state_path &&
+        JSON.parse(readFileSync(to)).reason === "companion_service_manager_started") {
+      writeJson(layout.configuration_path, stale);
+    }
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await run(), 0, "a completed Stop must not request another launchd run");
+    assert.deepEqual(JSON.parse(readFileSync(layout.configuration_path)), stale);
+    assert.equal(JSON.parse(readFileSync(layout.manager_state_path)).status, "installed_stopped");
+    assert.equal(existsSync(layout.manager_lock_path), false);
+    await assert.rejects(run(), { code: "companion_service_configuration_stale" });
+  } finally {
+    change.mock.restore();
+    syncBuiltinESMExports();
+    writeJson(layout.configuration_path, configuration);
+    rmSync(layout.manager_state_path);
+  }
+}
+
+async function assertStopJobTransition(fixture) {
+  const { layout } = fixture;
+  const manager = writeExplicitStoppedManagerState(fixture);
+  const pending = stoppedJob(fixture, `active count = 1\npid = ${manager.manager_pid}\nruns = 10`);
+  const idle = stoppedJob(fixture, "active count = 0\nruns = 10");
+  const changed = stoppedJob(fixture, "active count = 0\nruns = 11");
+  const replacement = stoppedJob(fixture, "active count = 1\npid = 42\nruns = 10");
+  const foreign = { ...idle, stdout: idle.stdout.replace("program = ", "program = other-") };
+  const absent = { status: 113 };
+  const stale = { ...fixture.configuration, service_source_fingerprint: "0".repeat(64) };
+  writeJson(layout.configuration_path, stale);
+  // After the recorded birth is gone, an old PID can still be printed by
+  // launchd. Never pick a later idle sample after contradictory evidence.
+  for (const [name, timeline, outcome, waitMs = 1_000] of [
+    ["delayed idle", [pending, pending, idle], "bootout"],
+    ["unloaded", [pending, pending, absent], "absent"],
+    ["different PID", [pending, replacement, idle], "launch_job_pid_changed"],
+    ["different run", [pending, changed, idle], "launch_job_run_changed"],
+    ["different definition", [pending, foreign, idle], "launch_job_definition_changed"],
+    ["unknown print", [pending, { status: 1 }, idle], "launch_job_read_failed"],
+    ["missing PID", [pending, stoppedJob(fixture, "active count = 1\nruns = 10"), idle], "launch_job_activity_unknown"],
+    ["duplicate runs", [pending, stoppedJob(fixture, "active count = 0\nruns = 10\nruns = 10"), idle], "launch_job_activity_unknown"],
+    ["no time remaining", [pending], "launch_job_idle_timeout", 0],
+  ]) {
+    writeDesiredState(fixture, "running");
+    let removed = false;
+    let sample = 0;
+    const launchctl = ([action]) => {
+      if (action === "print") {
+        if (removed) return absent;
+        if (JSON.parse(readFileSync(layout.desired_state_path)).desired_state === "running") return pending;
+        return timeline[sample++] ?? timeline.at(-1);
+      }
+      assert.equal(action, "bootout");
+      assert.equal(removed, false);
+      assert.equal(timeline[Math.min(sample, timeline.length) - 1], idle, name);
+      removed = true;
+      return { status: 0 };
+    };
+    const stop = stopCompanionService({ ...options, launchctl, waitMs });
+    if (outcome.startsWith("launch_job_")) {
+      await assert.rejects(stop, error => error.code === "companion_service_stopped_job_unverifiable" &&
+        error.cause?.message === outcome, name);
+    } else {
+      assert.equal((await stop).service.status, "service_update_required", name);
+    }
+    assert.equal(removed, outcome === "bootout", name);
+    assert.equal(existsSync(layout.lifecycle_lock_path), false);
+  }
+  writeJson(layout.configuration_path, fixture.configuration);
+  rmSync(layout.manager_state_path);
 }
 
 async function assertStopManagerExit(fixture) {
@@ -661,6 +752,8 @@ async function assertInstalledLifecycle(node) {
     desiredState: "stopped",
   });
   await assertCooperativeStop(stoppedFixture);
+  await assertStopJobTransition(stoppedFixture);
+  await assertStoppedSourceUpdate(stoppedFixture);
   await assertStopManagerExit(stoppedFixture);
   await assertStoppedEvidence(stoppedFixture);
   const stoppedWhileLoaded = await inspectCompanionService({
