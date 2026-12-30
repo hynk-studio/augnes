@@ -13,7 +13,7 @@ import { prepareCodexNativeCanaryLaunchV01, assertCodexScopedRuntimeArtifactV01,
 import { observeReviewedCandidateCodexAppServerUserAgentV01 } from "./codex-app-server-user-agent";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "./codex-managed-runtime-store";
 import {
-  CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, CODEX_0180_PROBE_ARGS_V01, observeCandidateConfigPolicyV01, codexFirstNativeServerArgsV01,
+  CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, CODEX_0180_PROBE_ARGS_V01, assertCodex0180IdentityV01, observeCandidateConfigPolicyV01, codexFirstNativeServerArgsV01,
   observeCodex0180ProbePolicyV01, CODEX_ROLLING_VERSION_V01 as VERSION, isNewerCodexRollingStableV01,
   usesCodexDedicatedLoginProbeV01, CODEX_DEDICATED_PROBE_METHODS_V01, acceptsCodexDedicatedNotificationsV01,
 } from "./codex-ordinary-runtime-candidate";
@@ -313,11 +313,8 @@ export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, 
       !sha(candidate.tagged_source_commit) || !isDigest(candidate.qualified_provenance_asset.digest) ||
       !isDigest(nativeSha256))
     throw new Error("codex_candidate_identity_mismatch");
-  if (candidate.version === "0.180.0" && (
-      candidate.tagged_source_commit !== "cc8ab2ea5654c15673ca3095fee461c88429a0c3" ||
-      candidate.qualified_provenance_asset.digest !== "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a" ||
-      nativeSha256 !== "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c"))
-    throw new Error("codex_candidate_0180_identity_mismatch");
+  if (candidate.version === "0.180.0")
+    assertCodex0180IdentityV01(candidate.tagged_source_commit, candidate.qualified_provenance_asset.digest, nativeSha256);
   return { args: CODEX_0180_PROBE_ARGS_V01, observe: observeCodex0180ProbePolicyV01 };
 }
 

@@ -861,7 +861,16 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze(dedicatedOverrides("on-re
 
 // 0.180.0 deprecates passing this setting with -c. The dedicated option
 // belongs after the subcommand and still needs a matching config/read.
-const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+export const CODEX_0180_SERVER_ARGS_V01 = Object.freeze(["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const);
+
+// The ordinary startup restriction relies on an internal switch of this exact build.
+// Matching the three identities authorizes neither qualification nor execution.
+export function assertCodex0180IdentityV01(source: string, archive: string, native: string): void {
+  if (source !== "cc8ab2ea5654c15673ca3095fee461c88429a0c3" ||
+      archive !== "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a" ||
+      native !== "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c")
+    throw new Error("codex_candidate_0180_identity_mismatch");
+}
 
 function assertFirstNativeRequest(model: string, effort: string): void {
   if (!["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"].includes(model) ||

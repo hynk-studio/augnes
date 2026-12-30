@@ -11,7 +11,7 @@ import {
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
-import { rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
+import { prepareCodexOrdinaryStartupV01, rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
 import { FIRST_LOGIN_ARGS, FRESH_PERSONAL_SCOPE, firstNativeEnvironment, reserveFirstLogin } from "../lib/vnext/native-host/codex-first-native-login";
 import { CODEX_0180_PROBE_ARGS_V01, codexFirstNativeServerArgsV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
@@ -291,6 +291,84 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
     assert.throws(() => run({ thread_start_response: { ...thread, ...change } }));
 }
 
+async function checkPersistentStartup() {
+  const release = metadata("0.180.0");
+  const native_executable_sha256 = reviewed0180(release);
+  const artifact = { ...freezeCodexRollingIdentityV01(release), native_executable_sha256 };
+  const policy = () => prepareCodexOrdinaryStartupV01(artifact)!;
+  const prior = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a => a.version === "0.153.4")!;
+  assert.equal(prepareCodexOrdinaryStartupV01(prior), null);
+  assert.throws(() => prepareCodexOrdinaryStartupV01({ ...artifact, native_executable_sha256: hash(tar()) }), /identity_mismatch/);
+  const startup = policy();
+  assert.deepEqual(startup.environment, { CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1" });
+  assert.deepEqual(startup.args, ["-c", 'model_provider="openai"', "-c", "features.background_paginated_rollout_migration=false",
+    "-c", "features.rollout_image_blobs=false", "app-server", "--stdio", "--forced-login-method", "chatgpt"]);
+  const method = "remoteControl/status/changed";
+  const snapshot = { status: "disabled", serverName: "fixture", installationId: "fixture", environmentId: null };
+  const routing = { authMode: "chatgpt", reason: "workspaceRoutingReady" };
+  for (const count of [0, 2]) assert.throws(() => policy().notify(method, snapshot, count), /policy_drift/);
+  for (const change of [{ status: "connected" }, { environmentId: "other" }, { serverName: null }])
+    assert.throws(() => policy().notify(method, { ...snapshot, ...change }, 1), /policy_drift/);
+  const duplicate = policy();
+  duplicate.notify(method, snapshot, 1);
+  assert.throws(() => duplicate.notify(method, snapshot, 1), /policy_drift/);
+  const features = { background_paginated_rollout_migration: false, rollout_image_blobs: false };
+  const config = { forced_login_method: "chatgpt", model_provider: "openai", features };
+  const methods = ["account/read", "getAuthStatus", "config/read", "configRequirements/read"];
+  const owner = { account: { type: "chatgpt" }, userId: "owner", requiresOpenaiAuth: true };
+  const destination = { chatgptAccountId: "workspace", backendOrigin: "https://chatgpt.com", accountRoutingOverride: "us" };
+  const run = async (guard: typeof startup, change: Record<string, unknown> = {}, reread = false, route: unknown = null) => {
+    const calls: string[] = [];
+    await guard.verify({
+      failure: null, async settleNotifications() {},
+      async request(name, params) {
+        calls.push(name);
+        if (name === "account/read") assert.deepEqual(params, { refreshToken: false });
+        if (name === "getAuthStatus") assert.deepEqual(params, { includeToken: false, refreshToken: false });
+        if (name === "config/read") assert.deepEqual(params, { includeLayers: false, cwd: root });
+        const responses: Record<string, unknown> = {
+          "account/read": { ...owner, workspaceRouting: route },
+          getAuthStatus: { authMethod: "chatgpt", requiresOpenaiAuth: true, authToken: null },
+          "config/read": { config },
+          "configRequirements/read": { requirements: { allowedLoginMethods: ["chatgpt"] } },
+        };
+        return (!reread || calls.length > methods.length) && Object.hasOwn(change, name) ? change[name] : responses[name];
+      },
+    }, root);
+    assert.deepEqual(calls, reread ? [...methods, ...methods] : methods);
+  };
+  await assert.rejects(run(policy()), /policy_drift/);
+  startup.notify(method, snapshot, 1);
+  await run(startup);
+  const thread = { cliVersion: artifact.version, ephemeral: false };
+  startup.assertPersistentThread(thread);
+  for (const change of [{ cliVersion: "0.153.4" }, { ephemeral: true }, { ephemeral: undefined }])
+    assert.throws(() => startup.assertPersistentThread({ ...thread, ...change }), /policy_drift/);
+  assert.throws(() => startup.notify(method, snapshot, 8), /policy_drift/);
+  assert.throws(() => startup.notify("account/updated", routing, 8), /policy_drift/);
+  const routed = () => {
+    const guard = policy();
+    guard.notify(method, snapshot, 1);
+    guard.notify("account/updated", routing, 2);
+    return guard;
+  };
+  await run(routed(), {}, true);
+  await run(routed(), { "account/read": { ...owner, workspaceRouting: destination } }, true);
+  await assert.rejects(run(routed(), { "account/read": {
+    ...owner, workspaceRouting: { ...destination, chatgptAccountId: "other" },
+  } }, true, destination), /policy_drift/);
+  for (const change of [
+    { "account/read": { ...owner, userId: "other" } },
+    { "account/read": { ...owner, workspaceRouting: { ...destination, backendOrigin: "https://other.invalid" } } },
+    { getAuthStatus: { authMethod: "chatgpt", requiresOpenaiAuth: true, authToken: "unexpected" } },
+    { "configRequirements/read": { requirements: { allowedLoginMethods: ["chatgpt", "api"] } } },
+    ...[{ forced_login_method: "api" }, { model_provider: "other" }, { features: {} },
+      { openai_base_url: "https://other.invalid" }, { model_providers: { openai: {} } },
+      { features: { ...features, rollout_image_blobs: true } }, { features: { ...features, background_paginated_rollout_migration: true } },
+    ].map(drift => ({ "config/read": { config: { ...config, ...drift } } })),
+  ]) await assert.rejects(run(routed(), change, true), /policy_drift|chatgpt_auth_required|login_methods_mismatch/);
+}
+
 async function main(): Promise<void> {
   try {
     assert.deepEqual(Object.keys(firstNativeEnvironment(root)).sort(),
@@ -307,6 +385,7 @@ async function main(): Promise<void> {
     testCodexRollingHistoryV01(root);
     testCodexRollingCheckoutV01();
     check0180Probe();
+    await checkPersistentStartup();
     await checkFirstReview();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "0.179.7");

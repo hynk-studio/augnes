@@ -6,6 +6,7 @@ import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01,
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   CodexQualifiedRuntimeRegistryErrorV01,
+  codexRuntimeCandidateSourceSchemaReviewFingerprintV01,
   codexRuntimeCompatibilityProfileFingerprintV01,
   getPinnedCodexReviewedRuntimeArtifactV01,
   selectCodexQualifiedRuntimeEntryV01,
@@ -35,6 +36,7 @@ exactSeedIdentityV01();
 reviewedAdoptionAndRollbackIdentityV01();
 profileSemanticsAreReusableAndDeterministicV01();
 invalidRegistryMutationsFailClosedV01();
+qualifiedSourceReviewMustMatchV01();
 laneSelectionIsIndependentV01();
 implementedProfileBindingRefusesSemanticMutationV01();
 revocationExpiryAndSecurityFloorFailClosedV01();
@@ -274,6 +276,45 @@ function invalidRegistryMutationsFailClosedV01(): void {
   expectRegistryFailureV01((value) => {
     value.production_selection.entry_id = "missing-entry";
   }, "codex_qualified_runtime_registry_selection_missing");
+}
+
+function qualifiedSourceReviewMustMatchV01(): void {
+  const evidence = selected.artifact.qualification_evidence;
+  assert.equal(evidence.kind, "reviewed_exact_ordinary_qualified_v0_1");
+  const { fingerprint: _original, ...review } = evidence.source_schema_review;
+  const replaceReview = (changes: Partial<typeof review>) => (value: MutableRegistryV01) => {
+    const artifact = value.artifacts.find((entry) => entry.entry_id === selected.artifact.entry_id)!;
+    const revised = { ...review, ...changes };
+    artifact.qualification_evidence.source_schema_review = {
+      ...revised,
+      fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(revised),
+    };
+  };
+  const conflict = "codex_qualified_runtime_registry_source_review_conflict";
+  expectRegistryFailureV01(replaceReview({
+    candidate: { ...review.candidate, release_tag: review.baseline.release_tag },
+  }), conflict);
+  expectRegistryFailureV01(replaceReview({
+    candidate: { ...review.candidate, tagged_source_commit: review.baseline.tagged_source_commit },
+  }), conflict);
+  const hold = replaceReview({ compatibility_profile_decision: "hold_unresolved" });
+  expectRegistryFailureV01(hold, conflict);
+  // Profile implementation is checked separately. Even a new profile
+  // cannot resolve an explicitly unresolved delta by itself.
+  const revised = mutableRegistryV01();
+  replaceReview({ compatibility_profile_decision: "new_profile_required" })(revised);
+  validateCodexQualifiedRuntimeRegistryV01(revised);
+  expectRegistryFailureV01(replaceReview({
+    compatibility_profile_decision: "new_profile_required",
+    deltas: [{ ...review.deltas[0]!, classification: "incompatible_or_unresolved" }],
+  }), conflict);
+  const pending = mutableRegistryV01();
+  hold(pending);
+  const ordinary = pending.artifacts.find((entry) => entry.entry_id === selected.artifact.entry_id)!.lanes.ordinary_chatgpt_auth;
+  ordinary.status = "hold";
+  ordinary.qualified_at = null;
+  expectSelectionFailureV01(() => selectPinnedCodexQualifiedRuntimeV01({ registry: pending }),
+    "codex_qualified_runtime_registry_lane_not_qualified");
 }
 
 function laneSelectionIsIndependentV01(): void {

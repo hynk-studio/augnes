@@ -380,6 +380,22 @@ export function validateCodexQualifiedRuntimeRegistryV01(
       failV01("codex_qualified_runtime_registry_profile_missing");
     if (profile.fingerprint !== artifact.compatibility_profile_fingerprint)
       failV01("codex_qualified_runtime_registry_profile_reference_mismatch");
+    // An internally consistent review can still concern a different release
+    // or leave the ordinary qualification decision unresolved.
+    const evidence = artifact.qualification_evidence;
+    if (
+      artifact.lanes.ordinary_chatgpt_auth.status === "qualified" &&
+      evidence.kind === "reviewed_exact_ordinary_qualified_v0_1"
+    ) {
+      const review = evidence.source_schema_review;
+      if (
+        review.candidate.release_tag !== artifact.release_tag ||
+        review.candidate.tagged_source_commit !== artifact.tagged_source_commit ||
+        review.compatibility_profile_decision === "hold_unresolved" ||
+        review.deltas.some((delta) => delta.classification === "incompatible_or_unresolved")
+      )
+        failV01("codex_qualified_runtime_registry_source_review_conflict");
+    }
   }
 
   const productionSelection = validateProductionSelectionV01(

@@ -4,6 +4,7 @@ import {
   readAutonomyRunLedgerRecord,
 } from "@/lib/autonomy/runner-ledger";
 import { isTerminalRunnerStatus } from "@/lib/autonomy/runner-state";
+import { matchesNativeHostResumeRuntimeV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import { readCanonicalProjectWithRootV01 } from "@/lib/vnext/persistence/project-identity-registry";
 import {
   insertRepositoryRunResumeCheckpointInsideTransactionV01,
@@ -701,6 +702,7 @@ export async function readRepositoryRunResumeEligibilityV01(
     if (
       capability.adapter_version !== latest.adapter_version ||
       capability.capability_version !== latest.capability_version ||
+      !matchesNativeHostResumeRuntimeV01(capability, run.metadata) ||
       run.metadata.repository_execution_envelope_fingerprint !==
         latest.execution_envelope_fingerprint ||
       run.metadata.adapter_version !== latest.adapter_version ||

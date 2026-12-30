@@ -71,6 +71,25 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
   };
 }
 
+/** Check the durable observation against the selected ordinary build without
+ * opening a host, reading its configuration or acquiring an executable. */
+export function matchesNativeHostResumeRuntimeV01(
+  adapter: Pick<NativeHostAdapterV01, "adapter_version" | "capability_version">,
+  metadata: Readonly<Record<string, unknown>>,
+): boolean {
+  const { CODEX_APP_SERVER_CLIENT_VERSION_V01 } = require("@/types/vnext/codex-isolated-auth-projection") as typeof import("@/types/vnext/codex-isolated-auth-projection");
+  if (adapter.adapter_version !== CODEX_APP_SERVER_CLIENT_VERSION_V01) return true;
+  if (metadata.adapter_version !== adapter.adapter_version ||
+    metadata.capability_version !== adapter.capability_version ||
+    typeof metadata.host_cli_version !== "string") return false;
+  try {
+    const { selectPinnedCodexQualifiedRuntimeV01 } = require("./codex-qualified-runtime-registry") as typeof import("./codex-qualified-runtime-registry");
+    return metadata.host_cli_version === selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" }).artifact.version;
+  } catch {
+    return false;
+  }
+}
+
 /** Compatibility scope enters only this fixed host-owned binding. The common
  * round trip cannot accept replacement validators from its callers. */
 export function bindNativeHostRoundTripExecutionV01(scope?: CodexScopedTaskV01):

@@ -8084,6 +8084,11 @@ The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
 Review 0.180.0 against the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy).
+The [proposed ordinary launch](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#ordinary-01800-launch-under-review)
+adds process-local remote control and migration restrictions. Its native
+behavior still needs confirmation. Ordinary and repository Codex recovery
+refuse missing or mismatched recorded CLI versions. They cannot select a
+different installation for an old run.
 Check existing attempts before any separately authorized device or account
 checks. Prove same-build recovery and rollback before a default change.
 Use a maintenance window with admissions blocked and all work settled while

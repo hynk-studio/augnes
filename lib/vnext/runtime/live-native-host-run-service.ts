@@ -1398,6 +1398,7 @@ export class LiveNativeHostRunServiceV01 {
       },
       resume_binding: binding,
       resume_existing: true,
+      expected_resume_run_id: run.run_id,
       controller_generation:
         numberMetadataV01(run.metadata.controller_generation) + 1,
       before_adapter_invoke: undefined,
@@ -1426,6 +1427,7 @@ export class LiveNativeHostRunServiceV01 {
     };
     resume_binding: NativeHostResumeBindingV01 | null;
     resume_existing: boolean;
+    expected_resume_run_id?: string;
     controller_generation?: number;
     pre_admitted_run_claim?: {
       claim: PreparedNativeHostRunClaimV01;
@@ -1483,6 +1485,7 @@ export class LiveNativeHostRunServiceV01 {
         lifecycle_mode: "managed_live",
         resume_binding: input.resume_binding,
         resume_existing_run: input.resume_existing,
+        expected_resume_run_id: input.expected_resume_run_id,
         live_host_egress_authorized:
           input.mode === "interactive" || input.mode === "repository_attachment",
         pre_admitted_run_claim: input.pre_admitted_run_claim,

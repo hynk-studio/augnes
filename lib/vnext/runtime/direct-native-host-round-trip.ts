@@ -93,7 +93,7 @@ import {
   buildNativeHostBoundaryTerminalResultV01 as buildBoundaryTerminalResult,
   type NativeHostInputSnapshotValidationV01,
 } from "@/lib/vnext/native-host/native-host-boundary-result";
-import { bindNativeHostRoundTripExecutionV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { bindNativeHostRoundTripExecutionV01, matchesNativeHostResumeRuntimeV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import {
   buildTaskStartGuideBriefCodexProjectionV02,
   unavailableGuideBriefCodexProjectionV02,
@@ -295,6 +295,7 @@ export interface DirectNativeHostRoundTripDependenciesV01 {
   lifecycle_mode?: "synchronous" | "managed_live";
   resume_binding?: NativeHostResumeBindingV01 | null;
   resume_existing_run?: boolean;
+  expected_resume_run_id?: string;
   live_host_egress_authorized?: boolean;
   pre_admitted_run_claim?: {
     claim: PreparedNativeHostRunClaimV01;
@@ -942,6 +943,10 @@ export async function runDirectNativeHostRoundTripV01(
       run_id: identity.run_id,
       require_active_project: false,
     });
+    // A newer packet or adapter can resolve to a different run between the
+    // service read and this transaction. Never turn that resume into a start.
+    if (dependencies.expected_resume_run_id !== undefined && dependencies.expected_resume_run_id !== identity.run_id)
+      refuse("direct_host_resume_run_mismatch", 409);
     const existingReceipt = readReceiptForRun(db, {
       workspace_id: input.config.workspace_id,
       project_id: input.config.project_id,
@@ -999,6 +1004,10 @@ export async function runDirectNativeHostRoundTripV01(
           admitted.root_scope.root_fingerprint &&
         dependencies.resume_binding
       ) {
+        if (existingRun.metadata.control_revision !== dependencies.resume_binding.control_revision)
+          refuse("live_host_control_revision_conflict", 409);
+        if (!matchesNativeHostResumeRuntimeV01(adapter, existingRun.metadata))
+          refuse("direct_host_resume_runtime_mismatch", 409);
         resumeManagedLiveRunInsideTransactionV01(db, {
           run: existingRun,
           observed_at: startedAt,
@@ -1011,6 +1020,7 @@ export async function runDirectNativeHostRoundTripV01(
       if (preAdmitted || preAdmittedResume) {
         refuse("direct_host_pre_admitted_run_claim_missing", 409);
       }
+      if (dependencies.resume_existing_run) refuse("direct_host_resume_run_mismatch", 409);
       if (deliveryScope === "local_offline_worker") {
         // Reserve the worker in the same write transaction as the run. A busy
         // worker leaves the other approval and its session credential reusable.

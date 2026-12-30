@@ -80,7 +80,9 @@ binding and verify `features.remote_control=false` in effective configuration.
 Active, unknown, repeated or late status stops the probe. Record only the
 phase, status category, bounded count and reason in `notification_review`.
 Never persist server names, installation IDs, environment IDs or raw params.
-The ordinary authenticated and isolated-auth notification rules stay unchanged.
+Those observations describe a disposable home. In 0.180.0 the upstream
+[feature key is retired](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/features/src/lib.rs#L2961-L2966).
+Reading its value back cannot prove how an existing home will start.
 
 The probe does not load the user's Codex home or global binary. No authenticated
 canary, thread, turn, provider request, production registry mutation, or Strict
@@ -463,6 +465,30 @@ model calls, installation, automatic resumption or production change.
    independent. Registering a build does not grant a task permission to run.
    No local receipt can change the registry or the default.
 
+### Ordinary 0.180.0 launch under review
+
+The [adapter](../../lib/vnext/native-host/codex-app-server-adapter.ts)
+prepares these restrictions only for the exact reviewed macOS arm64 build.
+They confer no eligibility. Keep the proposed entry outside the registry
+until the review is complete. An ordinary qualification must match its
+reviewed release tag and source commit and resolve every outstanding delta.
+
+1. Keep the normal home and authentication manager. Select the OpenAI
+   provider and require ChatGPT login. Suppress background rollout conversion
+   and image blob storage for this process. Check the effective settings,
+   login requirements and no-token authentication response before opening
+   or reading a thread. Keep the ordinary approval and sandbox checks.
+2. Set `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1` only in
+   the child's environment. This [internal CLI switch](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/cli/src/main.rs#L1457-L1468)
+   selects ephemeral disablement. Otherwise the [initial disabled snapshot](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-transport/src/transport/remote_control/controller.rs#L275-L295)
+   can precede resolution of saved preferences. Verify the switch again when
+   reviewing another build. Require one disabled snapshot after initialization
+   and before the first account response. Reject later status changes.
+3. On one initial `workspaceRoutingReady`, recheck the same owner, any
+   previously observed route and effective policy once. Reject subsequent
+   changes. Check timing on the native build. Require a persistent thread
+   reporting the selected CLI on start, read and resume.
+
 ### Choose a build for one task
 
 The following rules constrain a future opt-in for ordinary interactive work.
@@ -527,8 +553,11 @@ from the exact executor.
 
 Both cutover and rollback require a separate user decision and reviewed
 manifest change. The ordinary adapter reads the current pin on resume.
-The CLI version recorded in the ledger cannot select the original build.
-Use the single-default procedure while that remains true.
+Before resuming ordinary or delegated Codex work, compare the recorded CLI
+version and adapter capability with the current selection. A missing or
+different version blocks recovery. Preserve the paused run for reconciliation.
+A version match cannot prove the original executable hash or profile. The
+ledger cannot select the original build. Use the single-default procedure.
 
 - **Before installation or cleanup**, retain both registry entries and
   verify the managed files and A's eligible last-known-good manifest.

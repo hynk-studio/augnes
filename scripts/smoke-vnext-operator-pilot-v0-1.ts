@@ -10580,6 +10580,30 @@ async function assertLiveCodexDisconnectResumeCaseOnCloneV01(
           "live_host_cancel_owner_unavailable",
         );
         assert.equal(countRunReceiptsV01(config), receiptsBefore);
+        if (scenario === "disconnect_resume") {
+          const db = openVNextLocalOperatorDatabaseV01(config);
+          try {
+            const runId = projection.run_ref!;
+            const original = readAutonomyRunLedgerRecord(runId, { db })!;
+            const { host_cli_version, ...withoutVersion } = original.metadata;
+            assert.equal(typeof host_cli_version, "string");
+            for (const metadata of [withoutVersion, { ...withoutVersion, host_cli_version: "0.0.0" }]) {
+              const paused = updateAutonomyRunLedgerFields(runId, { metadata }, { db });
+              const refused = await post(routeRequest("/api/vnext/operator/host-round-trip", {
+                method: "POST", jar,
+                body: { action: "resume", run_ref: runId, control_revision: projection.control_revision },
+              }));
+              await expectRouteError(refused, 409, "direct_host_resume_runtime_mismatch",
+                "host_cli_version" in metadata ? "live_codex_changed_cli_refused" : "live_codex_missing_cli_refused");
+              assert.equal(refused.headers.get("set-cookie"), null);
+              assert.deepEqual(readAutonomyRunLedgerRecord(runId, { db }), paused);
+              assert.equal(countTraceMethodV01(readFakeTraceV01(harness.trace_path), "initialize"), 1);
+            }
+            updateAutonomyRunLedgerFields(runId, { metadata: original.metadata }, { db });
+          } finally {
+            db.close();
+          }
+        }
         const staleResumeJar = cloneRouteCookieJarV01(jar);
         const resume = await postWithProjectionFailure(
           routeRequest("/api/vnext/operator/host-round-trip", {
