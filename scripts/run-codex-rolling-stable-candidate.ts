@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { runCodexRollingStableCandidateV01 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
+import {
+  discoverCodexRollingStableV01, inspectCodexRollingStableV01, planCodexRollingReviewV01, runCodexRollingStableCandidateV01,
+} from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 function git(...args: string[]): string {
@@ -11,8 +13,13 @@ function git(...args: string[]): string {
 }
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
+  if (args.length === 1 && args[0] === "--inspect-stable") {
+    const candidate = await discoverCodexRollingStableV01();
+    console.log(JSON.stringify(inspectCodexRollingStableV01(candidate), null, 2));
+    return;
+  }
   if (args.length !== 3 || args[0] !== "--follow-stable" || args[1] !== "--base")
-    throw new Error("usage: --follow-stable --base <exact-main-commit>");
+    throw new Error("usage: --inspect-stable | --follow-stable --base <exact-main-commit>");
   if (process.versions.node !== CANONICAL_NODE_VERSION || process.platform !== "darwin" || process.arch !== "arm64")
     throw new Error("codex_rolling_pinned_node_platform_required");
   const root = realpathSync.native(process.cwd());
@@ -33,7 +40,7 @@ async function main(): Promise<void> {
   const result = await runCodexRollingStableCandidateV01({ augnes_source: source, evidence_directory: evidence });
   if (git("rev-parse", "HEAD") !== source.head_commit || git("status", "--porcelain") !== "")
     throw new Error("codex_rolling_source_changed_during_run");
-  console.log(JSON.stringify(result, null, 2));
+  console.log(JSON.stringify({ ...result, review: planCodexRollingReviewV01(result.receipt, source) }, null, 2));
 }
 main().catch((error: unknown) => {
   console.error(error instanceof Error ? error.message : "codex_rolling_unavailable");

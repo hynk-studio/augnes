@@ -6,12 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import {
+  CODEX_ROLLING_CANDIDATE_VERSION_V01, codexRollingReviewChecksV01, inspectCodexRollingStableV01,
+  planCodexRollingReviewV01, prepareCodexCandidateCanaryV01, type CodexRollingReceiptV01,
   classifyCodexRollingDeltaV01, codexRollingFingerprintV01, codexRollingProbeProfileV01, freezeCodexRollingIdentityV01,
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
 import { codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
-import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+import { assertRollingAuthStatusV01, assertRollingLoginRequirementsV01 } from "../lib/vnext/native-host/codex-rolling-profile";
+import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
 
 const hash = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
@@ -45,7 +48,7 @@ function tar(name = "codex-aarch64-apple-darwin", type = "0", native = true): Bu
   header.write(`${header.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, "0")}\0 `, 148, 8, "ascii");
   return gzipSync(Buffer.concat([header, data, Buffer.alloc(512 - data.length), Buffer.alloc(1024)]));
 }
-const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: "9.8.7", cli_reported_version: "9.8.7",
+const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: "0.154.1", cli_reported_version: "0.154.1",
   observed_policy_fingerprint: `sha256:${"1".repeat(64)}`, runtime_exercised_methods: ["initialize", "initialized", "account/read", "config/read"],
   observed_notifications: [], executable_fingerprint: `sha256:${"2".repeat(64)}`, private_environment_observed: true,
   account_disposition: "unauthenticated_empty_state" as const, process_settled: true, streams_closed: true, cleanup_completed: true, observed_at: "2026-09-05T00:00:00Z" });
@@ -62,7 +65,7 @@ function check0180Probe() {
     assert.throws(() => codexRollingProbeProfileV01(wrong, native), /identity_mismatch/);
   assert.throws(() => codexRollingProbeProfileV01(exact, hash(tar())), /identity_mismatch/);
   const profile = codexRollingProbeProfileV01(exact, native);
-  const older = codexRollingProbeProfileV01(freezeCodexRollingIdentityV01(metadata()), hash(tar()));
+  const older = codexRollingProbeProfileV01(freezeCodexRollingIdentityV01(metadata("0.154.1")), hash(tar()));
   assert.equal(profile.args[0], "--strict-config");
   assert(!profile.args.some(arg => arg.startsWith("orchestrator.skills.")));
   const probe = { executable_identity_class: "qualification_candidate_rolling_stable",
@@ -92,9 +95,122 @@ function check0180Probe() {
     { mcp_servers: { unexpected: {} } }, { analytics: { enabled: true } },
   ]) assert.throws(() => profile.observe({ config: { ...response, ...change } }), /config_policy_mismatch/);
 }
+async function checkRollingProfiles(): Promise<void> {
+  const status = { requiresOpenaiAuth: true, authToken: null, authMethod: null };
+  assertRollingAuthStatusV01(status);
+  for (const update of [{ requiresOpenaiAuth: false }, { authToken: "unexpected" }, { authToken: undefined }, { authMethod: "chatgpt" }])
+    assert.throws(() => assertRollingAuthStatusV01({ ...status, ...update }), /unauthenticated_status_mismatch/);
+  assertRollingLoginRequirementsV01({ requirements: { allowedLoginMethods: ["chatgpt"] } });
+  for (const methods of [null, undefined, [], ["api"], ["chatgpt", "api"], "chatgpt"])
+    assert.throws(() => assertRollingLoginRequirementsV01({ requirements: { allowedLoginMethods: methods } }), /login_methods_mismatch/);
+
+  const production = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+  const source = { base_commit: "1".repeat(40), head_commit: "2".repeat(40), head_tree: "3".repeat(40) };
+  const contracts = new Set<string>(), bindings = new Set<string>();
+  const methods = ["initialize", "initialized", "account/read", "getAuthStatus", "config/read", "configRequirements/read"];
+  for (const version of ["0.180.1", "0.181.0", "1.0.0"]) {
+    const candidate = freezeCodexRollingIdentityV01(metadata(version));
+    const preview = inspectCodexRollingStableV01(candidate);
+    assert.equal(preview.metadata_only, true);
+    assert.equal(preview.authenticated_route, "unreviewed");
+    assert.equal(preview.qualified, false);
+    assert.deepEqual(preview.required_methods, methods);
+    const native = hash(tar());
+    const profile = codexRollingProbeProfileV01(candidate, native);
+    contracts.add(profile.evidence.contract);
+    bindings.add(profile.evidence.binding);
+    assert.notEqual(codexRollingProbeProfileV01(candidate, hash(Buffer.from("other"))).evidence.binding, profile.evidence.binding);
+    const input = { executable_identity_class: "qualification_candidate_rolling_stable", expected_cli_version: version };
+    const args = codexCredentialFreeServerArgsV01({ ...input, config_override_args: profile.args });
+    assert.deepEqual(args.slice(-4), ["app-server", "--stdio", "--forced-login-method", "chatgpt"]);
+    assert(args.includes('sandbox_mode="read-only"') && args.includes("features.shell_tool=false"));
+    assert.throws(() => codexCredentialFreeServerArgsV01({ ...input, config_override_args: profile.args.slice(0, -2) }), /probe_args_mismatch/);
+    const probe = { ...pass(), observed_cli_version: version, cli_reported_version: version,
+      runtime_exercised_methods: methods, executable_fingerprint: native };
+    const deltaFor = (...names: string[]) => classifyCodexRollingDeltaV01({
+      baseline_source_commit: production.artifact.tagged_source_commit, candidate_source_commit: candidate.tagged_source_commit,
+      baseline_tree: { sha: "4".repeat(40), truncated: false, tree: baseEntries },
+      candidate_tree: { sha: candidate.source_tree, truncated: false, tree: [...baseEntries,
+        ...names.map(path => ({ path, type: "blob", mode: "100644", sha: "6".repeat(40) }))] },
+    });
+    const login = "codex-rs/login/src/lib.rs", sandbox = "codex-rs/sandboxing/src/lib.rs";
+    for (const [names, expected] of [
+      [["docs/new.md"], 0], [[login], 2], [[sandbox], 4], [[login, sandbox], 5],
+      [["codex-rs/login/Cargo.toml"], 6], [[login, "codex-rs/exec/build.rs"], 6],
+      [["codex-rs/cli/src/main.rs"], 4], [["unrecognized.rs"], 6], [["codex-rs/app-server/src/new.rs"], 6],
+    ] as const) {
+      const checks = codexRollingReviewChecksV01(deltaFor(...names));
+      assert.equal(checks.length, expected);
+      assert.equal(new Set(checks.map(check => check.join(" "))).size, expected);
+      assert(checks.every(check => check[0].startsWith("scripts/test-codex-") && existsSync(check[0])));
+    }
+    const delta = deltaFor("docs/new.md");
+    const gate = await runCodexRollingCandidateGatesV01({ probe: async () => probe, compare: async () => delta });
+    assert.equal(gate.disposition, "HOLD_AUTHENTICATED_PROFILE_UNREVIEWED");
+    for (const partial of [pass().runtime_exercised_methods, methods.slice(0, -1), [...methods].reverse()]) {
+      const stopped = await runCodexRollingCandidateGatesV01({ probe: async () => ({ ...probe, runtime_exercised_methods: partial }),
+        compare: async () => assert.fail("must not compare after a partial probe") });
+      assert.equal(stopped.disposition, "HOLD_PROVIDER_FREE_CONTRACT");
+    }
+    const receipt: CodexRollingReceiptV01 = {
+      receipt_version: CODEX_ROLLING_CANDIDATE_VERSION_V01, observed_at: probe.observed_at,
+      augnes_source: source, registry_fingerprint: CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01,
+      compatibility_profile_fingerprint: production.compatibility_profile.fingerprint,
+      production_selection: { mode: "pinned_exact", entry_id: production.artifact.entry_id, version: production.artifact.version, lane: "ordinary_chatgpt_auth" },
+      candidate, native: { native_executable_sha256: native, extracted_native_size_bytes: 32, archive_member_name: "codex-aarch64-apple-darwin" },
+      attempts: [probe], probe_profile: profile.evidence, delta, disposition: gate.disposition,
+      authenticated_canary: "not_reached", failure_reason: null, receipt_fingerprint: "",
+      cleanup: { process_settled: true, streams_closed: true, disposable_staging_removed: true },
+      authority: { candidate_evidence_only: true, qualified: false, production_adoption: false, provider_turn_authorized: false },
+    };
+    function seal(changes: Partial<CodexRollingReceiptV01>) {
+      const { receipt_fingerprint: _, ...material } = { ...receipt, ...changes };
+      return { ...material, receipt_fingerprint: codexRollingFingerprintV01(material) };
+    }
+    const valid = seal({});
+    const plan = planCodexRollingReviewV01(valid, source);
+    assert(plan.reuse_probe && !plan.retry_authorized && !plan.provider_turn_authorized && !plan.qualified && !plan.production_adoption);
+    assert.equal(plan.checks.length, 0);
+    assert(planCodexRollingReviewV01(seal({ attempts: [{ ...probe, observed_notifications: ["warning", "deprecationNotice"] }] }), source).reuse_probe);
+    const changed = planCodexRollingReviewV01(seal({ delta: deltaFor(login), disposition: "HOLD_EXPLICIT_SEMANTIC_REVIEW_REQUIRED" }), source);
+    assert(changed.reuse_probe && changed.checks.length === 2);
+    assert(!planCodexRollingReviewV01(valid, { ...source, head_tree: "f".repeat(40) }).reuse_probe);
+    assert(!planCodexRollingReviewV01(receipt, source).reuse_probe);
+    for (const changes of [
+      { registry_fingerprint: "stale" }, { compatibility_profile_fingerprint: "other" }, { attempts: [fail(), probe] },
+      { cleanup: { ...receipt.cleanup, streams_closed: false } }, { failure_reason: "interrupted" },
+      { cleanup: { ...receipt.cleanup, streams_closed: "false" as never } },
+      { attempts: [{ ...probe, process_settled: "false" as never }] },
+      { attempts: [{ ...probe, private_environment_observed: "false" as never }] },
+      { attempts: [{ ...probe, observed_notifications: ["turn/started"] }] },
+      { attempts: [{ ...probe, observed_notifications: ["error"] }] },
+      { attempts: [{ ...probe, executable_fingerprint: hash(Buffer.from("other")) }] },
+      { probe_profile: { ...profile.evidence, contract: "other" } }, { disposition: "AUTHENTICATED_CANARY_REQUIRED" as const },
+      { delta: { ...delta, candidate_tree: "5".repeat(40) } }, { delta: { ...delta, changed_paths: [login] } },
+    ]) assert(!planCodexRollingReviewV01(seal(changes), source).reuse_probe);
+    const historical = structuredClone(valid);
+    delete historical.probe_profile;
+    const { receipt_fingerprint: _, ...oldMaterial } = historical;
+    historical.receipt_fingerprint = codexRollingFingerprintV01(oldMaterial);
+    assert(!planCodexRollingReviewV01(historical, source).reuse_probe);
+    const receipt_path = path.join(root, candidate.release_tag + "-darwin-arm64.json");
+    writeFileSync(receipt_path, JSON.stringify(valid), { mode: 0o600, flag: "wx" });
+    const before = readdirSync(root);
+    for (const nativeAuth of [false, true]) {
+      await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path, review: {} as never,
+        archive_bytes: Buffer.alloc(0), ...(nativeAuth ? { native_auth: { approved_instruction_files: [] } } : {}) }),
+      /authenticated_profile_unreviewed/);
+      assert.deepEqual(readdirSync(root), before);
+    }
+  }
+  assert.equal(contracts.size, 1);
+  assert.equal(bindings.size, 3);
+}
+
 async function main(): Promise<void> {
   try {
     check0180Probe();
+    await checkRollingProfiles();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "9.8.7");
     assert.equal(Object.isFrozen(frozen), true);
@@ -175,12 +291,14 @@ async function main(): Promise<void> {
   } finally { globalThis.fetch = originalFetch; rmSync(root, { recursive: true, force: false }); }
   assert.equal(existsSync(root), false);
   console.log(JSON.stringify({ status: "passed", contract: "codex_rolling_stable_candidate.v0.1", synthetic_only: true, live_candidate_attempts: 0,
+    modern_synthetic_versions: ["0.180.1", "0.181.0", "1.0.0"], darwin_arm64_paths: process.platform === "darwin" && process.arch === "arm64",
     provider_model_calls: 0, external_network_calls: 0, owned_process_residue: 0, disposable_state_removed: true, production: "0.153.4 pinned_exact" }));
 }
 async function fullFailureAndReplay(): Promise<void> {
   const archive = tar(); // Deliberately non-runnable synthetic Mach-O; never an upstream release.
   let reads: string[] = [];
-  let selectedVersion = "9.8.7", latestVersion = selectedVersion;
+  // Exercise the existing synthetic legacy canary before the dedicated-login boundary.
+  let selectedVersion = "0.154.1", latestVersion = selectedVersion;
   let releaseReads = 0, commitReads = 0;
   let conflict: "none" | "release_tag" | "source_tree" | "tag_peel" | "asset" | "bytes" = "none";
   globalThis.fetch = async (input) => {
@@ -197,7 +315,7 @@ async function fullFailureAndReplay(): Promise<void> {
     if (url === `https://api.github.com/repos/openai/codex/git/commits/${m.commit.sha}`) {
       commitReads++;
       // The next stable appears after discovery's exact tuple resolves. It must never be reread in this cycle.
-      latestVersion = "9.8.8";
+      latestVersion = "0.154.2";
       if (commitReads > 1 && conflict === "source_tree") m.commit.tree.sha = "9".repeat(40);
       return new Response(JSON.stringify(m.commit));
     }
@@ -214,27 +332,27 @@ async function fullFailureAndReplay(): Promise<void> {
   const evidence = path.join(root, "evidence"); mkdirSync(evidence, { mode: 0o700 });
   const input = { augnes_source: { base_commit: "0".repeat(40), head_commit: "1".repeat(40), head_tree: "2".repeat(40) }, evidence_directory: evidence };
   const first = await runCodexRollingStableCandidateV01(input);
-  assert.equal(first.receipt.candidate.version, "9.8.7");
-  assert.equal(latestVersion, "9.8.8");
+  assert.equal(first.receipt.candidate.version, "0.154.1");
+  assert.equal(latestVersion, "0.154.2");
   assert.equal(reads.filter((url) => url.endsWith("/releases/latest")).length, 1);
   assert.equal(first.receipt.disposition, "HOLD_PROVIDER_FREE_CONTRACT");
   assert.equal(first.receipt.attempts.length, 2);
   assert.equal(first.receipt.delta, null); assert.equal(first.receipt.authenticated_canary, "not_reached");
   assert.deepEqual(first.receipt.cleanup, { disposable_staging_removed: true, process_settled: true, streams_closed: true });
   assert.equal(reads.filter((url) => url.includes("/releases/download/")).length, 1);
-  assert.equal(reads.some((url) => url.includes("9.8.8")), false);
+  assert.equal(reads.some((url) => url.includes("0.154.2")), false);
   const { receipt_fingerprint, ...material } = first.receipt;
   assert.equal(receipt_fingerprint, codexRollingFingerprintV01(material));
   assert.equal(JSON.parse(readFileSync(first.receipt_path, "utf8")).receipt_fingerprint, receipt_fingerprint);
   await testCodexCandidateCanaryBindingV01(root, first.receipt, archive);
   selectedVersion = "0.153.4";
   await testCodexNativeCandidateCanaryV01(root, { ...first.receipt, candidate: freezeCodexRollingIdentityV01(metadata(selectedVersion, archive)) }, archive);
-  selectedVersion = "9.8.7";
+  selectedVersion = "0.154.1";
   // Distinct explicit review after a consumed terminal canary. Synthetic
   // evidence only; the deliberately non-runnable native makes the new cheap
   // gate HOLD. No historical file, claim, or follow_stable policy is changed.
   const historyRoot = path.join(root, "reviewed-history"); mkdirSync(historyRoot, { mode: 0o700 });
-  const history = path.join(historyRoot, "rust-v9.8.7-darwin-arm64.json");
+  const history = path.join(historyRoot, "rust-v0.154.1-darwin-arm64.json");
   const prior = { ...first.receipt, attempts: [pass()], disposition: "HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA" as const };
   const { receipt_fingerprint: _prior, ...priorMaterial } = prior; void _prior;
   prior.receipt_fingerprint = codexRollingFingerprintV01(priorMaterial);
@@ -270,7 +388,7 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.equal(replay.reused, true); assert.deepEqual(replay.receipt, first.receipt);
   assert.equal(reads.some((url) => url.includes("/releases/download/")), false);
   assert.equal(reads.some((url) => url.includes("0.153.2")), false);
-  for (const olderVersion of ["0.1.0", "0.153.2", "9.8.6"]) {
+  for (const olderVersion of ["0.1.0", "0.153.2", "0.154.0"]) {
     selectedVersion = latestVersion = olderVersion; reads = []; releaseReads = commitReads = 0;
     const older = await runCodexRollingStableCandidateV01(input);
     assert.equal(older.receipt.disposition, "NO_NEWER_STABLE"); assert.equal(older.receipt.attempts.length, 0);
@@ -278,7 +396,7 @@ async function fullFailureAndReplay(): Promise<void> {
     const { receipt_fingerprint: olderHash, ...olderMaterial } = older.receipt;
     assert.equal(olderHash, codexRollingFingerprintV01(olderMaterial));
   }
-  selectedVersion = "9.8.7";
+  selectedVersion = "0.154.1";
   for (const mutation of ["release_tag", "source_tree", "tag_peel", "asset", "bytes"] as const) {
     conflict = mutation; latestVersion = selectedVersion; reads = []; releaseReads = commitReads = 0;
     const isolated = path.join(root, `conflict-${mutation}`); mkdirSync(isolated, { mode: 0o700 });

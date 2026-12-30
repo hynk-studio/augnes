@@ -44,12 +44,71 @@ parser checks a single regular native member. The native SHA-256, file mode,
 Mach-O architecture and CLI version bind the isolated provider-free probe.
 The CLI version check executes inside that probe's disposable environment.
 
-The pipeline borrows the existing candidate isolation/config policy and exact
-app-server probe. It exercises only `--version`, `initialize`, `initialized`,
-`account/read` with refresh disabled, and `config/read`. It does not load the
-user's Codex home or use their globally installed binary. No authenticated
-canary, thread, turn, provider request, production registry mutation, or Strict
-Agent Identity operation is available through the rolling cycle command.
+### Read-only preview and probe selection
+
+Use `node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-stable`
+to inspect official metadata and see the proposed probe before requesting a
+cycle. This command reads five public metadata objects on a successful path.
+It does not acquire an archive, execute the CLI, read local attempt history,
+create a claim, or write a receipt. Being newer than production says nothing
+about eligibility under the skip policy. A later `--follow-stable` cycle resolves
+and freezes its own tuple. Compare the two identities before reusing a preview.
+
+The provider-free probe runs `--version` in a disposable environment. The
+candidate's numeric version selects the **test to try**. Every artifact still
+needs its own provenance, native digest, CLI version and observed behavior.
+There is no fallback to weaker arguments or to an installed executable.
+
+| Probe | Invocation and required observations in order |
+| --- | --- |
+| Earlier than 0.180.0 | Legacy configuration with `initialize`, `initialized`, `account/read`, `config/read`. |
+| 0.180.0 and later | Strict read-only settings and `app-server --stdio --forced-login-method chatgpt`. Require `initialize`, `initialized`, `account/read`, `getAuthStatus`, `config/read`, `configRequirements/read`. |
+
+The dedicated-login probe requires an empty account, no token or active method,
+required OpenAI authentication, and exactly `["chatgpt"]` as the allowed login
+methods. It never asks for a token or refresh. The configuration checks include
+read-only sandboxing, user review, disabled shell execution and disabled plugins.
+Only `configWarning`, `deprecationNotice` and `warning` notifications are admitted
+for this probe. A refused server request or unexpected notification during
+shutdown invalidates an otherwise successful probe. Process and stream cleanup
+are checked separately. The previously reviewed source, archive and executable
+digests for 0.180.0 remain mandatory for that release.
+
+The rolling command has no authenticated canary, thread, turn, provider call,
+registry mutation or Strict Agent Identity operation. A successful probe and
+an irrelevant upstream delta still yield `HOLD_AUTHENTICATED_PROFILE_UNREVIEWED`
+for the dedicated-login profile. Both ordinary and native canary preparation
+refuse it before reservation or credential access. A separately reviewed
+authenticated profile, scope, account and call budget are prerequisites for
+a future live exercise. Keep the existing attempt history intact.
+
+### Review plan and evidence reuse
+
+New receipts record the probe contract and its binding to one complete release
+tuple and executable. The `review` output separately reports whether the
+provider-free probe applies to this exact Augnes base, head, tree, registry,
+production selection and profile. It requires one clean first pass, matching
+source comparison, method sequence and notification policy, and completed
+cleanup. A historical receipt without this binding stays terminal. A returned
+receipt with `reused: true` only means no new attempt ran. Check
+`review.reuse_probe` for applicability. A mismatch never renews the attempt
+budget. The receipt fingerprint checks consistency and is not a signature.
+
+The plan selects additional portable checks from fixed repository scripts.
+No upstream path is interpreted as a command. The plan does not run tests,
+authorize a retry, override a HOLD or replace local verification policy.
+
+| Reviewed upstream change | Additional checks selected |
+| --- | --- |
+| Only files excluded by the standalone-runtime classifier | None |
+| Login Rust sources | Ordinary admission and candidate policy |
+| Execution or sandbox Rust sources | Ordinary admission, approval callbacks, result admission and production resolver |
+| CLI or process-hardening Rust sources | Ordinary admission, production resolver, managed store and candidate policy |
+| Mixed recognized changes | Union without duplicates |
+| Protocol, build inputs, removed runtime source, unknown scope or other changes | All six |
+
+The profile is reusable across releases. Runtime observations, authenticated
+results and adoption authority never transfer to a different artifact.
 
 ## Separately authorized ordinary candidate canary binding
 
