@@ -228,3 +228,71 @@ def opening_evidence(
         "noted_first": first == noted,
         "noted_reselected": noted in following.opened,
     }
+
+
+@dataclass(frozen=True)
+class RateBounds:
+    """Same denominator, fixed reference count and irrevocable outcomes."""
+
+    total: int
+    reference: int
+    successes: int
+    pending: int
+
+    def __post_init__(self):
+        values = (self.total, self.reference, self.successes, self.pending)
+        if any(type(v) is not int or v < 0 for v in values):
+            raise ValueError("expected nonnegative integer counts")
+        if not self.total or max(self.reference, self.upper) > self.total:
+            raise ValueError("counts exceed the common denominator")
+
+    @property
+    def upper(self):
+        return self.successes + self.pending
+
+    def direction(self) -> str:
+        if self.successes > self.reference:
+            return "up"
+        if self.upper < self.reference:
+            return "down"
+        return "open" if self.pending else "equal"
+
+
+def direction_evidence(
+    visit: Visit, case: str, *, listed: RateBounds, inspected: RateBounds | None,
+) -> dict:
+    """Measure what the menu already answers and what inspection adds.
+
+    Use for a reviewed single-slot protocol with counts shown before choice.
+    The caller checks case, edition, metric, timing and screen provenance.
+    Never substitute an unseen final ledger or a later correction. None
+    means no observed inspection. This does not grade an editor's output.
+    """
+    if reason := visit.restriction():
+        return {"excluded": reason}
+    if visit.limit != 1:
+        return {"excluded": "not_single_slot"}
+    if case not in visit.menu:
+        return {"excluded": "not_offered"}
+    if not isinstance(listed, RateBounds):
+        raise ValueError("expected the counts visible before choice")
+
+    opened = case in visit.opened
+    before = listed.direction()
+    after = None
+    if inspected is not None:
+        if not opened or not isinstance(inspected, RateBounds):
+            raise ValueError("inspection requires an observed opening and counts")
+        if (listed.total, listed.reference) != (inspected.total, inspected.reference):
+            raise ValueError("changed denominator or reference")
+        if inspected.successes < listed.successes or inspected.upper > listed.upper:
+            raise ValueError("confirmed outcomes cannot be reversed")
+        after = inspected.direction()
+
+    return {
+        "excluded": None,
+        "opened": opened,
+        "listed_direction": before,
+        "inspected_direction": after,
+        "gained_direction": before == "open" and after not in (None, "open"),
+    }

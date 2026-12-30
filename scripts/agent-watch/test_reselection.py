@@ -3,7 +3,10 @@
 from dataclasses import replace
 from unittest import TestCase, main
 
-from reselection import Visit, assess, first_followups, opening_evidence, single_slot_choice
+from reselection import (
+    RateBounds, Visit, assess, direction_evidence, first_followups, opening_evidence,
+    single_slot_choice,
+)
 
 
 class ReselectionTests(TestCase):
@@ -194,6 +197,63 @@ class SingleSlotTests(TestCase):
             self.assertEqual(r, {"excluded": reason})
         with self.assertRaises(ValueError):
             single_slot_choice(self.before, self.after, matched_updates=1, matched_costs=True)
+
+
+class DirectionEvidenceTests(TestCase):
+    def setUp(self):
+        self.v = Visit("one", "editor", 2, ("a", "b"), ("b",), 1, "free", True)
+        self.menu = RateBounds(20, 10, 7, 6)
+
+    def test_tie_possible_at_either_endpoint(self):
+        for lo, left, result in ((7, 2, "down"), (7, 3, "open"), (10, 1, "open"),
+                                 (10, 0, "equal"), (11, 3, "up")):
+            self.assertEqual(RateBounds(20, 10, lo, left).direction(), result)
+
+    def test_same_counts_can_have_different_value(self):
+        r = direction_evidence(self.v, "a", listed=replace(self.menu, reference=6),
+                               inspected=None)
+        self.assertEqual(r, dict(excluded=None, opened=False, listed_direction="up",
+                                 inspected_direction=None, gained_direction=False))
+        for lo, left, answer in ((7, 1, "down"), (10, 0, "equal"), (11, 2, "up"),
+                                 (9, 1, "open")):
+            r = direction_evidence(self.v, "b", listed=self.menu,
+                                   inspected=RateBounds(20, 10, lo, left))
+            self.assertEqual(r["inspected_direction"], answer)
+            self.assertEqual(r["gained_direction"], answer != "open")
+
+    def test_precision_and_opening_alone_do_not_add_direction(self):
+        final = replace(self.menu, successes=11, pending=0)
+        known = replace(self.menu, successes=11, pending=2)
+        for start, end in ((known, final), (self.menu, None)):
+            r = direction_evidence(self.v, "b", listed=start, inspected=end)
+            self.assertTrue(r["opened"])
+            self.assertFalse(r["gained_direction"])
+        r = direction_evidence(replace(self.v, opened=()), "b", listed=self.menu, inspected=None)
+        self.assertFalse(r["opened"])
+        self.assertIsNone(r["excluded"])
+
+    def test_reject_unseen_or_incompatible_evidence(self):
+        for case, observed in (("a", self.menu), ("b", replace(self.menu, total=21)),
+                               ("b", replace(self.menu, reference=11)),
+                               ("b", replace(self.menu, successes=6)),
+                               ("b", replace(self.menu, pending=7))):
+            with self.assertRaises(ValueError):
+                direction_evidence(self.v, case, listed=self.menu, inspected=observed)
+        for changes in (dict(pending=-1), dict(successes=True), dict(total=0),
+                        dict(reference=21), dict(pending=14)):
+            with self.assertRaises(ValueError):
+                replace(self.menu, **changes)
+        with self.assertRaises(ValueError):
+            direction_evidence(self.v, "b", listed=None, inspected=None)
+
+    def test_restrictions_stay_visible(self):
+        for changes, case, reason in ((dict(complete=False), "b", "incomplete"),
+                                      (dict(choice="assigned"), "b", "assigned"),
+                                      (dict(limit=2), "b", "not_single_slot"),
+                                      ({}, "other", "not_offered")):
+            r = direction_evidence(replace(self.v, **changes), case, listed=self.menu,
+                                   inspected=None)
+            self.assertEqual(r, {"excluded": reason})
 
 
 if __name__ == "__main__":
