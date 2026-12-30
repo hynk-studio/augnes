@@ -227,6 +227,8 @@ async function stopDuringResumeV01(testRoot: string): Promise<void> {
     ["hold_account", "account/read", null],
     ["hold_read", "thread/read", null],
     ["hold_resume", "thread/resume", null],
+    ["hold_interrupted", "thread/resume", null],
+    ["read_interrupted", "thread/resume", "cancelled"],
     ["hold_resume_approval", "thread/resume", null],
     ["read_completed", "thread/read", "completed"],
     ["resume_interrupted", "thread/resume", "cancelled"],
@@ -532,7 +534,13 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["unconfirmed_resume_session", true, "thread/resume", "codex_session_id_invalid"],
     ["unconfirmed_resume_turn", true, "thread/resume", "codex_resume_turn_missing_or_duplicate"],
     ["read_completed", true, "thread/read", "completed"],
-    ["read_interrupted", true, "thread/read", "codex_turn_interrupted_on_resume"],
+    ["unconfirmed_interrupted_writer", true, "thread/resume", "codex_rpc_failed"],
+    ["unconfirmed_interrupted_session", true, "thread/resume", "codex_resume_interruption_unconfirmed"],
+    ["unconfirmed_interrupted_approval", true, "thread/resume", "codex_resume_interruption_unconfirmed"],
+    ["unconfirmed_interrupted_active", true, "thread/resume", "codex_resume_interruption_unconfirmed"],
+    ["unconfirmed_interrupted_unloaded", true, "thread/resume", "codex_resume_interruption_unconfirmed"],
+    ["unconfirmed_interrupted_sandbox", true, "thread/resume", "codex_ordinary_sandbox_mismatch"],
+    ["read_interrupted", true, "thread/resume", "codex_turn_interrupted_on_resume"],
     ["resume_interrupted", true, "thread/resume", "codex_turn_interrupted_on_resume"],
     ["disconnect_resume_same_batch", true, "thread/resume", "completed"],
     ["disconnect_resume", true, "thread/resume", "completed"],
@@ -561,7 +569,7 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       cancellation_signal: cancellation.signal, timeout_ms: 5_000, stop_settle_timeout_ms: 2_000,
       resume_binding: resume ? {
         host_connection_ref: null, control_revision: 1,
-        host_session_ref: refV01("host_session", "ordinary-session"),
+        host_session_ref: scenario === "unconfirmed_interrupted_session" ? null : refV01("host_session", "ordinary-session"),
         host_thread_ref: refV01("host_thread", "ordinary-thread"),
         host_turn_ref: refV01("host_turn", "ordinary-turn"),
       } : null,
@@ -599,9 +607,18 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
         assert.equal(paused[0]!.state, "paused", scenario);
         assert.equal(paused[0]!.bounded_metadata.reason, expected, scenario);
         if (resume) {
-          for (const id of ["ordinary-thread", "ordinary-session", "ordinary-turn"])
-            assert(paused[0]!.host_refs.some(ref => ref.external_id === id), scenario);
+          const ids = scenario === "unconfirmed_interrupted_session"
+            ? ["ordinary-thread", "ordinary-turn"]
+            : ["ordinary-thread", "ordinary-session", "ordinary-turn"];
+          const restored = paused[0]!.host_refs
+            .filter(ref => ["host_thread", "host_session", "host_turn"].includes(ref.ref_type))
+            .map(ref => ref.external_id);
+          assert.deepEqual(restored.sort(), ids.sort(), scenario);
         }
+      }
+      if (scenario === "unconfirmed_interrupted_approval") {
+        assert.match(record, /resume_approval_batch/);
+        assert.doesNotMatch(record, /approval_decision_received/);
       }
       if (expected === "codex_turn_interrupted_on_resume") {
         assert("outcome" in outcome && outcome.outcome === "cancelled");

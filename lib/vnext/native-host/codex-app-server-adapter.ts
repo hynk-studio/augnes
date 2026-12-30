@@ -1800,6 +1800,7 @@ class CodexAppServerInvocationV01 {
   private readonly terminalDeferred = deferredV01<CodexTurnTerminalV01>();
   private readonly stopSignal = deferredV01<void>();
   private resumeApprovals: DeferredV01<boolean> | null = null;
+  private resumeApprovalObserved = false;
   // Persisted refs identify what to look up. Only a validated live resume
   // reply identifies a turn that this transport may interrupt.
   private resumedTurn: "active" | "terminal" | null = null;
@@ -2503,11 +2504,16 @@ class CodexAppServerInvocationV01 {
       "codex_thread_read_response_invalid",
     );
     this.assertResumeNotStopped();
-    const readTurn = this.assertKnownTurnSet(
-      this.assertKnownThread(read.thread, true),
-    );
+    const readThread = this.assertKnownThread(read.thread, true);
+    const readTurn = this.assertKnownTurnSet(readThread);
     const readStatus = stringV01(readTurn.status);
+    // A fresh process can reconstruct an interrupted turn from history
+    // while the original server is still waiting for approval. On this
+    // already-authorized resume, require a normal, non-forced resume reply
+    // before treating the interruption as a terminal observation.
+    const confirmInterruption = readStatus === "interrupted";
     if (
+      !confirmInterruption &&
       CURRENT_THREAD_TURN_COMPATIBILITY_V01.terminal_statuses.includes(
         readStatus ?? "",
       )
@@ -2526,11 +2532,17 @@ class CodexAppServerInvocationV01 {
       return;
     }
     if (
-      readStatus !==
-      CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status
+      !confirmInterruption &&
+      readStatus !== CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status
     ) {
       throw this.reconciliationError("codex_resume_turn_state_unsupported");
     }
+    // A legacy saved binding may lack a session. Still compare both replies.
+    const readSession = confirmInterruption
+      ? requiredOpaqueIdV01(readThread.sessionId, "codex_session_id_invalid")
+      : null;
+    if (confirmInterruption && this.resumeApprovalObserved)
+      throw this.reconciliationError("codex_resume_interruption_unconfirmed");
     this.resumeApprovals = deferredV01<boolean>();
     const response = objectV01(
       await this.transport!.request(
@@ -2556,12 +2568,25 @@ class CodexAppServerInvocationV01 {
     );
     const matchingTurn = this.assertKnownTurnSet(thread);
     const status = stringV01(matchingTurn.status);
+    if (
+      confirmInterruption &&
+      (status !== "interrupted" ||
+        !isObjectV01(thread.status) ||
+        thread.status.type !== "idle" ||
+        thread.sessionId !== readSession ||
+        this.resumeApprovalObserved)
+    ) {
+      throw this.reconciliationError("codex_resume_interruption_unconfirmed");
+    }
     const terminal = CURRENT_THREAD_TURN_COMPATIBILITY_V01.terminal_statuses.includes(status ?? "");
     if (!terminal && status !== CURRENT_THREAD_TURN_COMPATIBILITY_V01.nonterminal_status) {
       throw this.reconciliationError("codex_resume_turn_state_unsupported");
     }
     await this.bindThreadResponse(response, terminal ? "terminal" : "active");
     if (terminal) {
+      // Publication may await the lifecycle sink while a request arrives.
+      if (confirmInterruption && this.resumeApprovalObserved)
+        throw this.reconciliationError("codex_resume_interruption_unconfirmed");
       this.resolveTerminalFromTurn(matchingTurn, "thread/resume");
     } else {
       await this.reportLifecycle({
@@ -3059,7 +3084,10 @@ class CodexAppServerInvocationV01 {
     }
     // A request before thread/resume cannot belong to a confirmed binding.
     // Even a negative wire decision can interrupt the original remote turn.
-    if (this.control.resume_binding && !this.resumeApprovals) return null;
+    if (this.control.resume_binding) {
+      this.resumeApprovalObserved = true;
+      if (!this.resumeApprovals) return null;
+    }
     const approval = this.normalizeApproval(method, requestId, params);
     const active: ActiveCodexServerRequestV01 = {
       wire_id: id,
