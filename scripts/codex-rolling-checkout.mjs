@@ -25,7 +25,8 @@ function git(root, ...args) {
 export function admitCodexRollingCheckoutV01(base, kind = "canonical") {
   checkGitEnvironment();
   const root = process.cwd();
-  if (!process.argv[1] || realpathSync(process.argv[1]) !== path.join(root, "scripts", "run-codex-rolling-stable-candidate.ts"))
+  if (!process.argv[1] || !["run-codex-rolling-stable-candidate.ts", "run-codex-first-native-trial.ts"].some(
+    name => realpathSync(process.argv[1]) === path.join(root, "scripts", name)))
     throw new Error("codex_rolling_checkout_entrypoint_mismatch");
   return bindCodexRollingCheckoutV01(root, admitVerificationContext({ repositoryRoot: root, kind }), base);
 }

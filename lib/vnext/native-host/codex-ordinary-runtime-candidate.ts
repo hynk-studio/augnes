@@ -873,6 +873,7 @@ export function codexFirstNativeServerArgsV01(model: string, effort: string): st
   assertFirstNativeRequest(model, effort);
   return [
     ...dedicatedOverrides("never"),
+    "-c", 'mcp_oauth_credentials_store="disabled"',
     "-c", `model="${model}"`, "-c", `model_reasoning_effort="${effort}"`,
     ...CODEX_0180_SERVER_ARGS_V01,
   ];
@@ -883,7 +884,8 @@ export function codexFirstNativeServerArgsV01(model: string, effort: string): st
 export function assertCodexFirstNativePolicyV01(value: Record<string, unknown>, model: string, effort: string): void {
   assertFirstNativeRequest(model, effort);
   const { config } = assertConfigPolicy(value, true, "never");
-  if (config.sqlite_home != null || config.model !== model || config.model_reasoning_effort !== effort)
+  if (config.sqlite_home != null || config.model !== model || config.model_reasoning_effort !== effort ||
+      config.mcp_oauth_credentials_store !== "disabled")
     throw new Error("codex_candidate_first_native_config_policy_mismatch");
 }
 

@@ -16,6 +16,7 @@ import { testCodexSyntheticFixtureIdentityV01 } from "./test-codex-synthetic-fix
 import { codexCandidateOrdinaryBrokerProfileFingerprintV01, provisionCodexCandidateOrdinaryAuthV01, containsCodexCredentialSecretShapeV01 } from "../lib/vnext/native-host/codex-credential-broker";
 import { assertCurrentCodexQualifiedRuntimeSelectionV01, CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { createRecordedCodexAppServerAdapterV01 } from "./codex-app-server-observation-recorder";
+import { runFirstNativeTurn } from "./codex-first-native-turn";
 import type { NativeHostInvocationControlV01, NativeHostRequestV01 } from "../types/vnext/native-host-adapter";
 
 export async function testCodexFirstNativeAdapterV01(input: Parameters<typeof prepareCodexFirstNativeFixtureV01>[0],
@@ -27,6 +28,21 @@ export async function testCodexFirstNativeAdapterV01(input: Parameters<typeof pr
     delete process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE;
     assert.throws(() => prepareCodexFirstNativeFixtureV01(input, "success"), /test_mode_required/);
     process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = "1";
+    const trial = prepareCodexFirstNativeFixtureV01(input, "success");
+    try {
+      const refused = { completed: false, settled: false, turn_started: false, reason: "invalid_binding" };
+      assert.deepEqual(await runFirstNativeTurn({ ...trial.binding }), refused);
+      for (const limit of [0, 1.5, Number.NaN, 60_001])
+        assert.equal((await runFirstNativeTurn(trial.binding, limit)).reason, "invalid_timeout");
+      assert.equal((await runFirstNativeTurn(trial.binding, 1, AbortSignal.abort())).reason, "cancelled_before_launch");
+      assert.equal(existsSync(trial.claim), false);
+      assert.deepEqual(await runFirstNativeTurn(trial.binding, 10_000, new AbortController().signal),
+        { completed: false, settled: true, turn_started: true, reason: "synthetic_result" });
+      assert.deepEqual(await runFirstNativeTurn(trial.binding), refused);
+      assert.equal(existsSync(path.dirname(trial.binding.execution_root)), false);
+      assert.equal(readFileSync(trial.claim + ".synthetic-network", "utf8"), "0\n");
+      assert.equal(readFileSync(trial.claim + ".synthetic-cleanup", "utf8"), "settled\n");
+    } finally { rmSync(trial.folder, { recursive: true, force: false }); }
     for (const scenario of cases) {
       const { binding, folder, claim } = prepareCodexFirstNativeFixtureV01(input, scenario);
       try {

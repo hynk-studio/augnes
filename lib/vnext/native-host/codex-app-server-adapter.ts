@@ -32,6 +32,7 @@ import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
   type CodexCandidateCanaryBindingV01, type prepareCodexFirstNativeReviewV01, codexRollingFingerprintV01,
 } from "./codex-rolling-stable-candidate";
+import { FRESH_PERSONAL_SCOPE, pinBrowserAccount } from "./codex-first-native-login";
 import {
   CODEX_REMOTE_STATUS_V01, type CodexProbeNotificationReviewV01, reviewCodexProbeNotificationV01,
   assertCodexChatGptLoginRequirementsV01, assertCodexFirstNativePolicyV01,
@@ -1870,8 +1871,9 @@ function firstNativeDrift() {
 }
 
 // Both the offline review and the adapter use the same ordered startup checks.
-// Retain only event flags and a fingerprint of the validated policy.
+// Keep the fresh browser identity digest in this invocation only.
 class FirstNativeStartup {
+  private browserAccount?: string;
   private disabled = false;
   private routing = false;
   private sealed = false;
@@ -1901,9 +1903,13 @@ class FirstNativeStartup {
         typeof routing.chatgptAccountId !== "string" || !routing.chatgptAccountId.trim() ||
         typeof routing.backendOrigin !== "string" || !URL.canParse(routing.backendOrigin) ||
         new URL(routing.backendOrigin).protocol !== "https:" || new URL(routing.backendOrigin).origin !== routing.backendOrigin ||
-        !["us", "us_cr", "NO_CONSTRAINT"].some(v => v === routing.accountRoutingOverride) ||
-        codexRollingFingerprintV01({ userId: account.userId, workspaceRouting: routing }) !== this.review.account_scope_fingerprint)
+        !["us", "us_cr", "NO_CONSTRAINT"].some(v => v === routing.accountRoutingOverride))
       throw firstNativeDrift();
+    const observed = codexRollingFingerprintV01({ userId: account.userId, workspaceRouting: routing });
+    if (this.review.account_scope_fingerprint === FRESH_PERSONAL_SCOPE) {
+      this.browserAccount = pinBrowserAccount(this.browserAccount, observed,
+        objectV01(account.account, "codex_account_response_invalid").planType, routing.backendOrigin);
+    } else if (observed !== this.review.account_scope_fingerprint) throw firstNativeDrift();
   }
 
   configuration(value: unknown) {
@@ -2222,7 +2228,9 @@ class CodexAppServerInvocationV01 {
       this.candidateCanary = consumeCodexCandidateCanaryV01(this.options.candidate_canary);
       this.scopedLaunch = this.candidateCanary.native_auth ?? null;
       if (this.candidateCanary.first_review) {
-        if (!this.candidateCanary.synthetic || this.scopedLaunch) throw firstNativeDrift();
+        if (this.candidateCanary.synthetic === !!this.candidateCanary.assert_live || this.scopedLaunch ||
+            (!this.candidateCanary.synthetic && this.candidateCanary.first_review.account_scope_fingerprint !== FRESH_PERSONAL_SCOPE))
+          throw firstNativeDrift();
         this.firstStartup = new FirstNativeStartup(this.candidateCanary.first_review);
       }
       if (this.candidateCanary.profile_fingerprint !== this.qualifiedRuntimeSelection.compatibility_profile.fingerprint)
@@ -2919,6 +2927,7 @@ class CodexAppServerInvocationV01 {
 
   private async assertFirstNativeReady() {
     await this.transport!.settleNotifications();
+    this.candidateCanary?.assert_live?.();
     if (this.transport!.failure || this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted ||
         this.turnStartSent || this.sandboxProjection.thread_sandbox !== "read-only" ||
         this.sandboxProjection.turn_sandbox_policy.networkAccess !== false)

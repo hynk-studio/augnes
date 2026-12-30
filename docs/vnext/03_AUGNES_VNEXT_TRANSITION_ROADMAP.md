@@ -8076,8 +8076,10 @@ worktrees share the original attempt history. The dedicated credential-free
 probe for 0.180.0 and later checks the disabled startup signal when present.
 The first native review can exercise the adapter with a pinned synthetic
 server and disposable state. It checks account routing, effective policy,
-one fixed turn and shutdown. Real login and authenticated execution of
-0.180.0 remain blocked.
+one fixed turn and shutdown. A separately approved manual command can
+spend one registered Mac attempt for 0.180.0 with a fresh owner login
+and the same bounded turn. Live evidence and adoption decisions remain
+separate. Other builds cannot enter this first trial.
 The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**

@@ -126,7 +126,8 @@ to the proposed profile, model, reasoning effort, state access and authority
 scope. The caller supplies fingerprints for the state review and account
 scope. A digest alone cannot establish that access was approved. First
 review requires no earlier failed canary and grants no login, provider call
-or execution. Authenticated execution remains blocked for 0.180.0 and later.
+or execution. Only the separate manual entry below admits a real 0.180.0
+first trial. Later builds remain closed to it.
 Preserve the historical #1234 re-entry records and attempt limits.
 
 The first review binds a private file store and disposable HOME, CODEX_HOME,
@@ -168,6 +169,45 @@ authorize that lookup before access. Stop if the account cannot be matched.
 Bind any real reservation to the registered shared history and the exact
 receipt, source review and grant. A copied receipt, a synthetic pass and a
 digest cannot authorize it. Keep the one-attempt, one-turn, 60-second limit.
+
+### Manual 0.180.0 first trial
+
+Use only after reviewing the specific upstream changes and obtaining the
+owner's approval for one fresh browser login and one fixed model turn.
+The owner must be present and select their personal ChatGPT workspace.
+The flag records operator intent. A plan label cannot identify the owner.
+Use a clean registered Mac linked worktree at the approved commit and the
+existing six-method receipt in the registered checkout. Verify its file
+hash and both approved fingerprints before starting.
+
+```sh
+node --import tsx scripts/run-codex-first-native-trial.ts --base "$BASE" --head "$HEAD_SHA" --candidate "$CANDIDATE" --receipt "$RECEIPT" --model gpt-6.3-astra --effort medium --owner-browser-login
+```
+
+The command checks shared history, revalidates and stages the exact release
+and checks private inputs, managed preferences and callback port 1455.
+Do not start another login concurrently. With the browser ready, allow the
+official client to open the sign-in page automatically. The exclusive
+`.ordinary-canary-claimed` marker spends the attempt before login. The 60 s
+budget includes browser interaction and the adapter. Cleanup still runs on
+timeout. Never retry after reservation, including on cancellation or uncertain
+completion. Reconcile the registered history after interruption.
+
+Login and app-server use the same disposable file store, with local MCP OAuth
+storage disabled. Strict configuration is specific to app-server. Only the
+fixed prompt can reach the model. Host login, routing, refresh and provider
+traffic are possible. The sandbox network restriction applies to the task.
+The first account response must identify a personal plan and the expected
+ChatGPT origin. Pin the user and workspace route in memory across rereads.
+The owner controls browser sign-in. Never record URLs, credentials, account
+data, or child output. Confirm process settlement and temporary state removal.
+
+Keep the bounded CLI summary with the review outside rolling history.
+`turn_started` means an acknowledgement was observed. Its absence cannot
+establish zero provider calls. Leave the original source-delta hold intact.
+The historical result format describes a different failure. Do not create
+a result in that format. A pass does not qualify the runtime or change the
+default. No ordinary service, updater or CI job invokes this command.
 
 ## Separately authorized ordinary candidate canary binding
 

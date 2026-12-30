@@ -12,6 +12,7 @@ import {
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
 import { rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
+import { FIRST_LOGIN_ARGS, FRESH_PERSONAL_SCOPE, firstNativeEnvironment, reserveFirstLogin } from "../lib/vnext/native-host/codex-first-native-login";
 import { CODEX_0180_PROBE_ARGS_V01, codexFirstNativeServerArgsV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexFirstNativeAdapterV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
@@ -241,6 +242,18 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
     approvalPolicy: "never", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false },
     thread: { modelProvider: "openai", cliVersion: review.version, ephemeral: true, turns: [] } };
   const valid = { initial, notifications: [event], after_routing: structuredClone(initial), thread_start_response: thread };
+  const { review_fingerprint: _, ...material } = { ...review, account_scope_fingerprint: FRESH_PERSONAL_SCOPE };
+  const fresh = { ...material, review_fingerprint: codexRollingFingerprintV01(material) };
+  const personal = { ...initial, account: { ...initial.account, account: { type: "chatgpt", planType: "pro" },
+    workspaceRouting: { ...scope.workspaceRouting, backendOrigin: "https://chatgpt.com" } } };
+  const browserReview = { ...valid, initial: personal, after_routing: structuredClone(personal) };
+  rehearseCodexFirstNativeStartupV01(fresh, browserReview);
+  for (const change of [{ userId: "different" }, { account: { type: "chatgpt", planType: "business" } },
+    { account: { type: "chatgpt" } }, { workspaceRouting: { ...personal.account.workspaceRouting, chatgptAccountId: "other" } }])
+    assert.throws(() => rehearseCodexFirstNativeStartupV01(fresh, { ...browserReview,
+      after_routing: { ...personal, account: { ...personal.account, ...change } } }));
+  assert.throws(() => rehearseCodexFirstNativeStartupV01(fresh, { ...browserReview,
+    initial: { ...personal, account: { ...personal.account, workspaceRouting: scope.workspaceRouting } } }));
   const run = (change: Partial<Parameters<typeof rehearseCodexFirstNativeStartupV01>[1]>) =>
     rehearseCodexFirstNativeStartupV01(review, { ...valid, ...change });
   run({}); run({ notifications: [], after_routing: undefined });
@@ -253,6 +266,7 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
   assert.throws(() => run({ notifications: [{ ...disabled, params: { ...disabled.params, status: "connected" } }, event] }));
   assert.throws(() => rehearseCodexFirstNativeStartupV01({ ...review, native_sha256: hash(tar()) }, valid));
   for (const override of [{ web_search: "live" }, { approval_policy: "on-request" }, { cli_auth_credentials_store: "keyring" },
+    { mcp_oauth_credentials_store: "auto" },
     { plugins: { unwanted: {} } }, { mcp_servers: { unwanted: {} } }, { sandbox_mode: "workspace-write" },
     { model_providers: { custom: {} } }, { sqlite_home: "/elsewhere" }, { openai_base_url: "https://example.invalid" }]) {
     const altered = { ...initial, configuration: { config: { ...initial.configuration.config, ...override } } };
@@ -279,6 +293,17 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
 
 async function main(): Promise<void> {
   try {
+    assert.deepEqual(Object.keys(firstNativeEnvironment(root)).sort(),
+      ["CODEX_HOME", "CODEX_SQLITE_HOME", "HOME", "NODE_ENV", "NO_COLOR", "PATH", "TMPDIR"]);
+    assert.equal(FIRST_LOGIN_ARGS.at(-1), "login");
+    assert.ok(!FIRST_LOGIN_ARGS.includes("--strict-config") && FIRST_LOGIN_ARGS.includes('cli_auth_credentials_store="file"'));
+    const marker = path.join(root, "private-test-claim");
+    const check = reserveFirstLogin(marker, hash(tar()));
+    assert.throws(() => reserveFirstLogin(marker, hash(tar())), { code: "EEXIST" });
+    check();
+    writeFileSync(marker, "changed");
+    assert.throws(check, /reservation_changed/);
+    rmSync(marker);
     testCodexRollingHistoryV01(root);
     testCodexRollingCheckoutV01();
     check0180Probe();
