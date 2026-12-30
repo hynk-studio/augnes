@@ -45,34 +45,48 @@ function worldPoint(key:string, p:Row) {
   fields(p,"answers citation counts interest_ended issue period ref return_eligible source_sha256");
   counts(p.counts,"edited eligible evaluated exact from_list held inspected new_direction noted offered opened pending reselected resolved returned");
   counts(p.answers,"down equal up");
-  const c = p.counts;
+  const c = p.counts, a = p.answers;
   check(Number.isSafeInteger(p.issue) && p.issue > 0 && String(p.issue) === p.period &&
-    p.interest_ended === null && c.offered > 0 && c.opened <= c.offered &&
-    c.reselected <= c.eligible && c.eligible <= c.offered &&
-    Number.isSafeInteger(p.return_eligible) && c.returned <= p.return_eligible && p.return_eligible <= c.offered);
+    p.interest_ended === null && c.offered > 0 && Object.values(c).every(n => Number(n) <= c.offered));
+  // A conversation cannot both repeat an opening and return after a gap.
+  check(Number.isSafeInteger(p.return_eligible) && c.returned <= p.return_eligible &&
+    c.reselected <= c.eligible && c.eligible + p.return_eligible <= c.offered &&
+    c.reselected + c.returned <= c.opened && c.inspected <= c.opened && c.noted <= c.opened);
+  // A closed answer may come from a listing without opening the question.
+  check(c.exact <= c.inspected && c.new_direction + c.pending <= c.evaluated &&
+    c.resolved + c.held <= Math.min(c.edited,c.evaluated) && c.resolved === a.down + a.equal + a.up &&
+    c.from_list <= c.resolved && c.from_list + c.opened <= c.offered);
   check(typeof p.citation === "string" && p.citation.startsWith("aw:world:"+key+":"+p.period+":") &&
     digest.test(p.citation.split(":").at(-1)!) && p.citation.split(":").length === 5);
   const pins = Object.entries(p.source_sha256);
   check(pins.length && pins.every(([id,pin]) => /^[A-Z][0-9]+$/.test(id) && typeof pin === "string" && digest.test(pin)));
 }
 
+const day = /^\d{4}-\d\d-\d\d$/;
+function calendarDate(x:unknown) {
+  return typeof x === "string" && day.test(x) && new Date(x).toISOString().slice(0,10) === x;
+}
+
 function pair(source:Source, q:Row, p:Row) {
   const api = source === "api";
   const base = "change_pp from period reason values" + (api ? "" : " observations");
-  check(typeof p.from === "string" && /^[0-9Q-]+$/.test(p.from) && p.from < p.period &&
+  const format = api ? /^\d{4}-(0[1-9]|1[0-2])$/ : source === "models" ? /^\d{4}-Q[1-4]$/ : day;
+  check(typeof p.from === "string" && format.test(p.from) && format.test(p.period) && p.from < p.period &&
     Array.isArray(p.values) && p.values.length === 2 && p.values.every((v:unknown) =>
       v === null || typeof v === "number" && v >= 0 && v <= 100));
   if (!api) {
     check(Array.isArray(p.observations) && p.observations.length === 2);
-    for (const a of p.observations) {
+    for (const [i,a] of p.observations.entries()) {
+      const period = i === 0 ? p.from : p.period;
       if (source === "census") {
         fields(a,"code end location method percent published sample se_pp standard_error_location start wording");
-        check([a.start,a.end,a.published].every(x => /^\d{4}-\d\d-\d\d$/.test(x)) &&
-          Number.isFinite(a.percent) && Number.isFinite(a.se_pp));
+        check(a.start === period && [a.start,a.end,a.published].every(calendarDate) && a.start <= a.end &&
+          Number.isFinite(a.percent) && Number.isFinite(a.se_pp) && a.se_pp >= 0);
       } else {
         fields(a,"counts downloadable period share_bp total unknown");
         counts(a.counts,"api blank hosted limited noncommercial restricted unreleased unrestricted");
-        check(/^\d{4}-Q[1-4]$/.test(a.period) && [a.downloadable,a.total,a.unknown].every(Number.isSafeInteger));
+        check(a.period === period && [a.downloadable,a.total,a.unknown].every(n => Number.isSafeInteger(n) && n >= 0) &&
+          a.downloadable + a.unknown <= a.total);
       }
     }
   }
@@ -94,8 +108,12 @@ function pair(source:Source, q:Row, p:Row) {
     check([p.sample[metric],p.sample.published_total_bp].every(x => Array.isArray(x) && x.length === 2 && x.every(Number.isFinite)));
     fields(p.origin,"changes credit file guide homepage license release revision selector sha256 title url version");
     fields(p.origin.selector,"category_name geo_id geo_level hierarchy_level metric_id node_external_id");
+    check(Number.isSafeInteger(p.sample.topics) && p.sample.topics > 0 &&
+      [p.sample.unit,p.sample.sampling,p.origin.selector.geo_id].every(x => typeof x === "string" && x.trim()));
   }
 }
+
+const order = (source:Source, period:string) => source === "world" ? Number(period) : period;
 
 function validate(source:Source, observation:Row) {
   const {series,...context} = observation;
@@ -117,14 +135,18 @@ function validate(source:Source, observation:Row) {
     if (source === "api") {
       check(/^[a-z-]+$/.test(q.slug) && ["sample","topics"].includes(q.basis) && key === q.slug+"-"+q.basis);
       const peer = series[q.slug+(q.basis === "sample" ? "-topics" : "-sample")];
-      const intervals = (s:Row) => canonical(s.points.map((x:Row) => [x.from,x.period,x.reason,x.edition]));
-      check(intervals(q) === intervals(peer));
+      check(peer && Array.isArray(peer.points));
+      if (q.basis === "sample") {
+        // The two denominators must describe the very same observations.
+        const inputs = (s:Row) => canonical(s.points.map((x:Row) => [x.from,x.period,x.reason,x.edition,x.sample,x.origin]));
+        check(inputs(q) === inputs(peer));
+      }
     }
-    const seen = new Set<string>();
+    let last = "";
     for (const point of points) {
       const {ref,...payload} = point;
-      check(typeof point.period === "string" && /^[0-9Q-]+$/.test(point.period) && !seen.has(point.period));
-      seen.add(point.period);
+      check(typeof point.period === "string" && order(source,point.period) > order(source,last));
+      last = point.period;
       if (source === "world") worldPoint(key,point);
       else pair(source,q,point);
       if (point.reason) continue;
@@ -160,8 +182,8 @@ async function loadPin(review:PrivateReview, source:Source, spec?:Spec) {
     const frames = validate(source,observation);
     const corrections = new Map(Object.entries(spec.corrections ?? {}));
     for (const [old,next] of corrections) {
-      // A new digest alone is not a correction. Explicit links must preserve
-      // source, question, denominator and period, and point to a readable ref.
+      // Only the source, key and end period are visible in the ref. Check
+      // actual measurement scope against the granted previous frame on use.
       check(reference.test(old) && !frames.has(old) && frames.has(next) && old.slice(0,-64) === next.slice(0,-64));
     }
     return {state:"included" as const,observation,frames,corrections,sha256:spec.sha256,previous:spec.previous};
@@ -177,33 +199,61 @@ export async function load(review:PrivateReview, source:Source) {
 type Loaded = Awaited<ReturnType<typeof load>>;
 type Active = Extract<Loaded,{state:"included"}>;
 
+async function previous(review:PrivateReview, source:Source, current:Active) {
+  const spec = current.previous;
+  if (spec?.state !== "include") return null;
+  const prior = await loadPin(review,source,{state:"include",sha256:spec.sha256});
+  return prior.state === "included" ? prior : null;
+}
+
+function scope(source:Source, {context:o,question:q,point:p}:Row, measured:boolean) {
+  // Held API intervals carry no sample or selector. Their absence alone
+  // must not convert a pause or release into a change of population.
+  const definition = [p.from,p.period,q.denominator ?? o.denominator,o.scope,o.measure,o.unit,o.selection];
+  if (source === "api" && measured) {
+    definition.push(p.sample.unit,p.sample.sampling,p.sample.topics,
+      Object.hasOwn(p.sample,"support_bp"),p.origin.selector);
+  }
+  if (source === "census") {
+    definition.push(p.observations.map((x:Row) => [x.code,x.start,x.end,x.method,x.sample,x.wording]));
+  }
+  if (source === "models") definition.push(p.observations.map((x:Row) => x.period));
+  if (source === "world") definition.push(q.title);
+  return canonical(definition);
+}
+
+// An explicit link is necessary but cannot override a changed definition.
+// Both the direct status route and the edition comparison use this decision.
+function compareScope(source:Source, old:Row, next:Row, links:Active["corrections"]) {
+  const measured = !old.point.reason && !next.point.reason;
+  if (scope(source,old,measured) !== scope(source,next,measured)) return "scope_changed";
+  return measured && links.get(old.point.ref) === next.point.ref ? "corrected" : null;
+}
+
+// null = unknown or incompatible. undefined = a registered link cannot
+// currently be verified. Exact current and unlinked reads need no baseline.
+export async function correction(review:PrivateReview, source:Source, current:Loaded, ref:string) {
+  if (current.state !== "included") return null;
+  const target = current.corrections.get(ref);
+  if (!target) return null;
+  const before = await previous(review,source,current);
+  if (!before) return undefined;
+  const old = before.frames.get(ref), next = current.frames.get(target);
+  return old && next && compareScope(source,old,next,current.corrections) === "corrected" ? target : null;
+}
+
 // The cutoff belongs to the source, not the series. A question first opened
 // today can make earlier, previously unlisted zeroes visible in World.
 function positions(source:Source, record:Active) {
   const rows = new Map<string,Row>();
-  const order = (s:string) => source === "world" ? Number(s) : s;
   let through = "";
   for (const [key,q] of Object.entries<Row>(record.observation.series)) {
-    let last = "";
     for (const p of q.points) {
-      if (source !== "world") {
-        const format = source === "api" ? /^\d{4}-(0[1-9]|1[0-2])$/ :
-          source === "models" ? /^\d{4}-Q[1-4]$/ : /^\d{4}-\d\d-\d\d$/;
-        check(format.test(p.period) && format.test(p.from));
-        if (source === "census") {
-          for (const date of [p.period,p.from]) check(new Date(date).toISOString().slice(0,10) === date);
-        }
-      }
-      check(order(p.period) > order(last));
-      last = p.period;
-      if (order(last) > order(through)) through = last;
-      const o = record.observation;
-      const scope = canonical([q.denominator ?? o.denominator,o.scope,o.measure,o.unit,
-        source === "census" ? p.observations.map((x:Row)=>[x.start,x.end,x.method,x.sample,x.wording]) : null]);
-      rows.set(key+":"+last,{key,p,order:order(last),scope});
+      if (order(source,p.period) > order(source,through)) through = p.period;
+      rows.set(key+":"+p.period,{key,point:p,context:record.observation,question:q});
     }
   }
-  return {rows,through,cutoff:order(through)};
+  return {rows,through,cutoff:order(source,through)};
 }
 
 function measures(p:Row) {
@@ -218,14 +268,15 @@ function measures(p:Row) {
 function compareSeries(source:Source, before:Active, after:Active) {
   const a = positions(source,before), b = positions(source,after);
   let missing = a.rows.size;
-  const points = Array.from(b.rows, ([id,{key,p,order,scope}]) => {
-    const prior = a.rows.get(id), old = prior?.p;
+  const points = Array.from(b.rows, ([id,row]) => {
+    const {key,point:p} = row;
+    const prior = a.rows.get(id), old = prior?.point;
     if (prior) missing--;
     // A changed pin is neither a measurement change nor a correction by itself.
     function classify() {
-      if (!old) return order > a.cutoff ? "later" : "backfill";
-      if (old.ref && after.corrections.get(old.ref) === p.ref && p.ref) return "corrected";
-      if (old.from !== p.from || prior?.scope !== scope) return "scope_changed";
+      if (!prior) return order(source,p.period) > a.cutoff ? "later" : "backfill";
+      const decision = compareScope(source,prior,row,after.corrections);
+      if (decision) return decision;
       if (old.reason && !p.reason) return "released";
       if (!old.reason && p.reason) return "paused";
       if (measures(old) !== measures(p)) return "revised";
@@ -242,12 +293,10 @@ function compareSeries(source:Source, before:Active, after:Active) {
 
 export async function changes(review:PrivateReview, source:Source, current:Loaded) {
   if (current.state !== "included") return {state:current.state};
-  const spec = current.previous;
-  if (!spec) return {state:"no_baseline"};
-  if (spec.state !== "include") return {state:"unavailable"};
+  if (!current.previous) return {state:"no_baseline"};
   try {
-    const before = await loadPin(review,source,{state:"include",sha256:spec.sha256});
-    if (before.state === "included") return compareSeries(source,before,current);
+    const before = await previous(review,source,current);
+    if (before) return compareSeries(source,before,current);
   } catch { /* An unusable comparison must not suppress the current observation. */ }
   return {state:"unavailable"};
 }
