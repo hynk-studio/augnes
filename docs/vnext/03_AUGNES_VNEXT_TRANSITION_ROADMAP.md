@@ -10,6 +10,25 @@ Checked-in code and runtime behavior remain the source of truth for what is
 implemented. A target named here is not implemented merely because it appears
 in the roadmap.
 
+## Choosing research questions
+
+Augnes studies how people and AI agents understand the world, form goals
+and values, learn new skills, discover and create, organize their shared
+activities, and shape and respond to their environment. Each of these
+questions can justify a study in its own right.
+
+When choosing new work, consider what each study could reveal and which
+questions the current priorities might leave unexplored. Set aside some
+uncommitted research time for [open exploration](./01_AUGNES_VNEXT_MASTERPLAN.md#5-long-horizon-research-substrate)
+within existing permissions and budgets. Set the scope and a stopping
+point. A practical use can emerge later.
+
+For example, a study can ask whether showing a team its past findings
+narrows the range of questions it proposes. That question matters even
+if the team solves just as many problems. Whether experience leads to
+[sustained gains under fixed resources](./04_AUGNES_VNEXT_EVALUATION_AND_MATURITY.md#growth-in-the-range-of-solvable-problems)
+is a separate research question.
+
 ## Integrating the agent-led world
 
 On 2026-12-28 the product owner adopted the
@@ -4191,10 +4210,12 @@ separate tasks remain different claims.
 Existing RW1/RW1A/#1130 allocations, exposure and frozen protocols, consumed
 budgets, HOLD/stopped/terminal dispositions, P4.6/#1320/#1321, P5 and Borrowed Lamp
 findings below retain their exact limits. Historical proposals supply questions,
-not renewed Next instructions, receipts or execution authority. Negative/neutral
-results still lead to change, one discriminating observation, no change,
-simplify, narrow, defer or stop under 04; they neither globally reject the
-north star nor justify repeated weakly distinguished attempts to preserve it.
+not renewed Next instructions, receipts or execution authority.
+
+Under 04, a negative or neutral result can justify keeping, changing,
+simplifying, narrowing, deferring or stopping the work. Limit conclusions
+about transfer to the conditions tested. Before repeating a comparison,
+identify what new observation could distinguish the remaining explanations.
 
 ## Completed P2.1 bounded access and selected-note workflow
 
