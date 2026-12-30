@@ -185,15 +185,49 @@ export function checkBrief({chain,at,note,seal,track,chronicleDeclaration:parse,
   assert(active.detail.some(t=>t.includes('Earlier report ['+reports[0].index+']')&&t.includes('Checked')));
   assert(active.detail.some(t=>t.includes('earlier report ['+reports[1].index+']')&&t.includes('Meter was off.')));
 
-  // Rewording changes the question in force. Pair pages must not hide
-  // open questions or shorten a result whose pair is off the page.
+  // A status change must not hide the source of the wording in force.
   const reword=statement('Follow-up','Desk',{text:'Limit this to the south path.',basis:[followed],
     updates:[{question:id,after:decision.source_ref,action:'Reword',wording:'Did south pass?'}]},3);
   log[3].sources=[reword];
+  const deferred=update('Wait for the next shift.',[{question:id,after:reword.source_ref,action:'Defer'}]);
+  log[4].sources=[deferred];
+  const originalView=brief(project([log],{revision:3}));
+  assert.equal(group(originalView,'questions').rows[0].text,question);
+  assert(!text(originalView).includes(reword.source_ref));
+  const justChanged=until(4),current=group(justChanged,'questions').rows[0];
+  assert.equal(point(justChanged,current,'Update').source_ref,reword.source_ref);
+  assert(!current.refs.some(r=>r.role==='Reworded'));
+  const delayed=until(5),delayedRow=group(delayed,'questions').rows[0];
+  assert.equal(delayedRow.text,'Did south pass?');
+  assert.equal(point(delayed,delayedRow,'Reworded').source_ref,reword.source_ref);
+  assert.equal(point(delayed,delayedRow,'Update').source_ref,deferred.source_ref);
+  const stale=update('Try a stale edit.',[
+    {question:id,after:decision.source_ref,action:'Reword',wording:'Did north pass?'}]);
+  log[5].sources=[stale];
+  const disputedEdit=until(6),disputedRow=group(disputedEdit,'questions').rows[0];
+  assert.equal(disputedRow.text,'Did south pass?');
+  assert.equal(point(disputedEdit,disputedRow,'Reworded').source_ref,reword.source_ref);
+  assert.equal(point(disputedEdit,disputedRow,'Conflicting update').source_ref,stale.source_ref);
   log[4].sources=[resolve(reword.source_ref,proof)];
   const revised=until(5),changed=group(revised,'resolved').rows[0];
   assert.equal(changed.text,'Did south pass?');
   assert.equal(point(revised,changed,'Reworded').source_ref,reword.source_ref);
+  log[5].sources=[update('Review the log.',[{question:id,after:log[4].sources[0].source_ref,action:'Reopen'}])];
+  const reopenedEdit=until(6),openEdit=group(reopenedEdit,'questions').rows[0];
+  assert.equal(point(reopenedEdit,openEdit,'Reworded').source_ref,reword.source_ref);
+  assert.equal(point(reopenedEdit,openEdit,'Earlier report').source_ref,log[4].sources[0].source_ref);
+
+  // A second edit supersedes the first. Its report already cites that exact edit.
+  const narrowed=update('Asked for the second night log.',[
+    {question:id,after:reword.source_ref,action:'Reword',wording:'Did south pass twice?',evidence:'Requested'}]);
+  const hold=update('Wait for the log.',[{question:id,after:narrowed.source_ref,action:'Defer'}]);
+  const narrowedView=brief(project([[...log.slice(0,4),{...log[4],sources:[narrowed]},{...log[5],sources:[hold]}]]));
+  const narrowedRow=group(narrowedView,'questions').rows[0];
+  assert.equal(narrowedRow.text,'Did south pass twice?');
+  assert.equal(point(narrowedView,narrowedRow,'Earlier report').source_ref,narrowed.source_ref);
+  assert(!narrowedRow.refs.some(r=>r.role==='Reworded'));
+
+  // Pair pages must not hide open questions or shorten a result whose pair is off the page.
   const many=chain(87,3);
   many.forEach((r,i)=>{r.recorded_at=at(i+1);});
   many[0].sources=log[0].sources;

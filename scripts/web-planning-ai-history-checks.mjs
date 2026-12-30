@@ -61,16 +61,22 @@ export async function checkAIHistory(visit, news) {
     const offer = await visit(news.html + '/from/' + q.id);
     assert.equal(offer.status, 200);
     const example = await offer.text();
+    assert(example.includes('href="' + html + '#' + q.id + '"'));
     assert(example.includes('data-question="' + q.question + '"'));
     assert(example.includes(records.get(q.id).url));
     assert(example.includes('data-trigger="' + q.recheck + '"'));
     assert(example.includes('id="draft-example" hidden'));
   }
-  const continued = await (await visit(news.html + '/from/c5/for/c2')).text();
   const original = questions.find(q => q.id === 'c2');
-  assert(continued.includes('data-question="' + original.question + '"'));
-  assert(continued.includes('data-trigger="' + original.recheck + '"'));
-  assert(continued.includes(records.get('c5').url));
+  // e1 has its own question. Returning to it must not replace c2's.
+  for (const id of ['c5','e1']) {
+    const pair = id + '/for/c2';
+    const continued = await (await visit(news.html + '/from/' + pair)).text();
+    assert(continued.includes('data-question="' + original.question + '"'));
+    assert(continued.includes('data-trigger="' + original.recheck + '"'));
+    assert(continued.includes('href="' + html + '#' + pair + '"'), 'return to source and question ' + pair);
+    assert(continued.includes('href="' + records.get(id).url + '" target="_blank" rel="noreferrer"'));
+  }
   for (const invalid of ['c5/for/c3', 'c5/for/', 'c5/for/c2/for/e1', 'unknown/for/c2']) {
     const res = await visit(news.html + '/from/' + invalid);
     // Anonymous requests that miss public routes receive the Worker's standard denial.

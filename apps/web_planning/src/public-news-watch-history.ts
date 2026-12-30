@@ -26,14 +26,16 @@ export function historyDraftSource(pathname: string) {
 }
 
 export function historyExample({node, prompt}: NonNullable<ReturnType<typeof historyDraftSource>>) {
+  const selection = node.id + (prompt && prompt.id !== node.id ? '/for/' + prompt.id : '');
   const question = prompt?.question ?? `What changed after “${node.title}”?`;
   const trigger = prompt?.recheck ?? 'When a later release, correction or independent study changes this account.';
   const source = `${node.date} · ${node.source} · ${node.title}\n${node.url}\n${node.summary}`
     + (node.additionalUrl ? '\n' + node.additionalUrl : '');
   return `<div class="fold-strip fold-archive">
-    <a href="${path}#${node.id}" target="_blank" rel="noopener">${escape(node.title)}
-      <small>AI history · ${escape(node.source)} · ${node.date}</small>
+    <a href="${path}#${selection}" target="_blank" rel="noopener">${escape(node.title)}
+      <small>AI history ↗ · ${escape(node.source)} · ${node.date}</small>
       <small data-offer-question>${escape(question)}</small></a>
+    <a href="${escape(node.url)}" target="_blank" rel="noreferrer">Read source ↗</a>
     <button type="button" id="draft-example" hidden data-undo="Undo import" data-question="${escape(question)}"
       data-source="${escape(source)}" data-trigger="${escape(trigger)}">Use question and source</button>
   </div>`;
