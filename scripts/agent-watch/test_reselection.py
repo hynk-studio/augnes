@@ -3,7 +3,7 @@
 from dataclasses import replace
 from unittest import TestCase, main
 
-from reselection import Visit, assess, first_followups
+from reselection import Visit, assess, first_followups, opening_evidence
 
 
 class ReselectionTests(TestCase):
@@ -82,6 +82,63 @@ class ReselectionTests(TestCase):
         for v in (self.a, replace(self.b, series="two")):
             with self.assertRaises(ValueError):
                 first_followups([self.a, v], "a")
+
+
+class OpeningEvidenceTests(TestCase):
+    def setUp(self):
+        self.a = Visit("one", "editor", 1, ("a", "b", "c"), ("a", "b"), 2, "free", True)
+        self.b = replace(self.a, edition=2, menu=("b", "c", "a"))
+        self.kw = dict(notes=("a",), matched_updates=True, matched_costs=True)
+
+    def test_actual_positions_and_previous_order_are_separate(self):
+        self.assertEqual(opening_evidence(self.a, self.b, **self.kw), {
+            "excluded": None, "noted": "a", "previous_first": "a",
+            "noted_position": 3, "other_position": 1, "first": "a",
+            "noted_first": True, "noted_reselected": True,
+        })
+        r = opening_evidence(self.a, self.b, **dict(self.kw, notes=("b",)))
+        self.assertNotEqual(r["noted"], r["previous_first"])
+        self.assertFalse(r["noted_first"])
+        self.assertTrue(r["noted_reselected"])
+
+    def test_first_means_first_over_the_whole_menu_and_exit_counts(self):
+        for seq in (("c", "a"), ("c",), ("b", "a"), ()):
+            r = opening_evidence(self.a, replace(self.b, opened=seq), **self.kw)
+            self.assertIsNone(r["excluded"])
+            self.assertEqual(r["first"], seq[0] if seq else None)
+            self.assertFalse(r["noted_first"])
+            self.assertEqual(r["noted_reselected"], "a" in seq)
+
+    def test_unmatched_unknown_and_ambiguous_are_excluded(self):
+        for key, value, reason in (
+            ("notes", (), "no_unique_note"), ("notes", ("a", "b"), "no_unique_note"),
+            ("notes", None, "notes_unknown"), ("matched_updates", None, "updates_unknown"),
+            ("matched_updates", False, "updates_unmatched"), ("matched_costs", None, "costs_unknown"),
+            ("matched_costs", False, "costs_unmatched"),
+        ):
+            r = opening_evidence(self.a, self.b, **{**self.kw, key: value})
+            self.assertEqual(r, {"excluded": reason})
+
+    def test_both_opportunities_must_be_observed_and_linked(self):
+        for v, reason in (
+            (None, "no_followup"), (replace(self.b, complete=False), "incomplete"),
+            (replace(self.b, subject="other"), "different_subject"),
+            (replace(self.b, menu=("a", "c"), opened=("a",)), "not_offered"),
+            (replace(self.b, choice="assigned"), "assigned"),
+            (replace(self.b, edition=3), "nonadjacent"),
+        ):
+            self.assertEqual(opening_evidence(self.a, v, **self.kw), {"excluded": reason})
+        for v, reason in (
+            (replace(self.a, choice="assigned"), "prior_assigned"),
+            (replace(self.a, opened=("a",)), "prior_not_pair"),
+        ):
+            self.assertEqual(opening_evidence(v, self.b, **self.kw), {"excluded": reason})
+
+    def test_bad_metadata_never_counts(self):
+        for change in (dict(notes="a"), dict(notes=("c",)), dict(notes=("a", "a")),
+                       dict(matched_updates=1), dict(matched_costs="yes")):
+            with self.assertRaises(ValueError):
+                opening_evidence(self.a, self.b, **{**self.kw, **change})
 
 
 if __name__ == "__main__":

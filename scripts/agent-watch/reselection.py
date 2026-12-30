@@ -124,3 +124,59 @@ def first_followups(visits, case: str) -> dict:
         "excluded_followups": dict(sorted(states.items())),
         "restricted_openings": dict(sorted(skipped.items())),
     }
+
+
+def opening_evidence(
+    previous: Visit, following: Visit | None, *,
+    notes: tuple[str, ...] | None,
+    matched_updates: bool | None,
+    matched_costs: bool | None,
+) -> dict:
+    """Describe the first opening when two prior cases compete again.
+
+    Menus and openings must be in actual presentation and action order.
+    Supply explicit notes from the immediately preceding visit (None if
+    unknown). The caller verifies both cases have comparable update cues
+    and the same access cost. Two different notices do not match merely
+    because both signal change. No result identifies the cause of a choice.
+    """
+    if any(x is not None and type(x) is not bool for x in (matched_updates, matched_costs)):
+        raise ValueError("expected verified comparison flags or None")
+    if notes is not None and (
+        type(notes) is not tuple
+        or any(type(k) is not str or k not in previous.opened for k in notes)
+        or len(set(notes)) != len(notes)
+    ):
+        raise ValueError("notes must identify distinct prior openings")
+
+    if reason := previous.restriction():
+        return {"excluded": "prior_" + reason}
+    if len(previous.opened) != 2:
+        return {"excluded": "prior_not_pair"}
+    if following is None:
+        return {"excluded": "no_followup"}
+    for case in previous.opened:
+        status = assess(previous, following, case)
+        if status not in ("reselected", "not_selected"):
+            return {"excluded": status}
+    if notes is None:
+        return {"excluded": "notes_unknown"}
+    if len(notes) != 1:
+        return {"excluded": "no_unique_note"}
+    for name, matched in (("updates", matched_updates), ("costs", matched_costs)):
+        if matched is not True:
+            return {"excluded": name + ("_unknown" if matched is None else "_unmatched")}
+
+    noted = notes[0]
+    other = next(k for k in previous.opened if k != noted)
+    first = following.opened[0] if following.opened else None
+    return {
+        "excluded": None,
+        "noted": noted,
+        "previous_first": previous.opened[0],
+        "noted_position": following.menu.index(noted) + 1,
+        "other_position": following.menu.index(other) + 1,
+        "first": first,
+        "noted_first": first == noted,
+        "noted_reselected": noted in following.opened,
+    }
