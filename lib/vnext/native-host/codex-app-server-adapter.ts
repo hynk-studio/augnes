@@ -53,6 +53,7 @@ import {
   selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-qualified-runtime-registry";
+import { ORDINARY_LOGIN_V01, matchesOrdinaryAccountV01, matchesOrdinaryAuthStatusV01 } from "./codex-ordinary-auth-profile";
 import {
   CODEX_APP_SERVER_IMPLEMENTED_COMPATIBILITY_PROFILE_FINGERPRINT_V01,
   codexRuntimeSelectionHasImplementedCompatibilityV01,
@@ -2238,7 +2239,7 @@ class CodexAppServerInvocationV01 {
       const account = objectV01(
         await this.transport!.request(
           CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
-          { refreshToken: false },
+          ORDINARY_LOGIN_V01.account,
         ),
         "codex_account_response_invalid",
       );
@@ -2251,18 +2252,13 @@ class CodexAppServerInvocationV01 {
       // The pinned profile describes the historical qualification minimum.
       // Enforce today's admission policy independently of that receipt. Several
       // credential kinds can project the same ChatGPT account in account/read.
-      if (account.requiresOpenaiAuth !== true ||
-          objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
+      if (!matchesOrdinaryAccountV01(objectV01(account.account, "codex_account_response_invalid").type, account.requiresOpenaiAuth))
         throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
       const status = objectV01(
-        await this.transport!.request("getAuthStatus", {
-          includeToken: false,
-          refreshToken: false,
-        }),
+        await this.transport!.request("getAuthStatus", ORDINARY_LOGIN_V01.status),
         "codex_auth_status_response_invalid",
       );
-      if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
-          status.authToken !== null)
+      if (!matchesOrdinaryAuthStatusV01(status))
         throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
       if (this.candidateCanary && !this.candidateCanary.native_auth) {
         const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");

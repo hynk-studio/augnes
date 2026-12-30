@@ -8,6 +8,7 @@ import { parse } from "smol-toml";
 
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "@/lib/vnext/protocol-primitives";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
+import { reviewedNativeCanaryV01 } from "./codex-ordinary-auth-profile";
 import { selectPinnedCodexQualifiedRuntimeV01 } from "./codex-qualified-runtime-registry";
 import { CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 } from "./codex-managed-runtime-store";
 import type { NativeHostPhysicalRootIdentityV01, NativeHostRequestV01, NativeHostRootScopeV01 } from "@/types/vnext/native-host-adapter";
@@ -429,7 +430,7 @@ export function prepareCodexNativeCanaryLaunchV01(input: {
   root: string; fingerprint: string;
   approved_instruction_files: readonly Readonly<{ path: string; sha256: string }>[];
 }, environment: NodeJS.ProcessEnv, runtime: CodexScopedRuntimeArtifactV01): ScopedCodexLaunchV01 {
-  if (runtime.version !== "0.153.4" || !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
+  if (!reviewedNativeCanaryV01(runtime) || !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
       input.approved_instruction_files.length > 4 || input.approved_instruction_files.some(f =>
         !path.isAbsolute(f.path) || !/^[a-f0-9]{64}$/u.test(f.sha256) || digest(fileBytes(f.path)) !== f.sha256))
     refuse("native_canary_inputs_invalid");
@@ -439,16 +440,20 @@ export function prepareCodexNativeCanaryLaunchV01(input: {
 function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files" | "approved_instruction_files"> & { source_root?: string },
   fingerprint: string, environment: NodeJS.ProcessEnv, runtime: CodexScopedRuntimeArtifactV01,
   nativeCanary: boolean): ScopedCodexLaunchV01 {
-  assertCodexScopedRuntimeArtifactV01(runtime);
+  // Share the restriction projection without sharing artifact admission.
+  // The ordinary native canary has no task or code-mode authority.
+  if (nativeCanary) {
+    if (!reviewedNativeCanaryV01(runtime)) refuse("native_canary_inputs_invalid");
+  } else assertCodexScopedRuntimeArtifactV01(runtime);
   const runtimeVersion = runtime.version; // Detached; no mutable caller binding retained.
   // Model metadata still owns tool-mode routing. Only the exact task extension
   // selects the process provider; it neither forces code mode nor changes the
   // catalog. Scalar false on the other routes replaces inherited host tables.
-  const processCodeMode = runtimeVersion === "0.153.4" && !nativeCanary;
+  const processCodeMode = !nativeCanary && runtimeVersion === "0.153.4";
   const codeModeHost = processCodeMode ? { enabled: true, disable_in_process_fallback: true } : false;
   const disabledFeatures = [
     ...DISABLED_FEATURES,
-    ...(runtimeVersion === "0.153.4" ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
+    ...(nativeCanary || processCodeMode ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
     ...(nativeCanary ? ["shell_tool", "unified_exec"] : []),
   ];
   const codexHome = path.resolve(environment.CODEX_HOME ?? path.join(environment.HOME ?? os.homedir(), ".codex"));

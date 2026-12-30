@@ -12,6 +12,7 @@ import {
   consumeCodexCandidateCanaryV01, codexCandidateNativeAuthProfileFingerprintV01, claimCodexCandidateOrdinaryBrokerContextV01,
   codexCandidateCanaryLaunchContainsSecretForTestV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
+import { codexCandidateAuthEvidenceV01 } from "../lib/vnext/native-host/codex-ordinary-auth-profile";
 import { testCodexSyntheticFixtureIdentityV01 } from "./test-codex-synthetic-fixture";
 import { codexCandidateOrdinaryBrokerProfileFingerprintV01, provisionCodexCandidateOrdinaryAuthV01, containsCodexCredentialSecretShapeV01 } from "../lib/vnext/native-host/codex-credential-broker";
 import { assertCurrentCodexQualifiedRuntimeSelectionV01, CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
@@ -56,6 +57,7 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   receipt.receipt_fingerprint = codexRollingFingerprintV01(material);
   const review = { decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED" as const, receipt_fingerprint: receipt.receipt_fingerprint,
     compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint, config_policy_fingerprint: policyFingerprint(),
+    auth_binding_fingerprint: codexCandidateAuthEvidenceV01(receipt, "broker").binding,
     credential_profile_fingerprint: codexCandidateOrdinaryBrokerProfileFingerprintV01() };
   let index = 0;
   const prepare = async () => {
@@ -139,6 +141,8 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
       assert.throws(() => consumeCodexCandidateCanaryV01(profileDrift.binding), /credential_profile_changed/);
     } finally { args[identityIndex] = "features.use_agent_identity=false"; }
     assert.equal(existsSync(profileDrift.binding.execution_root), false);
+    assert(!existsSync(profileDrift.receiptPath + ".ordinary-canary-claimed"));
+    assert.throws(() => consumeCodexCandidateCanaryV01(profileDrift.binding), /consumed/);
     const beforeSource = metadata(sourceAuth);
     const beforeConfig = metadata(path.join(sourceHome, "config.toml"));
     const projected = await prepare(); emulateCodexCandidateCanaryForTestV01(projected.binding, "success");
@@ -269,7 +273,8 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
       const file = path.join(directory, `${receipt.candidate.release_tag}-darwin-arm64.json`);
       writeFileSync(file, JSON.stringify(reentered), { mode: 0o600 });
       const binding = await prepareCodexCandidateCanaryV01({ receipt_path: file,
-        review: { ...review, receipt_fingerprint: reentered.receipt_fingerprint }, archive_bytes: archive });
+        review: { ...review, receipt_fingerprint: reentered.receipt_fingerprint,
+          auth_binding_fingerprint: codexCandidateAuthEvidenceV01(reentered, "broker").binding }, archive_bytes: archive });
       emulateCodexCandidateCanaryForTestV01(binding, scenario);
       const invocation = createCodexAppServerAdapterV01({ candidate_canary: binding }).invoke(request(binding.execution_root), control());
       const result = await invocation.result.catch(() => null); await invocation.settled;
@@ -328,6 +333,7 @@ export async function testCodexNativeCandidateCanaryV01(root: string, initial: C
       native_auth: { approved_instruction_files: instructions }, review: {
         decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED", receipt_fingerprint: receipt.receipt_fingerprint,
         compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint, config_policy_fingerprint: policyFingerprint(),
+        auth_binding_fingerprint: codexCandidateAuthEvidenceV01(receipt, "native", instructions).binding,
         credential_profile_fingerprint: codexCandidateNativeAuthProfileFingerprintV01(),
       } }) };
   };
