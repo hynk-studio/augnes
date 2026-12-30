@@ -8076,19 +8076,21 @@ worktrees share the original attempt history. The dedicated credential-free
 probe for 0.180.0 and later checks the disabled startup signal when present.
 The first native review can exercise the adapter with a pinned synthetic
 server and disposable state. It checks account routing, effective policy,
-one fixed turn and shutdown. A separately approved manual command can
-spend one registered Mac attempt for 0.180.0 with a fresh owner login
-and the same bounded turn. Live evidence and adoption decisions remain
-separate. Other builds cannot enter this first trial.
+one fixed turn and shutdown. The registered Mac trial for 0.180.0 and a
+separately reviewed local follow-up are spent. The fresh-login result covers
+one temporary turn. Ordinary persistent work still needs a separate decision.
+Other builds cannot enter this first trial.
 The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
 Review 0.180.0 against the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy).
 Check existing attempts before any separately authorized device or account
 checks. Prove same-build recovery and rollback before a default change.
-Prefer a maintenance window when all admissions can be blocked and all work
-has settled. A concurrent rollout also requires selective assignment and
-withdrawal. Automatic promotion and cross-build migration remain out of scope.
+Use a maintenance window with admissions blocked and all work settled while
+ordinary resume follows the current pin. Preserve both installed views of an
+eligible paired rollback build. Decide on support or a pause for optional
+scoped work before switching. Automatic promotion and cross-build migration
+remain out of scope.
 
 ### Earlier CDX3 qualification and selection
 

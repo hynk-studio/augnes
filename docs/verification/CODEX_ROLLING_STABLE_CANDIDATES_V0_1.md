@@ -172,6 +172,10 @@ digest cannot authorize it. Keep the one-attempt, one-turn, 60-second limit.
 
 ### Manual 0.180.0 first trial
 
+The original reservation and the separately reviewed follow-up have both
+been spent. The command below documents the original procedure. Keep the
+first hold and the later local result distinct. No attempt remains.
+
 Use only after reviewing the specific upstream changes and obtaining the
 owner's approval for one fresh browser login and one fixed model turn.
 The owner must be present and select their personal ChatGPT workspace.
@@ -492,7 +496,11 @@ Choose the procedure that matches the intended deployment.
   all affected hosts and databases. Let existing owners finish. Keep
   admissions blocked through the switch. Just before switching, verify
   that no queued, running, detached, approval-pending, resumable or
-  unresolved work remains. Hold if coverage is uncertain.
+  unresolved work remains. Include automated starts and recovery requests.
+  Check all affected run ledgers, pending decisions, unsettled resume attempts
+  and current runtime claims read-only. A latest-run projection can miss older
+  work. Shutdown can cancel work. Neither proves that owners have finished.
+  Hold if coverage is uncertain.
   This procedure replaces only the concurrent assignment and withdrawal test.
 - **Concurrent rollout.** Assign one new task to B. Withdraw B for new
   starts. The next unassigned task must use A.
@@ -515,13 +523,33 @@ Distinguish observed incompatibility from missing access or an unknown outcome.
 Simulations exercise control flow. A live continuity claim needs observations
 from the exact executor.
 
+### Protect existing work and the return path
+
 Both cutover and rollback require a separate user decision and reviewed
-manifest change. Verify the managed installations and rollback eligibility.
-Retain both registry entries and protect the required files from cleanup.
-Check that scoped tasks retain a supported build and that A can use state
-touched by B. Roll back only the default selection. Hold tasks if A cannot
-run the requested model. A default change never migrates a run or restores
-account state. Retire a build only under separate removal authority after
+manifest change. The ordinary adapter reads the current pin on resume.
+The CLI version recorded in the ledger cannot select the original build.
+Use the single-default procedure while that remains true.
+
+- **Before installation or cleanup**, retain both registry entries and
+  verify the managed files and A's eligible last-known-good manifest.
+  Cleanup can run even when reusing an installation. For a reviewed pair,
+  it protects the installed native-only and helper directories together
+  for the active and eligible rollback builds. Each still requires its own
+  validation before use. Stop on missing or uncertain rollback evidence.
+- **Scoped work** requires a separately supported build. If none is available
+  on B, require an explicit decision to pause new scoped work and verify no
+  unfinished scoped obligation remains. Otherwise hold the switch. Never
+  substitute ordinary permissions or infer helper support from an account test.
+- **State** can change at startup. Compare ordinary home, authentication,
+  effective migration settings and persistent-thread behavior with the trial.
+  In isolation check A can reopen and update the state touched by B, including
+  the history and attachment formats actually used. Preserve B's new writes.
+  Stop if required data cannot be recovered. Do not restore a stale snapshot
+  over new work.
+
+Roll back only the default selection. Hold tasks if A cannot run the requested
+model. A default change never migrates a run, reverses a database migration
+or restores account state. Retire a build only under separate removal authority after
 checking all affected hosts and databases for unfinished work, active
 selections and rollback obligations.
 

@@ -22,9 +22,11 @@ import { gzipSync } from "node:zlib";
 
 import {
   CODEX_MANAGED_RUNTIME_RETENTION_V01,
+  CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01,
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedForTestV01,
   codexManagedRuntimeArtifactDirectoryForTestV01,
+  codexManagedRuntimeRetentionKeysV01,
   enforceCodexManagedRuntimeRetentionForTestV01,
   ensurePinnedCodexManagedRuntimeForTestV01,
   ensurePinnedCodexManagedRuntimeV01,
@@ -36,6 +38,7 @@ import {
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   codexRuntimeCompatibilityProfileFingerprintV01,
+  getCodexReviewedRuntimeArtifactV01,
   selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeArtifactV01,
   type CodexQualifiedRuntimeRegistryV01,
@@ -64,6 +67,7 @@ async function main(): Promise<void> {
   await testLocalArchiveCannotBypassReviewedIdentity();
   await testSelectionPoliciesAndLanes();
   await testConcurrencyAndRecovery();
+  testPairedRollbackRetention();
   await testRetentionAndImmediateRevalidation();
   assert.deepEqual(calls, { provider: 0, repository_task: 0, strict_bootstrap: 0 });
   console.log(JSON.stringify({
@@ -82,6 +86,7 @@ async function main(): Promise<void> {
     latest_qualified_numeric: "passed",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
+    paired_rollback_directory_plan: "passed",
     retention_bounds: CODEX_MANAGED_RUNTIME_RETENTION_V01,
     provider_model_calls: calls.provider,
     repository_task_calls: calls.repository_task,
@@ -833,6 +838,23 @@ async function testConcurrencyAndRecovery(): Promise<void> {
   );
   assert.deepEqual(readdirSync(path.join(interruptedRoot, "staging")), []);
   assert.deepEqual(readdirSync(path.join(interruptedRoot, "locks")), []);
+}
+
+function testPairedRollbackRetention(): void {
+  // Exercise the exact registered pair without manufacturing a real native seal.
+  // Disk eligibility, revoked receipts and eviction run separately below.
+  const previous = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
+  const next = fixtureArtifact("0.180.0", 180).artifact;
+  const key = (artifact: CodexQualifiedRuntimeArtifactV01) =>
+    path.basename(codexManagedRuntimeArtifactDirectoryForTestV01(temporaryRoot, artifact));
+  const native = key(previous);
+  const pair = `${native}--code-mode-${CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01.slice(7)}`;
+  const both = new Set([native, pair, key(next)]);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, previous), both);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(previous, next), both);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, null), new Set([key(next)]));
+  const changed = { ...previous, tagged_source_commit: "0".repeat(40) };
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, changed), new Set([key(next), key(changed)]));
 }
 
 async function testRetentionAndImmediateRevalidation(): Promise<void> {

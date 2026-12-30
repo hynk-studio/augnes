@@ -5,7 +5,7 @@ import {
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
+  assertCodexScopedRuntimeArtifactV01, assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
   projectScopedCodexLaunchV01,
   readCodexScopedRequestBindingV01, readCodexScopedSnapshotV01, settleCodexScopedTaskV01,
   SCOPED_CODEX_CONTRACT_V01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01,
@@ -39,6 +39,7 @@ import {
   codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, usesCodexDedicatedLoginProbeV01,
 } from "./codex-ordinary-runtime-candidate";
 import {
+  CODEX_SCOPED_CODE_MODE_HOST_V01,
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
@@ -2283,7 +2284,7 @@ class CodexAppServerInvocationV01 {
       }
       const launch =
         this.options.launch ?? resolveDefaultCodexAppServerLaunchV01(process.env, undefined,
-          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === "0.153.4");
+          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version);
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
@@ -2294,6 +2295,8 @@ class CodexAppServerInvocationV01 {
           launch.prefix_args[0] === path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs");
         if (this.options.launch && !(launch.environment?.NODE_ENV === "test" && fixture))
           throw new Error("codex_scoped_unmanaged_launch_refused");
+        // An ordinary pin change must not consume a one-shot scope on an unsupported build.
+        assertCodexScopedRuntimeArtifactV01(selectedRuntime.artifact);
         await consumeScopedCodexTaskV01(this.options.scoped_task, this.request);
         const prepare = fixture ? projectScopedCodexLaunchV01 : prepareScopedCodexLaunchV01;
         this.scopedLaunch = prepare(this.options.scoped_task,

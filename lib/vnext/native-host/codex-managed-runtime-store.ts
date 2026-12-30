@@ -160,7 +160,7 @@ export class CodexManagedRuntimeVersionErrorV01 extends CodexManagedRuntimeStore
 }
 
 function supportsScopedCodeModeV01(artifact: CodexQualifiedRuntimeArtifactV01): boolean {
-  return artifact.entry_id === "codex-rust-v0.153.4-darwin-arm64" && artifact.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version &&
+  return artifact.entry_id === `codex-rust-v${CODEX_SCOPED_CODE_MODE_HOST_V01.version}-darwin-arm64` && artifact.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version &&
     artifact.tagged_source_commit === CODEX_SCOPED_CODE_MODE_HOST_V01.tagged_source_commit &&
     artifact.native_executable_sha256 === CODEX_SCOPED_CODE_MODE_HOST_V01.native_executable_sha256 &&
     artifact.platform === "darwin" && artifact.architecture === "arm64" && artifact.upstream_target_triple === "aarch64-apple-darwin";
@@ -680,6 +680,20 @@ export function enforceCodexManagedRuntimeRetentionV01(input: {
   });
 }
 
+function installedViewKeysV01(artifact: CodexQualifiedRuntimeArtifactV01): string[] {
+  const native = artifactKeyV01(artifact);
+  return supportsScopedCodeModeV01(artifact) ? [native, artifactKeyV01(artifact, true)] : [native];
+}
+
+// Pure directory planning. Eligibility still comes from a single exact
+// manifest. Retaining its sibling grants neither a receipt nor launch authority.
+export function codexManagedRuntimeRetentionKeysV01(
+  active: CodexQualifiedRuntimeArtifactV01,
+  eligibleRollback: CodexQualifiedRuntimeArtifactV01 | null,
+): ReadonlySet<string> {
+  return new Set((eligibleRollback ? [active, eligibleRollback] : [active]).flatMap(installedViewKeysV01));
+}
+
 function enforceRetentionV01(input: {
   root: string;
   active: CodexManagedRuntimeSelectionV01;
@@ -697,12 +711,7 @@ function enforceRetentionV01(input: {
   if (!artifactsDirectory) {
     return Object.freeze({ removed_entry_ids: [], protected_entry_ids: [] });
   }
-  const protectedIds = new Set<string>([
-    input.active.qualified_runtime_selection.artifact.entry_id,
-  ]);
-  const protectedDirectories = new Set<string>([
-    path.dirname(path.dirname(input.active.canonical_native_executable)),
-  ]);
+  const activeArtifact = input.active.qualified_runtime_selection.artifact;
   const rollback = readEligibleLastKnownGoodV01({
     root: input.root,
     active: input.active,
@@ -710,28 +719,16 @@ function enforceRetentionV01(input: {
     observed_at: input.observed_at,
     dependencies: input.dependencies,
   });
-  if (rollback) {
-    protectedIds.add(rollback.qualified_runtime_selection.artifact.entry_id);
-    protectedDirectories.add(
-      path.dirname(path.dirname(rollback.canonical_native_executable)),
-    );
-  }
+  const rollbackArtifact = rollback?.qualified_runtime_selection.artifact ?? null;
+  const protectedIds = new Set([activeArtifact.entry_id]);
+  if (rollbackArtifact) protectedIds.add(rollbackArtifact.entry_id);
+  const protectedKeys = codexManagedRuntimeRetentionKeysV01(activeArtifact, rollbackArtifact);
   if (assertArtifactsRootV01(input.root) !== artifactsDirectory) {
     throw new CodexManagedRuntimeStoreErrorV01(
       "codex_managed_runtime_store_root_invalid",
     );
   }
-  const registeredDirectories = new Set(
-    input.registry.artifacts.flatMap((artifact) => [artifactKeyV01(artifact), ...(supportsScopedCodeModeV01(artifact) ? [artifactKeyV01(artifact, true)] : [])]),
-  );
-  // Both installed views of the current exact native remain usable. This is
-  // retention protection, not a last-known-good receipt or a selection change.
-  if (supportsScopedCodeModeV01(input.active.qualified_runtime_selection.artifact)) {
-    for (const scoped of [false, true]) {
-      const counterpart = path.join(artifactsDirectory, artifactKeyV01(input.active.qualified_runtime_selection.artifact, scoped));
-      if (existsSync(counterpart)) protectedDirectories.add(counterpart);
-    }
-  }
+  const registeredDirectories = new Set(input.registry.artifacts.flatMap(installedViewKeysV01));
   const entries = readdirSync(artifactsDirectory)
     .map((name) => {
       const directory = path.join(artifactsDirectory, name);
@@ -747,7 +744,7 @@ function enforceRetentionV01(input: {
           "codex_managed_runtime_corrupt",
         );
       }
-      const protected_entry = protectedDirectories.has(directory);
+      const protected_entry = protectedKeys.has(name);
       return {
         name,
         directory,
