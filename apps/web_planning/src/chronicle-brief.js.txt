@@ -133,9 +133,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
     }
     const info=chronicleQuestionInfo(q,false,view);
     const resolution=q.state==='resolved'?info.latest:undefined;
-    const wording=resolution&&q.history.findLast(step=>step.action==='Reword'&&!step.conflict);
     const raised=cite('Raised',info.raised),decision=cite('Decision',here(file.event,file.s));
-    const reworded=cite('Reworded',wording);
     const conflicts=(info.conflicts||[]).map(p=>cite('Conflicting update',p));
     const update=info.latest!==info.raised&&cite(resolution?'Resolution':'Update',info.latest);
     // A deferral, rewording or reopening can leave a previous evidence
@@ -147,7 +145,7 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
     const original=proof?.original;
     const evidence=cite(prior?'Earlier evidence':'Evidence',original);
     const row=line(join(chronicleQuestionLabels[q.state],info.check_status&&'Check evidence'),q.text,
-      raised,decision,reworded,...conflicts,update,earlier,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
+      raised,decision,...conflicts,update,earlier,evidence,...(info.alerts||[]).map(a=>cite('Challenge',a.change)));
     // A correction can survive both a second resolution and a reopening.
     // Cite the report that raised the alert, even when its answer is off-page.
     const checks=Array.from(info.alerts||[],alert=>{
@@ -156,6 +154,11 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
       if(link&&!row.refs.some(r=>r.role===link.role&&r.index===link.index))row.refs.push(link);
       return join(link?'Check evidence cited in earlier report ['+link.index+']':'Check',alert.change.text);
     });
+    // The wording can outlive a deferral, conflict or reopening. A status
+    // update or evidence report may already point to that exact statement.
+    const wording=q.history.findLast(step=>step.action==='Reword'&&!step.conflict);
+    const reworded=cite('Reworded',wording);
+    if(reworded&&!row.refs.some(r=>r.index===reworded.index))row.refs.push(reworded);
     let note=info.latest&&info.latest.action!=='Raised'&&reason(info.latest);
     if(resolution&&update){
       if(evidence&&original.statement){

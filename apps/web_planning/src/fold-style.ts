@@ -158,7 +158,9 @@ export const publicFoldStyle = `
   display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1rem;
   padding: 1rem 1.2rem; margin: 1.3rem 0; background: var(--sheet); border-block: 1px solid var(--line);
 }
-.fold-archive > a { flex: 1 1 13rem; min-height: 44px; font-weight: 550; }
+.fold-archive > a { min-height: 44px; font-weight: 550; }
+.fold-archive > a:first-child { flex: 1 1 13rem; }
+.fold-archive > a + a { display: inline-flex; align-items: center; }
 .fold-archive small { display: block; font-size: .86rem; color: var(--muted); font-weight: 400; }
 .fold-dates { color: var(--trace); display: flex; align-items: center; gap: .6rem; flex: 1.45 1 18rem; font: .76rem var(--mono); }
 .fold-dates svg { min-width: 0; max-width: 9rem; }

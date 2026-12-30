@@ -12,6 +12,7 @@
   const around = id => adjacency.get(id);
   const other = (id, e) => records.get(e.from === id ? e.to : e.from);
   const promptFor = id => questions.find(q => q.id === id);
+  const selection = (id, question) => id + (question && question !== id ? '/for/' + question : '');
   const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const colors = { model: '#ab9afd', agent: '#4de1c9', open: '#77b9ff', science: '#ffc26d', safety: '#ff8eb0', infra: '#a4db86' };
   const color = n => colors[n.topic];
@@ -103,7 +104,7 @@
     const q = promptFor(state.question);
     const prompt = q?.question ?? `What changed after “${n.title}”?`;
     const trigger = q?.recheck ?? 'When a later release, correction or independent study changes this account.';
-    const draft = root.dataset.draft + n.id + (q && q.id !== n.id ? '/for/' + q.id : '');
+    const draft = root.dataset.draft + selection(n.id, q?.id);
     const group = overlap.find(g => g.members.includes(n.id));
     const section = (title, entries) => !entries.length ? '' :
       `<h3>${title} · ${entries.length}</h3>${relations(n, entries, group)}`;
@@ -151,7 +152,8 @@
     };
     if (get('detach'))
       get('detach').onclick = () => {
-        state.question = null;
+        state.question = promptFor(n.id)?.id || null;
+        history.replaceState(history.state, '', location.pathname + '#' + n.id);
         renderPanel();
         remember();
         panel.querySelector('a.action-link').focus();
@@ -597,7 +599,7 @@
   }
 
   // Keep search text and filter choices in tab memory, never in the URL.
-  // Browser history stores only a position and a shareable public record ID.
+  // Only published source and question IDs belong in a shareable fragment.
 
   const views = [];
   const position = () => history.state?.nw ?? 0;
@@ -608,11 +610,11 @@
     views[position()] = { ...state, scroll: results.scrollTop, y: panel.querySelector('.nw-scroll')?.scrollTop };
   }
 
-  function push(id) {
+  function push(id, question) {
     remember();
     const index = position() + 1;
     views.length = index;
-    history.pushState({ nw: index }, '', location.pathname + (id ? '#' + id : ''));
+    history.pushState({ nw: index }, '', location.pathname + (id ? '#' + selection(id, question) : ''));
   }
 
   function focusCurrent() {
@@ -622,13 +624,17 @@
 
   function restore() {
     hidePop();
-    const id = location.hash.slice(1);
-    const saved = views[position()];
-    if (saved && (saved.id || '') === id)
+    const fragment = location.hash.slice(1);
+    const view = views[history.state?.nw];
+    const saved = view && (view.id ? selection(view.id, view.question) : '') === fragment ? view : null;
+    if (saved)
       Object.assign(state, saved);
     else {
-      state.id = records.has(id) ? id : null;
-      state.question = promptFor(id)?.id || null;
+      const [id, question, ...extra] = fragment.split('/for/');
+      const prompt = promptFor(question ?? id);
+      const valid = records.has(id) && !extra.length && (question === undefined || !!prompt);
+      state.id = valid ? id : null;
+      state.question = valid && prompt ? prompt.id : null;
       state.restricted = false;
     }
     search.value = state.query;
@@ -649,13 +655,14 @@
     hidePop();
     search.blur();
     keyboardID = null;
-    push(id);
+    const question = related && state.question ? state.question : promptFor(id)?.id || null;
+    push(id, question);
     if (shortcut) {
       state.topic = state.time = state.query = state.type = search.value = '';
       state.list = false;
     }
     state.id = id;
-    state.question = related && state.question ? state.question : promptFor(id)?.id || null;
+    state.question = question;
     state.restricted = false;
     state.z = 1;
     state.dx = state.dy = 0;
@@ -885,7 +892,7 @@
     }
   });
   get('app').hidden = false;
-  if (records.has(location.hash.slice(1)))
+  if (location.hash)
     restore();
   else
     filter();

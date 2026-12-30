@@ -46,12 +46,39 @@ async function checkDraftJump(page) {
   }
 }
 
+async function checkHistoryReturn(page, origin, draft) {
+  const graph = origin + draft.ai_history.html;
+  const prompt = '.nw-question strong', start = '.nw-question a.action-link';
+  await page.send('Page.navigate', {url: graph + '#c2'});
+  await ready(page, 'document.querySelector(".nw-question strong")?.checkVisibility()', 'initial question');
+  const original = await readText(page, prompt);
+  await click(page, '[data-related][data-id="e1"]');
+  assert.equal(await page.eval('location.hash'), '#e1/for/c2');
+  const editor = await page.eval('document.querySelector("' + start + '").href');
+  assert.equal(editor, origin + draft.html + '/from/e1/for/c2');
+  await page.send('Page.navigate', {url: editor});
+  await ready(page, 'document.querySelector("#draft-example")?.checkVisibility()', 'optional example');
+  assert.equal(await page.eval('document.querySelector("#question").value'), '');
+  const back = await page.eval('document.querySelector(".fold-archive a").href');
+  assert.equal(back, graph + '#e1/for/c2');
+  await page.send('Page.navigate', {url: back});
+  await ready(page, 'document.querySelector("#nw-detach")?.checkVisibility()', 'original question on related source');
+  assert.equal(await readText(page, prompt), original);
+  assert.equal(await page.eval('document.querySelector("' + start + '").href'), editor);
+  await click(page, '#nw-detach');
+  assert.equal(await page.eval('location.hash'), '#e1');
+  assert.notEqual(await readText(page, prompt), original);
+}
+
 async function checkPublicDraft(browser, server, origin) {
   const page = await browser.publicPage();
   await page.send('Page.navigate', {url: origin + '/'});
   await ready(page, `document.readyState === "complete" && Boolean(document.querySelector('link[rel="alternate"][type="application/json"]'))`, 'public entry');
   const alternate = await page.eval(`document.querySelector('link[rel="alternate"][type="application/json"]').href`);
   const {news_watch: draft, private_work} = await (await server.mf.dispatchFetch(alternate)).json();
+  await checkHistoryReturn(page, origin, draft);
+  await page.send('Page.navigate', {url: origin + '/'});
+  await ready(page, 'document.querySelector(".entry-intro")?.checkVisibility() && document.readyState === "complete"', 'home after history');
   await click(page, '.entry-intro a[data-task="start"]');
   await ready(page, 'document.querySelector("#intro-start:modal")?.checkVisibility()', 'open start options');
   assert.equal(await page.eval('document.querySelector("#intro-question").value'), '');
