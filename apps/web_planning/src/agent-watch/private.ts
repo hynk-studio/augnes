@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { authorize, editorIdentity, type Environment, type Principal } from "../access";
 import { canonical, Refusal } from "../contract";
-import { changes, index, load, reference, sources, type PrivateReview } from "./snapshot";
+import { changes, correction, index, load, reference, sources, type PrivateReview } from "./snapshot";
 import shell from "./shell.txt?raw";
 import style from "./style.txt?raw";
 import sky from "./sky.txt?raw";
@@ -9,7 +9,28 @@ import reader from "./reader.txt?raw";
 
 // Only the owner Worker imports this reader. There is no production binding,
 // public directory registration, storage mutation or fetch to a publisher.
-export interface PrivateEnvironment extends Environment { AGENT_WATCH_REVIEW?:PrivateReview }
+type Register = Omit<PrivateReview,"read">;
+interface StoredReview {
+  register:Register;
+  store:{get(key:string, signal:AbortSignal, maxBytes:number):Promise<Uint8Array|null>};
+}
+export interface PrivateEnvironment extends Environment {
+  AGENT_WATCH_REVIEW?:PrivateReview | StoredReview;
+}
+
+// loadPin supplies a known source and an explicitly granted digest. No key,
+// filename or previous-edition permission comes from the request.
+function connect({register,store}:StoredReview):PrivateReview {
+  return {...register,async read(source,pin,signal){
+    // At most three UTF-8 bytes per UTF-16 code unit in the snapshot limit.
+    const maxBytes=3_000_000;
+    const bytes=await store.get(source+"-"+pin+".json",signal,maxBytes);
+    if (!bytes || signal.aborted || bytes.byteLength>maxBytes) return null;
+    // Retain any BOM so the original bytes, including an unexpected prefix,
+    // must match both the reviewed digest and canonical JSON.
+    return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
+  }};
+}
 const root = "/private/agent-watch";
 const script = createHash("sha256").update(reader).digest("base64");
 const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "+
@@ -22,7 +43,7 @@ const guide = {
   original:"point.citation and point.check describe the source archive. Use point.ref for this reader.",
   world:"Count returns after a gap with counts.returned over return_eligible. Consecutive choices use counts.reselected over counts.eligible. The chart shows counts.opened over counts.offered.",
   changes:root+"/changes/{source}.json", sources,
-  comparison:"Periods are relative to the selected baseline. Backfill can reflect newly visible older records. Only explicit links are corrections. A missing row is not a withdrawal.",
+  comparison:"Periods are relative to the selected baseline. Backfill can reflect newly visible older records. Corrections require an explicit link and a separately allowed prior observation with matching scope. A missing row is not a withdrawal.",
   evidence:root+"/v/{ref}.json", status:root+"/check/{ref}.json",
   reuse:"Recheck before citing. A corrected reference requires an explicit new read. Never substitute a different record."
 };
@@ -34,6 +55,7 @@ export async function privateWatch(request:Request, env:PrivateEnvironment, prin
     return new Response(request.method === "HEAD" ? null : body,{status,headers:{
       "Content-Type":(html ? "text/html" : "application/json")+"; charset=utf-8",
       "Cache-Control":"private, no-store", "Content-Security-Policy":policy,
+      "X-Web-Planning-Response":"1",
       "Referrer-Policy":"no-referrer", "X-Robots-Tag":"noindex, nofollow, noarchive",
       "X-Content-Type-Options":"nosniff","Cross-Origin-Resource-Policy":"same-origin",
       ...(status === 405 ? {Allow:"GET, HEAD"} : {}),
@@ -48,10 +70,13 @@ export async function privateWatch(request:Request, env:PrivateEnvironment, prin
   try {
     const access = await authorize(request,env,principal);
     editorIdentity(access);
-    const review = env.AGENT_WATCH_REVIEW;
-    if (review.visibility !== "private" || access.project_id !== env.PROJECT_ID ||
-        review.workspace_id !== access.workspace_id || review.project_id !== access.project_id ||
-        review.owner_hash !== access.principalHash) return error(403);
+    const config = env.AGENT_WATCH_REVIEW;
+    if (typeof config !== "object") return error(403);
+    const register = "register" in config ? config.register : config;
+    if (register?.visibility !== "private" || access.project_id !== env.PROJECT_ID ||
+        register.workspace_id !== access.workspace_id || register.project_id !== access.project_id ||
+        register.owner_hash !== access.principalHash) return error(403);
+    const review = "register" in config ? connect(config) : config;
     if (path === root+"/guide.json") return send(200,canonical(guide));
     if (path === root || path === root+".json") {
       const {doc,updates} = await index(review,path === root);
@@ -77,7 +102,8 @@ export async function privateWatch(request:Request, env:PrivateEnvironment, prin
       return send(record.state === "withdrawn" ? 410 : 503,canonical({ref,state:record.state}));
     const frame = record.frames.get(ref);
     if (frame) return send(200,canonical(action === "v" ? frame : {ref,state:"current"}));
-    const replacement = record.corrections.get(ref);
+    const replacement = await correction(review,source,record,ref);
+    if (replacement === undefined) return send(503,canonical({ref,state:"unavailable"}));
     if (replacement) return send(action === "check" ? 200 : 409,canonical({ref,state:"corrected",replacement}));
     return send(404,canonical({ref,state:"unknown"}));
   } catch (cause) {
