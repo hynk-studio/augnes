@@ -838,14 +838,12 @@ export function assertCodexChatGptLoginRequirementsV01(value: unknown): void {
     throw new Error("codex_candidate_login_methods_mismatch");
 }
 
-// The dedicated probe owns an empty, disposable home. Its evidence is never
-// interchangeable with a historical broker or native credential canary.
-export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
+const dedicatedOverrides = (approval: "on-request" | "never") => [
   "--strict-config",
   ...COMMON_CANDIDATE_OVERRIDES_V01.map(arg =>
     arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
     arg === "skills={}" ? "skills={bundled={enabled=false},include_instructions=false}" : arg),
-  "-c", 'approval_policy="on-request"',
+  "-c", `approval_policy="${approval}"`,
   "-c", 'approvals_reviewer="user"',
   "-c", 'sandbox_mode="read-only"',
   "-c", "features.skip_host_skill_discovery=true",
@@ -855,11 +853,39 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
   "-c", "features.unified_exec=false",
   "-c", "agents.enabled=false",
   "-c", "analytics.enabled=false",
-]);
+];
+
+// The dedicated probe owns an empty, disposable home. Its evidence is never
+// interchangeable with a historical broker or native credential canary.
+export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze(dedicatedOverrides("on-request"));
 
 // 0.180.0 deprecates passing this setting with -c. The dedicated option
 // belongs after the subcommand and still needs a matching config/read.
 const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+
+function assertFirstNativeRequest(model: string, effort: string): void {
+  if (!["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"].includes(model) ||
+      !["low", "medium", "high", "xhigh", "max"].includes(effort))
+    throw new Error("codex_candidate_first_review_invalid");
+}
+
+export function codexFirstNativeServerArgsV01(model: string, effort: string): string[] {
+  assertFirstNativeRequest(model, effort);
+  return [
+    ...dedicatedOverrides("never"),
+    "-c", `model="${model}"`, "-c", `model_reasoning_effort="${effort}"`,
+    ...CODEX_0180_SERVER_ARGS_V01,
+  ];
+}
+
+// Share the dedicated restrictions without issuing a credential-free digest
+// for a different approval policy or for an authenticated configuration.
+export function assertCodexFirstNativePolicyV01(value: Record<string, unknown>, model: string, effort: string): void {
+  assertFirstNativeRequest(model, effort);
+  const { config } = assertConfigPolicy(value, true, "never");
+  if (config.sqlite_home != null || config.model !== model || config.model_reasoning_effort !== effort)
+    throw new Error("codex_candidate_first_native_config_policy_mismatch");
+}
 
 export function codexCredentialFreeServerArgsV01(input: {
   executable_identity_class: string;
@@ -884,21 +910,21 @@ export function observeCodex0180ProbePolicyV01(value: Record<string, unknown>): 
   return observeConfigPolicy(value, true);
 }
 
-function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+function assertConfigPolicy(value: Record<string, unknown>, dedicated: boolean, approval: "on-request" | "never") {
   const config = recordV01(value.config);
   const features = recordV01(config?.features);
   const shell = recordV01(config?.shell_environment_policy);
   const orchestrator = recordV01(config?.orchestrator);
   const otel = recordV01(config?.otel);
   const skills = recordV01(config?.skills);
-  if (probe0180 && (
+  if (dedicated && (
       recordV01(recordV01(config?.cloud)?.skills)?.enabled !== false ||
       recordV01(skills?.bundled)?.enabled !== false || skills?.include_instructions !== false ||
       hasActiveLeafV01(skills?.config) || recordV01(config?.agents)?.enabled !== false ||
       recordV01(config?.analytics)?.enabled !== false ||
       features?.skip_host_skill_discovery !== true ||
       features?.shell_tool !== false || features?.unified_exec !== false ||
-      config?.approval_policy !== "on-request" || config.approvals_reviewer !== "user" ||
+      config?.approval_policy !== approval || config.approvals_reviewer !== "user" ||
       config.sandbox_mode !== "read-only" || config.default_permissions != null ||
       config.openai_base_url != null || (config.model_providers != null && !emptyRecordV01(config.model_providers))
   )) throw new Error("codex_candidate_0180_config_policy_mismatch");
@@ -921,9 +947,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     shell.ignore_default_excludes !== false ||
     !emptyRecordV01(config.mcp_servers) ||
     !emptyRecordV01(config.plugins) ||
-    (!probe0180 && !emptyRecordV01(config.skills)) ||
+    (!dedicated && !emptyRecordV01(config.skills)) ||
     hasActiveLeafV01(config.apps) ||
-    (!probe0180 && recordV01(orchestrator.skills)?.enabled !== false) ||
+    (!dedicated && recordV01(orchestrator.skills)?.enabled !== false) ||
     recordV01(orchestrator.mcp)?.enabled !== false ||
     otel.exporter !== "none" ||
     otel.trace_exporter !== "none" ||
@@ -931,6 +957,11 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     REQUIRED_DISABLED_FEATURES_V01.some((key) => features[key] !== false)
   )
     throw new Error("codex_candidate_config_policy_mismatch");
+  return { config, features, otel };
+}
+
+function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+  const { config, features, otel } = assertConfigPolicy(value, probe0180, "on-request");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
       policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",

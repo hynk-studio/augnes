@@ -30,7 +30,8 @@ const rawScenario =
     ? "browser_two_sequential_approvals"
     : "command_approval");
 const nativeCandidateScenario = rawScenario.startsWith("candidate_canary_native_");
-const scenario = nativeCandidateScenario ? rawScenario.replace("candidate_canary_native_", "candidate_canary_") : rawScenario;
+const firstCandidateScenario = rawScenario.startsWith("candidate_canary_first_");
+const scenario = rawScenario.replace(/^candidate_canary_(?:native|first)_/u, "candidate_canary_");
 const isolatedAuthScenario = scenario.startsWith("isolated_auth_");
 const candidate01532Scenario = scenario.startsWith("candidate_0_153_2_");
 const candidateCanaryScenario = scenario.startsWith("candidate_canary_");
@@ -40,6 +41,9 @@ let scopedPermissions = null;
 const candidateCanaryVersion = process.env.FAKE_CODEX_CANARY_VERSION;
 let candidateRequestedModel = null;
 let candidateRequestedEffort = null;
+let firstConfig = null;
+let firstAccountReads = 0;
+let firstThreadStarted = false;
 const threadId =
   process.env.FAKE_CODEX_THREAD_ID ?? "01900000-0000-7000-8000-000000000001";
 const sessionId =
@@ -93,7 +97,32 @@ if (candidateCanaryScenario && process.argv.at(-1) === "--version") {
   process.exit(0);
 }
 
-if (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio") {
+if (firstCandidateScenario) {
+  // Exercise the actual dedicated argv in a disposable, credential-free process.
+  // Derive the effective configuration solely from the supplied session flags.
+  const overrides = process.argv.slice(2, -4);
+  if (overrides[0] !== "--strict-config" || overrides.length % 2 !== 1 ||
+      overrides.some((arg, i) => i % 2 === 1 && arg !== "-c") ||
+      process.argv.slice(-4).join(" ") !== "app-server --stdio --forced-login-method chatgpt") process.exit(2);
+  firstConfig = parseToml(overrides.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
+  const directories = ["HOME", "CODEX_HOME", "CODEX_SQLITE_HOME", "TMPDIR"].map(key => process.env[key]);
+  const observation = {
+    state_private: new Set(directories).size === directories.length && directories.every(dir => {
+      if (!dir || dir === root || path.dirname(dir) !== path.dirname(root)) return false;
+      const stat = lstatSync(dir);
+      return stat.isDirectory() && (stat.mode & 0o777) === 0o700;
+    }),
+    no_credential_environment: !["OPENAI_API_KEY", "CODEX_ACCESS_TOKEN", "CODEX_API_KEY"].some(k => process.env[k]),
+    dedicated_login: !Object.hasOwn(firstConfig, "forced_login_method") && firstConfig.cli_auth_credentials_store === "file",
+    tools_disabled: firstConfig.features?.shell_tool === false && firstConfig.features.unified_exec === false &&
+      firstConfig.web_search === "disabled" && firstConfig.sandbox_mode === "read-only" &&
+      firstConfig.approval_policy === "never" && firstConfig.approvals_reviewer === "user",
+  };
+  observation.auth_absent = observation.state_private && !existsSync(path.join(process.env.CODEX_HOME, "auth.json"));
+  trace("candidate_first_context", observation);
+  if (!Object.values(observation).every(Boolean)) process.exit(6);
+  firstConfig.forced_login_method = process.argv.at(-1);
+} else if (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio") {
   process.exit(2);
 }
 
@@ -106,7 +135,7 @@ if (nativeCandidateScenario) {
     no_auth_override: !process.argv.some(v => /^(?:cli_auth_credentials_store|forced_login_method)=/u.test(v)),
   });
 }
-if (candidateCanaryScenario && !nativeCandidateScenario) {
+if (candidateCanaryScenario && !nativeCandidateScenario && !firstCandidateScenario) {
   // Synthetic auth only. Public trace contains structural booleans, never
   // credential values, source paths or the serialized snapshot.
   const privateRoot = path.dirname(root);
@@ -270,6 +299,14 @@ lines.on("close", () => {
 });
 process.on("exit", persistNetworkCount);
 
+function disabledStartup() {
+  notify("remoteControl/status/changed", { status: "disabled", serverName: "fixture", installationId: "fixture", environmentId: null });
+}
+
+function routingReady() {
+  notify("account/updated", { authMode: "chatgpt", reason: "workspaceRoutingReady" });
+}
+
 async function handle(message) {
   if ((scenario === "hold_account" && message.method === "account/read") ||
       (scenario === "hold_read" && message.method === "thread/read") ||
@@ -312,6 +349,7 @@ async function handle(message) {
         platformFamily: process.platform === "win32" ? "windows" : "unix",
         platformOs: process.platform,
       });
+      if (firstCandidateScenario && scenario !== "candidate_canary_remote_late") disabledStartup();
       if (scenario === "duplicate_response") {
         respond(message.id, {
           userAgent: fakeCodexUserAgent,
@@ -343,6 +381,20 @@ async function handle(message) {
     }
     if (message.method === "account/read") {
       if (message.params?.refreshToken !== false) throw new Error("fixture_refresh_refused");
+      if (firstCandidateScenario) {
+        firstAccountReads++;
+        respond(message.id, {
+          account: { type: "chatgpt" }, requiresOpenaiAuth: true,
+          userId: scenario === "candidate_canary_account_changed" && firstAccountReads > 1 ? "changed-user" : "fixture-user",
+          workspaceRouting: { chatgptAccountId: "fixture-workspace", backendOrigin: "https://example.invalid", accountRoutingOverride: "NO_CONSTRAINT" },
+        });
+        if (firstAccountReads === 1) {
+          if (scenario === "candidate_canary_remote_late") disabledStartup();
+          else if (!["candidate_canary_no_update", "candidate_canary_late_update"].includes(scenario)) routingReady();
+          if (scenario === "candidate_canary_repeated_update") routingReady();
+        }
+        return;
+      }
       if (scenario === "ordinary_api_key") {
         respond(message.id, { account: { type: "apiKey" }, requiresOpenaiAuth: true });
         return;
@@ -411,7 +463,20 @@ async function handle(message) {
         stdout: bounded && scenario !== "scoped_command_environment_mismatch" ? "augnes-scoped-environment-ok\n" : "", stderr: "" });
       return;
     }
+    if (firstCandidateScenario && message.method === "configRequirements/read") {
+      if (Object.hasOwn(message, "params")) throw new Error("fixture_requirements_params_unexpected");
+      respond(message.id, { requirements: { allowedLoginMethods: ["chatgpt"] } });
+      return;
+    }
     if (message.method === "config/read") {
+      if (firstCandidateScenario) {
+        if (message.params?.includeLayers !== true || message.params.cwd !== root) throw new Error("fixture_config_scope_invalid");
+        const config = structuredClone(firstConfig);
+        if (scenario === "candidate_canary_config_mismatch") config.web_search = "live";
+        respond(message.id, { config, origins: {}, layers: [] });
+        initializedCandidatePolicy = true;
+        return;
+      }
       if (scopedScenario) {
         const configPath = path.join(process.env.CODEX_HOME, "config.toml");
         const config = existsSync(configPath) ? parseToml(readFileSync(configPath, "utf8")) : {};
@@ -599,6 +664,15 @@ async function handle(message) {
       return;
     }
     if (message.method === "thread/start") {
+      if (firstCandidateScenario) {
+        const p = message.params;
+        if (firstThreadStarted || p?.cwd !== root || p.approvalPolicy !== "never" || p.approvalsReviewer !== "user" ||
+            p.modelProvider !== "openai" || !p.model || p.model !== firstConfig.model ||
+            !p.config?.model_reasoning_effort || p.config.model_reasoning_effort !== firstConfig.model_reasoning_effort ||
+            Object.hasOwn(p, "permissions")) throw new Error("fixture_first_thread_policy_invalid");
+        firstThreadStarted = true;
+        if (scenario === "candidate_canary_late_update") routingReady();
+      }
       if (candidateCanaryScenario) {
         candidateRequestedModel = message.params?.model ?? null;
         candidateRequestedEffort = message.params?.config?.model_reasoning_effort ?? null;
@@ -701,6 +775,15 @@ async function handle(message) {
       return;
     }
     if (message.method === "turn/start") {
+      if (firstCandidateScenario) {
+        const p = message.params;
+        if (!firstThreadStarted || turnActive || completed || p?.threadId !== threadId || p.cwd !== root ||
+            p.approvalPolicy !== "never" || p.approvalsReviewer !== "user" || p.model !== firstConfig.model ||
+            p.effort !== firstConfig.model_reasoning_effort || Object.hasOwn(p, "permissions") ||
+            p.sandboxPolicy?.type !== "readOnly" || p.sandboxPolicy.networkAccess !== false ||
+            p.input?.length !== 1 || p.input[0].type !== "text" || !p.input[0].text?.includes("AUGNES_CANARY_OK") ||
+            !p.outputSchema) throw new Error("fixture_first_turn_policy_invalid");
+      }
       if (scenario === "project_retry_inspection") {
         const rendered = message.params?.input?.find(item => item.type === "text")?.text ?? "";
         const objects = rendered.split("\n").flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } });
@@ -823,6 +906,7 @@ async function handle(message) {
           emitObservedItems(path.join(path.dirname(root), "outside-result.ts"));
           completeSuccess();
         } else if (
+          (firstCandidateScenario && ["candidate_canary_no_update", "candidate_canary_shutdown_update"].includes(scenario)) ||
           scenario === "success" || scenario === "project_retry_inspection" || scenario === "pi_file_successor" || scenario === "scoped_success" || scenario === "scoped_result_effect" || scenario === "candidate_canary_success" || scenario === "candidate_canary_result_mismatch" || scenario === "candidate_canary_descendant_cleanup" ||
           isolatedAuthScenario ||
           scenario === "thread_bound_notification_before_response" ||
@@ -1881,6 +1965,10 @@ function completeInterrupted() {
 }
 
 async function settleAndExit() {
+  if (firstCandidateScenario && scenario === "candidate_canary_shutdown_update") {
+    routingReady();
+    await new Promise(resolve => process.stdout.write("", resolve));
+  }
   if (scenario === "isolated_auth_ignore_sigterm") {
     trace("stdin_close_ignored_for_isolated_auth_rollback_test", {});
     return;
@@ -2076,16 +2164,17 @@ function threadResponse(options = {}) {
     serviceTier: null,
     cwd: root,
     instructionSources:
-      scenario === "isolated_auth_instruction_source_drift"
+      scenario === "isolated_auth_instruction_source_drift" || (firstCandidateScenario && scenario === "candidate_canary_instructions")
         ? ["file:///foreign-instruction-source"]
         : nativeCandidateScenario && existsSync(path.join(process.env.CODEX_HOME, "AGENTS.md")) ? [path.join(process.env.CODEX_HOME, "AGENTS.md")] : [],
     approvalPolicy: scenario === "ordinary_missing_policy" ? undefined :
-      scopedScenario || scenario === "ordinary_policy_changed" ? "never" : "on-request",
+      scopedScenario || firstCandidateScenario || scenario === "ordinary_policy_changed" ? "never" : "on-request",
     approvalsReviewer: scenario === "ordinary_missing_reviewer" ? undefined :
       scenario === "ordinary_auto_reviewer" ? "auto_review" : "user",
     sandbox: threadSandbox(options.sandbox),
     reasoningEffort: candidateCanaryScenario ? (scenario === "candidate_canary_effort_mismatch" ? null : candidateRequestedEffort) :
       scopedScenario && scenario !== "scoped_effort_mismatch" ? "max" : null,
+    ...(firstCandidateScenario ? { activePermissionProfile: null } : {}),
     ...(scopedScenario ? { activePermissionProfile: { id: scenario === "scoped_profile_mismatch" ? "wrong" : scopedPermissions } } : {}),
   };
 }
@@ -2193,6 +2282,11 @@ function minimized(message) {
     summary.model = message.params?.model ?? null;
     summary.effort = message.params?.effort ?? null;
     summary.legacy_policy_present = Object.hasOwn(message.params ?? {}, "sandbox") || Object.hasOwn(message.params ?? {}, "sandboxPolicy");
+  }
+  if (firstCandidateScenario && ["thread/start", "turn/start"].includes(message?.method)) {
+    summary.model = message.params?.model ?? null;
+    summary.effort = message.params?.effort ?? message.params?.config?.model_reasoning_effort ?? null;
+    summary.reviewer = message.params?.approvalsReviewer ?? null;
   }
   if (message?.method === "initialize") {
     summary.fixture_scenario = scenario;

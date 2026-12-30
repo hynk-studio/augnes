@@ -34,7 +34,7 @@ import {
 } from "./codex-rolling-stable-candidate";
 import {
   CODEX_REMOTE_STATUS_V01, type CodexProbeNotificationReviewV01, reviewCodexProbeNotificationV01,
-  assertCodexChatGptLoginRequirementsV01,
+  assertCodexChatGptLoginRequirementsV01, assertCodexFirstNativePolicyV01,
   codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, usesCodexDedicatedLoginProbeV01,
 } from "./codex-ordinary-runtime-candidate";
 import {
@@ -1123,6 +1123,7 @@ export function createCodexAppServerAdapterV01(
         // Caller-owned packets cannot become the candidate's prompt or change
         // its authority while callbacks from the shared lifecycle are running.
         request = structuredClone(request);
+        control = Object.freeze({ ...control, resume_binding: null });
       }
       return new CodexAppServerInvocationV01(request, control, options).public;
     },
@@ -1864,69 +1865,96 @@ function matchesCandidateModel(response: Record<string, unknown>, thread: Record
 type NativeReview = ReturnType<typeof prepareCodexFirstNativeReviewV01>;
 type AccountObservation = { account: unknown; status: unknown; requirements: unknown; configuration: unknown };
 
-/** Evaluate supplied startup observations only. No client, credentials or provider
- * calls. Even a successful rehearsal cannot be consumed as a launch binding. */
+function firstNativeDrift() {
+  return new CodexProtocolErrorV01("codex_candidate_canary_runtime_policy_drift");
+}
+
+// Both the offline review and the adapter use the same ordered startup checks.
+// Retain only event flags and a fingerprint of the validated policy.
+class FirstNativeStartup {
+  private disabled = false;
+  private routing = false;
+  private sealed = false;
+  constructor(readonly review: NativeReview) {
+    const { review_fingerprint, ...material } = review;
+    if (review.launch_authorized !== false || review.qualified !== false ||
+        codexRollingFingerprintV01(material) !== review_fingerprint ||
+        codexRollingFingerprintV01(review.profile) !== review.profile_fingerprint) throw firstNativeDrift();
+  }
+
+  notify(method: string, params: unknown, responses: number) {
+    if (this.sealed || responses < 1 || this.routing) throw firstNativeDrift();
+    if (method === CODEX_REMOTE_STATUS_V01 && !this.disabled && responses === 1 &&
+        reviewCodexProbeNotificationV01(method, params, "startup")?.reason === "accepted") {
+      this.disabled = true;
+    } else if (method === "account/updated" && isObjectV01(params) && params.authMode === "chatgpt" &&
+               params.reason === "workspaceRoutingReady") {
+      this.routing = true;
+    } else throw firstNativeDrift();
+  }
+
+  account(value: unknown) {
+    const account = objectV01(value, "codex_account_response_invalid");
+    assertOrdinaryAccount(account);
+    const routing = objectV01(account.workspaceRouting, "codex_candidate_workspace_unknown");
+    if (typeof account.userId !== "string" || !account.userId.trim() ||
+        typeof routing.chatgptAccountId !== "string" || !routing.chatgptAccountId.trim() ||
+        typeof routing.backendOrigin !== "string" || !URL.canParse(routing.backendOrigin) ||
+        new URL(routing.backendOrigin).protocol !== "https:" || new URL(routing.backendOrigin).origin !== routing.backendOrigin ||
+        !["us", "us_cr", "NO_CONSTRAINT"].some(v => v === routing.accountRoutingOverride) ||
+        codexRollingFingerprintV01({ userId: account.userId, workspaceRouting: routing }) !== this.review.account_scope_fingerprint)
+      throw firstNativeDrift();
+  }
+
+  configuration(value: unknown) {
+    const { model, effort } = this.review.profile;
+    assertCodexFirstNativePolicyV01(objectV01(value, "codex_config_response_invalid"), model, effort);
+  }
+
+  policy(configuration: unknown, requirements: unknown) {
+    assertCodexChatGptLoginRequirementsV01(requirements);
+    return codexRollingFingerprintV01({ requirements, configuration });
+  }
+
+  // No await between ending the initial reads and deciding whether to read again.
+  seal(): boolean {
+    this.sealed = true;
+    return this.routing;
+  }
+
+  thread(value: unknown) {
+    const { profile, version } = this.review;
+    const r = objectV01(value, "codex_thread_start_response_invalid");
+    const thread = objectV01(r.thread, "codex_thread_start_binding_invalid");
+    if (!this.sealed || !matchesCandidateModel(r, thread, profile.model, profile.effort) ||
+        thread.cliVersion !== version || r.modelProvider !== "openai" || thread.modelProvider !== "openai" ||
+        r.approvalPolicy !== "never" || r.approvalsReviewer !== "user" || !isObjectV01(r.sandbox) ||
+        r.sandbox.type !== "readOnly" || r.sandbox.networkAccess !== false || r.activePermissionProfile != null ||
+        !Array.isArray(r.instructionSources) || r.instructionSources.length !== 0 ||
+        thread.ephemeral !== true || !Array.isArray(thread.turns) || thread.turns.length !== 0)
+      throw new CodexProtocolErrorV01("codex_candidate_canary_thread_policy_changed");
+  }
+}
+
+/** Evaluate observations only. Never issue a launch binding. */
 export function rehearseCodexFirstNativeStartupV01(review: NativeReview, input: {
   initial: AccountObservation;
   notifications: readonly { method: string; params: unknown }[];
   after_routing?: AccountObservation;
   thread_start_response: unknown;
 }): void {
-  const { profile } = review;
-  const drift = () => new CodexProtocolErrorV01("codex_candidate_canary_runtime_policy_drift");
-  const { review_fingerprint, ...material } = review;
-  if (review.launch_authorized !== false || review.qualified !== false ||
-      codexRollingFingerprintV01(material) !== review_fingerprint ||
-      codexRollingFingerprintV01(profile) !== review.profile_fingerprint) throw drift();
+  const startup = new FirstNativeStartup(review);
+  for (const event of input.notifications) startup.notify(event.method, event.params, 1);
   function check(observed: AccountObservation) {
-    const account = objectV01(observed.account, "codex_account_response_invalid");
-    assertOrdinaryAccount(account);
+    startup.account(observed.account);
     assertOrdinaryAuthMethod(objectV01(observed.status, "codex_auth_status_response_invalid"));
-    assertCodexChatGptLoginRequirementsV01(observed.requirements);
-    const routing = objectV01(account.workspaceRouting, "codex_candidate_workspace_unknown");
-    const config = objectV01(objectV01(observed.configuration, "codex_config_response_invalid").config,
-      "codex_config_response_invalid");
-    assertCandidateConfigIsolation(config);
-    if (typeof account.userId !== "string" || !account.userId.trim() ||
-        typeof routing.chatgptAccountId !== "string" || !routing.chatgptAccountId.trim() ||
-        typeof routing.backendOrigin !== "string" || !URL.canParse(routing.backendOrigin) ||
-        new URL(routing.backendOrigin).protocol !== "https:" || new URL(routing.backendOrigin).origin !== routing.backendOrigin ||
-        !["us", "us_cr", "NO_CONSTRAINT"].some(v => v === routing.accountRoutingOverride) ||
-        codexRollingFingerprintV01({ userId: account.userId, workspaceRouting: routing }) !== review.account_scope_fingerprint ||
-        config.forced_login_method !== "chatgpt" || config.model_provider !== "openai" || config.openai_base_url != null ||
-        config.model !== profile.model || config.model_reasoning_effort !== profile.effort ||
-        config.approval_policy !== "never" || config.approvals_reviewer !== "user" ||
-        !isObjectV01(config.cloud) || !isObjectV01(config.cloud.skills) || config.cloud.skills.enabled !== false ||
-        !isObjectV01(config.features) || config.features.remote_control !== false ||
-        config.features.shell_tool !== false || config.features.unified_exec !== false)
-      throw drift();
+    startup.configuration(observed.configuration);
+    return startup.policy(observed.configuration, observed.requirements);
   }
-  check(input.initial);
-  // Startup readiness can precede the first read. Require a fresh set after
-  // the notification and compare restrictions before considering thread data.
-  let events = input.notifications;
-  if (events[0]?.method === CODEX_REMOTE_STATUS_V01) {
-    if (reviewCodexProbeNotificationV01(events[0].method, events[0].params, "startup")?.reason !== "accepted") throw drift();
-    events = events.slice(1);
-  }
-  if (events.length) {
-    const [event] = events;
-    if (events.length !== 1 || event?.method !== "account/updated" ||
-        !isObjectV01(event.params) || event.params.authMode !== "chatgpt" ||
-        event.params.reason !== "workspaceRoutingReady" || !input.after_routing) throw drift();
-    check(input.after_routing);
-    if (canonicalizeProtocolValueV01(input.initial.requirements) !== canonicalizeProtocolValueV01(input.after_routing.requirements) ||
-        canonicalizeProtocolValueV01(input.initial.configuration) !== canonicalizeProtocolValueV01(input.after_routing.configuration))
-      throw drift();
-  } else if (input.after_routing) throw drift();
-  const r = objectV01(input.thread_start_response, "codex_thread_start_response_invalid");
-  const thread = objectV01(r.thread, "codex_thread_start_binding_invalid");
-  if (!matchesCandidateModel(r, thread, profile.model, profile.effort) ||
-      thread.cliVersion !== review.version || r.modelProvider !== "openai" || thread.modelProvider !== "openai" ||
-      r.approvalPolicy !== "never" || r.approvalsReviewer !== "user" || !isObjectV01(r.sandbox) ||
-      r.sandbox.type !== "readOnly" || r.sandbox.networkAccess !== false ||
-      thread.ephemeral !== true || !Array.isArray(thread.turns) || thread.turns.length !== 0)
-    throw new CodexProtocolErrorV01("codex_candidate_canary_thread_policy_changed");
+  const policy = check(input.initial);
+  if (startup.seal() !== Boolean(input.after_routing) ||
+      (input.after_routing && check(input.after_routing) !== policy)) throw firstNativeDrift();
+  startup.thread(input.thread_start_response);
 }
 
 class CodexAppServerInvocationV01 {
@@ -1976,6 +2004,7 @@ class CodexAppServerInvocationV01 {
   private qualifiedRuntimeSelection = CURRENT_PINNED_ORDINARY_RUNTIME_V01;
   private managedRuntimeSelection: CodexManagedRuntimeSelectionV01 | null = null;
   private managedRuntimeRoot: string | null = null;
+  private firstStartup?: FirstNativeStartup;
   private candidateCanary: ReturnType<typeof consumeCodexCandidateCanaryV01> | null = null;
   private scopedLaunch: ScopedCodexLaunchV01 | null = null;
   private readonly sandboxProjection: CodexAppServerSandboxProjectionV01;
@@ -2192,6 +2221,10 @@ class CodexAppServerInvocationV01 {
       assertCodexAppServerCompatibilityImplementedV01(this.qualifiedRuntimeSelection);
       this.candidateCanary = consumeCodexCandidateCanaryV01(this.options.candidate_canary);
       this.scopedLaunch = this.candidateCanary.native_auth ?? null;
+      if (this.candidateCanary.first_review) {
+        if (!this.candidateCanary.synthetic || this.scopedLaunch) throw firstNativeDrift();
+        this.firstStartup = new FirstNativeStartup(this.candidateCanary.first_review);
+      }
       if (this.candidateCanary.profile_fingerprint !== this.qualifiedRuntimeSelection.compatibility_profile.fingerprint)
         throw new Error("codex_candidate_canary_profile_changed");
       this.transport = new CodexStdioJsonRpcTransportV01({
@@ -2372,34 +2405,54 @@ class CodexAppServerInvocationV01 {
         await this.transport!.settleNotifications();
         if (this.transport!.failure) throw this.transport!.failure;
       }
-      const account = objectV01(
-        await this.transport!.request(
-          CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
-          { refreshToken: false },
-        ),
-        "codex_account_response_invalid",
-      );
-      assertOrdinaryAccount(account);
-      const status = objectV01(
-        await this.transport!.request("getAuthStatus", {
-          includeToken: false,
-          refreshToken: false,
-        }),
-        "codex_auth_status_response_invalid",
-      );
-      assertOrdinaryAuthMethod(status);
-      if (this.candidateCanary && !this.candidateCanary.native_auth) {
-        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
-        // Ordinary AuthManager's home may contain ambient configuration. Apply
-        // the existing built-in-provider/no-custom-route boundary as well as
-        // the candidate policy; private SQLite must not be redirected by it.
-        const effective = objectV01(config.config, "codex_candidate_config_invalid");
-        assertCandidateConfigIsolation(effective);
-        if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
-          throw new Error("codex_candidate_canary_config_policy_changed");
+      if (this.firstStartup) {
+        const startup = this.firstStartup;
+        const transport = this.transport!;
+        const readPolicy = async () => {
+          // Validate the owner before getAuthStatus, which may refresh credentials.
+          startup.account(await transport.request("account/read", { refreshToken: false }));
+          assertOrdinaryAuthMethod(objectV01(await transport.request("getAuthStatus", {
+            includeToken: false, refreshToken: false,
+          }), "codex_auth_status_response_invalid"));
+          const configuration = await transport.request("config/read", { includeLayers: true, cwd: this.executionRoot });
+          startup.configuration(configuration);
+          const requirements = await transport.request("configRequirements/read", undefined);
+          await transport.settleNotifications();
+          if (transport.failure) throw transport.failure;
+          return startup.policy(configuration, requirements);
+        };
+        const initial = await readPolicy();
+        if (startup.seal() && await readPolicy() !== initial) throw firstNativeDrift();
+      } else {
+        const account = objectV01(
+          await this.transport!.request(
+            CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
+            { refreshToken: false },
+          ),
+          "codex_account_response_invalid",
+        );
+        assertOrdinaryAccount(account);
+        const status = objectV01(
+          await this.transport!.request("getAuthStatus", {
+            includeToken: false,
+            refreshToken: false,
+          }),
+          "codex_auth_status_response_invalid",
+        );
+        assertOrdinaryAuthMethod(status);
+        if (this.candidateCanary && !this.candidateCanary.native_auth) {
+          const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
+          // Ordinary AuthManager's home may contain ambient configuration. Apply
+          // the existing built-in-provider/no-custom-route boundary as well as
+          // the candidate policy; private SQLite must not be redirected by it.
+          const effective = objectV01(config.config, "codex_candidate_config_invalid");
+          assertCandidateConfigIsolation(effective);
+          if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
+            throw new Error("codex_candidate_canary_config_policy_changed");
+        }
+        await this.transport!.settleNotifications();
+        if (this.transport!.failure) throw this.transport!.failure;
       }
-      await this.transport!.settleNotifications();
-      if (this.transport!.failure) throw this.transport!.failure;
       if (this.managedRuntimeSelection && this.managedRuntimeRoot && !this.scopedLaunch) {
         try {
           recordCodexManagedRuntimeLastKnownGoodV01({
@@ -2444,13 +2497,14 @@ class CodexAppServerInvocationV01 {
       if (this.control.cancellation_signal.aborted || this.stopRequest || this.fatalError) throw new Error("codex_scoped_stopped_before_thread");
     }
     this.scopedLaunch?.assert_sources_current();
+    if (this.firstStartup) await this.assertFirstNativeReady();
     this.threadStartSent = true;
     const response = objectV01(
       await this.transport!.request(
         CURRENT_REQUIRED_APP_SERVER_METHODS_V01.thread_start,
         {
           cwd: this.executionRoot,
-          approvalPolicy: this.scopedLaunch ? "never" :
+          approvalPolicy: this.scopedLaunch || this.firstStartup ? "never" :
             this.qualifiedRuntimeSelection.compatibility_profile.semantics
               .server_requests.approval_policy,
           approvalsReviewer:
@@ -2470,7 +2524,9 @@ class CodexAppServerInvocationV01 {
       "codex_thread_start_response_invalid",
     );
     this.scopedLaunch?.assert_thread(response);
-    if (this.candidateCanary) {
+    if (this.firstStartup) {
+      this.firstStartup.thread(response);
+    } else if (this.candidateCanary) {
       const thread = objectV01(response.thread, "codex_thread_start_binding_invalid");
       if (response.modelProvider !== "openai" || thread.modelProvider !== "openai" ||
           (this.candidateCanary.requested_model && !matchesCandidateModel(response, thread,
@@ -2861,7 +2917,16 @@ class CodexAppServerInvocationV01 {
     }
   }
 
+  private async assertFirstNativeReady() {
+    await this.transport!.settleNotifications();
+    if (this.transport!.failure || this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted ||
+        this.turnStartSent || this.sandboxProjection.thread_sandbox !== "read-only" ||
+        this.sandboxProjection.turn_sandbox_policy.networkAccess !== false)
+      throw firstNativeDrift();
+  }
+
   private async startTurn(): Promise<void> {
+    if (this.firstStartup) await this.assertFirstNativeReady();
     if (this.options.scoped_task) {
       this.assertScopedManagedArtifactsCurrent();
       await assertCodexScopedTaskCurrentV01(this.options.scoped_task, this.request);
@@ -2884,7 +2949,7 @@ class CodexAppServerInvocationV01 {
           clientUserMessageId: this.request.request_id,
           input: [{ type: "text", text: renderedPacket, text_elements: [] }],
           cwd: this.executionRoot,
-          approvalPolicy:
+          approvalPolicy: this.firstStartup ? "never" :
             this.qualifiedRuntimeSelection.compatibility_profile.semantics
               .server_requests.approval_policy,
           approvalsReviewer:
@@ -2927,6 +2992,13 @@ class CodexAppServerInvocationV01 {
   }
 
   private async onNotification(method: string, params: unknown): Promise<void> {
+    if (this.firstStartup) {
+      if (method === CODEX_REMOTE_STATUS_V01 || method === "account/updated") {
+        this.firstStartup.notify(method, params, this.transport!.recentResponseCount);
+        return;
+      }
+      if (!this.threadStartSent || method === "thread/settings/updated") throw firstNativeDrift();
+    }
     if (this.scopedLaunch) {
       if (["account/updated", "configWarning", "mcpServer/startupStatus/updated", "model/rerouted", "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted"].includes(method) ||
           /^(?:hook\/|item\/(?:fileChange|mcpToolCall|dynamicToolCall|webSearch|imageGeneration|collabAgentToolCall|autoApprovalReview)\/)/u.test(method))
@@ -3727,6 +3799,12 @@ class CodexAppServerInvocationV01 {
     terminal: CodexTurnTerminalV01,
   ): Promise<void> {
     if (terminal.status === "completed") {
+      if (this.firstStartup) {
+        // Drain events through EOF before accepting the canary result.
+        await this.cleanupTransport();
+        if (this.transport!.failure || this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted)
+          throw firstNativeDrift();
+      }
       let payload: CodexHostStructuredResultV01;
       try {
         payload = parseStructuredResultFromTurnV01(terminal.turn, this.request.result_return.max_result_bytes);
@@ -3738,7 +3816,7 @@ class CodexAppServerInvocationV01 {
         throw new CodexProtocolErrorV01("codex_scoped_result_effect_refused");
       if (this.candidateCanary && (payload.commands.length || payload.changed_files.length || payload.artifacts.length || payload.observed_actions.length))
         throw new CodexProtocolErrorV01("codex_candidate_canary_unexpected_effect");
-      if (this.candidateCanary?.native_auth && (payload.summary !== "AUGNES_CANARY_OK" || payload.checks.length ||
+      if ((this.candidateCanary?.native_auth || this.firstStartup) && (payload.summary !== "AUGNES_CANARY_OK" || payload.checks.length ||
           payload.skipped_checks.length || payload.uncertainty.length || payload.gaps.length || payload.proposed_next_steps.length))
         throw new CodexProtocolErrorV01("codex_candidate_canary_expected_output_missing");
       // Apply the same final contract before handing off the result, while the
@@ -3949,6 +4027,7 @@ class CodexAppServerInvocationV01 {
     return this.candidateCanary ? {
       candidate_evidence_only: true, runtime_qualified: false, production_selected: false,
       synthetic_fixture: this.candidateCanary.synthetic,
+      ...(this.firstStartup ? { first_native_review_fingerprint: this.firstStartup.review.review_fingerprint } : {}),
       canary_prompt_delivery_initiated: this.packetDeliveryInitiated,
       candidate_receipt_fingerprint: this.options.candidate_canary!.receipt_fingerprint,
       compatibility_profile_fingerprint: this.candidateCanary.profile_fingerprint,

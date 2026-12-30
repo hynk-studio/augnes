@@ -8074,8 +8074,10 @@ The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candid
 can inspect a named release independently of latest. Registered Mac
 worktrees share the original attempt history. The dedicated credential-free
 probe for 0.180.0 and later checks the disabled startup signal when present.
-Preparing a first native review grants no account access. Authenticated
-execution of 0.180.0 remains blocked.
+The first native review can exercise the adapter with a pinned synthetic
+server and disposable state. It checks account routing, effective policy,
+one fixed turn and shutdown. Real login and authenticated execution of
+0.180.0 remain blocked.
 The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**

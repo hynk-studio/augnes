@@ -12,9 +12,9 @@ import {
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
 import { rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
-import { CODEX_0180_PROBE_ARGS_V01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
+import { CODEX_0180_PROBE_ARGS_V01, codexFirstNativeServerArgsV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
-import { testCodexCandidateCanaryBindingV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
+import { testCodexCandidateCanaryBindingV01, testCodexFirstNativeAdapterV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
 
 import { testCodexRollingHistoryV01 } from "./test-codex-rolling-history";
 import { testCodexRollingCheckoutV01 } from "./test-codex-rolling-checkout.mjs";
@@ -181,6 +181,12 @@ async function checkFirstReview() {
       decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED", receipt_fingerprint, config_policy_fingerprint: successful.observed_policy_fingerprint,
       credential_profile_fingerprint: input.state_review_fingerprint, compatibility_profile_fingerprint: selected.compatibility_profile_fingerprint,
     } }), /authenticated_profile_unreviewed/);
+    if (version === "0.180.0") {
+      assert.equal(review.profile.state, "disposable_home_sqlite");
+      const evidence = readFileSync(receipt_path);
+      await testCodexFirstNativeAdapterV01(input, review.review_fingerprint);
+      assert.deepEqual(readFileSync(receipt_path), evidence);
+    }
     const claim = receipt_path + ".ordinary-canary-claimed";
     assert.equal(existsSync(claim), false);
     writeFileSync(claim, "spent", { flag: "wx" });
@@ -220,16 +226,18 @@ function checkSupplement(receipt: CodexRollingReceiptV01) {
 }
 
 function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01>, scope: { workspaceRouting: object }) {
+  const args = codexFirstNativeServerArgsV01(review.profile.model, review.profile.effort);
+  assert.equal(codexRollingFingerprintV01(args), review.profile.server_args_fingerprint);
+  const config = parseToml(args.slice(0, -4).filter((_, index) => index > 0 && index % 2 === 0).join("\n"));
   const initial = {
     account: { ...scope, account: { type: "chatgpt" }, requiresOpenaiAuth: true },
     status: { authMethod: "chatgpt", authToken: null, requiresOpenaiAuth: true },
     requirements: { requirements: { allowedLoginMethods: ["chatgpt"] } },
-    configuration: { config: { model: review.profile.model, model_provider: "openai", model_reasoning_effort: "medium",
-      cloud: { skills: { enabled: false } }, features: { shell_tool: false, unified_exec: false, remote_control: false },
-      forced_login_method: "chatgpt", approval_policy: "never", approvals_reviewer: "user" } },
+    configuration: { config: { ...config, forced_login_method: args.at(-1) } },
   };
   const event = { method: "account/updated", params: { authMode: "chatgpt", reason: "workspaceRoutingReady" } };
   const thread = { model: review.profile.model, reasoningEffort: "medium", modelProvider: "openai",
+    instructionSources: [], activePermissionProfile: null,
     approvalPolicy: "never", approvalsReviewer: "user", sandbox: { type: "readOnly", networkAccess: false },
     thread: { modelProvider: "openai", cliVersion: review.version, ephemeral: true, turns: [] } };
   const valid = { initial, notifications: [event], after_routing: structuredClone(initial), thread_start_response: thread };
@@ -244,7 +252,9 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
   assert.throws(() => run({ notifications: [disabled, disabled, event] }));
   assert.throws(() => run({ notifications: [{ ...disabled, params: { ...disabled.params, status: "connected" } }, event] }));
   assert.throws(() => rehearseCodexFirstNativeStartupV01({ ...review, native_sha256: hash(tar()) }, valid));
-  for (const override of [{ model_providers: { custom: {} } }, { sqlite_home: "/elsewhere" }, { openai_base_url: "https://example.invalid" }]) {
+  for (const override of [{ web_search: "live" }, { approval_policy: "on-request" }, { cli_auth_credentials_store: "keyring" },
+    { plugins: { unwanted: {} } }, { mcp_servers: { unwanted: {} } }, { sandbox_mode: "workspace-write" },
+    { model_providers: { custom: {} } }, { sqlite_home: "/elsewhere" }, { openai_base_url: "https://example.invalid" }]) {
     const altered = { ...initial, configuration: { config: { ...initial.configuration.config, ...override } } };
     assert.throws(() => run({ initial: altered, after_routing: structuredClone(altered) }));
   }
@@ -261,7 +271,8 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
     { configuration: { config: { ...initial.configuration.config, cloud: undefined } } },
     { configuration: { config: { ...initial.configuration.config, additionalRestriction: true } } },
   ]) assert.throws(() => run({ after_routing: { ...initial, ...change } }));
-  for (const change of [{ model: "gpt-6-astra" }, { reasoningEffort: "max" },
+  for (const change of [{ instructionSources: ["unexpected"] }, { instructionSources: undefined },
+    { activePermissionProfile: { id: "other" } }, { model: "gpt-6-astra" }, { reasoningEffort: "max" },
     { thread: { ...thread.thread, cliVersion: "0.153.4" } }, { sandbox: { type: "readOnly", networkAccess: true } }])
     assert.throws(() => run({ thread_start_response: { ...thread, ...change } }));
 }

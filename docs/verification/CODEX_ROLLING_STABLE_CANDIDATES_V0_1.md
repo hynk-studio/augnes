@@ -129,11 +129,45 @@ review requires no earlier failed canary and grants no login, provider call
 or execution. Authenticated execution remains blocked for 0.180.0 and later.
 Preserve the historical #1234 re-entry records and attempt limits.
 
-In the synthetic startup check, an initial `account/updated` notification
-with reason `workspaceRoutingReady` calls for fresh account and policy
-observations. Continue only if the owner, workspace, login method and
-restrictions still match. Hold on a change or missing evidence. This
-rehearsal leaves ordinary execution pinned to 0.153.4.
+The first review binds a private file store and disposable HOME, CODEX_HOME,
+SQLite, temporary and task directories. The exact server arguments bind the
+model and reasoning effort. They retain the dedicated restrictions with
+approval policy `never` for the trial. The credential-free probe still uses
+`on-request`. Its digest and its six observations keep their original meaning.
+
+`prepareCodexFirstNativeFixtureV01` builds a single-use test binding for
+the pinned zero-network fixture. It uses a temporary marker outside the
+receipt directory. It cannot select a CLI, enter the credential broker,
+use the historical scoped command check or spend a Mac attempt. The fixture
+exercises the normal adapter transport, thread and turn lifecycle. The
+offline check and adapter share the following rules.
+
+- Accept at most one disabled remote-control snapshot before the first
+  account response, after initialization. Accept one optional ChatGPT
+  `account/updated` with reason `workspaceRoutingReady` during the initial
+  reads. Check the user, workspace and backend origin before requesting
+  authentication status. Require ChatGPT and the reviewed effective settings.
+  When readiness arrives, read all four observations again. Stop on missing
+  identity, changed scope or settings, repeated or late events, including
+  changes received as the process closes.
+- Require one fresh ephemeral thread in the empty task directory, no
+  instruction sources or named permission profile, read-only sandbox,
+  disabled sandbox network, user reviewer and no model fallback. Bind
+  model and effort again on the single fixed turn. Refuse resume, tools,
+  commands and server requests. Require the fixed success marker and empty
+  result arrays. Check settlement and cleanup after the result.
+
+**Before a real trial.** Keep the real binding closed until the operator
+has a separately approved login and account scope. Use an official sign-in
+inside the same private environment with file storage. Allow for host
+authentication traffic, refresh and writes there even with
+`refreshToken: false`. Never copy production credentials or open the
+production home, keychain or databases. A temporary thread alone cannot
+isolate startup migrations. If account identity needs an initial lookup,
+authorize that lookup before access. Stop if the account cannot be matched.
+Bind any real reservation to the registered shared history and the exact
+receipt, source review and grant. A copied receipt, a synthetic pass and a
+digest cannot authorize it. Keep the one-attempt, one-turn, 60-second limit.
 
 ## Separately authorized ordinary candidate canary binding
 
@@ -298,8 +332,13 @@ irrelevant differences. Review can separately establish safe additive
 compatibility; this pipeline does not weaken a profile or accept an external
 review assertion as qualification authority. Relevant runtime differences go
 to review; unclassified differences, removals and incomplete trees fail closed.
-An authenticated ordinary canary remains separately authorized review work
-once the provider-free/source gates permit it.
+Keep the original disposition. For a proposed trial, review the fields the
+adapter consumes and changed behavior affecting authentication, configuration,
+state, effects and cleanup. Record that assessment against the exact receipt
+and name any unresolved risk that could affect that trial. A generated
+schema path count alone cannot determine compatibility. Unused UI changes
+need no individual sign-off. A bounded review can support a separate
+authorization decision while automatic qualification stays blocked.
 
 ## Evidence and lifecycle
 

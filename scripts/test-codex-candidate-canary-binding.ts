@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
 import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
@@ -8,7 +8,7 @@ import { createCodexAppServerAdapterV01 } from "../lib/vnext/native-host/codex-a
 import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observeCandidateConfigPolicyV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import {
   codexRollingFingerprintV01, prepareCodexCandidateCanaryV01, disposeCodexCandidateCanaryV01,
-  emulateCodexCandidateCanaryForTestV01, type CodexRollingReceiptV01,
+  emulateCodexCandidateCanaryForTestV01, prepareCodexFirstNativeFixtureV01, type CodexRollingReceiptV01,
   consumeCodexCandidateCanaryV01, codexCandidateNativeAuthProfileFingerprintV01, claimCodexCandidateOrdinaryBrokerContextV01,
   codexCandidateCanaryLaunchContainsSecretForTestV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
@@ -17,6 +17,75 @@ import { codexCandidateOrdinaryBrokerProfileFingerprintV01, provisionCodexCandid
 import { assertCurrentCodexQualifiedRuntimeSelectionV01, CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { createRecordedCodexAppServerAdapterV01 } from "./codex-app-server-observation-recorder";
 import type { NativeHostInvocationControlV01, NativeHostRequestV01 } from "../types/vnext/native-host-adapter";
+
+export async function testCodexFirstNativeAdapterV01(input: Parameters<typeof prepareCodexFirstNativeFixtureV01>[0],
+  reviewFingerprint: string) {
+  const original = process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE;
+  const cases = ["success", "no_update", "account_changed", "late_update", "instructions", "repeated_update",
+    "remote_late", "shutdown_update", "config_mismatch", "server_request", "effect", "result_mismatch"] as const;
+  try {
+    delete process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE;
+    assert.throws(() => prepareCodexFirstNativeFixtureV01(input, "success"), /test_mode_required/);
+    process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = "1";
+    for (const scenario of cases) {
+      const { binding, folder, claim } = prepareCodexFirstNativeFixtureV01(input, scenario);
+      try {
+        const adapter = createCodexAppServerAdapterV01({ candidate_canary: binding });
+        const message = request(binding.execution_root);
+        assert.equal(adapter.resume_capability?.resumable_after_detach, false);
+        assert.throws(() => adapter.invoke(message, { ...control(), timeout_ms: 60_001 }), /scope_refused/);
+        assert.throws(() => adapter.invoke(message, { ...control(), resume_binding: {} as never }), /resume_refused/);
+        assert.throws(() => emulateCodexCandidateCanaryForTestV01(binding, "success"), /test_controls_refused/);
+        const admission = control();
+        const invocation = adapter.invoke(message, admission);
+        admission.resume_binding = {} as never; // A caller cannot redirect the admitted fresh task.
+        const result = await invocation.result.catch(() => null);
+        await invocation.settled;
+        assert.equal(existsSync(path.dirname(binding.execution_root)), false);
+        assert.throws(() => consumeCodexCandidateCanaryV01(binding), /consumed/);
+        assert.equal(readFileSync(claim, "utf8"), input.receipt_fingerprint + "\n");
+        const trace = readFileSync(claim + ".synthetic-trace", "utf8").trim().split("\n").map(line => JSON.parse(line));
+        const received = trace.filter(r => r.kind === "received" && r.value.method).map(r => r.value.method);
+        const context = trace.find(r => r.kind === "candidate_first_context")?.value;
+        assert.ok(context && Object.values(context).every(v => v === true));
+        const success = scenario === "success" || scenario === "no_update";
+        assert.equal(result?.outcome === "completed", success, scenario + ": " + received.join(","));
+        const thread = !["account_changed", "config_mismatch", "remote_late", "repeated_update"].includes(scenario);
+        const turn = thread && scenario !== "late_update" && scenario !== "instructions";
+        assert.equal(received.filter(m => m === "thread/start").length, Number(thread), scenario);
+        assert.equal(received.filter(m => m === "turn/start").length, Number(turn), scenario);
+        const reads = ["account/read", "getAuthStatus", "config/read", "configRequirements/read"];
+        const expected = ["initialize", "initialized", ...reads];
+        if (scenario === "config_mismatch") expected.pop();
+        else if (scenario === "account_changed") expected.push("account/read");
+        else if (!["no_update", "late_update"].includes(scenario)) expected.push(...reads);
+        if (scenario === "shutdown_update")
+          assert.equal(trace.filter(r => r.kind === "sent" && r.value.method === "account/updated").length, 2);
+        if (thread) expected.push("thread/start");
+        if (turn) expected.push("turn/start");
+        if (["remote_late", "repeated_update"].includes(scenario))
+          assert.deepEqual(received, expected.slice(0, received.length));
+        else assert.deepEqual(received, expected, scenario);
+        if (success) {
+          assert.equal(result?.summary, "AUGNES_CANARY_OK");
+          const meta = result!.adapter_extension!.bounded_metadata;
+          assert.equal(meta.first_native_review_fingerprint, reviewFingerprint);
+          assert.equal(meta.synthetic_fixture, true);
+          assert.equal(meta.runtime_qualified, false);
+          assert.equal(meta.production_selected, false);
+          assert.equal(meta.packet_delivery_initiated, false);
+        }
+        assert.equal(readFileSync(claim + ".synthetic-network", "utf8"), "0\n");
+        assert.equal(readFileSync(claim + ".synthetic-cleanup", "utf8"), "settled\n");
+        assert.equal(JSON.stringify(result).includes("fixture-user"), false);
+      } finally { rmSync(folder, { recursive: true, force: false }); }
+    }
+    console.log(JSON.stringify({ first_native_adapter: "passed", cases: cases.length, real_attempts: 0 }));
+  } finally {
+    if (original === undefined) delete process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE;
+    else process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = original;
+  }
+}
 
 // Called by the existing rolling-candidate Canonical owner with only synthetic
 // metadata/archive bytes and a mocked official HTTP route. No live discovery.
