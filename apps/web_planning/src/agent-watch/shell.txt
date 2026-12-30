@@ -26,6 +26,7 @@
 <noscript>Open the matching JSON edition. 동일 판본 JSON을 열어 주세요.</noscript>
 </main>
 <script id="data" type="application/json">@@doc@@</script>
+<script id="updates" type="application/json">@@updates@@</script>
 <script>@@script@@</script>
 </body>
 </html>

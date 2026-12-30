@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { authorize, editorIdentity, type Environment, type Principal } from "../access";
 import { canonical, Refusal } from "../contract";
-import { index, load, reference, sources, type PrivateReview } from "./snapshot";
+import { changes, index, load, reference, sources, type PrivateReview } from "./snapshot";
 import shell from "./shell.txt?raw";
 import style from "./style.txt?raw";
 import sky from "./sky.txt?raw";
@@ -19,6 +19,8 @@ const template = shell.replace("@@lang@@","en").replace("@@style@@",()=>style)
 const guide = {
   visibility:"private", review:"Private register only. No live publisher checks.",
   html:root, index:root+".json", reference:"Use the full point.ref, including colons. A held comparison has no ref.",
+  changes:root+"/changes/{source}.json", sources,
+  comparison:"Periods are relative to the selected baseline. Backfill can reflect newly visible older records. Only explicit links are corrections. A missing row is not a withdrawal.",
   evidence:root+"/v/{ref}.json", status:root+"/check/{ref}.json",
   reuse:"Recheck before citing. A corrected reference requires an explicit new read. Never substitute a different record."
 };
@@ -50,9 +52,17 @@ export async function privateWatch(request:Request, env:PrivateEnvironment, prin
         review.owner_hash !== access.principalHash) return error(403);
     if (path === root+"/guide.json") return send(200,canonical(guide));
     if (path === root || path === root+".json") {
-      const doc = await index(review);
-      return path === root ? send(200,template.replace("@@doc@@",()=>doc.replaceAll("<","\\u003c")),true)
-        : send(200,doc);
+      const {doc,updates} = await index(review,path === root);
+      if (path !== root) return send(200,doc);
+      return send(200,template.replace(/@@(doc|updates)@@/g,(_,name) =>
+        (name === "doc" ? doc : updates).replaceAll("<","\\u003c")),true);
+    }
+    const selected = sources.find(s => path === root+"/changes/"+s+".json");
+    if (selected) {
+      const delta = await changes(review,selected,await load(review,selected));
+      const status = delta.state === "compared" ? 200 : delta.state === "no_baseline" ? 404 :
+        delta.state === "withdrawn" ? 410 : 503;
+      return send(status,canonical(delta));
     }
     const route = /^\/(v|check)\/([^/]+)\.json$/.exec(path.slice(root.length));
     if (!route) return error(404);

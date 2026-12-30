@@ -90,3 +90,11 @@ code{font:12px/1.45 monospace;word-break:break-all}
 @media(max-width:780px){#panels,.detail,.sources{grid-template-columns:1fr;gap:24px}.wrap{width:min(92%,620px)}.story{min-height:99px;grid-template-columns:minmax(0,1fr) 22% auto;padding:11px 0}.head{min-height:59px}.lead{padding-bottom:9px}.lead select{max-width:51%}.detail{padding:6px 0 17px;gap:17px}.sources{padding:15px}.figure{padding:12px}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.grid div{padding:9px 12px}.grid b{font-size:17px}.choose{margin:13px 0}.choose select{flex-grow:1;max-width:100%;min-width:0;width:100%}#period{margin:0}.figure svg{height:138px}.story .mini{height:38px}}
 @media(max-width:540px){#sky{width:100%;margin:2px 0 9px}.head,nav{gap:2px}#brand{font-size:16px;gap:5px}#brand b{font-size:14px;padding-left:7px;margin-left:2px}#brand svg{width:21px}.head button{font-size:13px;padding:5px 6px}#bar{font-size:12px;padding:7px 0 0;gap:2px}#bar .bare{font-size:13px;padding-left:0}.lead h2{font-size:21px}.figure .row{gap:4px}.steps button{padding-inline:3px}.fine,small,figcaption,.hint{font-size:12px}.story .mark{font-size:11px}.story strong{font-size:16px}.story .change{font-size:13px}.story .arrow{font-size:16px}.figure{padding:10px}.explanation{font-size:15px}.tools button{font-size:13px}}
 @media(max-width:360px){#brand span{display:none}#brand b{border:none;margin-left:0;padding-left:0}.story{grid-template-columns:minmax(0,1fr) 23%}.story .arrow{display:none}.lead select{padding-inline:4px}.cards{padding:0 10px}.steps button{font-size:12px}.modes button{font-size:12px}}
+.since{background:var(--tint);border-radius:12px;padding:4px 16px;margin:0 0 13px}
+.since summary{color:var(--accent);font-size:16px;line-height:1.5}
+.since summary span{display:block;font-size:12px;font-weight:500;color:var(--muted)}
+.since summary::marker{content:""}.since summary::after{content:" ＋";float:right}.since[open] summary::after{content:" −"}
+.since label{display:grid;grid-template-columns:minmax(0,1fr) 44%;align-items:center;gap:6px;font-size:13px;padding:8px 0;border-bottom:1px solid var(--hair)}
+.since select{width:100%;min-width:0;font-size:13px}
+.since button{padding-left:0;color:var(--accent)}
+#changeNote{background:var(--tint);padding:8px 12px;margin-top:13px;border-radius:8px;color:var(--accent)}

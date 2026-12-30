@@ -3,14 +3,14 @@ import {test} from "node:test";
 import {encode,fixture,root,sha} from "./agent-watch-private-fixture.mjs";
 
 const schema = "augnes.agent-watch.private-index.v1";
-function synthetic(title="A question") {
+function synthetic(title="A question",opened=1) {
   const context = {scope:"invited_simulation",limitations:"limited",selection:"opened",unit:"invitation"};
   const question = {en:title,ko:"질문",title:"질문"};
   const point = {
     issue:1,period:"1",citation:"aw:world:X01:1:"+"d".repeat(64),interest_ended:null,
     source_sha256:{X01:"e".repeat(64)},answers:{down:0,equal:0,up:0},return_eligible:0,
     counts:{edited:0,eligible:0,evaluated:0,exact:0,from_list:1,held:0,inspected:1,
-      new_direction:0,noted:0,offered:2,opened:1,pending:0,reselected:0,resolved:0,returned:0}
+      new_direction:0,noted:0,offered:2,opened,pending:0,reselected:0,resolved:0,returned:0}
   };
   const ref = "aw19:world:X01:1:"+sha(schema+"\n"+encode(["world",context,"X01",question,point]));
   const observation = {...context,series:{X01:{...question,points:[{...point,ref}]}}};
@@ -33,7 +33,7 @@ async function body(response,status=200) {
 }
 test("the configured owner must be verified for every representation, before loading",async t=>{
   const {env,visit,reads,review} = await setup(t);
-  for (const suffix of ["",".json","/guide.json",check,evidence]) {
+  for (const suffix of ["",".json","/guide.json","/changes/world.json",check,evidence]) {
     for (const options of [
       {email:null,headers:{"oai-authenticated-user-email":env.OWNER_EMAIL}},
       {audience:"b".repeat(64)}, {email:"other@example.test"},
@@ -138,4 +138,70 @@ test("a stalled channel cannot indefinitely delay another source",async t=>{
   assert.equal(signal.aborted,true);
   assert.deepEqual(json.channels.api,{state:"unavailable"});
   assert.equal(json.channels.world.state,"included");
+});
+
+test("a previous aggregate requires a second grant and never replaces a current read",async t=>{
+  const {review,include,visit,reads} = await setup(t);
+  const path = "/changes/world.json";
+  const previous = review.sources.world;
+  include("world",updated.observation);
+  const current = review.sources.world;
+  assert.equal((await body(visit(path),404)).state,"no_baseline");
+  for (const state of ["hold","withdrawn"]) {
+    reads.length = 0;
+    current.previous = {state,sha256:previous.sha256};
+    assert.equal((await body(visit(path),503)).state,"unavailable");
+    assert.deepEqual(reads,["world"]);
+    reads.length = 0;
+    review.sources.world = {state,previous};
+    await body(visit(path),state === "hold" ? 503 : 410);
+    assert.deepEqual(reads,[]);
+    review.sources.world = current;
+  }
+  current.previous = {state:"include",sha256:"0".repeat(64)};
+  assert.equal((await body(visit(path),503)).state,"unavailable");
+  assert.equal((await body(visit(".json"))).channels.world.state,"included");
+  current.previous = previous;
+  reads.length = 0;
+  assert.equal((await body(visit("/v/"+updated.ref+".json"))).point.ref,updated.ref);
+  assert.deepEqual(reads,["world"]);
+});
+test("metadata, changed measurements and an explicit correction have distinct meanings",async t=>{
+  const {review,include,visit} = await setup(t);
+  const previous = review.sources.world;
+  const different = synthetic("A question",2);
+  for (const [next,kind,links] of [[base,"unchanged"],[updated,"reissued"],[different,"revised"],
+      [different,"corrected",{[base.ref]:different.ref}]]) {
+    include("world",next.observation,links);
+    review.sources.world.previous = previous;
+    const changes = await body(visit("/changes/world.json"));
+    assert.deepEqual(changes.points,[{key:"X01",period:"1",kind,ref:next.ref,reason:null}]);
+    const html = await (await visit()).text();
+    assert.deepEqual(JSON.parse(html.match(/id="updates" type="application\/json">([^<]+)</)[1]).world,changes);
+    if (next !== base) assert(!html.includes(base.ref));
+    assert.equal((await body(visit(check),kind === "corrected" || next===base ? 200 : 404)).state,
+      next===base ? "current" : kind==="corrected" ? "corrected" : "unknown");
+  }
+});
+
+test("the previous issue cutoff is numeric and spans every question",async t=>{
+  const {review,include,visit} = await setup(t);
+  function make(key,issues) {
+    const {series,...context} = base.observation;
+    const {points,...question} = series.X01;
+    return {...question,points:issues.map(issue=>{
+      const {ref,...p} = points[0];
+      Object.assign(p,{issue,period:String(issue),citation:"aw:world:"+key+":"+issue+":"+"e".repeat(64)});
+      const pin = sha(schema+"\n"+encode(["world",context,key,question,p]));
+      return {...p,ref:["aw19","world",key,issue,pin].join(":")};
+    })};
+  }
+  include("world",{...base.observation,series:{X01:make("X01",[9])}});
+  const previous = review.sources.world;
+  include("world",{...base.observation,series:{X01:make("X01",[9,10]),X02:make("X02",[8,10])}});
+  review.sources.world.previous = previous;
+  const d = await body(visit("/changes/world.json"));
+  assert.equal(d.previous_through,"9");
+  assert.equal(d.current_through,"10");
+  assert.deepEqual(d.points.map(x=>x.kind),["unchanged","later","backfill","later"]);
 });

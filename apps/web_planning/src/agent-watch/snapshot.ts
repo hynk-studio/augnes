@@ -5,7 +5,10 @@ import { canonical, hash } from "../contract";
 
 export const sources = ["census", "api", "models", "world"] as const;
 type Source = typeof sources[number];
-type Spec = {state:"hold"|"withdrawn"} | {
+type Closed = {state:"hold"|"withdrawn"};
+type Spec = Closed | {
+  // Separate, explicit permission to compare this one prior aggregate.
+  previous?:Closed | {state:"include"; sha256:string};
   state:"include"; sha256:string; corrections?:Record<string,string>;
 };
 export interface PrivateReview {
@@ -146,9 +149,8 @@ async function readBounded(review:PrivateReview, source:Source, pin:string) {
   } finally { clearTimeout(timer); }
 }
 
-export async function load(review:PrivateReview, source:Source) {
+async function loadPin(review:PrivateReview, source:Source, spec?:Spec) {
   try {
-    const spec = review.sources[source];
     if (spec?.state === "hold" || spec?.state === "withdrawn") return {state:spec.state};
     check(spec?.state === "include" && typeof spec.sha256 === "string" && digest.test(spec.sha256));
     const raw = await readBounded(review,source,spec.sha256);
@@ -162,17 +164,103 @@ export async function load(review:PrivateReview, source:Source) {
       // source, question, denominator and period, and point to a readable ref.
       check(reference.test(old) && !frames.has(old) && frames.has(next) && old.slice(0,-64) === next.slice(0,-64));
     }
-    return {state:"included" as const,observation,frames,corrections};
+    return {state:"included" as const,observation,frames,corrections,sha256:spec.sha256,previous:spec.previous};
   } catch {
     return {state:"unavailable" as const};
   }
 }
 
-export async function index(review:PrivateReview) {
+export async function load(review:PrivateReview, source:Source) {
+  return loadPin(review,source,review.sources?.[source]);
+}
+
+type Loaded = Awaited<ReturnType<typeof load>>;
+type Active = Extract<Loaded,{state:"included"}>;
+
+// The cutoff belongs to the source, not the series. A question first opened
+// today can make earlier, previously unlisted zeroes visible in World.
+function positions(source:Source, record:Active) {
+  const rows = new Map<string,Row>();
+  const order = (s:string) => source === "world" ? Number(s) : s;
+  let through = "";
+  for (const [key,q] of Object.entries<Row>(record.observation.series)) {
+    let last = "";
+    for (const p of q.points) {
+      if (source !== "world") {
+        const format = source === "api" ? /^\d{4}-(0[1-9]|1[0-2])$/ :
+          source === "models" ? /^\d{4}-Q[1-4]$/ : /^\d{4}-\d\d-\d\d$/;
+        check(format.test(p.period) && format.test(p.from));
+        if (source === "census") {
+          for (const date of [p.period,p.from]) check(new Date(date).toISOString().slice(0,10) === date);
+        }
+      }
+      check(order(p.period) > order(last));
+      last = p.period;
+      if (order(last) > order(through)) through = last;
+      const o = record.observation;
+      const scope = canonical([q.denominator ?? o.denominator,o.scope,o.measure,o.unit,
+        source === "census" ? p.observations.map((x:Row)=>[x.start,x.end,x.method,x.sample,x.wording]) : null]);
+      rows.set(key+":"+last,{key,p,order:order(last),scope});
+    }
+  }
+  return {rows,through,cutoff:order(through)};
+}
+
+function measures(p:Row) {
+  if (p.counts) return canonical([p.counts,p.answers,p.return_eligible]);
+  // Do not infer stability from a rounded percentage alone.
+  const detail = p.observations?.map((x:Row) => x.counts ? x : [x.percent,x.se_pp]);
+  const sample = p.sample;
+  return canonical([p.values,p.change_pp,detail,sample?.published_total_bp,
+    sample?.topic_bp ?? sample?.support_bp,sample?.topics]);
+}
+
+function compareSeries(source:Source, before:Active, after:Active) {
+  const a = positions(source,before), b = positions(source,after);
+  let missing = a.rows.size;
+  const points = Array.from(b.rows, ([id,{key,p,order,scope}]) => {
+    const prior = a.rows.get(id), old = prior?.p;
+    if (prior) missing--;
+    // A changed pin is neither a measurement change nor a correction by itself.
+    function classify() {
+      if (!old) return order > a.cutoff ? "later" : "backfill";
+      if (old.ref && after.corrections.get(old.ref) === p.ref && p.ref) return "corrected";
+      if (old.from !== p.from || prior?.scope !== scope) return "scope_changed";
+      if (old.reason && !p.reason) return "released";
+      if (!old.reason && p.reason) return "paused";
+      if (measures(old) !== measures(p)) return "revised";
+      if (p.reason) return old.reason === p.reason ? "still_held" : "hold_changed";
+      return old.ref === p.ref ? "unchanged" : "reissued";
+    }
+    // Return only identifiers visible now. No prior value, ref or hidden key.
+    return {key,period:p.period,kind:classify(),ref:p.ref ?? null,reason:p.reason ?? null};
+  });
+  return {schema:"augnes.agent-watch.changes.v1",visibility:"private",source,state:"compared",
+    previous_sha256:before.sha256,current_sha256:after.sha256,
+    previous_through:a.through,current_through:b.through,missing,points};
+}
+
+export async function changes(review:PrivateReview, source:Source, current:Loaded) {
+  if (current.state !== "included") return {state:current.state};
+  const spec = current.previous;
+  if (!spec) return {state:"no_baseline"};
+  if (spec.state !== "include") return {state:"unavailable"};
+  try {
+    const before = await loadPin(review,source,{state:"include",sha256:spec.sha256});
+    if (before.state === "included") return compareSeries(source,before,current);
+  } catch { /* An unusable comparison must not suppress the current observation. */ }
+  return {state:"unavailable"};
+}
+
+export async function index(review:PrivateReview, includeChanges:boolean) {
+  const updates:Row = {};
   const channels = Object.fromEntries(await Promise.all(sources.map(async source => {
-    const {state,observation} = await load(review,source);
+    const current = await load(review,source);
+    const {state,observation} = current;
+    if (includeChanges && state === "included" && current.previous?.state === "include")
+      updates[source] = await changes(review,source,current);
     return [source,state === "included" ? {state,observation} : {state}];
   })));
   const body = {...metadata,channels};
-  return canonical({...body,edition:fingerprint(body)});
+  return {doc:canonical({...body,edition:fingerprint(body)}),updates:canonical(updates)};
 }
