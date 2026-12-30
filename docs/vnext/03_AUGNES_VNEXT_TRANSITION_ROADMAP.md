@@ -8071,9 +8071,11 @@ the repository selection. Each installation still needs its own verification.
 The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
 can rank eligible builds. The default adapter still requires the exact pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-supports metadata-only inspection and a shared credential-free probe for
-0.180.0 and later stable builds. Preparing a first native canary review
-grants no account access. Authenticated execution of 0.180.0 remains blocked.
+can inspect a named release independently of latest. Registered Mac
+worktrees share the original attempt history. The dedicated credential-free
+probe for 0.180.0 and later checks the disabled startup signal when present.
+Preparing a first native review grants no account access. Authenticated
+execution of 0.180.0 remains blocked.
 The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**

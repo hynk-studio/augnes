@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import {
-  inspectCodexRollingStableV01, prepareCodexFirstNativeReviewV01, prepareCodexCandidateCanaryV01, CODEX_ROLLING_CANDIDATE_VERSION_V01,
+  inspectCodexRollingStableV01, reviewCodexProbeSupplementV01, type CodexRollingReceiptV01, prepareCodexFirstNativeReviewV01, prepareCodexCandidateCanaryV01, CODEX_ROLLING_CANDIDATE_VERSION_V01,
   classifyCodexRollingDeltaV01, codexRollingFingerprintV01, codexRollingProbeProfileV01, freezeCodexRollingIdentityV01,
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
@@ -15,6 +15,9 @@ import { rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/cod
 import { CODEX_0180_PROBE_ARGS_V01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
+
+import { testCodexRollingHistoryV01 } from "./test-codex-rolling-history";
+import { testCodexRollingCheckoutV01 } from "./test-codex-rolling-checkout.mjs";
 
 const hash = (bytes: Buffer) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "augnes-rolling-test-")));
@@ -109,9 +112,11 @@ async function checkFirstReview() {
     const native = version === "0.180.0" ? reviewed0180(m) : hash(Buffer.from(version));
     const candidate = freezeCodexRollingIdentityV01(m);
     const replies = [m.latest, m.release, m.ref, m.tag, m.commit];
+    const urls: string[] = [];
     let reads = 0;
     globalThis.fetch = async url => {
       assert.ok(String(url).startsWith("https://api.github.com/repos/openai/codex/"));
+      urls.push(String(url));
       return Response.json(replies[reads++ % replies.length]);
     };
     const preview = await inspectCodexRollingStableV01();
@@ -124,7 +129,13 @@ async function checkFirstReview() {
     const successful = { ...pass(), observed_cli_version: version, cli_reported_version: version,
       executable_fingerprint: native, runtime_exercised_methods: methods };
     assert.equal((await runCodexRollingCheapGateV01(async () => successful)).disposition, "PASS");
+    const snapshot = { ...successful, observed_notifications: ["remoteControl/status/changed"],
+      notification_review: { phase: "startup", status: "disabled", count: 1, reason: "accepted" } as const };
+    assert.equal((await runCodexRollingCheapGateV01(async () => snapshot)).disposition, "PASS");
     for (const change of [{ runtime_exercised_methods: pass().runtime_exercised_methods },
+      { observed_notifications: snapshot.observed_notifications }, { notification_review: snapshot.notification_review },
+      { ...snapshot, notification_review: { ...snapshot.notification_review, phase: "after_account" } },
+      { ...snapshot, observed_notifications: [...snapshot.observed_notifications, ...snapshot.observed_notifications] },
       { observed_notifications: ["account/updated"] }, { private_environment_observed: "false" }]) {
       let n = 0;
       const gate = await runCodexRollingCheapGateV01(async () => {
@@ -153,6 +164,7 @@ async function checkFirstReview() {
     const input = { receipt_path, receipt_fingerprint, model: "gpt-6.3-astra", effort: "medium",
       account_scope_fingerprint: codexRollingFingerprintV01(scope), state_review_fingerprint: hash(Buffer.from("fixture")) } as const;
     const review = prepareCodexFirstNativeReviewV01(input);
+    if (version === "0.180.0") checkSupplement(JSON.parse(readFileSync(receipt_path, "utf8")));
     const legacy = { ...material, attempts: [{ ...successful, runtime_exercised_methods: pass().runtime_exercised_methods }] };
     const oldDigest = codexRollingFingerprintV01(legacy);
     writeFileSync(receipt_path, JSON.stringify({ ...legacy, receipt_fingerprint: oldDigest }));
@@ -174,9 +186,37 @@ async function checkFirstReview() {
     writeFileSync(claim, "spent", { flag: "wx" });
     assert.throws(() => prepareCodexFirstNativeReviewV01(input), /already_attempted/);
     assert.equal(reads, 10);
+    urls.length = 0;
+    assert.deepEqual(await inspectCodexRollingStableV01(preview.candidate_fingerprint, candidate.release_tag), preview);
+    assert.ok(urls[0]!.endsWith("/releases/tags/" + candidate.release_tag));
+    assert.ok(urls[1]!.endsWith("/releases/" + candidate.release_id));
+    assert.equal(urls.some(url => url.endsWith("/latest")), false);
+    await assert.rejects(inspectCodexRollingStableV01(hash(tar()), candidate.release_tag), /preview_changed/);
+    await assert.rejects(inspectCodexRollingStableV01(undefined, "rust-v0.180.0-beta"), /release_invalid/);
+    assert.equal(reads, 20);
+    await assert.rejects(inspectCodexRollingStableV01(undefined, "rust-v0.182.3"), /preview_changed/);
     if (version === "0.180.0") checkRouting(review, scope);
   }
   assert.deepEqual([profileIds.size, buildIds.size, reviews.size], [1, 4, 4]);
+}
+
+function checkSupplement(receipt: CodexRollingReceiptV01) {
+  const { receipt_fingerprint, ...material } = receipt;
+  const failed = { ...material, disposition: "HOLD_PROVIDER_FREE_CONTRACT" as const, delta: null,
+    attempts: [{ ...material.attempts[0]!, state: "unavailable" as const }] };
+  const prior = { ...failed, receipt_fingerprint: codexRollingFingerprintV01(failed) };
+  const source = { ...prior.augnes_source, head_commit: "5".repeat(40), head_tree: "6".repeat(40) };
+  const review = { prior_receipt_fingerprint: prior.receipt_fingerprint, review_fingerprint: codexRollingFingerprintV01("review") };
+  assert.deepEqual(reviewCodexProbeSupplementV01(prior, source, review), review);
+  assert.throws(() => reviewCodexProbeSupplementV01(prior, prior.augnes_source, review));
+  assert.throws(() => reviewCodexProbeSupplementV01(prior, source, { ...review, prior_receipt_fingerprint: receipt_fingerprint }));
+  assert.throws(() => reviewCodexProbeSupplementV01(prior, source, { ...review, review_fingerprint: "" }));
+  for (const changed of [
+    { attempts: [] }, { attempts: receipt.attempts }, { probe_supplement: review },
+    { attempts: [{ ...prior.attempts[0]!, state: "executable_mismatch" as const }] },
+    { cleanup: { ...receipt.cleanup, streams_closed: false } }, { authenticated_canary: "separate_authorization_required" as const },
+    { disposition: "HOLD_INTERRUPTED_OR_INCOMPLETE" as const },
+  ]) assert.throws(() => reviewCodexProbeSupplementV01({ ...prior, ...changed }, source, review));
 }
 
 function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01>, scope: { workspaceRouting: object }) {
@@ -185,7 +225,7 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
     status: { authMethod: "chatgpt", authToken: null, requiresOpenaiAuth: true },
     requirements: { requirements: { allowedLoginMethods: ["chatgpt"] } },
     configuration: { config: { model: review.profile.model, model_provider: "openai", model_reasoning_effort: "medium",
-      cloud: { skills: { enabled: false } }, features: { shell_tool: false, unified_exec: false },
+      cloud: { skills: { enabled: false } }, features: { shell_tool: false, unified_exec: false, remote_control: false },
       forced_login_method: "chatgpt", approval_policy: "never", approvals_reviewer: "user" } },
   };
   const event = { method: "account/updated", params: { authMode: "chatgpt", reason: "workspaceRoutingReady" } };
@@ -196,6 +236,13 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
   const run = (change: Partial<Parameters<typeof rehearseCodexFirstNativeStartupV01>[1]>) =>
     rehearseCodexFirstNativeStartupV01(review, { ...valid, ...change });
   run({}); run({ notifications: [], after_routing: undefined });
+  const disabled = { method: "remoteControl/status/changed",
+    params: { status: "disabled", serverName: "fixture", installationId: "fixture", environmentId: null } };
+  run({ notifications: [disabled, event] });
+  run({ notifications: [disabled], after_routing: undefined });
+  assert.throws(() => run({ notifications: [event, disabled] }));
+  assert.throws(() => run({ notifications: [disabled, disabled, event] }));
+  assert.throws(() => run({ notifications: [{ ...disabled, params: { ...disabled.params, status: "connected" } }, event] }));
   assert.throws(() => rehearseCodexFirstNativeStartupV01({ ...review, native_sha256: hash(tar()) }, valid));
   for (const override of [{ model_providers: { custom: {} } }, { sqlite_home: "/elsewhere" }, { openai_base_url: "https://example.invalid" }]) {
     const altered = { ...initial, configuration: { config: { ...initial.configuration.config, ...override } } };
@@ -221,6 +268,8 @@ function checkRouting(review: ReturnType<typeof prepareCodexFirstNativeReviewV01
 
 async function main(): Promise<void> {
   try {
+    testCodexRollingHistoryV01(root);
+    testCodexRollingCheckoutV01();
     check0180Probe();
     await checkFirstReview();
     const frozen = freezeCodexRollingIdentityV01(metadata());

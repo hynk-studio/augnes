@@ -7,45 +7,53 @@ checked-in qualified-runtime registry and production selection.
 
 ## Run boundary
 
-Inspect the official macOS arm64 release from any supported development host.
+Inspect the current public macOS arm64 release, or inspect the exact stable
+tag already under review, from any supported development host.
 
 ```sh
 node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-stable
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-release rust-v0.180.0
 ```
 
-Inspection reports the candidate, `candidate_fingerprint`, probe profile and
-required methods from public metadata. It downloads no archive, launches no
-Codex process and reserves no attempt. Start a qualification cycle only when
-a model requirement, relevant fix or needed capability justifies it.
+Both commands report the frozen tuple, `candidate_fingerprint`, probe profile
+and required methods. Neither downloads an archive, opens a Codex process nor
+reserves an attempt. Use a named release for an ongoing review. It resolves
+the official tag, exact release ID, tagged source and asset without consulting
+`latest`. A new stable release cannot redirect this review.
 
-For an authorized probe, use a clean task branch in the canonical macOS
-arm64 checkout, Node 24.22.1 and local `main` at the authorized base. Supply
-the inspected fingerprint to stop before reservation if the release changes.
+For a separately authorized named probe, use Node 24.22.1 on the registered
+macOS arm64 host. Supply the approved tag and fingerprint from inspection.
+A missing or changed fingerprint stops the probe before reservation.
 
 ```sh
 node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
-  --follow-stable --base <exact-main-commit> --expect-candidate <candidate-fingerprint>
+  --probe-release rust-v0.180.0 --base <base-commit> \
+  --expect-candidate <candidate-fingerprint> --checkout-context isolated-worktree
 ```
 
-Omit `--expect-candidate` only for a grant that allows independent discovery.
-`discoverCodexRollingStableV01()` reads `latest` once at cycle start, resolves
-the release tuple and freezes it with its asset object. The cycle uses that
-tuple even if a newer stable appears. Before acquisition, revalidation reads
-only the frozen release ID, tag, peeled source and asset metadata; it never
-rereads `latest`. Changes to the frozen identity fail closed. A newer stable
-is eligible for a later cycle without requiring a patch-specific code change.
-There is no scheduler, global Codex import, or automatic production adoption.
-Use the [release decision policy](#release-decision-policy) to review a
-candidate and to decide what can change for new and existing work.
+Use a clean linked worktree registered to the [authorized checkout](../../.github/LOCAL_CANONICAL_VERIFICATION.md).
+Verify that the fetched `origin/main` represents the reviewed repository.
+The declared base must be the unique merge base of that ref and the tested
+head. The installed checkout can stay on its existing revision with its
+unrelated files intact. The default canonical context still requires a clean
+task checkout with local `main` at the declared base. Both contexts use the
+same private evidence directory under the registered checkout. Moving to
+another worktree cannot replenish the budget. No CLI option accepts an
+alternate evidence directory or anchor.
 
-The skip policy uses the highest version already present for this platform in
+Use `--follow-stable --base <base-commit>` only when the grant covers
+discovery of the current release. That mode reads `latest` once and can also
+take `--expect-candidate` to decline a changed selection. Both probe modes
+recheck the frozen tuple before acquisition. The [release decision policy](#release-decision-policy)
+applies. Scheduling and automatic adoption remain outside these commands.
+
+Ordinary discovery uses the highest version already present for this platform in
 the reviewed registry or local rolling evidence, regardless of lane outcome.
 It does not retry a registry candidate, older release, or locally attempted
 release. The existing record for the same version returns its original evidence
 without another archive acquisition or runtime attempt. Unreadable or conflicting
-records fail closed. Inventory is bounded at 1,000 previous local records;
-reaching that bound needs separate evidence-retention review, not deletion to
-reset an attempt budget.
+records fail closed. The inventory allows at most 1,000 top-level JSON files.
+Review evidence retention separately if the limit is exceeded.
 
 Discovery cross-checks latest and exact release metadata, the annotated tag,
 its peeled source commit/tree, and the one standalone CLI tarball's asset ID,
@@ -65,9 +73,46 @@ cloud skills. Reject unexpected events through shutdown. Never retry with
 older settings. Each build keeps its own source, archive, native and probe
 evidence.
 
+The dedicated probe accepts at most one initial
+`remoteControl/status/changed` between the initialize response and the
+account response. Require a well-formed disabled snapshot with no environment
+binding and verify `features.remote_control=false` in effective configuration.
+Active, unknown, repeated or late status stops the probe. Record only the
+phase, status category, bounded count and reason in `notification_review`.
+Never persist server names, installation IDs, environment IDs or raw params.
+The ordinary authenticated and isolated-auth notification rules stay unchanged.
+
 The probe does not load the user's Codex home or global binary. No authenticated
 canary, thread, turn, provider request, production registry mutation, or Strict
 Agent Identity operation is available through the rolling cycle command.
+
+## One reviewed correction to a failed probe
+
+Keep the original outcome and reservation. A new head, a changed default
+or an empty worktree grants no new attempt. If a defect in the checker
+explains a settled failure, first demonstrate the correction with synthetic
+inputs. Record the prior receipt fingerprint, exact candidate, reviewed
+change and replacement tree, remaining allowance and separate authorization
+in the existing review. Include the reason the new observation can change
+the decision. The trusted operator verifies that grant before invoking the
+command. The review digest identifies the decision and carries no authority
+by itself.
+
+Only for that approved correction, append
+`--supplement <prior-receipt-fingerprint> --review <review-fingerprint>`
+to the named probe above. The original must be a single, settled
+`HOLD_PROVIDER_FREE_CONTRACT` on the dedicated profile with matching
+build and registry, no authenticated claim or result and a different
+checker tree. A fixed sibling directory ending in `.probe-supplement`
+reserves the sole additional observation before acquisition. Interruption
+consumes it. Preserve both records, including any failed result. A change
+of review, worktree or revision cannot reserve a second supplement.
+The old [#1234 procedure](#explicit-reviewed-re-entry-under-1234) remains separate.
+
+An independent diagnostic with no rolling receipt cannot use this option.
+Count it against its own allowance. Any first formal probe requires its own
+authority and must reference the diagnostic in the review. Never fabricate
+a prior receipt or rerun a real-account attempt under this rule.
 
 ## First native canary review
 
@@ -260,15 +305,23 @@ once the provider-free/source gates permit it.
 
 Local records live in `.augnes-local-verification/codex-rolling-candidates/`,
 keyed by release tag/platform/architecture and bound to the frozen tuple.
-A changed tuple for that same release cannot create another attempt budget. Exclusive creation happens before
+The [history reader](../../lib/vnext/native-host/codex-rolling-history.ts)
+counts only exact release receipts. A historical ordinary canary result
+uses its own fingerprint and must match the original receipt, claim, build
+and settled execution. A claim without a result stays consumed. Orphaned,
+malformed, pending or inconsistent evidence stops new reservations. Never
+rename or delete historical records to make the scan pass.
+
+A changed tuple for that same release cannot create another attempt budget.
+Exclusive creation happens before
 acquisition. Atomic updates bind the exact Augnes base/head/tree, registry and
 profile fingerprints, archive/native identity, bounded probe results, source
 classification, and cleanup. A record prevents a new invocation from granting
 the same candidate another attempt budget, including after interruption.
-Repeated invocations return existing evidence with its original source binding;
-they do not requalify it for a new head. Mismatched registry/evidence fails
-closed. A record is local integrity evidence, not signed attestation or a
-production adoption grant. Do not delete records to retry a failing release.
+Ordinary repeated invocations return existing evidence with its original
+source binding. They cannot requalify it for a new head. A registry or
+evidence mismatch stops the operation. Local records provide integrity
+evidence and grant no adoption authority. Do not delete records to retry a failing release.
 
 Artifacts use a private OS-temporary root and are removed after settlement.
 They are not placed in production's immutable managed-store directories.
@@ -395,8 +448,9 @@ selections and rollback obligations.
 
 ## Verification ownership
 
-Synthetic tests cover one-time freeze, later latest drift, frozen identity
-conflicts, supported acquisition,
+Synthetic tests cover named releases independent of latest, mixed historical
+records, shared worktree reservations, bounded initial notifications,
+reviewed correction eligibility, frozen identity conflicts, acquisition,
 archive safety, first-pass/two-failure/fail-pass outcomes, cleanup refusal,
 replay budgets, conservative source classification, and production isolation.
 The rolling test also invokes `scripts/test-codex-candidate-canary-binding.ts`

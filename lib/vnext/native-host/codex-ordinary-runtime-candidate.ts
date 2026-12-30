@@ -784,7 +784,53 @@ export function usesCodexDedicatedLoginProbeV01(version: string): boolean {
 export const CODEX_DEDICATED_PROBE_METHODS_V01 = Object.freeze([
   "initialize", "initialized", "account/read", "getAuthStatus", "config/read", "configRequirements/read",
 ]);
-export const CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01 = Object.freeze(["configWarning", "deprecationNotice", "warning"]);
+const PROBE_WARNINGS = Object.freeze(["configWarning", "deprecationNotice", "warning"]);
+export const CODEX_REMOTE_STATUS_V01 = "remoteControl/status/changed";
+export type CodexProbeNotificationReviewV01 = {
+  phase: "before_initialize" | "startup" | "after_account";
+  status: "disabled" | "connecting" | "connected" | "errored" | "invalid" | "other";
+  count: 1 | 2;
+  reason: "accepted" | "unexpected_method" | "out_of_phase" | "repeated" | "invalid_snapshot" | "not_disabled";
+};
+
+// Stop at the first refusal. Never retain server names, identifiers, unknown
+// methods or raw statuses in the evidence, including when the payload is bad.
+export function reviewCodexProbeNotificationV01(
+  method: string, params: unknown, phase: CodexProbeNotificationReviewV01["phase"],
+  previous?: CodexProbeNotificationReviewV01, allowed = true,
+): CodexProbeNotificationReviewV01 | undefined {
+  if (previous && previous.reason !== "accepted") return previous;
+  if (method !== CODEX_REMOTE_STATUS_V01)
+    return allowed && PROBE_WARNINGS.includes(method) ? previous :
+      { phase, status: "other", count: 1, reason: "unexpected_method" };
+  const value = recordV01(params);
+  const raw = value?.status;
+  const status = raw === "disabled" || raw === "connecting" || raw === "connected" || raw === "errored" ? raw : "invalid";
+  let reason: CodexProbeNotificationReviewV01["reason"] = "accepted";
+  if (!allowed) reason = "unexpected_method";
+  else if (previous) reason = "repeated";
+  else if (phase !== "startup") reason = "out_of_phase";
+  else if (!value || status === "invalid" || typeof value.serverName !== "string" ||
+           typeof value.installationId !== "string" || value.environmentId != null) reason = "invalid_snapshot";
+  else if (status !== "disabled") reason = "not_disabled";
+  return { phase, status, count: previous ? 2 : 1, reason };
+}
+
+// A method name alone cannot establish a disabled startup snapshot.
+export function acceptsCodexDedicatedNotificationsV01(probe: {
+  observed_notifications: readonly string[]; notification_review?: CodexProbeNotificationReviewV01;
+}): boolean {
+  if (!Array.isArray(probe.observed_notifications)) return false;
+  let snapshots = 0;
+  for (const method of probe.observed_notifications) {
+    if (method === CODEX_REMOTE_STATUS_V01) snapshots++;
+    else if (!PROBE_WARNINGS.includes(method)) return false;
+  }
+  const review = probe.notification_review;
+  if (snapshots === 0) return review === undefined;
+  return snapshots === 1 && review?.phase === "startup" && review.status === "disabled" &&
+    review.count === 1 && review.reason === "accepted" && Object.keys(review).length === 4;
+}
 
 export function assertCodexChatGptLoginRequirementsV01(value: unknown): void {
   const methods = recordV01(recordV01(value)?.requirements)?.allowedLoginMethods;

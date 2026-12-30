@@ -23,6 +23,8 @@ import {
 import {
   CODEX_0180_PROBE_ARGS_V01,
   CODEX_DEDICATED_PROBE_METHODS_V01,
+  acceptsCodexDedicatedNotificationsV01,
+  reviewCodexProbeNotificationV01,
   assertCodexChatGptLoginRequirementsV01,
   observeCodex0180ProbePolicyV01,
   usesCodexDedicatedLoginProbeV01,
@@ -512,7 +514,25 @@ async function testDedicatedLoginProbeV01(): Promise<number> {
   const state = path.join(root, "dedicated-state");
   mkdirSync(state, { mode: 0o700 });
   const config = parseToml(CODEX_0180_PROBE_ARGS_V01.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
-  const cases = ["ok", "account", "user", "token", "method", "shell", "login", "missing", "late-event", "late-request"];
+  const snapshot = { status: "disabled", serverName: "fixture", installationId: "fixture" };
+  for (const status of ["connected", "connecting", "errored"])
+    assert.equal(reviewCodexProbeNotificationV01("remoteControl/status/changed", { ...snapshot, status }, "startup")?.reason,
+      "not_disabled");
+  for (const change of [{ status: undefined }, { installationId: null }, { serverName: false }, { environmentId: "live" }])
+    assert.equal(reviewCodexProbeNotificationV01("remoteControl/status/changed", { ...snapshot, ...change }, "startup")?.reason,
+      "invalid_snapshot");
+  const snapshots: Record<string, [string, string, string, number]> = {
+    "remote-disabled": ["startup", "disabled", "accepted", 1],
+    "remote-active": ["startup", "connected", "not_disabled", 1],
+    "remote-unknown": ["startup", "invalid", "invalid_snapshot", 1],
+    "remote-repeat": ["startup", "disabled", "repeated", 2],
+    "remote-early": ["before_initialize", "disabled", "out_of_phase", 1],
+    "remote-late": ["after_account", "disabled", "out_of_phase", 1],
+    "remote-close": ["after_account", "disabled", "out_of_phase", 1],
+    "remote-config": ["startup", "disabled", "accepted", 1],
+  };
+  const cases = ["ok", "account", "user", "token", "method", "shell", "login", "missing", "late-event", "late-request",
+    ...Object.keys(snapshots)];
   for (const scenario of cases) {
     const command = path.join(root, scenario + ".cjs");
     const source = `#!/usr/bin/env node
@@ -521,7 +541,12 @@ const mode = ${JSON.stringify(scenario)}, config = ${JSON.stringify(config)};
 assert.deepEqual(process.argv.slice(-4), ["app-server", "--stdio", "--forced-login-method", "chatgpt"]);
 config.forced_login_method = "chatgpt";
 if (mode === "shell") config.features.shell_tool = true;
-const send = value => console.log(JSON.stringify(value));
+if (mode === "remote-config") config.features.remote_control = true;
+const remote = {method:"remoteControl/status/changed", params:{
+  status:mode === "remote-active" ? "connected" : mode === "remote-unknown" ? "SYNTHETIC_DO_NOT_RETURN" : "disabled",
+  serverName:"SYNTHETIC_DO_NOT_RETURN", installationId:"SYNTHETIC_DO_NOT_RETURN", environmentId:null,
+}};
+const send = (...batch) => process.stdout.write(batch.map(v => JSON.stringify(v)).join("\\n") + "\\n");
 require("node:readline").createInterface({input: process.stdin}).on("line", line => {
   const {id, method, params} = JSON.parse(line);
   if (method === "initialized") return;
@@ -530,7 +555,7 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
   if (method === "configRequirements/read") assert.equal(params, undefined);
   if (method === "configRequirements/read" && mode === "missing")
     return send({id, error: {code: -32601, message: "missing"}});
-  send({id, result: {
+  const reply = {id, result: {
     initialize: {},
     "account/read": {requiresOpenaiAuth: true, account: mode === "account" ? {} : null,
       userId: mode === "user" ? "unexpected" : null},
@@ -538,8 +563,16 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
       authToken: mode === "token" ? "SYNTHETIC_DO_NOT_RETURN" : null},
     "config/read": {config},
     "configRequirements/read": {requirements:{allowedLoginMethods:mode === "login" ? ["chatgpt", "api"] : ["chatgpt"]}},
-  }[method]});
+  }[method]};
+  if (method === "initialize" && mode.startsWith("remote-")) {
+    if (mode === "remote-early") return send(remote, reply);
+    if (mode === "remote-repeat") return send(reply, remote, remote);
+    if (mode !== "remote-late" && mode !== "remote-close") return send(reply, remote);
+  }
+  if (method === "account/read" && mode === "remote-late") return send(reply, remote);
+  send(reply);
 }).on("close", () => {
+  if (mode === "remote-close") send(remote);
   if (mode === "late-event") send({method:"account/updated", params:{}});
   if (mode === "late-request") send({id:1, method:"item/commandExecution/requestApproval", params:{}});
 });`;
@@ -553,12 +586,29 @@ require("node:readline").createInterface({input: process.stdin}).on("line", line
         observed_cli_version: "0.180.1", observed_security_policy_fingerprint: observeCodex0180ProbePolicyV01(config),
       }),
     });
-    const expectedState = scenario === "ok" ? "compatible_exact" : scenario.startsWith("late-") ? "unavailable"
-      : scenario === "login" || scenario === "shell" ? "semantic_profile_mismatch" : "method_shape_mismatch";
+    const expectedState = scenario === "ok" || scenario === "remote-disabled" ? "compatible_exact" :
+      ["login", "shell", "remote-config"].includes(scenario) ? "semantic_profile_mismatch" :
+      scenario.startsWith("late-") || scenario.startsWith("remote-") ? "unavailable" : "method_shape_mismatch";
     assert.equal(probe.state, expectedState, scenario);
-    const methodCount = scenario === "account" || scenario === "user" ? 3
-      : scenario === "method" || scenario === "token" ? 4 : scenario === "shell" ? 5 : 6;
-    assert.deepEqual(probe.runtime_exercised_methods, CODEX_DEDICATED_PROBE_METHODS_V01.slice(0, methodCount));
+    if (scenario.startsWith("remote-")) {
+      const review = probe.notification_review;
+      assert.ok(review);
+      const [phase, status, reason, count] = snapshots[scenario]!;
+      assert.deepEqual(review, { phase, status, reason, count }, scenario);
+      assert.equal(acceptsCodexDedicatedNotificationsV01(probe), reason === "accepted");
+      if (scenario === "remote-disabled") {
+        assert.deepEqual(probe.observed_notifications, ["remoteControl/status/changed"]);
+        assert.deepEqual(probe.runtime_exercised_methods, CODEX_DEDICATED_PROBE_METHODS_V01);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, notification_review: undefined }), false);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, notification_review: { ...review, status: "connected" } }), false);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, observed_notifications: Array(2).fill("remoteControl/status/changed") }), false);
+      }
+    } else {
+      const methodCount = scenario === "account" || scenario === "user" ? 3
+        : scenario === "method" || scenario === "token" ? 4 : scenario === "shell" ? 5 : 6;
+      assert.deepEqual(probe.runtime_exercised_methods, CODEX_DEDICATED_PROBE_METHODS_V01.slice(0, methodCount));
+      if (scenario === "late-event") assert.equal(probe.notification_review?.reason, "unexpected_method");
+    }
     assert.equal(JSON.stringify(probe).includes("SYNTHETIC_DO_NOT_RETURN"), false);
     assert.ok(probe.process_settled && probe.streams_closed && probe.cleanup_completed);
     assert.deepEqual(readdirSync(state), []);

@@ -33,7 +33,8 @@ import {
   type CodexCandidateCanaryBindingV01, type prepareCodexFirstNativeReviewV01, codexRollingFingerprintV01,
 } from "./codex-rolling-stable-candidate";
 import {
-  CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01, assertCodexChatGptLoginRequirementsV01,
+  CODEX_REMOTE_STATUS_V01, type CodexProbeNotificationReviewV01, reviewCodexProbeNotificationV01,
+  assertCodexChatGptLoginRequirementsV01,
   codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, usesCodexDedicatedLoginProbeV01,
 } from "./codex-ordinary-runtime-candidate";
 import {
@@ -1463,6 +1464,7 @@ export type CredentialFreeExactProfileResultV01 = {
   observed_policy_fingerprint: string | null;
   runtime_exercised_methods: string[];
   observed_notifications: string[];
+  notification_review?: CodexProbeNotificationReviewV01;
   executable_fingerprint: string;
   private_environment_observed: boolean;
   account_disposition: "unauthenticated_empty_state" | null;
@@ -1521,6 +1523,7 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
   let privateEnvironmentObserved = false;
   let accountDisposition: "unauthenticated_empty_state" | null = null;
   let dedicated = false;
+  let notificationReview: CodexProbeNotificationReviewV01 | undefined;
   let state: CredentialFreeExactProfileStateV01 = "unavailable";
   let cleanupCompleted = false;
   let processSettled = true;
@@ -1643,14 +1646,17 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       args: [...testPrefixArgs, ...codexCredentialFreeServerArgsV01(input)],
       cwd: realpathSync(input.repository_root),
       environment,
-      onNotification: async (method) => {
-        if (
-          (dedicated && !CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01.includes(method)) ||
-          (input.allowed_notifications && !input.allowed_notifications.includes(method))
-        )
-          throw new CodexProtocolErrorV01(
-            "codex_candidate_unexpected_notification",
-          );
+      onNotification: async (method, params) => {
+        const allowed = input.allowed_notifications?.includes(method) ?? true;
+        if (dedicated) {
+          // The probe sends requests serially. Use dispatch order even when
+          // the initialize or account/read response shares the same chunk.
+          const responses = transport!.recentResponseCount;
+          const phase = responses === 0 ? "before_initialize" : responses === 1 ? "startup" : "after_account";
+          notificationReview = reviewCodexProbeNotificationV01(method, params, phase, notificationReview, allowed);
+        }
+        if (!allowed || (notificationReview && notificationReview.reason !== "accepted"))
+          throw new CodexProtocolErrorV01("codex_candidate_unexpected_notification");
         observedNotifications.push(method);
       },
       onServerRequest: async () => {
@@ -1781,6 +1787,7 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
     observed_policy_fingerprint: observedPolicyFingerprint,
     runtime_exercised_methods: runtimeExercisedMethods,
     observed_notifications: observedNotifications,
+    ...(notificationReview ? { notification_review: notificationReview } : {}),
     executable_fingerprint: executableFingerprint,
     private_environment_observed: privateEnvironmentObserved,
     account_disposition: accountDisposition,
@@ -1890,15 +1897,21 @@ export function rehearseCodexFirstNativeStartupV01(review: NativeReview, input: 
         config.model !== profile.model || config.model_reasoning_effort !== profile.effort ||
         config.approval_policy !== "never" || config.approvals_reviewer !== "user" ||
         !isObjectV01(config.cloud) || !isObjectV01(config.cloud.skills) || config.cloud.skills.enabled !== false ||
-        !isObjectV01(config.features) || config.features.shell_tool !== false || config.features.unified_exec !== false)
+        !isObjectV01(config.features) || config.features.remote_control !== false ||
+        config.features.shell_tool !== false || config.features.unified_exec !== false)
       throw drift();
   }
   check(input.initial);
   // Startup readiness can precede the first read. Require a fresh set after
   // the notification and compare restrictions before considering thread data.
-  if (input.notifications.length) {
-    const [event] = input.notifications;
-    if (input.notifications.length !== 1 || event?.method !== "account/updated" ||
+  let events = input.notifications;
+  if (events[0]?.method === CODEX_REMOTE_STATUS_V01) {
+    if (reviewCodexProbeNotificationV01(events[0].method, events[0].params, "startup")?.reason !== "accepted") throw drift();
+    events = events.slice(1);
+  }
+  if (events.length) {
+    const [event] = events;
+    if (events.length !== 1 || event?.method !== "account/updated" ||
         !isObjectV01(event.params) || event.params.authMode !== "chatgpt" ||
         event.params.reason !== "workspaceRoutingReady" || !input.after_routing) throw drift();
     check(input.after_routing);
@@ -4365,6 +4378,10 @@ class CodexStdioJsonRpcTransportV01 {
 
   get failure(): Error | null {
     return this.protocolFailure;
+  }
+
+  get recentResponseCount(): number {
+    return this.recentResponses.size;
   }
 
   constructor(

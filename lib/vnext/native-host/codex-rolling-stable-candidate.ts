@@ -14,8 +14,9 @@ import { extractDiscoveredCodexCandidateArchiveV01 } from "./codex-managed-runti
 import {
   CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, CODEX_0180_PROBE_ARGS_V01, observeCandidateConfigPolicyV01,
   observeCodex0180ProbePolicyV01, CODEX_ROLLING_VERSION_V01 as VERSION, isNewerCodexRollingStableV01,
-  usesCodexDedicatedLoginProbeV01, CODEX_DEDICATED_PROBE_METHODS_V01, CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01,
+  usesCodexDedicatedLoginProbeV01, CODEX_DEDICATED_PROBE_METHODS_V01, acceptsCodexDedicatedNotificationsV01,
 } from "./codex-ordinary-runtime-candidate";
+import { readCodexRollingHistoryV01, reserveCodexProbeSupplementV01 } from "./codex-rolling-history";
 import { codexCandidateOrdinaryBrokerProfileFingerprintV01, provisionCodexCandidateOrdinaryAuthV01, containsCodexCredentialSecretShapeV01 } from "./codex-credential-broker";
 import { assertCodexSyntheticAppServerPrefixV01, codexSyntheticAppServerPrefixForScanV01, resolveCodexSyntheticAppServerFixtureV01 } from "./codex-synthetic-app-server-fixture.mjs";
 import {
@@ -83,6 +84,10 @@ export interface CodexRollingReceiptV01 {
   cleanup: { disposable_staging_removed: boolean; process_settled: boolean; streams_closed: boolean };
   authority: { candidate_evidence_only: true; qualified: false; production_adoption: false; provider_turn_authorized: false };
   receipt_fingerprint: string;
+  probe_supplement?: {
+    prior_receipt_fingerprint: string;
+    review_fingerprint: string;
+  };
   reviewed_reentry?: {
     authorization_ref: string;
     reason: "new_host_reported_client_version_rejection";
@@ -151,8 +156,19 @@ function isDigest(value: unknown): value is string {
 }
 
 /** Portable discovery. No evidence directory, attempt, archive or installed runtime. */
-export async function inspectCodexRollingStableV01(expected?: string) {
-  const candidate = await discoverCodexRollingStableV01();
+export async function inspectCodexRollingStableV01(expected?: string, releaseTag?: string) {
+  // A named review follows the public tag and immutable release ID. Never
+  // consult latest or silently change targets when an exact review fails.
+  let candidate: CodexRollingIdentityV01;
+  if (releaseTag === undefined) {
+    candidate = await discoverCodexRollingStableV01();
+  } else {
+    if (!releaseTag.startsWith("rust-v") || !VERSION.test(releaseTag.slice(6)))
+      throw new Error("codex_rolling_stable_release_invalid");
+    const release = record(await githubJson(`${API}/releases/tags/${releaseTag}`));
+    if (stableReleaseTagV01(release) !== releaseTag) throw new Error("codex_rolling_preview_changed");
+    candidate = await resolveCodexRollingIdentityV01(release);
+  }
   const candidate_fingerprint = codexRollingFingerprintV01(candidate);
   if (expected !== undefined && expected !== candidate_fingerprint)
     throw new Error("codex_rolling_preview_changed");
@@ -199,8 +215,7 @@ function passed(probe: Probe): boolean {
       !probe.observed_cli_version || probe.observed_cli_version !== probe.cli_reported_version) return false;
   const dedicated = usesCodexDedicatedLoginProbeV01(probe.observed_cli_version);
   return JSON.stringify(probe.runtime_exercised_methods) === JSON.stringify(dedicated ? CODEX_DEDICATED_PROBE_METHODS_V01 : legacyMethods)
-    && (!dedicated || (Array.isArray(probe.observed_notifications) && probe.observed_notifications.every(
-      method => CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01.some(allowed => allowed === method))));
+    && (!dedicated || acceptsCodexDedicatedNotificationsV01(probe));
 }
 
 /** Conservative exact-tree classifier. Changed schema or unclassified source never borrows compatibility. */
@@ -302,15 +317,27 @@ export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, 
   return { args: CODEX_0180_PROBE_ARGS_V01, observe: observeCodex0180ProbePolicyV01 };
 }
 
-/** One manual invocation, local evidence only. Existing records prevent retry across invocations. */
-export async function runCodexRollingStableCandidateV01(input: {
-  expected_candidate_fingerprint?: string;
+interface RollingInput {
   augnes_source: CodexRollingReceiptV01["augnes_source"];
   evidence_directory: string;
-}): Promise<{ receipt: CodexRollingReceiptV01; receipt_path: string; reused: boolean }> {
+  assertUnchanged?: () => void;
+  assertProbeChanged?: (previous: RollingInput["augnes_source"]) => void;
+  expected_candidate_fingerprint?: string;
+  release_tag?: string;
+  supplement?: CodexRollingReceiptV01["probe_supplement"];
+}
+
+/** One manual invocation. A named release always needs its approved tuple. */
+export async function runCodexRollingStableCandidateV01(input: RollingInput): Promise<{
+  receipt: CodexRollingReceiptV01; receipt_path: string; reused: boolean;
+}> {
   if (process.platform !== "darwin" || process.arch !== "arm64") throw new Error("codex_rolling_platform_unsupported");
-  if (Object.values(input.augnes_source).some((value) => !SHA.test(value))) throw new Error("codex_rolling_augnes_source_invalid");
-  const { candidate } = await inspectCodexRollingStableV01(input.expected_candidate_fingerprint);
+  if (Object.values(input.augnes_source).some((value) => !sha(value))) throw new Error("codex_rolling_augnes_source_invalid");
+  if ((input.release_tag !== undefined && !isDigest(input.expected_candidate_fingerprint)) ||
+      (input.supplement !== undefined && input.release_tag === undefined))
+    throw new Error("codex_rolling_explicit_candidate_required");
+  const { candidate } = await inspectCodexRollingStableV01(input.expected_candidate_fingerprint, input.release_tag);
+  input.assertUnchanged?.();
   return runCodexCandidateCycleV01(input, candidate);
 }
 
@@ -366,10 +393,29 @@ export async function runCodexReviewedCandidateReentryV01(input: {
     prior.candidate, { provenance: reentry, archive_bytes: input.archive_bytes });
 }
 
-async function runCodexCandidateCycleV01(input: {
-  augnes_source: CodexRollingReceiptV01["augnes_source"];
-  evidence_directory: string;
-}, candidate: CodexRollingIdentityV01, reentry?: {
+/** The local operator records the separately reviewed decision. A digest
+ * cannot grant access. Only settled, credential-free failures are eligible. */
+export function reviewCodexProbeSupplementV01(
+  prior: CodexRollingReceiptV01, source: RollingInput["augnes_source"],
+  review: NonNullable<RollingInput["supplement"]>,
+) {
+  const probe = prior.attempts[0];
+  if (!usesCodexDedicatedLoginProbeV01(prior.candidate.version) || prior.reviewed_reentry !== undefined || prior.probe_supplement !== undefined ||
+      prior.disposition !== "HOLD_PROVIDER_FREE_CONTRACT" || prior.authenticated_canary !== "not_reached" ||
+      prior.failure_reason !== null || prior.delta !== null || !prior.native || !isDigest(prior.native.native_executable_sha256) ||
+      prior.attempts.length !== 1 || !probe || !settled(probe) ||
+      !["unavailable", "method_shape_mismatch", "semantic_profile_mismatch"].includes(probe.state) ||
+      probe.executable_fingerprint !== prior.native.native_executable_sha256 ||
+      probe.cli_reported_version !== prior.candidate.version || probe.private_environment_observed !== true ||
+      prior.cleanup.disposable_staging_removed !== true || prior.cleanup.process_settled !== true ||
+      prior.cleanup.streams_closed !== true || !sha(prior.augnes_source.head_tree) ||
+      prior.augnes_source.head_tree === source.head_tree || !sha(source.head_tree) ||
+      review.prior_receipt_fingerprint !== prior.receipt_fingerprint || !isDigest(review.review_fingerprint))
+    throw new Error("codex_rolling_supplement_ineligible");
+  return { prior_receipt_fingerprint: prior.receipt_fingerprint, review_fingerprint: review.review_fingerprint };
+}
+
+async function runCodexCandidateCycleV01(input: RollingInput, candidate: CodexRollingIdentityV01, reentry?: {
   provenance: NonNullable<CodexRollingReceiptV01["reviewed_reentry"]>; archive_bytes: Buffer;
 }): Promise<{ receipt: CodexRollingReceiptV01; receipt_path: string; reused: boolean }> {
   if (process.platform !== "darwin" || process.arch !== "arm64") throw new Error("codex_rolling_platform_unsupported");
@@ -379,9 +425,13 @@ async function runCodexCandidateCycleV01(input: {
   const dirStat = lstatSync(input.evidence_directory);
   if (directory !== path.resolve(input.evidence_directory) || !dirStat.isDirectory() || dirStat.isSymbolicLink() || (dirStat.mode & 0o077) !== 0)
     throw new Error("codex_rolling_evidence_directory_invalid");
-  const receiptPath = path.join(directory, `${candidate.release_tag}-${candidate.platform}-${candidate.architecture}.json`);
+  let receiptPath = path.join(directory, `${candidate.release_tag}-${candidate.platform}-${candidate.architecture}.json`);
+  let supplement: CodexRollingReceiptV01["probe_supplement"];
+  let expectedNative: string | undefined;
   if (existsSync(receiptPath)) {
-    if (!lstatSync(receiptPath).isFile() || lstatSync(receiptPath).isSymbolicLink() || lstatSync(receiptPath).size > 16 * 1024 * 1024) throw new Error("codex_rolling_receipt_invalid");
+    const existing = lstatSync(receiptPath);
+    if (!existing.isFile() || existing.nlink !== 1 || (existing.mode & 0o077) || existing.size > 16 * 1024 * 1024)
+      throw new Error("codex_rolling_receipt_invalid");
     const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as CodexRollingReceiptV01;
     const { receipt_fingerprint, ...material } = receipt;
     if (receipt.receipt_version !== CODEX_ROLLING_CANDIDATE_VERSION_V01 ||
@@ -395,8 +445,32 @@ async function runCodexCandidateCycleV01(input: {
     // Even an interrupted/pending record is terminal for automatic invocation.
     if (receipt.disposition === "CANDIDATE_STAGED_GATE_PENDING")
       throw new Error("codex_rolling_interrupted_candidate_no_retry");
-    return { receipt, receipt_path: receiptPath, reused: true };
+    if (input.supplement === undefined) return { receipt, receipt_path: receiptPath, reused: true };
+    supplement = reviewCodexProbeSupplementV01(receipt, input.augnes_source, input.supplement);
+    if (!input.assertProbeChanged) throw new Error("codex_rolling_checker_change_required");
+    input.assertProbeChanged(receipt.augnes_source);
+    expectedNative = receipt.native!.native_executable_sha256;
+  } else if (input.supplement !== undefined) {
+    throw new Error("codex_rolling_prior_receipt_required");
   }
+  const previousVersions = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts
+    .filter((artifact) => artifact.platform === candidate.platform && artifact.architecture === candidate.architecture)
+    .map((artifact) => artifact.version);
+  const history = readCodexRollingHistoryV01(directory, CODEX_ROLLING_CANDIDATE_VERSION_V01);
+  if (supplement) {
+    // One directory per original receipt, regardless of new review, checkout
+    // or code revision. An interrupted reservation still consumes the slot.
+    if ([".ordinary-canary-claimed", ".ordinary-canary-result.json"].some(suffix =>
+        lstatSync(receiptPath + suffix, { throwIfNoEntry: false })) ||
+        !previousVersions.every(v => isNewerCodexRollingStableV01(candidate.version, v)) ||
+        history.some(v => isNewerCodexRollingStableV01(v, candidate.version)))
+      throw new Error("codex_rolling_supplement_ineligible");
+    receiptPath = reserveCodexProbeSupplementV01(receiptPath);
+  } else {
+    previousVersions.push(...history);
+  }
+  const receiptRoot = path.dirname(receiptPath);
+  const parent = supplement ? lstatSync(receiptRoot) : dirStat;
   let receipt: CodexRollingReceiptV01 = {
     receipt_version: CODEX_ROLLING_CANDIDATE_VERSION_V01, observed_at: new Date().toISOString(),
     augnes_source: input.augnes_source, registry_fingerprint: CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01,
@@ -406,8 +480,13 @@ async function runCodexCandidateCycleV01(input: {
     cleanup: { disposable_staging_removed: false, process_settled: true, streams_closed: true },
     authority: { candidate_evidence_only: true, qualified: false, production_adoption: false, provider_turn_authorized: false }, receipt_fingerprint: "",
     ...(reentry ? { reviewed_reentry: reentry.provenance } : {}),
+    ...(supplement ? { probe_supplement: supplement } : {}),
   };
   const persist = (initial = false) => {
+    const current = lstatSync(receiptRoot);
+    if (!current.isDirectory() || current.dev !== parent.dev || current.ino !== parent.ino ||
+        (current.mode & 0o077) || realpathSync.native(receiptRoot) !== receiptRoot)
+      throw new Error("codex_rolling_evidence_directory_invalid");
     const { receipt_fingerprint: ignored, ...material } = receipt;
     void ignored;
     receipt = { ...material, receipt_fingerprint: codexRollingFingerprintV01(material) };
@@ -415,24 +494,6 @@ async function runCodexCandidateCycleV01(input: {
     writeFileSync(target, `${JSON.stringify(receipt, null, 2)}\n`, { flag: "wx", mode: 0o600 });
     if (!initial) renameSync(target, receiptPath);
   };
-  const previousVersions = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts
-    .filter((artifact) => artifact.platform === candidate.platform && artifact.architecture === candidate.architecture)
-    .map((artifact) => artifact.version);
-  const records = readdirSync(directory).filter((name) => name.endsWith(".json") && name !== path.basename(receiptPath));
-  if (records.length > 1_000) throw new Error("codex_rolling_evidence_inventory_bound_exceeded");
-  for (const name of records) {
-    const previousPath = path.join(directory, name);
-    const stat = lstatSync(previousPath);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 16 * 1024 * 1024)
-      throw new Error("codex_rolling_existing_evidence_invalid");
-    const previous = JSON.parse(readFileSync(previousPath, "utf8")) as CodexRollingReceiptV01;
-    const { receipt_fingerprint, ...material } = previous;
-    if (previous.receipt_version !== CODEX_ROLLING_CANDIDATE_VERSION_V01 ||
-        receipt_fingerprint !== codexRollingFingerprintV01(material) || !VERSION.test(previous.candidate.version))
-      throw new Error("codex_rolling_existing_evidence_invalid");
-    if (previous.candidate.platform === candidate.platform && previous.candidate.architecture === candidate.architecture)
-      previousVersions.push(previous.candidate.version);
-  }
   persist(true); // Exclusive exact-identity claim before any acquisition or launch.
   if (!reentry && !previousVersions.every((version) => isNewerCodexRollingStableV01(candidate.version, version))) {
     receipt.disposition = "NO_NEWER_STABLE";
@@ -452,9 +513,12 @@ async function runCodexCandidateCycleV01(input: {
     const native = extractDiscoveredCodexCandidateArchiveV01({ artifact: candidate, archive_bytes: archive, destination: extractionRoot });
     receipt.native = { native_executable_sha256: native.native_executable_sha256,
       extracted_native_size_bytes: native.extracted_native_size_bytes, archive_member_name: native.archive_member_name };
+    if (expectedNative !== undefined && native.native_executable_sha256 !== expectedNative)
+      throw new Error("codex_rolling_supplement_identity_changed");
     receipt.disposition = "CANDIDATE_STAGED_GATE_PENDING";
     persist();
     const policy = codexRollingProbeProfileV01(candidate, native.native_executable_sha256);
+    input.assertUnchanged?.();
     const gate = await runCodexRollingCandidateGatesV01({ confirmLegacyFailure: !usesCodexDedicatedLoginProbeV01(candidate.version), probe: async () => {
       receipt.disposition = "HOLD_INTERRUPTED_OR_INCOMPLETE";
       persist();
