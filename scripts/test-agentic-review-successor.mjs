@@ -107,6 +107,7 @@ test('a successor checks a different claim and another browser reopens both reco
   const save = (selector,name) => downloadBrowserFiles(page,dir,[name],wait,() => click(page,selector),name);
   const legacy = 'palmer-review-v1.json';
   await save('#review-download',legacy);
+  const editorReads = reads;
   await click(page,'#successor-saved');
   const unlocked = '!document.querySelector("#successor-local").disabled';
   await ready(page,unlocked,'eight original fits rechecked');
@@ -122,14 +123,41 @@ test('a successor checks a different claim and another browser reopens both reco
   assert.match(await readText(page,'#successor-claims'),/not selected/);
   assert.deepEqual(provider.calls,[]);
   const baselineReads = reads;
+  assert.equal(baselineReads,editorReads+1);
   for (const mode of ['wrong operation','no action','missing citation']) {
     provider.mode = mode;
     await click(page,'#successor-ask');
     await ready(page,unlocked,'agent stopped');
     assert.match(await readText(page,'#successor-status'),/incomplete/);
     assert(await page.eval('document.querySelector("#successor-result").hidden && document.querySelector("#successor-download").disabled'));
-    assert.equal(reads,baselineReads + (mode === 'missing citation' ? 1 : 0));
+    assert.equal(reads,baselineReads);
   }
+
+  // A failed second opinion cannot erase, adopt or relabel a checked local result.
+  await click(page,'#successor-local');
+  await ready(page,unlocked,'pair fits checked in the browser');
+  const finding = await readText(page,'#successor-finding');
+  assert.match(finding,/\+214\.45/);
+  await click(page,'#successor-choose');
+  provider.mode = 'missing citation';
+  await click(page,'#successor-ask');
+  await ready(page,unlocked,'incomplete second opinion');
+  assert.match(await readText(page,'#successor-status'),/incomplete.*Previous result · Browser check/);
+  assert.equal(await readText(page,'#successor-finding'),finding);
+  assert(await page.eval(`!document.querySelector('#successor-choose').checked &&
+    document.querySelector('#successor-download').disabled`));
+  assert.equal(reads,baselineReads);
+  await click(page,'#successor-choose');
+  const localFile = 'palmer-followup-species-pairs.json';
+  await save('#successor-download',localFile);
+  const local = JSON.parse(await readFile(path.join(dir,localFile),'utf8'));
+  assert.equal(local.reviewer,null);
+  assert.equal(local.decision.finding,finding);
+  await rm(path.join(dir,localFile));
+  await fill(page,{'#successor-question':'missing-labels'});
+  assert(await page.eval(`document.querySelector('#successor-result').hidden &&
+    document.querySelector('#successor-download').disabled`));
+
   provider.mode = 'complete';
   const names = [];
   for (const [id,[,assessment,citations]] of Object.entries(answers)) {
@@ -140,7 +168,7 @@ test('a successor checks a different claim and another browser reopens both reco
     assert.deepEqual(provider.failures,[]);
     assert.match(await readText(page,'#successor-status'),/Agent result checked/);
     assert.deepEqual(provider.calls.slice(-2),[[id,'choose'],[id,'decide']]);
-    assert.equal(reads-before,id === 'species-pairs' ? 1 : 0);
+    assert.equal(reads,before);
     if (id === 'species-pairs') {
       assert.deepEqual(await page.eval(`[...document.querySelectorAll('#successor-rows tbody th')].map(cell =>
         [cell.parentElement.dataset.evidenceId,cell.firstChild.data])`),[
@@ -165,8 +193,13 @@ test('a successor checks a different claim and another browser reopens both reco
   assert(await page.eval('!document.querySelector("#choose-within-group-trend").checked'));
   const beforeReopen = provider.calls.length;
   const fresh = await open('successor','#review-file-input');
+  let fileReads = 0;
+  fresh.handlers.push(({method,params}) => {
+    if (method === 'Network.requestWillBeSent' && params.request.url === origin+'/agentic/penguins.csv') fileReads++;
+  });
   await fresh.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   for (const name of [legacy,...names]) {
+    const initialReads = fileReads;
     await pick(fresh,path.join(dir,name));
     await ready(fresh,'document.querySelector("#successor-file").checkVisibility()','open '+name);
     await click(fresh,'#successor-file');
@@ -182,6 +215,7 @@ test('a successor checks a different claim and another browser reopens both reco
       assert.equal(await fresh.eval('document.querySelector("#successor-question").value'),name.slice(16,-5));
       if (name === names[0]) assert.match(await readText(fresh,'#successor-rows [data-counterexample] th'),/Adélie \+ Chinstrap/);
     }
+    assert.equal(fileReads,initialReads+1,'one fresh CSV verification per file');
     await click(fresh,'#successor form button');
     await ready(fresh,'!document.querySelector("#successor").open','return from file');
   }

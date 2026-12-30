@@ -75,10 +75,11 @@ function clearDecision() {
   status('');
 }
 
-function showDecision({result,decision,reviewer}, reopened=false) {
+function showDecision({result,decision,reviewer,reopened}, warning='') {
   const route = reopened ? 'File rechecked · reported ' + (reviewer ? reviewer.route + ' model' : 'browser check') :
     reviewer ? 'Agent result checked' : 'Browser check';
-  status(route + ' · ' + paths[result.operation]);
+  const prefix = warning ? warning + ' Previous result · ' : '';
+  status(prefix + route + ' · ' + paths[result.operation], Boolean(warning));
   get('verdict').textContent = verdicts[decision.assessment];
   get('finding').textContent = decision.finding;
   showRows(get('rows'),result.rows);
@@ -169,8 +170,8 @@ export function bindSuccessor({route,download}) {
       showOriginal(original,packet);
       get('source').textContent = 'Eight fits verified against the published CSV. The original selection stays intact.';
       if (previous) {
-        chosen = previous;
-        showDecision(previous,true);
+        chosen = {...previous,reopened:true};
+        showDecision(chosen);
       }
     } catch {
       if (pending === controller) get('source').textContent = 'Could not verify the original review. Return to the editor and recheck the CSV.';
@@ -179,13 +180,18 @@ export function bindSuccessor({route,download}) {
     }
   }
 
+  function incomplete(message) {
+    if (chosen && chosen.decision.id === question().id) showDecision(chosen,message);
+    else status(message,true);
+  }
+
   async function check(useAgent) {
     if (!dialog.open || pending || !packet) return;
     const {available,connection} = route();
     if (useAgent && !available) return;
     const controller = pending = new AbortController();
     const q = question();
-    chosen = null;
+    // Keep the last checked answer for this question, never its export consent.
     clearDecision();
     controls();
     status(useAgent ? 'Asking the agent which evidence the new claim needs…' : 'Checking the claim in this browser…');
@@ -203,9 +209,9 @@ export function bindSuccessor({route,download}) {
       chosen = answer;
       showDecision(answer);
     } catch {
-      if (pending === controller) status(useAgent ?
+      if (pending === controller) incomplete(useAgent ?
         'Agent review incomplete. Check the connection, evidence choice and citations, or check in this browser.' :
-        'Could not verify the required measurements. Recheck the published CSV.',true);
+        'Could not verify the required measurements. Recheck the published CSV.');
     } finally {
       if (pending === controller) { pending = asking = null; controls(); }
     }
@@ -233,7 +239,7 @@ export function bindSuccessor({route,download}) {
     if (!dialog.open) return;
     if (asking) {
       cancel();
-      status('Connection changed. Choose a model and start again.',true);
+      incomplete('Connection changed. Choose a model and start again.');
     }
     controls();
   }};

@@ -3,6 +3,9 @@
 import {draftClaims,sourceHash,study} from './palmer-review-basis.mjs';
 export {compareClaims,draftClaims,localMethodRevision,matchesComparison,nextQuestion,recheckWhen,sourceHash,study} from './palmer-review-basis.mjs';
 const speciesNames = {Adelie:'Adélie', Chinstrap:'Chinstrap', Gentoo:'Gentoo'};
+// Only a packet produced here can reuse its verified cohort. Copies, including
+// files and tool payloads, carry neither the bird records nor this association.
+const recordedSexByPacket = new WeakMap();
 
 export async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -54,13 +57,18 @@ export async function calculateFits(bytes) {
       rows.push(fit(species.toLowerCase() + '-' + sex, label + ' · ' + sex, subset));
     }
   }
-  return {study, source_sha256:sourceHash, claims:draftClaims.map(claim => ({...claim})), rows};
+  const packet = {study, source_sha256:sourceHash, claims:draftClaims.map(claim => ({...claim})), rows};
+  recordedSexByPacket.set(packet,known);
+  return packet;
+}
+
+function speciesPairFits(birds) {
+  return Object.entries(speciesNames).map(([omitted, label]) =>
+    fit('without-' + omitted.toLowerCase(), 'Without ' + label, birds.filter(bird => bird.species !== omitted)));
 }
 
 export async function calculateSpeciesPairs(bytes) {
-  const birds = (await verifiedBirds(bytes)).filter(bird => bird.sex !== 'NA');
-  return Object.entries(speciesNames).map(([omitted, label]) =>
-    fit('without-' + omitted.toLowerCase(), 'Without ' + label, birds.filter(bird => bird.species !== omitted)));
+  return speciesPairFits((await verifiedBirds(bytes)).filter(bird => bird.sex !== 'NA'));
 }
 
 async function readEdition({signal, readSiteResource} = {}) {
@@ -86,8 +94,10 @@ export const checkScopeAction = {
   async run({operation}, context, packet) {
     let rows;
     if (operation === 'reuse_pooled') rows = (packet ?? await readPublicFits({},context)).rows.slice(0,2);
-    else if (operation === 'compare_pairs') rows = await calculateSpeciesPairs(await readEdition(context));
-    else if (operation === 'request_region') rows = [];
+    else if (operation === 'compare_pairs') {
+      const cohort = recordedSexByPacket.get(packet);
+      rows = cohort ? speciesPairFits(cohort) : await calculateSpeciesPairs(await readEdition(context));
+    } else if (operation === 'request_region') rows = [];
     else throw new Error('Unknown Palmer evidence request.');
     return {study, source_sha256:sourceHash, operation, rows};
   },
