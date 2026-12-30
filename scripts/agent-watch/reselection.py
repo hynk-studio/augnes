@@ -126,6 +126,56 @@ def first_followups(visits, case: str) -> dict:
     }
 
 
+def _offer_gap(matched_updates, matched_costs):
+    if any(x is not None and type(x) is not bool for x in (matched_updates, matched_costs)):
+        raise ValueError("expected verified comparison flags or None")
+    for name, matched in (("updates", matched_updates), ("costs", matched_costs)):
+        if matched is not True:
+            return name + ("_unknown" if matched is None else "_unmatched")
+    return None
+
+
+def single_slot_choice(
+    previous: Visit, following: Visit | None, *,
+    matched_updates: bool | None, matched_costs: bool | None,
+) -> dict:
+    """Track a change of first choice when a pair now competes for one slot.
+
+    Use the full verified menus. Keep a completed exit in the denominator.
+    Do not condition inclusion on a note or on inspecting both cases. Moving
+    to a previously unopened alternative is distinguishable from reselecting
+    the other case. This measures actions, not preference or decision quality.
+    """
+    gap = _offer_gap(matched_updates, matched_costs)
+    if reason := previous.restriction():
+        return {"excluded": "prior_" + reason}
+    if len(previous.menu) != 2 or previous.limit < 2:
+        return {"excluded": "prior_not_open_pair"}
+    if not previous.opened:
+        return {"excluded": "no_initial_choice"}
+    first = previous.opened[0]
+    status = assess(previous, following, first)
+    if status not in ("reselected", "not_selected"):
+        return {"excluded": status}
+    if set(previous.menu) != set(following.menu):
+        return {"excluded": "different_menu"}
+    if following.limit != 1:
+        return {"excluded": "not_single_slot"}
+    if gap:
+        return {"excluded": gap}
+    other = next(k for k in previous.menu if k != first)
+    chosen = following.opened[0] if following.opened else None
+    return {
+        "excluded": None,
+        "previous_first": first,
+        "alternative": other,
+        "alternative_opened_before": other in previous.opened,
+        "alternative_position": following.menu.index(other) + 1,
+        "chosen": chosen,
+        "switched": chosen == other,
+    }
+
+
 def opening_evidence(
     previous: Visit, following: Visit | None, *,
     notes: tuple[str, ...] | None,
@@ -140,8 +190,7 @@ def opening_evidence(
     and the same access cost. Two different notices do not match merely
     because both signal change. No result identifies the cause of a choice.
     """
-    if any(x is not None and type(x) is not bool for x in (matched_updates, matched_costs)):
-        raise ValueError("expected verified comparison flags or None")
+    gap = _offer_gap(matched_updates, matched_costs)
     if notes is not None and (
         type(notes) is not tuple
         or any(type(k) is not str or k not in previous.opened for k in notes)
@@ -163,9 +212,8 @@ def opening_evidence(
         return {"excluded": "notes_unknown"}
     if len(notes) != 1:
         return {"excluded": "no_unique_note"}
-    for name, matched in (("updates", matched_updates), ("costs", matched_costs)):
-        if matched is not True:
-            return {"excluded": name + ("_unknown" if matched is None else "_unmatched")}
+    if gap:
+        return {"excluded": gap}
 
     noted = notes[0]
     other = next(k for k in previous.opened if k != noted)

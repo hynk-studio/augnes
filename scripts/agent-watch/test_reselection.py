@@ -3,7 +3,7 @@
 from dataclasses import replace
 from unittest import TestCase, main
 
-from reselection import Visit, assess, first_followups, opening_evidence
+from reselection import Visit, assess, first_followups, opening_evidence, single_slot_choice
 
 
 class ReselectionTests(TestCase):
@@ -139,6 +139,61 @@ class OpeningEvidenceTests(TestCase):
                        dict(matched_updates=1), dict(matched_costs="yes")):
             with self.assertRaises(ValueError):
                 opening_evidence(self.a, self.b, **{**self.kw, **change})
+
+
+class SingleSlotTests(TestCase):
+    def setUp(self):
+        self.before = Visit("one", "editor", 1, ("b", "a"), ("a", "b"), 2, "free", True)
+        self.after = replace(self.before, edition=2, opened=("b",), limit=1)
+        self.kw = dict(matched_updates=True, matched_costs=True)
+
+    def test_switch_uses_actual_opening_order(self):
+        r = single_slot_choice(self.before, self.after, **self.kw)
+        self.assertEqual(r, dict(excluded=None, previous_first="a", alternative="b",
+                                alternative_opened_before=True, alternative_position=1,
+                                chosen="b", switched=True))
+        swapped = replace(self.after, menu=("a", "b"))
+        self.assertEqual(single_slot_choice(self.before, swapped, **self.kw),
+                         dict(r, alternative_position=2))
+
+    def test_prior_second_opening_is_not_an_inclusion_criterion(self):
+        r = single_slot_choice(replace(self.before, opened=("a",)), self.after, **self.kw)
+        self.assertTrue(r["switched"])
+        self.assertFalse(r["alternative_opened_before"])
+
+    def test_exit_is_observed_and_distinct_from_staying(self):
+        for opened in ((), ("a",)):
+            r = single_slot_choice(self.before, replace(self.after, opened=opened), **self.kw)
+            self.assertIsNone(r["excluded"])
+            self.assertFalse(r["switched"])
+            self.assertEqual(r["chosen"], "a" if opened else None)
+
+    def test_rejects_unmatched_opportunities(self):
+        for changes, reason in (
+            (dict(limit=2), "not_single_slot"),
+            (dict(menu=("c", "a"), opened=("c",)), "different_menu"),
+            (dict(menu=("c", "a", "b")), "different_menu"),
+            (dict(complete=False), "incomplete"), (dict(subject="new"), "different_subject"),
+            (dict(choice="assigned"), "assigned"), (dict(edition=3), "nonadjacent"),
+        ):
+            r = single_slot_choice(self.before, replace(self.after, **changes), **self.kw)
+            self.assertEqual(r, {"excluded": reason})
+        self.assertEqual(single_slot_choice(self.before, None, **self.kw), {"excluded": "no_followup"})
+
+    def test_initial_choice_and_verified_terms_are_required(self):
+        for changes, reason in (
+            (dict(opened=()), "no_initial_choice"), (dict(choice="assigned"), "prior_assigned"),
+            (dict(opened=("a",), limit=1), "prior_not_open_pair"),
+            (dict(menu=("b", "a", "c")), "prior_not_open_pair"),
+        ):
+            r = single_slot_choice(replace(self.before, **changes), self.after, **self.kw)
+            self.assertEqual(r, {"excluded": reason})
+        for delta, reason in ((dict(matched_costs=False), "costs_unmatched"),
+                              (dict(matched_updates=None), "updates_unknown")):
+            r = single_slot_choice(self.before, self.after, **{**self.kw, **delta})
+            self.assertEqual(r, {"excluded": reason})
+        with self.assertRaises(ValueError):
+            single_slot_choice(self.before, self.after, matched_updates=1, matched_costs=True)
 
 
 if __name__ == "__main__":
