@@ -297,6 +297,64 @@ for (const diagnostic of [{ connection: () => null, observe() {} }, createProjec
   assert.equal(owner.state.requestVerdicts.unavailableExecutionAbortReason(owner.state.failedRequests[1]), 'probe_marker_absent');
 }
 
+// Exercise the recovery mouse owner and its page expression without a Browser.
+// A covered target must not turn into a DOM click or a second attempt.
+for (const outcome of ['visible', 'outside', 'covered', 'still outside', 'disabled', 'empty']) {
+  let top = outcome.includes('outside') ? 1010 : 40;
+  const dispatches = [], reports = [], scrolls = [];
+  class HTMLButtonElement {
+    textContent = 'Use this folder';
+    disabled = outcome === 'disabled';
+    getBoundingClientRect() { return { left: 20, top, width: 80, height: outcome === 'empty' ? 0 : 40 }; }
+    scrollIntoView(options) {
+      scrolls.push(options.behavior);
+      if (outcome === 'outside') top = 200;
+    }
+    contains(element) { return element === this; }
+  }
+  const button = new HTMLButtonElement();
+  const document = {
+    querySelector: selector => selector === '.project-recovery-review' ? { querySelectorAll: () => [button] } : null,
+    elementFromPoint: (x, y) => outcome === 'covered' ? {} : x === 60 && y === top + 20 && y < 1000 ? button : null,
+  };
+  const post = { path: '/api/vnext/projects', method: 'POST', request_id: 'private-identifier' };
+  const requests = [post];
+  const failure = nextPhase + ':Error:condition_timeout:project_root_rebound';
+  const empty = { snapshot: () => ({}) };
+  const state = vm.createContext({
+    assert, requests, recoveryPointer: null, result: { failure },
+    requestDiagnostics: empty, guideLifecycle: empty, inspectorLifecycle: empty,
+    requestVerdicts: { rscConsumptionSnapshot: () => ({}) },
+    process: { stdout: { write: line => reports.push(JSON.parse(line)) } },
+    evaluateJson: expression => vm.runInNewContext(expression, { document, HTMLButtonElement, innerWidth: 1440, innerHeight: 1000 }),
+    dispatchMouseClick: (x, y) => {
+      dispatches.push([x, y]);
+      // The page may start a request before CDP acknowledges the release.
+      if (outcome === 'visible') requests.push(post);
+    },
+  });
+  vm.runInContext(between('async function clickButtonByTextByMouse(', 'async function setFormControlValue(') +
+    between('function emitRequestDiagnostics(', 'async function main()'), state);
+  const click = state.clickButtonByTextByMouse('Use this folder', '.project-recovery-review');
+  if (outcome === 'visible' || outcome === 'outside') {
+    await click;
+    assert.deepEqual(dispatches, [[60, outcome === 'visible' ? 60 : 220]]);
+    requests.push({ ...post, method: 'GET' }, { ...post, path: '/unrelated' });
+    if (outcome === 'visible') requests.push(post);
+    state.emitRequestDiagnostics('scenario_failure');
+    state.emitRequestDiagnostics('after_cleanup');
+    assert.deepEqual(reports.filter(r => r.project_experience_recovery_pointer), [{
+      project_experience_recovery_pointer: { scrolled: outcome === 'outside', project_post_starts_since_dispatch: outcome === 'visible' ? 2 : 0 },
+    }]);
+    assert.equal(state.result.failure, failure);
+  } else {
+    await assert.rejects(click, ['disabled', 'empty'].includes(outcome) ? /button_missing/ : /button_center_unreachable/);
+    assert.deepEqual(dispatches, []);
+    assert.equal(state.recoveryPointer, null);
+  }
+  assert.deepEqual(scrolls, outcome.includes('outside') ? ['instant'] : []);
+}
+
 // Reporting failure cannot replace a failing result or alter its exit semantics.
 {
   const state = { requestDiagnostics: { snapshot() { throw new Error('DUMMY-NOT-A-CREDENTIAL'); } },
