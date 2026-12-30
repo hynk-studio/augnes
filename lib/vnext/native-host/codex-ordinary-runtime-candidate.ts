@@ -767,7 +767,32 @@ function assertExactCandidateInputV01(
     throw new Error("codex_candidate_acquisition_accounting_invalid");
 }
 
-// The 0.180.0 probe owns an empty, disposable home. Its evidence is never
+export const CODEX_ROLLING_VERSION_V01 = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u;
+export function isNewerCodexRollingStableV01(candidate: string, qualified: string): boolean {
+  if (typeof candidate !== "string" || typeof qualified !== "string" ||
+      !CODEX_ROLLING_VERSION_V01.test(candidate) || !CODEX_ROLLING_VERSION_V01.test(qualified))
+    throw new Error("codex_rolling_version_invalid");
+  const left = candidate.split(".").map(BigInt), right = qualified.split(".").map(BigInt);
+  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index]! > right[index]!;
+  return false;
+}
+
+// This threshold selects a credential-free test only. It cannot qualify a build.
+export function usesCodexDedicatedLoginProbeV01(version: string): boolean {
+  return !isNewerCodexRollingStableV01("0.180.0", version);
+}
+export const CODEX_DEDICATED_PROBE_METHODS_V01 = Object.freeze([
+  "initialize", "initialized", "account/read", "getAuthStatus", "config/read", "configRequirements/read",
+]);
+export const CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01 = Object.freeze(["configWarning", "deprecationNotice", "warning"]);
+
+export function assertCodexChatGptLoginRequirementsV01(value: unknown): void {
+  const methods = recordV01(recordV01(value)?.requirements)?.allowedLoginMethods;
+  if (!Array.isArray(methods) || methods.length !== 1 || methods[0] !== "chatgpt")
+    throw new Error("codex_candidate_login_methods_mismatch");
+}
+
+// The dedicated probe owns an empty, disposable home. Its evidence is never
 // interchangeable with a historical broker or native credential canary.
 export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
   "--strict-config",
@@ -796,13 +821,13 @@ export function codexCredentialFreeServerArgsV01(input: {
   config_override_args: readonly string[];
 }): string[] {
   const args = input.config_override_args;
-  if (input.executable_identity_class !== "qualification_candidate_rolling_stable" ||
-      input.expected_cli_version !== "0.180.0")
+  if (input.executable_identity_class !== "qualification_candidate_rolling_stable")
     return [...args, "app-server", "--stdio"];
-  if (args.length !== CODEX_0180_PROBE_ARGS_V01.length ||
-      !CODEX_0180_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
-    throw new Error("codex_candidate_0180_probe_args_mismatch");
-  return [...CODEX_0180_PROBE_ARGS_V01, ...CODEX_0180_SERVER_ARGS_V01];
+  const dedicated = usesCodexDedicatedLoginProbeV01(input.expected_cli_version);
+  const expected = dedicated ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01;
+  if (args.length !== expected.length || !expected.every((arg, index) => arg === args[index]))
+    throw new Error("codex_candidate_probe_args_mismatch");
+  return dedicated ? [...expected, ...CODEX_0180_SERVER_ARGS_V01] : [...expected, "app-server", "--stdio"];
 }
 
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { runCodexRollingStableCandidateV01 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
+import { inspectCodexRollingStableV01, runCodexRollingStableCandidateV01 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 function git(...args: string[]): string {
@@ -11,8 +11,13 @@ function git(...args: string[]): string {
 }
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
-  if (args.length !== 3 || args[0] !== "--follow-stable" || args[1] !== "--base")
-    throw new Error("usage: --follow-stable --base <exact-main-commit>");
+  if (args.length === 1 && args[0] === "--inspect-stable") {
+    console.log(JSON.stringify(await inspectCodexRollingStableV01(), null, 2));
+    return;
+  }
+  if (args[0] !== "--follow-stable" || args[1] !== "--base" ||
+      !(args.length === 3 || (args.length === 5 && args[3] === "--expect-candidate" && /^sha256:[a-f0-9]{64}$/u.test(args[4]!))))
+    throw new Error("usage: --inspect-stable | --follow-stable --base <exact-main-commit> [--expect-candidate <sha256:...>]");
   if (process.versions.node !== CANONICAL_NODE_VERSION || process.platform !== "darwin" || process.arch !== "arm64")
     throw new Error("codex_rolling_pinned_node_platform_required");
   const root = realpathSync.native(process.cwd());
@@ -30,7 +35,9 @@ async function main(): Promise<void> {
     if (!lstatSync(evidence).isDirectory() || lstatSync(evidence).isSymbolicLink() || realpathSync.native(evidence) !== evidence)
       throw new Error("codex_rolling_evidence_directory_invalid");
   }
-  const result = await runCodexRollingStableCandidateV01({ augnes_source: source, evidence_directory: evidence });
+  const result = await runCodexRollingStableCandidateV01({
+    augnes_source: source, evidence_directory: evidence, expected_candidate_fingerprint: args[4],
+  });
   if (git("rev-parse", "HEAD") !== source.head_commit || git("status", "--porcelain") !== "")
     throw new Error("codex_rolling_source_changed_during_run");
   console.log(JSON.stringify(result, null, 2));

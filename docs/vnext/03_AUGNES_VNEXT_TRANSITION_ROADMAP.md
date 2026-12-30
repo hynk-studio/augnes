@@ -8071,17 +8071,18 @@ the repository selection. Each installation still needs its own verification.
 The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
 can rank eligible builds. The default adapter still requires the exact pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-has a credential-free probe for 0.180.0 and refuses its unreviewed authenticated
-profile. The earlier CDX3 decisions below retain their historical scope.
+supports metadata-only inspection and a shared credential-free probe for
+0.180.0 and later stable builds. Preparing a first native canary review
+grants no account access. Authenticated execution of 0.180.0 remains blocked.
+The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
-Apply the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy)
-to separate reusable login and compatibility checks from per-build evidence.
-Then provide a resumable executor for each approved build. Use 0.180.0 as
-the initial comparison. Review existing attempts before any separately
-authorized device or account checks. Prove selective assignment, withdrawal
-and same-build recovery before considering a default change. Automatic
-promotion and cross-build migration remain outside this work.
+Review 0.180.0 against the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy).
+Check existing attempts before any separately authorized device or account
+checks. Prove same-build recovery and rollback before a default change.
+Prefer a maintenance window when all admissions can be blocked and all work
+has settled. A concurrent rollout also requires selective assignment and
+withdrawal. Automatic promotion and cross-build migration remain out of scope.
 
 ### Earlier CDX3 qualification and selection
 

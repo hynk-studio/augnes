@@ -7,17 +7,29 @@ checked-in qualified-runtime registry and production selection.
 
 ## Run boundary
 
-Use the canonical clean checkout on a task branch, with local `main` equal to
-the authorized exact base, on macOS arm64 with repository-pinned Node 24.22.1:
+Inspect the official macOS arm64 release from any supported development host.
+
+```sh
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-stable
+```
+
+Inspection reports the candidate, `candidate_fingerprint`, probe profile and
+required methods from public metadata. It downloads no archive, launches no
+Codex process and reserves no attempt. Start a qualification cycle only when
+a model requirement, relevant fix or needed capability justifies it.
+
+For an authorized probe, use a clean task branch in the canonical macOS
+arm64 checkout, Node 24.22.1 and local `main` at the authorized base. Supply
+the inspected fingerprint to stop before reservation if the release changes.
 
 ```sh
 node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
-  --follow-stable --base <exact-main-commit>
+  --follow-stable --base <exact-main-commit> --expect-candidate <candidate-fingerprint>
 ```
 
-`latest` is discovery input only. `discoverCodexRollingStableV01()` reads it
-exactly once at cycle start, resolves the selected release's exact tuple, and
-freezes both the tuple and its asset object. The cycle continues against that
+Omit `--expect-candidate` only for a grant that allows independent discovery.
+`discoverCodexRollingStableV01()` reads `latest` once at cycle start, resolves
+the release tuple and freezes it with its asset object. The cycle uses that
 tuple even if a newer stable appears. Before acquisition, revalidation reads
 only the frozen release ID, tag, peeled source and asset metadata; it never
 rereads `latest`. Changes to the frozen identity fail closed. A newer stable
@@ -44,12 +56,39 @@ parser checks a single regular native member. The native SHA-256, file mode,
 Mach-O architecture and CLI version bind the isolated provider-free probe.
 The CLI version check executes inside that probe's disposable environment.
 
-The pipeline borrows the existing candidate isolation/config policy and exact
-app-server probe. It exercises only `--version`, `initialize`, `initialized`,
-`account/read` with refresh disabled, and `config/read`. It does not load the
-user's Codex home or use their globally installed binary. No authenticated
+The isolated probe checks `--version`, `initialize`, `initialized`,
+`account/read` with refresh disabled, and `config/read`. For 0.180.0 and
+later stable builds it also checks `getAuthStatus` without requesting tokens
+or refresh and `configRequirements/read`. Require a signed-out account,
+ChatGPT as the sole permitted login method, read-only access and disabled
+cloud skills. Reject unexpected events through shutdown. Never retry with
+older settings. Each build keeps its own source, archive, native and probe
+evidence.
+
+The probe does not load the user's Codex home or global binary. No authenticated
 canary, thread, turn, provider request, production registry mutation, or Strict
 Agent Identity operation is available through the rolling cycle command.
+
+## First native canary review
+
+Before a Mac probe, check for an existing rolling receipt. If a 0.180.0
+receipt records only four methods, preserve it and review the missing
+observations separately. The six-method check will reject it. Discovery
+cannot renew the attempt or replace the receipt.
+
+`prepareCodexFirstNativeReviewV01` binds the exact build and probe receipt
+to the proposed profile, model, reasoning effort, state access and authority
+scope. The caller supplies fingerprints for the state review and account
+scope. A digest alone cannot establish that access was approved. First
+review requires no earlier failed canary and grants no login, provider call
+or execution. Authenticated execution remains blocked for 0.180.0 and later.
+Preserve the historical #1234 re-entry records and attempt limits.
+
+In the synthetic startup check, an initial `account/updated` notification
+with reason `workspaceRoutingReady` calls for fresh account and policy
+observations. Continue only if the owner, workspace, login method and
+restrictions still match. Hold on a change or missing evidence. This
+rehearsal leaves ordinary execution pinned to 0.153.4.
 
 ## Separately authorized ordinary candidate canary binding
 
@@ -186,16 +225,17 @@ to that build.
 | --- | --- |
 | `NO_NEWER_STABLE` | Official stable is not newer than a registered or locally recorded release; no archive or runtime gate runs. |
 | `CANDIDATE_STAGED_GATE_PENDING` | Frozen archive/native bytes have been staged; evidence is incomplete. |
-| `HOLD_PROVIDER_FREE_CONTRACT` | First gate and its one identical confirmation both failed. No source diagnosis follows. |
-| `HOLD_NONDETERMINISTIC_GATE` | First gate failed and confirmation passed. The candidate remains HOLD. |
+| `HOLD_PROVIDER_FREE_CONTRACT` | The probe failed. On the legacy path, its identical confirmation also failed. |
+| `HOLD_NONDETERMINISTIC_GATE` | The legacy probe failed and confirmation passed. The candidate remains HOLD. |
 | `HOLD_CLEANUP` | Process/stream settlement or disposable cleanup was incomplete. Confirmation is suppressed after failed settlement. |
 | `HOLD_INTERRUPTED_OR_INCOMPLETE` | Acquisition, identity, or invocation did not complete. No automatic retry. |
 | `HOLD_EXPLICIT_SEMANTIC_REVIEW_REQUIRED` | Runtime gate passed, but exact upstream runtime source changed. |
 | `HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA` | Runtime gate passed, but schema, removed source, unknown scope, incomplete source coverage, or unavailable comparison needs review. |
 | `AUTHENTICATED_CANARY_REQUIRED` | Runtime gate passed and complete exact trees establish compatible irrelevant differences. Candidate evidence is ready for review; a separately authorized ordinary canary is required before qualification. |
 
-The first successful provider-free attempt proceeds without repetition. A first
-failure permits at most one unchanged confirmation with fresh isolated state.
+The first successful provider-free attempt proceeds without repetition.
+For 0.180.0 and later, stop at the first failure. Only the legacy path
+permits one unchanged confirmation with fresh isolated state after failure.
 There are no request-ID experiments, environment variations, child sampling,
 release-specific workarounds, or forensic diagnosis.
 
@@ -313,12 +353,24 @@ executable or a caller-supplied path.
 ### Prove continuity before expanding a rollout
 
 Use a separately authorized trial with default A and newer qualified B.
-Assign one new task to B. Withdraw B for new starts. The next unassigned
-task must use A. Disconnect and reconnect the observer. Reading the first
-task must leave its owner intact. Before takeover, require an explicit
+Choose the procedure that matches the intended deployment.
+
+- **Single default during a maintenance window.** Rehearse switching to B
+  and back to A in isolation. For either switch, block new admissions across
+  all affected hosts and databases. Let existing owners finish. Keep
+  admissions blocked through the switch. Just before switching, verify
+  that no queued, running, detached, approval-pending, resumable or
+  unresolved work remains. Hold if coverage is uncertain.
+  This procedure replaces only the concurrent assignment and withdrawal test.
+- **Concurrent rollout.** Assign one new task to B. Withdraw B for new
+  starts. The next unassigned task must use A.
+
+In both cases, prove recovery of a task on B with its original build and
+profile. Disconnect and reconnect the observer. Reading the task must
+leave its owner intact. Before takeover, require an explicit
 recovery decision and either confirmed release or verified exit of the
-owning process group. After a host restart,
-resume the first task on B with its original run, thread, turn, packet, root
+owning process group. After a host restart, resume that task on B
+with its original run, thread, turn, packet, root
 and remaining budget. Block recovery if ownership or an in-flight decision
 is uncertain. Check for zero replacement turns, duplicate approval decisions
 and false cancellation receipts. Repeat the decision with B revoked or
@@ -331,12 +383,15 @@ Distinguish observed incompatibility from missing access or an unknown outcome.
 Simulations exercise control flow. A live continuity claim needs observations
 from the exact executor.
 
-Changing the default requires a separate user decision and reviewed manifest
-change. Before activation, verify the managed installation and an eligible
-rollback target. Apply the same checks to rollback. Changing the default
-never migrates an existing run or restores account state. Retire a build
-only under separate removal authority after checking all affected hosts and
-databases for unfinished work, active selections and rollback obligations.
+Both cutover and rollback require a separate user decision and reviewed
+manifest change. Verify the managed installations and rollback eligibility.
+Retain both registry entries and protect the required files from cleanup.
+Check that scoped tasks retain a supported build and that A can use state
+touched by B. Roll back only the default selection. Hold tasks if A cannot
+run the requested model. A default change never migrates a run or restores
+account state. Retire a build only under separate removal authority after
+checking all affected hosts and databases for unfinished work, active
+selections and rollback obligations.
 
 ## Verification ownership
 

@@ -30,9 +30,12 @@ import {
 } from "@/lib/vnext/native-host/codex-app-server-user-agent";
 import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
-  type CodexCandidateCanaryBindingV01,
+  type CodexCandidateCanaryBindingV01, type prepareCodexFirstNativeReviewV01, codexRollingFingerprintV01,
 } from "./codex-rolling-stable-candidate";
-import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
+import {
+  CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01, assertCodexChatGptLoginRequirementsV01,
+  codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, usesCodexDedicatedLoginProbeV01,
+} from "./codex-ordinary-runtime-candidate";
 import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
@@ -1517,6 +1520,7 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
   let executableFingerprint = input.expected_executable_fingerprint;
   let privateEnvironmentObserved = false;
   let accountDisposition: "unauthenticated_empty_state" | null = null;
+  let dedicated = false;
   let state: CredentialFreeExactProfileStateV01 = "unavailable";
   let cleanupCompleted = false;
   let processSettled = true;
@@ -1632,6 +1636,8 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
           "codex_isolated_auth_cli_version_mismatch",
         );
     }
+    dedicated = input.executable_identity_class === "qualification_candidate_rolling_stable" &&
+      usesCodexDedicatedLoginProbeV01(input.expected_cli_version);
     transport = new CodexStdioJsonRpcTransportV01({
       command,
       args: [...testPrefixArgs, ...codexCredentialFreeServerArgsV01(input)],
@@ -1639,8 +1645,8 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       environment,
       onNotification: async (method) => {
         if (
-          input.allowed_notifications &&
-          !input.allowed_notifications.includes(method)
+          (dedicated && !CODEX_DEDICATED_PROBE_NOTIFICATIONS_V01.includes(method)) ||
+          (input.allowed_notifications && !input.allowed_notifications.includes(method))
         )
           throw new CodexProtocolErrorV01(
             "codex_candidate_unexpected_notification",
@@ -1672,16 +1678,26 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
     );
     transport.notify("initialized", {});
     runtimeExercisedMethods.push("initialized");
-    if (input.require_unauthenticated_account) {
+    if (dedicated || input.require_unauthenticated_account) {
       runtimeExercisedMethods.push("account/read");
       const account = objectV01(
         await transport.request("account/read", { refreshToken: false }),
         "codex_account_response_invalid",
       );
-      if (account.account !== null || account.requiresOpenaiAuth !== true)
+      if (account.account !== null || account.requiresOpenaiAuth !== true ||
+          (dedicated && (account.userId != null || account.workspaceRouting != null)))
         throw new CodexProtocolErrorV01(
           "codex_candidate_account_disposition_mismatch",
         );
+      if (dedicated) {
+        runtimeExercisedMethods.push("getAuthStatus");
+        const status = objectV01(
+          await transport.request("getAuthStatus", { includeToken: false, refreshToken: false }),
+          "codex_auth_status_response_invalid",
+        );
+        if (status.authMethod !== null || status.authToken !== null || status.requiresOpenaiAuth !== true)
+          throw new CodexProtocolErrorV01("codex_candidate_account_disposition_mismatch");
+      }
       accountDisposition = "unauthenticated_empty_state";
     }
     runtimeExercisedMethods.push("config/read");
@@ -1697,6 +1713,13 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       config,
       sqlite_home: sqliteHome,
     });
+    if (dedicated) {
+      runtimeExercisedMethods.push("configRequirements/read");
+      // Upstream takes Option<()> here. Omit params entirely.
+      assertCodexChatGptLoginRequirementsV01(await transport.request("configRequirements/read", undefined));
+      await transport.settleNotifications();
+      if (transport.failure) throw transport.failure;
+    }
     observedCliVersion = profile.observed_cli_version;
     observedPolicyFingerprint =
       profile.observed_security_policy_fingerprint;
@@ -1714,13 +1737,19 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       state = "version_mismatch";
     else if (
       code === "codex_isolated_auth_semantic_profile_mismatch" ||
-      code === "codex_isolated_auth_config_policy_mismatch"
+      code === "codex_isolated_auth_config_policy_mismatch" ||
+      (dedicated && error instanceof Error && [
+        "codex_candidate_login_methods_mismatch",
+        "codex_candidate_0180_config_policy_mismatch",
+        "codex_candidate_config_policy_mismatch",
+      ].includes(error.message))
     )
       state = "semantic_profile_mismatch";
     else if (
       code === "codex_required_method_unavailable" ||
       code === "codex_initialize_response_invalid" ||
       code === "codex_account_response_invalid" ||
+      code === "codex_auth_status_response_invalid" ||
       code === "codex_candidate_account_disposition_mismatch" ||
       code === "codex_config_response_invalid" ||
       (typeof code === "string" &&
@@ -1729,8 +1758,13 @@ export async function probeCodexCredentialFreeExactProfileV01(input: {
       state = "method_shape_mismatch";
     else state = "unavailable";
   } finally {
-    if (transport)
+    if (transport) {
       processSettled = await transport.shutdown().catch(() => false);
+      // Shutdown drains late notifications and requests after the last RPC.
+      if (input.executable_identity_class === "qualification_candidate_rolling_stable" &&
+          state === "compatible_exact" && transport.failure)
+        state = "unavailable";
+    }
     if (root) {
       try {
         rmSync(root, { recursive: true, force: false });
@@ -1790,6 +1824,96 @@ export class CodexMcpProgressObserverV01 {
     this.emitted++;
     return "mcp_tool_progress";
   }
+}
+
+function assertOrdinaryAccount(account: Record<string, unknown>): void {
+  if (account.account === null && account.requiresOpenaiAuth === true)
+    throw new CodexCapabilityErrorV01("codex_not_authenticated");
+  if (account.account === null || typeof account.account !== "object")
+    throw new CodexCapabilityErrorV01("codex_account_state_unsupported");
+  if (account.requiresOpenaiAuth !== true ||
+      objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
+    throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
+}
+
+function assertOrdinaryAuthMethod(status: Record<string, unknown>): void {
+  // Several credential kinds can project the same ChatGPT account.
+  if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true || status.authToken !== null)
+    throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
+}
+
+function assertCandidateConfigIsolation(effective: Record<string, unknown>) {
+  if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
+      effective.sqlite_home != null)
+    throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
+}
+
+function matchesCandidateModel(response: Record<string, unknown>, thread: Record<string, unknown>, model: string, effort: string | null) {
+  return response.model === model && response.reasoningEffort === effort &&
+    (thread.model == null || thread.model === model) &&
+    (thread.reasoningEffort == null || thread.reasoningEffort === effort);
+}
+
+type NativeReview = ReturnType<typeof prepareCodexFirstNativeReviewV01>;
+type AccountObservation = { account: unknown; status: unknown; requirements: unknown; configuration: unknown };
+
+/** Evaluate supplied startup observations only. No client, credentials or provider
+ * calls. Even a successful rehearsal cannot be consumed as a launch binding. */
+export function rehearseCodexFirstNativeStartupV01(review: NativeReview, input: {
+  initial: AccountObservation;
+  notifications: readonly { method: string; params: unknown }[];
+  after_routing?: AccountObservation;
+  thread_start_response: unknown;
+}): void {
+  const { profile } = review;
+  const drift = () => new CodexProtocolErrorV01("codex_candidate_canary_runtime_policy_drift");
+  const { review_fingerprint, ...material } = review;
+  if (review.launch_authorized !== false || review.qualified !== false ||
+      codexRollingFingerprintV01(material) !== review_fingerprint ||
+      codexRollingFingerprintV01(profile) !== review.profile_fingerprint) throw drift();
+  function check(observed: AccountObservation) {
+    const account = objectV01(observed.account, "codex_account_response_invalid");
+    assertOrdinaryAccount(account);
+    assertOrdinaryAuthMethod(objectV01(observed.status, "codex_auth_status_response_invalid"));
+    assertCodexChatGptLoginRequirementsV01(observed.requirements);
+    const routing = objectV01(account.workspaceRouting, "codex_candidate_workspace_unknown");
+    const config = objectV01(objectV01(observed.configuration, "codex_config_response_invalid").config,
+      "codex_config_response_invalid");
+    assertCandidateConfigIsolation(config);
+    if (typeof account.userId !== "string" || !account.userId.trim() ||
+        typeof routing.chatgptAccountId !== "string" || !routing.chatgptAccountId.trim() ||
+        typeof routing.backendOrigin !== "string" || !URL.canParse(routing.backendOrigin) ||
+        new URL(routing.backendOrigin).protocol !== "https:" || new URL(routing.backendOrigin).origin !== routing.backendOrigin ||
+        !["us", "us_cr", "NO_CONSTRAINT"].some(v => v === routing.accountRoutingOverride) ||
+        codexRollingFingerprintV01({ userId: account.userId, workspaceRouting: routing }) !== review.account_scope_fingerprint ||
+        config.forced_login_method !== "chatgpt" || config.model_provider !== "openai" || config.openai_base_url != null ||
+        config.model !== profile.model || config.model_reasoning_effort !== profile.effort ||
+        config.approval_policy !== "never" || config.approvals_reviewer !== "user" ||
+        !isObjectV01(config.cloud) || !isObjectV01(config.cloud.skills) || config.cloud.skills.enabled !== false ||
+        !isObjectV01(config.features) || config.features.shell_tool !== false || config.features.unified_exec !== false)
+      throw drift();
+  }
+  check(input.initial);
+  // Startup readiness can precede the first read. Require a fresh set after
+  // the notification and compare restrictions before considering thread data.
+  if (input.notifications.length) {
+    const [event] = input.notifications;
+    if (input.notifications.length !== 1 || event?.method !== "account/updated" ||
+        !isObjectV01(event.params) || event.params.authMode !== "chatgpt" ||
+        event.params.reason !== "workspaceRoutingReady" || !input.after_routing) throw drift();
+    check(input.after_routing);
+    if (canonicalizeProtocolValueV01(input.initial.requirements) !== canonicalizeProtocolValueV01(input.after_routing.requirements) ||
+        canonicalizeProtocolValueV01(input.initial.configuration) !== canonicalizeProtocolValueV01(input.after_routing.configuration))
+      throw drift();
+  } else if (input.after_routing) throw drift();
+  const r = objectV01(input.thread_start_response, "codex_thread_start_response_invalid");
+  const thread = objectV01(r.thread, "codex_thread_start_binding_invalid");
+  if (!matchesCandidateModel(r, thread, profile.model, profile.effort) ||
+      thread.cliVersion !== review.version || r.modelProvider !== "openai" || thread.modelProvider !== "openai" ||
+      r.approvalPolicy !== "never" || r.approvalsReviewer !== "user" || !isObjectV01(r.sandbox) ||
+      r.sandbox.type !== "readOnly" || r.sandbox.networkAccess !== false ||
+      thread.ephemeral !== true || !Array.isArray(thread.turns) || thread.turns.length !== 0)
+    throw new CodexProtocolErrorV01("codex_candidate_canary_thread_policy_changed");
 }
 
 class CodexAppServerInvocationV01 {
@@ -2242,18 +2366,7 @@ class CodexAppServerInvocationV01 {
         ),
         "codex_account_response_invalid",
       );
-      if (account.account === null && account.requiresOpenaiAuth === true)
-        throw new CodexCapabilityErrorV01("codex_not_authenticated");
-      if (account.account === null || typeof account.account !== "object")
-        throw new CodexCapabilityErrorV01(
-          "codex_account_state_unsupported",
-        );
-      // The pinned profile describes the historical qualification minimum.
-      // Enforce today's admission policy independently of that receipt. Several
-      // credential kinds can project the same ChatGPT account in account/read.
-      if (account.requiresOpenaiAuth !== true ||
-          objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
-        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
+      assertOrdinaryAccount(account);
       const status = objectV01(
         await this.transport!.request("getAuthStatus", {
           includeToken: false,
@@ -2261,18 +2374,14 @@ class CodexAppServerInvocationV01 {
         }),
         "codex_auth_status_response_invalid",
       );
-      if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
-          status.authToken !== null)
-        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
+      assertOrdinaryAuthMethod(status);
       if (this.candidateCanary && !this.candidateCanary.native_auth) {
         const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
         // Ordinary AuthManager's home may contain ambient configuration. Apply
         // the existing built-in-provider/no-custom-route boundary as well as
         // the candidate policy; private SQLite must not be redirected by it.
         const effective = objectV01(config.config, "codex_candidate_config_invalid");
-        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
-            effective.sqlite_home != null)
-          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
+        assertCandidateConfigIsolation(effective);
         if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
           throw new Error("codex_candidate_canary_config_policy_changed");
       }
@@ -2351,10 +2460,8 @@ class CodexAppServerInvocationV01 {
     if (this.candidateCanary) {
       const thread = objectV01(response.thread, "codex_thread_start_binding_invalid");
       if (response.modelProvider !== "openai" || thread.modelProvider !== "openai" ||
-          (this.candidateCanary.requested_model && (response.model !== this.candidateCanary.requested_model ||
-            response.reasoningEffort !== this.candidateCanary.requested_effort ||
-            (thread.model != null && thread.model !== this.candidateCanary.requested_model) ||
-            (thread.reasoningEffort != null && thread.reasoningEffort !== this.candidateCanary.requested_effort))) ||
+          (this.candidateCanary.requested_model && !matchesCandidateModel(response, thread,
+            this.candidateCanary.requested_model, this.candidateCanary.requested_effort)) ||
           thread.ephemeral !== true || thread.cliVersion !== this.candidateCanary.version ||
           !Array.isArray(thread.turns) || thread.turns.length !== 0 ||
           (!this.candidateCanary.native_auth && (
