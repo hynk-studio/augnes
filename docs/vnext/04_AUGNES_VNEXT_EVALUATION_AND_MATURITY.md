@@ -1862,7 +1862,7 @@ Choose the unit that can answer the question before interpreting results:
 |---|---|
 | One decision point | Appropriate retention, reconsideration, lookup, action or non-use at that point. |
 | One task including feedback/outcome | Whether the method helps complete that task and interpret its observed result. |
-| A sequence of genuinely separate tasks | Whether experience from A appropriately changes B and can be modified or left unused in C. This is especially important for the north star. |
+| A sequence of genuinely separate tasks | Whether experience from A appropriately changes B and can be modified or left unused in C. A claim of [sustained growth](#growth-in-the-range-of-solvable-problems) also requires fresh problems across successive updates. |
 
 B -> B1 -> B2 revisions, repeated sessions on one item and multiple evaluator
 turns over one underlying case do not become independent successor-task evidence.
