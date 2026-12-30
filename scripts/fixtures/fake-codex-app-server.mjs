@@ -271,6 +271,14 @@ lines.on("close", () => {
 process.on("exit", persistNetworkCount);
 
 async function handle(message) {
+  if ((scenario === "hold_account" && message.method === "account/read") ||
+      (scenario === "hold_read" && message.method === "thread/read") ||
+      (scenario === "hold_resume" && message.method === "thread/resume") ||
+      (scenario === "hold_resume_approval" && message.method === "thread/resume")) {
+    if (scenario === "hold_resume_approval") requestCommandApproval();
+    trace("reply_held", { method: message.method });
+    return;
+  }
   if (Object.hasOwn(message, "method") && Object.hasOwn(message, "id")) {
     if (message.method === "initialize") {
       if (scopedScenario && (message.params?.capabilities?.experimentalApi !== true || scenario === "scoped_unsupported_capability")) {
@@ -629,7 +637,7 @@ async function handle(message) {
       }
       if (scenario === "ordinary_mode_change")
         notify("account/updated", { authMode: "apikey", planType: null });
-      respond(message.id, threadResponse());
+      respond(message.id, threadResponse({ sandbox: message.params?.sandbox }));
       if (scenario === "crash_after_thread_id") {
         setImmediate(() => process.exit(18));
       }
@@ -647,19 +655,34 @@ async function handle(message) {
       return;
     }
     if (message.method === "thread/resume") {
+      if (scenario === "resume_approval" || scenario === "resume_approval_drift") {
+        turnActive = true;
+        const result = threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "inProgress" });
+        if (scenario === "resume_approval_drift") result.sandbox.networkAccess = true;
+        const params = commandApprovalParams();
+        pendingApprovalRequestIds.add(approvalRequestId);
+        approvalRequestParams.set(approvalRequestId, params);
+        const request = { id: approvalRequestId, method: "item/commandExecution/requestApproval", params };
+        trace("resume_approval_batch", {});
+        process.stdout.write(JSON.stringify({ id: message.id, result }) + "\n" + JSON.stringify(request) + "\n");
+        return;
+      }
+      if (scenario === "unconfirmed_resume_writer")
+        return respondError(message.id, -32600, "thread already has an active writer");
       if (scenario === "unconfirmed_resume_exit") return settleAndExit();
       if (scenario === "unconfirmed_resume_error") return respondError(message.id, -32000, "resume failed");
       if (scenario === "unconfirmed_resume_method") return respondError(message.id, -32601, "method unavailable");
       if (scenario === "resume_interrupted")
-        return respond(message.id, threadResponse({ includeTurns: true, turnStatus: "interrupted" }));
+        return respond(message.id, threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "interrupted" }));
       if (scenario === "disconnect_resume_same_batch" || scenario === "ordinary_auto_reviewer" ||
+          scenario === "ordinary_network_enabled" ||
           scenario === "unconfirmed_resume_session" || scenario === "unconfirmed_resume_turn") {
-        respondAndCompleteSuccessInOneBatch(message.id);
+        respondAndCompleteSuccessInOneBatch(message.id, message.params?.sandbox);
         return;
       }
       respond(
         message.id,
-        threadResponse({ includeTurns: true, turnStatus: "inProgress" }),
+        threadResponse({ sandbox: message.params?.sandbox, includeTurns: true, turnStatus: "inProgress" }),
       );
       if (scenario === "disconnect_resume") {
         setImmediate(() => completeSuccess());
@@ -1654,12 +1677,12 @@ function completeSuccess() {
   notify("thread/status/changed", { threadId, status: { type: "idle" } });
 }
 
-function respondAndCompleteSuccessInOneBatch(id) {
+function respondAndCompleteSuccessInOneBatch(id, sandbox) {
   if (completed) return;
   completed = true;
   turnActive = false;
   persistState({ threadId, sessionId, turnId, status: "completed" });
-  const result = threadResponse({ includeTurns: true, turnStatus: "inProgress" });
+  const result = threadResponse({ sandbox, includeTurns: true, turnStatus: "inProgress" });
   if (scenario === "unconfirmed_resume_session") delete result.thread.sessionId;
   if (scenario === "unconfirmed_resume_turn") result.thread.turns = [];
   const messages = [
@@ -2015,6 +2038,22 @@ function mergeScopedFixtureConfig(target, source, keys = []) {
   }
 }
 
+function threadSandbox(requested) {
+  if (scenario === "ordinary_missing_sandbox") return undefined;
+  if (scenario === "ordinary_missing_network") return { type: "readOnly" };
+  if (scenario === "ordinary_network_enabled") return { type: "readOnly", networkAccess: true };
+  if (candidateCanaryScenario || scopedScenario ||
+      (requested === "read-only" && scenario !== "ordinary_sandbox_changed"))
+    return { type: "readOnly", networkAccess: false };
+  return {
+    type: "workspaceWrite",
+    writableRoots: [root],
+    networkAccess: false,
+    excludeTmpdirEnvVar: true,
+    excludeSlashTmp: true,
+  };
+}
+
 function threadResponse(options = {}) {
   const isolated = isolatedAuthScenario || candidateCanaryScenario || scopedScenario;
   return {
@@ -2033,13 +2072,7 @@ function threadResponse(options = {}) {
       scopedScenario || scenario === "ordinary_policy_changed" ? "never" : "on-request",
     approvalsReviewer: scenario === "ordinary_missing_reviewer" ? undefined :
       scenario === "ordinary_auto_reviewer" ? "auto_review" : "user",
-    sandbox: candidateCanaryScenario || scopedScenario ? { type: "readOnly", networkAccess: false } : {
-      type: "workspaceWrite",
-      writableRoots: [root],
-      networkAccess: false,
-      excludeTmpdirEnvVar: true,
-      excludeSlashTmp: true,
-    },
+    sandbox: threadSandbox(options.sandbox),
     reasoningEffort: candidateCanaryScenario ? (scenario === "candidate_canary_effort_mismatch" ? null : candidateRequestedEffort) :
       scopedScenario && scenario !== "scoped_effort_mismatch" ? "max" : null,
     ...(scopedScenario ? { activePermissionProfile: { id: scenario === "scoped_profile_mismatch" ? "wrong" : scopedPermissions } } : {}),
