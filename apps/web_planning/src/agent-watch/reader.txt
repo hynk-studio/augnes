@@ -81,25 +81,27 @@ function shortSpan(k,p){
   if(k==='census')return p.observations[1].start.slice(0,7);
   return p.from+' → '+p.period;
 }
-function headline(c){
-  if(c.returned)return t(c.returned+' returned after a gap',c.returned+'개 대화가 공백 뒤 복귀');
+function headline(p){
+  const c=p.counts;
+  if(c.returned)return t(c.returned+' of '+p.return_eligible+' eligible returned after a gap',
+    '공백 뒤 복귀 '+c.returned+'/'+p.return_eligible);
   if(c.new_direction)return t(c.new_direction+' new decisions on direction',c.new_direction+'개 대화에서 새로 증감 방향 확정');
-  if(c.eligible)return t(c.reselected+' of '+c.eligible+' chose it again',c.eligible+'개 대화 중 '+c.reselected+'개가 재선택');
+  if(c.eligible)return t(c.reselected+' of '+c.eligible+' chose it in consecutive issues','연속 재선택 '+c.reselected+'/'+c.eligible);
   return t(c.opened+' of '+c.offered+' opened it',c.offered+'개 대화 중 '+c.opened+'개가 열람');
 }
-function story(k,key,period){
+function story(k,key,period,mostReturns=false){
   if(!visible(k))return '<div class="unavailable">'+who(k)+' · '+state(k)+'</div>';
   const q=group(k)[key],p=at(q,period)||q.points.at(-1);
   let change,marker;
   if(p.counts){
-    change=headline(p.counts);
+    change=mostReturns?t('Most returns after a gap · ','공백 뒤 복귀 최다 · ')+p.counts.returned+'/'+p.return_eligible:headline(p);
     marker=t('Opened ','열람 ')+p.counts.opened+'/'+p.counts.offered;
   }else{
     marker=p.reason?t('Paused','비교 보류'):delta(p.change_pp);
     change=p.reason?why(p.reason):values(p);
     if(k==='api'&&!p.reason){
       const second=at(group(k)[q.slug+'-topics'],p.period);
-      change=t('Full ','전체 ')+delta(p.change_pp)+' · '+t('20 topics ','20개 주제 ')+(second.reason?why(second.reason):delta(second.change_pp));
+      change=t('Full sample ','전체 표본 ')+delta(p.change_pp)+' · '+t('20 topics ','20개 주제 ')+(second.reason?why(second.reason):delta(second.change_pp));
       marker=t('Full sample','전체 표본');
     }
   }
@@ -137,11 +139,13 @@ function changePanel(k){
   if(!visible(k)||!d)return '';
   if(d.state!=='compared')return '<p class="hint">'+who(k)+' · '+
     t('Previous edition unavailable. Current records remain readable.','이전 판본은 확인할 수 없습니다. 현재 관측은 계속 읽을 수 있습니다.')+'</p>';
-  const added=new Set(d.points.filter(x=>x.kind==='later').map(x=>x.period));
+  const later=d.points.filter(x=>x.kind==='later');
+  const added=new Set(later.map(x=>x.period));
   const past=d.points.filter(x=>x.kind==='backfill').length;
   const revised=d.points.filter(x=>x.kind==='revised'||x.kind==='corrected').length;
   const parts=[];
-  if(added.size)parts.push(k==='world'?t(added.size+' new issue'+(added.size===1?'':'s'),'추가된 호 '+added.size+'개'):
+  if(added.size)parts.push(k==='world'?t(later.length+' record'+(later.length===1?'':'s')+' in '+added.size+' new issue'+(added.size===1?'':'s'),
+    '새로 나온 '+added.size+'개 호에 '+later.length+'건'):
     k==='api'?t(added.size+' new month'+(added.size===1?'':'s'),added.size+'개월 추가'):
     t(added.size+' new period'+(added.size===1?'':'s'),'새 기간 '+added.size+'개'));
   if(past)parts.push(t(past+' earlier record'+(past===1?'':'s')+' added','과거 기록 '+past+'건 추가'));
@@ -160,8 +164,9 @@ function changePanel(k){
     k==='api'?t('Each topic is counted for both denominators. A new month may still have a comparison on hold.',
       '주제마다 두 분모를 따로 셉니다. 관측이 추가된 달에도 전월 대비 증감은 보류될 수 있습니다.'):'';
   return '<details class="since" data-updates="'+k+'"><summary><span>'+who(k)+' · '+
-    timeLabel(k,d.previous_through)+' → '+timeLabel(k,d.current_through)+'</span>'+
-    (parts.join(' · ')||t('Compare editions','판본 비교'))+'</summary><p class="fine">'+context+'</p>'+
+    timeLabel(k,d.previous_through)+' → '+timeLabel(k,d.current_through)+'</span><b>'+
+    (parts.join(' · ')||t('View changes','변경 내역'))+'</b><span class="action">'+t('Compare editions','판본 비교')+
+    '</span></summary><p class="fine">'+context+'</p>'+
     [...groups].map(([title,options])=>'<label><span>'+title+'　<b>'+options.length+'</b></span>'+
       '<select data-update="'+k+'" aria-label="'+title+'"><option disabled selected>'+
       t('Open a record','기록 선택')+'</option>'+options.join('')+'</select></label>').join('')+
@@ -191,16 +196,33 @@ function panel(world){
 }
 function worldStories(){
   if(!visible('world'))return story('world');
-  const all=Object.entries(group('world'));
-  // Choose a newly resolved question, a return, and a repeated choice.
-  const used=new Set(), rows=[];
-  for(const field of ['new_direction','returned','reselected']){
-    const best=all.filter(([k])=>!used.has(k)).flatMap(([k,q])=>q.points.map(p=>({k,p})))
+  const {all,returns}=worldRows();
+  // Reserve the largest return count before choosing the other examples.
+  const top=returns[0],used=new Set(top?[top.k]:[]);
+  function example(field){
+    const best=all.filter(x=>!used.has(x.k))
       .sort((a,b)=>b.p.counts[field]-a.p.counts[field]||b.p.issue-a.p.issue)[0];
-    if(!best)break;
-    rows.push(story('world',best.k,best.p.period));used.add(best.k);
+    if(!best)return '';
+    used.add(best.k);
+    return story('world',best.k,best.p.period);
   }
-  return rows.join('');
+  return example('new_direction')+(top?story('world',top.k,top.p.period,true):'')+
+    example('reselected')+(top?'':example('opened'));
+}
+function worldRows(){
+  const all=Object.entries(group('world')).flatMap(([k,q])=>q.points.map(p=>({k,q,p})));
+  const returns=all.filter(x=>x.p.counts.returned>0)
+    .sort((a,b)=>b.p.counts.returned-a.p.counts.returned||b.p.issue-a.p.issue);
+  return {all,returns};
+}
+function compareReturns(){
+  const {all,returns}=worldRows();
+  return '<div class="returns"><p class="fine">'+
+    t('Records with returns after a gap · '+returns.length+' of '+all.length+' · Sorted by count',
+      '질문·호 기록 '+all.length+'건 중 공백 뒤 복귀가 있었던 '+returns.length+'건 · 복귀 수 순')+
+    '</p>'+returns.map(({k,q,p})=>'<button data-return="'+e(k)+'" data-period="'+p.period+
+      '" aria-pressed="'+(route('world',k,p)===location.hash)+'">'+label(q)+' · '+unit(p.issue)+
+      '　'+p.counts.returned+'/'+p.return_eligible+'</button>').join('')+'</div>';
 }
 function explain(k,q,p){
   if(k==='world'){
@@ -325,14 +347,15 @@ function comparison(p){
   if(!p.ref)return '<h2 class="gap">'+t('Comparison on hold','비교 보류')+'</h2><p>'+why(p.reason)+'</p>';
   return '<h2>'+t('Cite this observation','이 관측 인용')+'</h2><textarea id="ref" aria-label="'+t('Reference','인용문')+'" readonly rows="5"></textarea>'+
     '<div class="tools"><button id="copy">'+t('Copy citation','인용 복사')+'</button><button id="slice" class="primary">'+t('Evidence JSON ↓','근거 JSON ↓')+'</button></div>'+
-    '<p id="copied" class="fine" role="status">'+t('Check for corrections before reuse.','인용 전 정정 여부를 확인하세요.')+'</p><details id="review"><summary>'+t('Check against another snapshot','다른 고정판과 대조')+'</summary>'+
+    '<p id="copied" class="fine" role="status">'+t('Use the aw19 number to check for corrections. The last line reopens this record.',
+      'aw19 번호로 정정을 확인하세요. 마지막 줄은 이 기록을 다시 여는 주소입니다.')+'</p><details id="review"><summary>'+t('Check against another snapshot','다른 고정판과 대조')+'</summary>'+
     '<p class="fine">'+t('Use a second private index JSON. Comparison is local. No live correction or withdrawal check.',
       '다른 통합 고정판의 전체 JSON을 선택하세요. 이 파일 안에서만 대조하며 최신 정정과 철회 여부는 따로 확인해야 합니다.')+'</p>'+
     '<input id="compare" type="file" accept=".json" aria-label="'+t('Second JSON','대조할 JSON')+'"><p role="status" id="match"></p></details>';
 }
 function showPoint(k,key,q,p){
   const world=k==='world', c=p.counts;
-  const heading=world?headline(c):p.reason?t('Comparison on hold','비교 보류'):values(p)+'　'+delta(p.change_pp);
+  const heading=world?headline(p):p.reason?t('Comparison on hold','비교 보류'):values(p)+'　'+delta(p.change_pp);
   const controls=picker(world,k,key)+(k==='api'?'<div class="modes">'+['sample','topics'].map(b=>
     '<button aria-pressed="'+(q.basis===b)+'" data-basis="'+b+'">'+basis(b)+'</button>').join('')+'</div>':'');
   const menuTitle=x=>k==='census'?x.from+' → '+x.period:period(k,x);
@@ -351,20 +374,26 @@ function showPoint(k,key,q,p){
   $('focus').className=world?'world':'';
   $('focus').innerHTML='<div class="choose">'+controls+'<select id="period" aria-label="'+t('Period','관측 기간')+'">'+labels+'</select></div>'+
     '<div class="detail"><div><span class="kicker">'+who(k)+' · '+period(k,p)+'</span><h1>'+label(q)+'</h1><div class="number '+(p.reason?'gap':'')+'">'+heading+'</div>'+
-    '<p class="explanation">'+explain(k,q,p)+'</p>'+changeNote(k,key,p)+'</div><figure class="figure">'+chart(q,p)+'<figcaption>'+legend+
+    '<p class="explanation">'+explain(k,q,p)+'</p>'+(c?.returned?compareReturns():'')+changeNote(k,key,p)+'</div><figure class="figure">'+chart(q,p)+'<figcaption>'+legend+
     (gaps.length?'<br>'+t('Breaks','비교 보류')+'　'+gaps.join('<br>'):'')+'</figcaption>'+ticks+'</figure></div>'+
     '<div class="grid">'+facts(k,p).map(([l,n])=>'<div><small>'+l+'</small><b>'+n+'</b></div>').join('')+'</div>'+
     '<div class="sources"><section><h2>'+t('What was measured','관측 범위와 해석')+'</h2><p>'+method(k,p)+'</p>'+info+'</section><section>'+
     comparison(p)+'</section></div>';
   $('period').onchange=ev=>choose(k,key,ev.target.value);
+  for(const b of $('focus').querySelectorAll('[data-return]'))b.onclick=()=>choose('world',b.dataset.return,b.dataset.period);
   for(const b of $('focus').querySelectorAll('[data-step]'))b.onclick=()=>choose(k,key,b.dataset.step);
   for(const b of $('focus').querySelectorAll('[data-basis]'))b.onclick=()=>choose(k,q.slug+'-'+b.dataset.basis,p.period);
   if(!p.ref)return;
+  // Keep the tested source identifiers in Original reference. Only the current
+  // point.ref can be used by the owner Worker. Never export a local file path.
+  const live=location.protocol==='https:'&&location.pathname==='/private/agent-watch';
+  const revisit=(live?location.origin+location.pathname:'')+route(k,key,p);
   const ref=[t('Private · Agent Watch · ','비공개 · Agent Watch · ')+who(k)+' · '+q[lang]+(q.basis?' · '+basis(q.basis):'')+' · '+period(k,p),heading,
-    p.ref,p.citation,p.check,
+    c&&(c.returned||c.new_direction||c.eligible)?t('Opened / offered ','열람 / 제시 ')+c.opened+'/'+c.offered:null,
+    p.ref,
     p.origin?p.origin.credit+' '+p.origin.license+' · '+p.origin.url+' · '+t('Selected and calculated by Augnes.','Augnes 선별·계산.'):
     k==='models'?obs(k).homepage+' · '+obs(k).license+' · '+t('Grouped by Augnes.','Augnes 재분류.'):k==='census'?obs(k).workbook.edition+' · '+obs(k).workbook.url:null,
-    route(k,key,p)].filter(Boolean).join('\n');
+    revisit].filter(Boolean).join('\n');
   $('ref').value=ref;
   $('copy').onclick=async()=>{
     try{await navigator.clipboard.writeText(ref);$('copied').textContent=t('Copied.','인용문을 복사했습니다.')}
@@ -458,8 +487,8 @@ function redraw(){
   };
   $('notes').innerHTML='<p>'+t('External measurements and invited simulations use different populations and time scales. Read each independently.',
     '외부 관측과 월드 실험은 대상과 시간 단위가 다릅니다. 각각의 추이를 따로 읽어 주세요.')+'</p><details><summary>'+
-    t('Edition and reuse','고정판과 인용 방법')+'</summary><p>'+t('Append the last line of a citation to this page address to revisit it. Check the review status before reuse. Already downloaded files cannot be recalled. Keep copies within the private review.',
-      '인용문 마지막 줄을 이 페이지 주소 뒤에 붙이면 같은 선택을 복원합니다. 인용 전 검토 상태를 확인하세요. 이미 받은 파일은 회수할 수 없습니다. 비공개 검토 범위에서만 이용하세요.')+'</p><code>SHA-256　'+db.edition+'</code></details>';
+    t('Edition and reuse','고정판과 인용 방법')+'</summary><p>'+t('Open the last line of a citation to revisit the record. If it starts with #, replace the fragment of this page address. Use the aw19 number for review. Keep downloaded copies private. They cannot be recalled.',
+      '인용문 마지막 줄의 주소로 다시 열 수 있습니다. #으로 시작하면 이 페이지 주소의 #부터 바꿔 넣으세요. 검토할 때는 aw19 번호를 사용하세요. 내려받은 사본은 회수할 수 없으니 비공개로 보관하세요.')+'</p><code>SHA-256　'+db.edition+'</code></details>';
 }
 function goHome(){location.hash='lang='+lang;window.scrollTo(0,0)}
 $('brand').onclick=goHome;

@@ -19,6 +19,8 @@ const template = shell.replace("@@lang@@","en").replace("@@style@@",()=>style)
 const guide = {
   visibility:"private", review:"Private register only. No live publisher checks.",
   html:root, index:root+".json", reference:"Use the full point.ref, including colons. A held comparison has no ref.",
+  original:"point.citation and point.check describe the source archive. Use point.ref for this reader.",
+  world:"Count returns after a gap with counts.returned over return_eligible. Consecutive choices use counts.reselected over counts.eligible. The chart shows counts.opened over counts.offered.",
   changes:root+"/changes/{source}.json", sources,
   comparison:"Periods are relative to the selected baseline. Backfill can reflect newly visible older records. Only explicit links are corrections. A missing row is not a withdrawal.",
   evidence:root+"/v/{ref}.json", status:root+"/check/{ref}.json",
