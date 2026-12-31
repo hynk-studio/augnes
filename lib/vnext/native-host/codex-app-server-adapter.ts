@@ -5,7 +5,7 @@ import {
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
+  assertCodexScopedRuntimeArtifactV01, assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
   projectScopedCodexLaunchV01,
   readCodexScopedRequestBindingV01, readCodexScopedSnapshotV01, settleCodexScopedTaskV01,
   SCOPED_CODEX_CONTRACT_V01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01,
@@ -30,11 +30,17 @@ import {
 } from "@/lib/vnext/native-host/codex-app-server-user-agent";
 import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
-  type CodexCandidateCanaryBindingV01,
+  type CodexCandidateCanaryBindingV01, codexRollingFingerprintV01,
 } from "./codex-rolling-stable-candidate";
-import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
 import {
+  CODEX_REMOTE_STATUS_V01,
+  assertCodexChatGptLoginRequirementsV01, CODEX_0180_SERVER_ARGS_V01,
+  codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01,
+} from "./codex-ordinary-runtime-candidate";
+import {
+  CODEX_SCOPED_CODE_MODE_HOST_V01,
   CodexManagedRuntimeStoreErrorV01,
+  codexStoreArtifactFingerprintV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
   managedRootFromEnvironmentV01,
@@ -55,6 +61,7 @@ import {
 } from "@/lib/vnext/native-host/codex-qualified-runtime-registry";
 import {
   CODEX_APP_SERVER_IMPLEMENTED_COMPATIBILITY_PROFILE_FINGERPRINT_V01,
+  codexOrdinaryStartupPolicyV01,
   codexRuntimeSelectionHasImplementedCompatibilityV01,
 } from "@/lib/vnext/native-host/codex-runtime-implementation-binding";
 
@@ -99,12 +106,14 @@ import {
 import {
   NATIVE_HOST_APPROVAL_VERSION_V01,
   NATIVE_HOST_RESULT_VERSION_V01,
+  type NativeHostAccountBindingV01,
   type NativeHostAdapterV01,
   type NativeHostApprovalDecisionV01,
   type NativeHostApprovalRequestV01,
   type NativeHostArtifactV01,
   type NativeHostChangedFileV01,
   type NativeHostInvocationControlV01,
+  type NativeHostResumeBindingV01,
   type NativeHostInvocationV01,
   type NativeHostLifecycleEventV01,
   type NativeHostObservedCheckV01,
@@ -279,16 +288,17 @@ const CURRENT_THREAD_TURN_COMPATIBILITY_V01 =
     terminal_statuses: readonly string[];
     nonterminal_status: string;
   }>;
+const BOUND_ACCOUNT_STARTUP_V01 = codexOrdinaryStartupPolicyV01(CURRENT_PINNED_ORDINARY_RUNTIME_V01.artifact) === "bound_account";
 const CURRENT_REQUIRED_APP_SERVER_METHODS_V01 = Object.freeze({
   initialize: requiredCompatibilityMethodV01(
     "initialize",
-    "exact_client_info_with_null_capabilities",
-    "object_with_exact_runtime_bound_user_agent",
+    BOUND_ACCOUNT_STARTUP_V01 ? "exact_client_info_with_permission_and_route_visibility" : "exact_client_info_with_null_capabilities",
+    BOUND_ACCOUNT_STARTUP_V01 ? "exact_user_agent_platform_home_and_disabled_remote_control" : "object_with_exact_runtime_bound_user_agent",
   ),
   account_read: requiredCompatibilityMethodV01(
     "account/read",
     "refresh_token_false",
-    "account_object_or_truthful_auth_required",
+    BOUND_ACCOUNT_STARTUP_V01 ? "chatgpt_owner_and_workspace_route" : "account_object_or_truthful_auth_required",
   ),
   thread_start: requiredCompatibilityMethodV01(
     "thread/start",
@@ -1792,6 +1802,225 @@ export class CodexMcpProgressObserverV01 {
   }
 }
 
+function assertOrdinaryAccount(account: Record<string, unknown>): void {
+  if (account.account === null && account.requiresOpenaiAuth === true)
+    throw new CodexCapabilityErrorV01("codex_not_authenticated");
+  if (account.account === null || typeof account.account !== "object")
+    throw new CodexCapabilityErrorV01("codex_account_state_unsupported");
+  if (account.requiresOpenaiAuth !== true ||
+      objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
+    throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
+}
+
+function assertOrdinaryAuthMethod(status: Record<string, unknown>): void {
+  // Several credential kinds can project the same ChatGPT account.
+  if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true || status.authToken !== null)
+    throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
+}
+
+// This gate only constrains an otherwise authorized ordinary launch. Keep
+// the pre-existing startup contract explicit, never a fallback for new builds.
+export function prepareCodexOrdinaryStartupV01(
+  artifact: Parameters<typeof codexOrdinaryStartupPolicyV01>[0],
+  environment: Readonly<Record<string, string | undefined>>,
+  sandbox: CodexAppServerSandboxProjectionV01["thread_sandbox"],
+) {
+  const policy = codexOrdinaryStartupPolicyV01(artifact);
+  if (policy === "legacy") return null;
+  if (!policy) throw new CodexProtocolErrorV01("codex_ordinary_runtime_mismatch");
+  const version = artifact.version;
+  const drift = () => new CodexProtocolErrorV01("codex_ordinary_startup_policy_drift");
+  const home = environment.CODEX_HOME ?? (environment.HOME && path.join(environment.HOME, ".codex"));
+  if (!home || !path.isAbsolute(home) || path.normalize(home) !== home ||
+      (environment.CODEX_SQLITE_HOME != null && environment.CODEX_SQLITE_HOME !== home)) throw drift();
+  const write = sandbox === "workspace-write";
+  let disabled = false;
+  let routing = false;
+  let sealed = false;
+  let verified = false;
+
+  function checkPolicy(config: Record<string, unknown>, requirements: Record<string, unknown>, workspace?: string) {
+    const features = objectV01(config.features, "codex_features_invalid");
+    const allowed = (list: unknown, value: string) => list == null || (Array.isArray(list) && list.includes(value));
+    const empty = (value: unknown) => value == null || (isObjectV01(value) && !Object.keys(value).length);
+    const base = (url: unknown) => url == null || url === "https://chatgpt.com/backend-api/" || url === "https://chatgpt.com/backend-api";
+    // The reviewed macOS default is File. Never force a different backend
+    // over an existing setting, including a managed override.
+    if ((config.cli_auth_credentials_store ?? "file") !== "file" ||
+        (requirements.cliAuthCredentialsStore ?? "file") !== "file" ||
+        config.sqlite_home != null || requirements.sqliteHome != null ||
+        config.forced_login_method !== "chatgpt" || config.model_provider !== "openai" ||
+        (requirements.modelProvider ?? "openai") !== "openai" || !allowed(requirements.allowedModelProviders, "openai") ||
+        !base(config.chatgpt_base_url) || !base(requirements.chatgptBaseUrl) || config.openai_base_url != null ||
+        !empty(config.model_providers) || !empty(requirements.modelProviders) ||
+        features.background_paginated_rollout_migration !== false || features.rollout_image_blobs !== false) throw drift();
+    const restriction = config.forced_chatgpt_workspace_id;
+    if (workspace && restriction != null && restriction !== workspace && !allowed(restriction, workspace)) throw drift();
+    const required = requirements.featureRequirements == null ? {} : objectV01(requirements.featureRequirements, "codex_features_invalid");
+    for (const key of ["use_agent_identity", "secret_auth_storage", "chatgpt_account_switching",
+      "background_paginated_rollout_migration", "rollout_image_blobs"]) {
+      if ((features[key] ?? false) !== false || (required[key] ?? false) !== false) throw drift();
+    }
+    if ((requirements.allowLocal ?? true) !== true ||
+        !allowed(requirements.allowedApprovalPolicies, "on-request") || !allowed(requirements.allowedApprovalsReviewers, "user") ||
+        !allowed(requirements.allowedSandboxModes, sandbox) || requirements.allowedPermissionProfiles != null ||
+        (config.approval_policy ?? "on-request") !== "on-request" || (config.approvals_reviewer ?? "user") !== "user" ||
+        config.default_permissions != null || requirements.defaultPermissions != null ||
+        !empty(config.hooks) || requirements.hooks != null || requirements.network != null || requirements.autoReview != null ||
+        (config.sandbox_mode != null && config.sandbox_mode !== sandbox && config.sandbox_mode !== "workspace-write")) throw drift();
+    if (write) {
+      const settings = objectV01(config.sandbox_workspace_write, "codex_workspace_settings_invalid");
+      if (settings.network_access !== false || settings.exclude_tmpdir_env_var !== true || settings.exclude_slash_tmp !== true ||
+          !Array.isArray(settings.writable_roots) || settings.writable_roots.length) throw drift();
+    }
+  }
+  return {
+    // The stable connection strips command additionalPermissions in this
+    // build. Request the full envelope, with no session-wide grant.
+    capabilities: { experimentalApi: true, optOutNotificationMethods: ["thread/readState/changed"] },
+    // This child-only switch prevents restoration of a saved preference
+    // after the initial disabled snapshot.
+    environment: { CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1" },
+    args: [
+      "-c", 'model_provider="openai"',
+      "-c", "features.background_paginated_rollout_migration=false",
+      "--disable", "rollout_image_blobs",
+      ...(write ? ["-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+        "-c", "sandbox_workspace_write.exclude_slash_tmp=true"] : []),
+      ...CODEX_0180_SERVER_ARGS_V01,
+    ],
+    notify(method: string, params: unknown, responses: number) {
+      if (sealed || responses < 1 || routing) throw drift();
+      if (method === CODEX_REMOTE_STATUS_V01 && !disabled && responses === 1 &&
+          isObjectV01(params) && params.status === "disabled" && params.environmentId == null &&
+          typeof params.serverName === "string" && typeof params.installationId === "string") {
+        disabled = true;
+      } else if (disabled && method === "account/updated" && isObjectV01(params) &&
+                 params.authMode === "chatgpt" && params.reason === "workspaceRoutingReady") {
+        routing = true;
+      } else throw drift();
+    },
+    async verify(
+      transport: Pick<CodexStdioJsonRpcTransportV01, "request" | "settleNotifications" | "failure">,
+      cwd: string,
+      runId: string,
+      resume: Pick<NativeHostResumeBindingV01, "account_binding"> | null,
+      initialized: Record<string, unknown>,
+    ): Promise<NativeHostAccountBindingV01> {
+      if (sealed || initialized.platformFamily !== "unix" || initialized.platformOs !== "macos" ||
+          initialized.codexHome !== home) throw drift();
+      const expected = resume?.account_binding;
+      if (resume && !expected) throw new CodexProtocolErrorV01("codex_ordinary_account_binding_missing");
+      let owner: string | undefined;
+      let route: string | undefined;
+      const readAccount = async () => {
+        const account = objectV01(await transport.request("account/read", { refreshToken: false }), "codex_account_response_invalid");
+        assertOrdinaryAccount(account);
+        if (!disabled || transport.failure) throw drift();
+        // Neither email nor plan identifies the owner. Bind the storage root
+        // to this run without persisting its path or any account fields.
+        const id = account.userId;
+        if (typeof id !== "string" || !id.trim())
+          throw new CodexProtocolErrorV01("codex_ordinary_account_unconfirmed");
+        const identity = codexRollingFingerprintV01({ runId, userId: id, home });
+        if (expected && identity !== expected.host_owner_fingerprint)
+          throw new CodexProtocolErrorV01("codex_ordinary_account_mismatch");
+        const observed = account.workspaceRouting;
+        if (observed != null && (!isObjectV01(observed) || typeof observed.chatgptAccountId !== "string" ||
+            !observed.chatgptAccountId.trim() || observed.backendOrigin !== "https://chatgpt.com" ||
+            !["us", "us_cr", "NO_CONSTRAINT"].some(value => value === observed.accountRoutingOverride))) throw drift();
+        const destination = observed == null ? undefined :
+          codexRollingFingerprintV01({ runId, owner: identity, workspaceRouting: observed });
+        if (expected && destination && destination !== expected.host_route_fingerprint)
+          throw new CodexProtocolErrorV01("codex_ordinary_account_mismatch");
+        if ((owner && identity !== owner) || (route && route !== destination)) throw drift();
+        owner = identity;
+        route = destination;
+        return observed?.chatgptAccountId as string | undefined;
+      };
+      const check = async () => {
+        const workspace = await readAccount();
+        const response = objectV01(await transport.request("config/read", { cwd, includeLayers: false }), "codex_config_response_invalid");
+        const rules = objectV01(await transport.request("configRequirements/read", undefined), "codex_requirements_invalid");
+        assertCodexChatGptLoginRequirementsV01(rules);
+        checkPolicy(objectV01(response.config, "codex_config_invalid"), objectV01(rules.requirements, "codex_requirements_invalid"), workspace);
+        await transport.settleNotifications();
+        if (transport.failure) throw transport.failure;
+      };
+      await check();
+      sealed = true;
+      if (routing) await check();
+      if (!owner || !route) throw new CodexProtocolErrorV01("codex_ordinary_account_unconfirmed");
+      // Even with both flags false, AuthManager can proactively refresh.
+      // Recheck the same principal and route before any thread operation.
+      assertOrdinaryAuthMethod(objectV01(await transport.request("getAuthStatus", {
+        includeToken: false, refreshToken: false,
+      }), "codex_auth_status_response_invalid"));
+      await readAccount();
+      await transport.settleNotifications();
+      if (transport.failure) throw transport.failure;
+      verified = true;
+      return { host_owner_fingerprint: owner, host_route_fingerprint: route };
+    },
+    assertPersistentThread(thread: Record<string, unknown>, loaded: boolean) {
+      if (!verified || thread.ephemeral !== false || thread.cliVersion !== version || !stringV01(thread.cwd) ||
+          !stringV01(thread.sessionId)) throw drift();
+      // A disk-only read can omit the environment. A loaded thread must
+      // confirm the local environment, including its own workspace roots.
+      const envs = thread.environments;
+      if (!loaded && envs == null) return;
+      if (!Array.isArray(envs) || envs.length !== 1 || !isObjectV01(envs[0]) ||
+          envs[0].environmentId !== "local" || envs[0].cwd !== thread.cwd ||
+          !Array.isArray(envs[0].runtimeWorkspaceRoots) || envs[0].runtimeWorkspaceRoots.length !== 1 ||
+          envs[0].runtimeWorkspaceRoots[0] !== thread.cwd) throw drift();
+    },
+    approvalOptions(method: string, source: Record<string, unknown>): NativeHostApprovalRequestV01["available_decisions"] {
+      // 0.180.0 accepts environment-specific paths. Only admit the native
+      // absolute form here. The common adapter then checks physical containment.
+      const local = (p: unknown) => typeof p === "string" && path.posix.isAbsolute(p);
+      if (!verified || (source.environmentId != null && source.environmentId !== "local") ||
+          source.additionalPermissions != null || source.networkApprovalContext != null || source.grantRoot != null)
+        throw drift();
+      if (method === "item/commandExecution/requestApproval") {
+        const offered = source.availableDecisions;
+        if (!local(source.cwd) || !stringV01(source.command) || !Array.isArray(offered) ||
+            !offered.includes("accept") || !offered.includes("cancel")) throw drift();
+        if (!offered.includes("decline")) return ["approve_once", "cancel_run"];
+      } else if (method === "item/permissions/requestApproval") {
+        const grants = objectV01(source.permissions, "codex_permission_profile_invalid");
+        const fs = objectV01(grants.fileSystem, "codex_permission_profile_invalid");
+        if (!local(source.cwd) || grants.network != null || fs.globScanMaxDepth != null) throw drift();
+        // The existing turn-only response can represent literal read/write
+        // lists. Refuse special, glob, deny or conflicting entry semantics.
+        const paths = new Set<string>();
+        for (const mode of ["read", "write"]) {
+          const values = fs[mode] ?? [];
+          if (!Array.isArray(values) || values.length > 128 || !values.every(local) ||
+              (!write && mode === "write" && values.length)) throw drift();
+          for (const value of values) paths.add(mode + ":" + value);
+        }
+        if (!paths.size || (fs.entries != null && (!Array.isArray(fs.entries) ||
+            fs.entries.length !== paths.size || !fs.entries.every(entry =>
+              isObjectV01(entry) && isObjectV01(entry.path) && entry.path.type === "path" &&
+              typeof entry.access === "string" && typeof entry.path.path === "string" &&
+              paths.delete(entry.access + ":" + entry.path.path))))) throw drift();
+      } else if (!write || method !== "item/fileChange/requestApproval") throw drift();
+      return ["approve_once", "decline", "cancel_run"];
+    },
+    assertPermissions(response: Record<string, unknown>, cwd: string) {
+      const policy = objectV01(response.sandbox, "codex_ordinary_sandbox_mismatch");
+      const profile = response.activePermissionProfile;
+      const roots = response.runtimeWorkspaceRoots;
+      if (!verified || response.cwd !== cwd || !Array.isArray(roots) || roots.length !== 1 || roots[0] !== cwd ||
+          (profile != null && (!isObjectV01(profile) || profile.extends != null || profile.id !== (write ? ":workspace" : ":read-only"))) ||
+          policy.type !== (write ? "workspaceWrite" : "readOnly") || policy.networkAccess !== false) throw drift();
+      if (write && (policy.excludeTmpdirEnvVar !== true || policy.excludeSlashTmp !== true ||
+          !Array.isArray(policy.writableRoots) || policy.writableRoots.some(root => root !== cwd))) throw drift();
+      if (!write && policy.writableRoots != null) throw drift();
+    },
+  };
+}
+
 class CodexAppServerInvocationV01 {
   private readonly mcpProgress = new CodexMcpProgressObserverV01();
   readonly public: NativeHostInvocationV01;
@@ -1839,6 +2068,7 @@ class CodexAppServerInvocationV01 {
   private qualifiedRuntimeSelection = CURRENT_PINNED_ORDINARY_RUNTIME_V01;
   private managedRuntimeSelection: CodexManagedRuntimeSelectionV01 | null = null;
   private managedRuntimeRoot: string | null = null;
+  private ordinaryStartup?: ReturnType<typeof prepareCodexOrdinaryStartupV01>;
   private candidateCanary: ReturnType<typeof consumeCodexCandidateCanaryV01> | null = null;
   private scopedLaunch: ScopedCodexLaunchV01 | null = null;
   private readonly sandboxProjection: CodexAppServerSandboxProjectionV01;
@@ -2105,7 +2335,7 @@ class CodexAppServerInvocationV01 {
       }
       const launch =
         this.options.launch ?? resolveDefaultCodexAppServerLaunchV01(process.env, undefined,
-          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === "0.153.4");
+          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version);
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
@@ -2116,6 +2346,8 @@ class CodexAppServerInvocationV01 {
           launch.prefix_args[0] === path.join(process.cwd(), "scripts/fixtures/fake-codex-app-server.mjs");
         if (this.options.launch && !(launch.environment?.NODE_ENV === "test" && fixture))
           throw new Error("codex_scoped_unmanaged_launch_refused");
+        // An ordinary pin change must not consume a one-shot scope on an unsupported build.
+        assertCodexScopedRuntimeArtifactV01(selectedRuntime.artifact);
         await consumeScopedCodexTaskV01(this.options.scoped_task, this.request);
         const prepare = fixture ? projectScopedCodexLaunchV01 : prepareScopedCodexLaunchV01;
         this.scopedLaunch = prepare(this.options.scoped_task,
@@ -2149,13 +2381,16 @@ class CodexAppServerInvocationV01 {
         throw new Error("codex_scoped_code_mode_artifact_binding_mismatch");
       // The managed runtime may have finished preparing after a local stop.
       this.assertResumeNotStopped();
+      const environment = launch.environment ?? boundedCodexChildEnvironmentV01(process.env, false);
+      if (!this.scopedLaunch) this.ordinaryStartup = prepareCodexOrdinaryStartupV01(
+        selectedRuntime.artifact, environment, this.sandboxProjection.thread_sandbox,
+      );
       this.transport = new CodexStdioJsonRpcTransportV01({
         command: launch.command,
-        args: [...(launch.prefix_args ?? []), ...(this.scopedLaunch?.args ?? []), "app-server", "--stdio"],
+        args: [...(launch.prefix_args ?? []), ...(this.scopedLaunch?.args ?? []),
+          ...(this.ordinaryStartup?.args ?? ["app-server", "--stdio"])],
         cwd: this.executionRoot,
-        environment:
-          launch.environment ??
-          boundedCodexChildEnvironmentV01(process.env, false),
+        environment: this.ordinaryStartup ? { ...environment, ...this.ordinaryStartup.environment } : environment,
         onNotification: (method, params) => this.onNotification(method, params),
         onServerRequest: (id, method, params) =>
           this.onServerRequest(id, method, params),
@@ -2174,12 +2409,13 @@ class CodexAppServerInvocationV01 {
       state: "starting",
       coverage: "observed",
       host_refs: [this.connectionRef],
-      bounded_metadata: { transport: "stdio_jsonl", experimental_api: Boolean(this.scopedLaunch) },
+      bounded_metadata: { transport: "stdio_jsonl", experimental_api: Boolean(this.scopedLaunch || this.ordinaryStartup) },
     });
     this.observe("spawned");
   }
 
   private async initializeAndCheckAccount(): Promise<void> {
+    let accountBinding: NativeHostAccountBindingV01 | undefined;
     const isolatedPreflight = this.isolatedPreflightSession;
     const isolatedOwner = this.options.isolated_authenticated_execution;
     if (isolatedOwner) {
@@ -2210,7 +2446,7 @@ class CodexAppServerInvocationV01 {
               title: "Augnes",
               version: CODEX_APP_SERVER_ADAPTER_VERSION_V01,
             },
-            capabilities: this.scopedLaunch ? { experimentalApi: true } : null,
+            capabilities: this.scopedLaunch ? { experimentalApi: true } : this.ordinaryStartup?.capabilities ?? null,
           },
         ),
         "codex_initialize_response_invalid",
@@ -2235,49 +2471,42 @@ class CodexAppServerInvocationV01 {
         await this.transport!.settleNotifications();
         if (this.transport!.failure) throw this.transport!.failure;
       }
-      const account = objectV01(
-        await this.transport!.request(
-          CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
-          { refreshToken: false },
-        ),
-        "codex_account_response_invalid",
-      );
-      if (account.account === null && account.requiresOpenaiAuth === true)
-        throw new CodexCapabilityErrorV01("codex_not_authenticated");
-      if (account.account === null || typeof account.account !== "object")
-        throw new CodexCapabilityErrorV01(
-          "codex_account_state_unsupported",
+      if (this.ordinaryStartup) {
+        accountBinding = await this.ordinaryStartup.verify(
+          this.transport!, this.executionRoot, this.request.run_id, this.control.resume_binding ?? null, initialized,
         );
-      // The pinned profile describes the historical qualification minimum.
-      // Enforce today's admission policy independently of that receipt. Several
-      // credential kinds can project the same ChatGPT account in account/read.
-      if (account.requiresOpenaiAuth !== true ||
-          objectV01(account.account, "codex_account_response_invalid").type !== "chatgpt")
-        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_account_required");
-      const status = objectV01(
-        await this.transport!.request("getAuthStatus", {
-          includeToken: false,
-          refreshToken: false,
-        }),
-        "codex_auth_status_response_invalid",
-      );
-      if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
-          status.authToken !== null)
-        throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
-      if (this.candidateCanary && !this.candidateCanary.native_auth) {
-        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
-        // Ordinary AuthManager's home may contain ambient configuration. Apply
-        // the existing built-in-provider/no-custom-route boundary as well as
-        // the candidate policy; private SQLite must not be redirected by it.
-        const effective = objectV01(config.config, "codex_candidate_config_invalid");
-        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
-            effective.sqlite_home != null)
-          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
-        if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
-          throw new Error("codex_candidate_canary_config_policy_changed");
+      } else {
+        const account = objectV01(
+          await this.transport!.request(
+            CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
+            { refreshToken: false },
+          ),
+          "codex_account_response_invalid",
+        );
+        assertOrdinaryAccount(account);
+        const status = objectV01(
+          await this.transport!.request("getAuthStatus", {
+            includeToken: false,
+            refreshToken: false,
+          }),
+          "codex_auth_status_response_invalid",
+        );
+        assertOrdinaryAuthMethod(status);
+        if (this.candidateCanary && !this.candidateCanary.native_auth) {
+          const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
+          // Ordinary AuthManager's home may contain ambient configuration. Apply
+          // the existing built-in-provider/no-custom-route boundary as well as
+          // the candidate policy; private SQLite must not be redirected by it.
+          const effective = objectV01(config.config, "codex_candidate_config_invalid");
+          if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
+              effective.sqlite_home != null)
+            throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
+          if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
+            throw new Error("codex_candidate_canary_config_policy_changed");
+        }
+        await this.transport!.settleNotifications();
+        if (this.transport!.failure) throw this.transport!.failure;
       }
-      await this.transport!.settleNotifications();
-      if (this.transport!.failure) throw this.transport!.failure;
       if (this.managedRuntimeSelection && this.managedRuntimeRoot && !this.scopedLaunch) {
         try {
           recordCodexManagedRuntimeLastKnownGoodV01({
@@ -2301,6 +2530,9 @@ class CodexAppServerInvocationV01 {
         adapter_version: CODEX_APP_SERVER_ADAPTER_VERSION_V01,
         capability_version: CODEX_APP_SERVER_CAPABILITY_VERSION_V01,
         cli_version: this.cliVersion,
+        ...(!this.control.resume_binding && !this.candidateCanary && !this.scopedLaunch && !this.isolatedAuthObservation
+          ? { ...accountBinding, host_runtime_fingerprint: codexStoreArtifactFingerprintV01(this.qualifiedRuntimeSelection.artifact) }
+          : undefined),
         ...(this.isolatedAuthObservation
           ? {
               isolated_auth_projection_fingerprint:
@@ -2314,7 +2546,14 @@ class CodexAppServerInvocationV01 {
     this.observe("account_available");
   }
 
+  private async assertOrdinaryReady(): Promise<void> {
+    await this.transport!.settleNotifications();
+    if (this.transport!.failure || this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted)
+      throw this.reconciliationError("codex_ordinary_policy_unconfirmed");
+  }
+
   private async startNewThreadAndTurn(): Promise<void> {
+    if (this.ordinaryStartup) await this.assertOrdinaryReady();
     if (this.options.scoped_task) {
       this.assertScopedManagedArtifactsCurrent();
       await assertCodexScopedTaskCurrentV01(this.options.scoped_task, this.request);
@@ -2328,6 +2567,8 @@ class CodexAppServerInvocationV01 {
         CURRENT_REQUIRED_APP_SERVER_METHODS_V01.thread_start,
         {
           cwd: this.executionRoot,
+          ...(this.ordinaryStartup ? { runtimeWorkspaceRoots: [this.executionRoot],
+            environments: [{ environmentId: "local", cwd: this.executionRoot, runtimeWorkspaceRoots: [this.executionRoot] }] } : {}),
           approvalPolicy: this.scopedLaunch ? "never" :
             this.qualifiedRuntimeSelection.compatibility_profile.semantics
               .server_requests.approval_policy,
@@ -2485,8 +2726,11 @@ class CodexAppServerInvocationV01 {
   }
 
   private async resumeKnownTurn(): Promise<void> {
+    if (this.ordinaryStartup) await this.assertOrdinaryReady();
     this.assertResumeNotStopped();
     const resume = this.control.resume_binding!;
+    if (this.ordinaryStartup && !resume.host_session_ref?.external_id)
+      throw this.reconciliationError("codex_session_identity_missing");
     this.threadId = resume.host_thread_ref.external_id;
     this.turnId = resume.host_turn_ref.external_id;
     this.sessionId = resume.host_session_ref?.external_id ?? null;
@@ -2504,7 +2748,7 @@ class CodexAppServerInvocationV01 {
       "codex_thread_read_response_invalid",
     );
     this.assertResumeNotStopped();
-    const readThread = this.assertKnownThread(read.thread, true);
+    const readThread = this.assertKnownThread(read.thread, true, false);
     const readTurn = this.assertKnownTurnSet(readThread);
     const readStatus = stringV01(readTurn.status);
     // A fresh process can reconstruct an interrupted turn from history
@@ -2543,6 +2787,7 @@ class CodexAppServerInvocationV01 {
       : null;
     if (confirmInterruption && this.resumeApprovalObserved)
       throw this.reconciliationError("codex_resume_interruption_unconfirmed");
+    if (this.ordinaryStartup) await this.assertOrdinaryReady();
     this.resumeApprovals = deferredV01<boolean>();
     const response = objectV01(
       await this.transport!.request(
@@ -2550,6 +2795,7 @@ class CodexAppServerInvocationV01 {
         {
           threadId: this.threadId,
           cwd: this.executionRoot,
+          ...(this.ordinaryStartup ? { runtimeWorkspaceRoots: [this.executionRoot] } : {}),
           approvalPolicy:
             this.qualifiedRuntimeSelection.compatibility_profile.semantics
               .server_requests.approval_policy,
@@ -2607,6 +2853,7 @@ class CodexAppServerInvocationV01 {
   ): Promise<void> {
     const existing = resumedTurn !== null;
     const thread = this.assertKnownThread(response.thread, existing);
+    this.ordinaryStartup?.assertPermissions(response, this.executionRoot);
     if (!this.options.isolated_authenticated_execution && response.modelProvider !== "openai")
       throw this.reconciliationError("codex_ordinary_provider_mismatch");
     // Ordinary start and resume must confirm the requested approval settings
@@ -2686,8 +2933,10 @@ class CodexAppServerInvocationV01 {
   private assertKnownThread(
     value: unknown,
     existing: boolean,
+    loaded = true,
   ): Record<string, unknown> {
     const thread = objectV01(value, "codex_thread_binding_invalid");
+    this.ordinaryStartup?.assertPersistentThread(thread, loaded);
     if (!this.options.isolated_authenticated_execution && thread.modelProvider !== "openai")
       throw this.reconciliationError("codex_ordinary_provider_mismatch");
     const threadId = requiredOpaqueIdV01(thread.id, "codex_thread_id_invalid");
@@ -2748,6 +2997,7 @@ class CodexAppServerInvocationV01 {
       this.scopedLaunch!.assert_sources_current();
       if (this.control.cancellation_signal.aborted || this.stopRequest || this.fatalError) throw new Error("codex_scoped_stopped_before_turn");
     }
+    if (this.ordinaryStartup) await this.assertOrdinaryReady();
     if (this.candidateCanary && (this.fatalError || this.stopRequest || this.control.cancellation_signal.aborted))
       throw this.fatalError ?? new CodexProtocolErrorV01("codex_candidate_canary_stopped_before_turn");
     this.scopedLaunch?.assert_sources_current();
@@ -2807,6 +3057,13 @@ class CodexAppServerInvocationV01 {
   }
 
   private async onNotification(method: string, params: unknown): Promise<void> {
+    if (this.ordinaryStartup && (method === CODEX_REMOTE_STATUS_V01 || method === "account/updated")) {
+      this.ordinaryStartup.notify(method, params, this.transport!.recentResponseCount);
+      return;
+    }
+    if (this.ordinaryStartup && ["thread/settings/updated", "configWarning", "model/rerouted",
+      "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted"].includes(method))
+      throw new CodexProtocolErrorV01("codex_ordinary_runtime_policy_drift");
     if (this.scopedLaunch) {
       if (["account/updated", "configWarning", "mcpServer/startupStatus/updated", "model/rerouted", "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted"].includes(method) ||
           /^(?:hook\/|item\/(?:fileChange|mcpToolCall|dynamicToolCall|webSearch|imageGeneration|collabAgentToolCall|autoApprovalReview)\/)/u.test(method))
@@ -3214,7 +3471,7 @@ class CodexAppServerInvocationV01 {
     let commandSummary: string | null = null;
     let commandFingerprint: string | null = null;
     let resourceSummary: string;
-    let available: NativeHostApprovalRequestV01["available_decisions"] = [
+    let available: NativeHostApprovalRequestV01["available_decisions"] = this.ordinaryStartup?.approvalOptions(method, source) ?? [
       "approve_once",
       "decline",
       "cancel_run",
@@ -3326,6 +3583,7 @@ class CodexAppServerInvocationV01 {
       turn_id: this.turnId,
       item_id: itemId,
       request_id: requestId,
+      ...(this.ordinaryStartup ? { permission_request: source.permissions ?? null, available } : {}),
       operation,
       paths,
       resources,
@@ -3395,7 +3653,7 @@ class CodexAppServerInvocationV01 {
       return {
         approval_id: approval.approval_id,
         idempotency_fingerprint: approval.idempotency_fingerprint,
-        decision: "decline",
+        decision: approval.available_decisions.includes("decline") ? "decline" : "cancel_run",
         decision_source: "run_cancellation",
         decided_at: this.now(),
         control_revision: 0,
@@ -4258,6 +4516,10 @@ class CodexStdioJsonRpcTransportV01 {
 
   get failure(): Error | null {
     return this.protocolFailure;
+  }
+
+  get recentResponseCount(): number {
+    return this.recentResponses.size;
   }
 
   constructor(

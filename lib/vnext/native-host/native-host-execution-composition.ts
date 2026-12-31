@@ -1,5 +1,5 @@
 import type { CodexFeasibilityWindowV01, CodexScopedTaskV01 } from "./codex-scoped-task";
-import type { NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
+import type { NativeHostAccountBindingV01, NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
 import type { DirectNativeHostRoundTripDependenciesV01, NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 
 /** Compatibility input owned by this static host composition, never an HTTP,
@@ -69,6 +69,54 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
       release: async () => {},
     },
   };
+}
+
+export function readNativeHostAccountBindingV01(
+  metadata: Readonly<Record<string, unknown>>,
+): NativeHostAccountBindingV01 | undefined {
+  const { host_owner_fingerprint, host_route_fingerprint } = metadata;
+  const digest = /^sha256:[a-f0-9]{64}$/u;
+  if (typeof host_owner_fingerprint !== "string" || !digest.test(host_owner_fingerprint) ||
+      typeof host_route_fingerprint !== "string" || !digest.test(host_route_fingerprint)) return undefined;
+  return { host_owner_fingerprint, host_route_fingerprint };
+}
+
+/** Check the durable observation against the selected ordinary build without
+ * opening a host, reading its configuration or acquiring an executable. */
+export function matchesNativeHostResumeRuntimeV01(
+  adapter: Pick<NativeHostAdapterV01, "adapter_version" | "capability_version">,
+  metadata: Readonly<Record<string, unknown>>,
+): boolean {
+  const { CODEX_APP_SERVER_CLIENT_VERSION_V01 } = require("@/types/vnext/codex-isolated-auth-projection") as typeof import("@/types/vnext/codex-isolated-auth-projection");
+  if (metadata.adapter_version !== adapter.adapter_version ||
+      metadata.capability_version !== adapter.capability_version) return false;
+  if (adapter.adapter_version !== CODEX_APP_SERVER_CLIENT_VERSION_V01) return true;
+  try {
+    const { selectPinnedCodexQualifiedRuntimeV01 } = require("./codex-qualified-runtime-registry") as typeof import("./codex-qualified-runtime-registry");
+    const { codexStoreArtifactFingerprintV01 } = require("./codex-managed-runtime-store") as typeof import("./codex-managed-runtime-store");
+    const { artifact } = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+    const { codexOrdinaryStartupPolicyV01 } = require("./codex-runtime-implementation-binding") as typeof import("./codex-runtime-implementation-binding");
+    const policy = codexOrdinaryStartupPolicyV01(artifact);
+    if (!policy || metadata.host_cli_version !== artifact.version) return false;
+    const fingerprint = codexStoreArtifactFingerprintV01(artifact);
+    if (!Object.hasOwn(metadata, "host_runtime_fingerprint")) {
+      // Only the precise 0.153.4 installation predating build observations
+      // can continue under its old contract. Never backfill ledger evidence.
+      return policy === "legacy" &&
+        fingerprint === "sha256:f953bd31f10338a7bb2654616cc93d878973deb01ed46fd56a85b046d306d351" &&
+        !Object.hasOwn(metadata, "host_runtime_binding_version") &&
+        !Object.hasOwn(metadata, "host_owner_fingerprint") &&
+        !Object.hasOwn(metadata, "host_route_fingerprint");
+    }
+    if (metadata.host_runtime_fingerprint !== fingerprint ||
+        metadata.host_runtime_binding_version !== 1) return false;
+    if (policy === "legacy") return true;
+    const session = metadata.host_session_ref as { ref_type?: unknown; external_id?: unknown } | null;
+    return !!readNativeHostAccountBindingV01(metadata) &&
+      session?.ref_type === "host_session" && typeof session.external_id === "string" && !!session.external_id.trim();
+  } catch {
+    return false;
+  }
 }
 
 /** Compatibility scope enters only this fixed host-owned binding. The common

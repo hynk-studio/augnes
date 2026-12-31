@@ -788,7 +788,14 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
 
 // 0.180.0 deprecates passing this setting with -c. The dedicated option
 // belongs after the subcommand and still needs a matching config/read.
-const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+export const CODEX_0180_SERVER_ARGS_V01 = Object.freeze(["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const);
+export const CODEX_REMOTE_STATUS_V01 = "remoteControl/status/changed";
+
+export function assertCodexChatGptLoginRequirementsV01(value: unknown): void {
+  const methods = recordV01(recordV01(value)?.requirements)?.allowedLoginMethods;
+  if (!Array.isArray(methods) || methods.length !== 1 || methods[0] !== "chatgpt")
+    throw new Error("codex_candidate_login_methods_mismatch");
+}
 
 export function codexCredentialFreeServerArgsV01(input: {
   executable_identity_class: string;

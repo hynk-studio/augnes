@@ -22,9 +22,11 @@ import { gzipSync } from "node:zlib";
 
 import {
   CODEX_MANAGED_RUNTIME_RETENTION_V01,
+  CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01,
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedForTestV01,
   codexManagedRuntimeArtifactDirectoryForTestV01,
+  codexManagedRuntimeRetentionKeysV01,
   enforceCodexManagedRuntimeRetentionForTestV01,
   ensurePinnedCodexManagedRuntimeForTestV01,
   ensurePinnedCodexManagedRuntimeV01,
@@ -32,14 +34,19 @@ import {
   recordCodexManagedRuntimeLastKnownGoodV01,
   selectCodexManagedRuntimeForTestV01,
   stageCodexManagedRuntimeForTestV01,
+  supportsManagedRuntimeTargetV01,
 } from "../lib/vnext/native-host/codex-managed-runtime-store";
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   codexRuntimeCompatibilityProfileFingerprintV01,
+  getCodexReviewedRuntimeArtifactV01,
   selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeArtifactV01,
   type CodexQualifiedRuntimeRegistryV01,
+  type CodexQualifiedRuntimeSelectionV01,
 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+
+import { HISTORICAL_CODEX_REGISTRY } from "./fixtures/codex-runtime-expectations";
 
 process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = "1";
 
@@ -61,9 +68,11 @@ async function main(): Promise<void> {
   await testPublishedSealContract();
   await testExactStagingAndSafety();
   await testVersionProbeOutcomes();
+  await testUnknownStartupCannotDownload();
   await testLocalArchiveCannotBypassReviewedIdentity();
   await testSelectionPoliciesAndLanes();
   await testConcurrencyAndRecovery();
+  testPairedRollbackRetention();
   await testRetentionAndImmediateRevalidation();
   assert.deepEqual(calls, { provider: 0, repository_task: 0, strict_bootstrap: 0 });
   console.log(JSON.stringify({
@@ -80,8 +89,10 @@ async function main(): Promise<void> {
     archive_safety: "passed",
     pinned_exact: "passed",
     latest_qualified_numeric: "passed",
+    unsupported_startup: "refused_before_download_or_staging",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
+    paired_rollback_directory_plan: "passed",
     retention_bounds: CODEX_MANAGED_RUNTIME_RETENTION_V01,
     provider_model_calls: calls.provider,
     repository_task_calls: calls.repository_task,
@@ -566,6 +577,23 @@ async function testExactStagingAndSafety(): Promise<void> {
   assert.deepEqual(readdirSync(path.join(beforePublishRoot, "staging")), []);
 }
 
+async function testUnknownStartupCannotDownload(): Promise<void> {
+  const fixture = fixtureArtifact("0.181.0", 181);
+  const registry = registryWith([fixture.artifact]);
+  const root = rootFor("no-startup-policy");
+  const selected = selectPinnedCodexQualifiedRuntimeV01({ registry, lane: "ordinary_chatgpt_auth" });
+  assert.equal(supportsManagedRuntimeTargetV01(selected, "darwin", "arm64"), false);
+  const deps = { ...dependencies(registry), fixture_compatibility: undefined };
+  assert.equal(existsSync(root), false);
+  await expectCode(() => ensurePinnedCodexManagedRuntimeForTestV01({
+    root, dependencies: deps, download_reviewed_archive: async () => assert.fail("No download without startup support"),
+  }), "codex_managed_runtime_ineligible");
+  await expectCode(() => stageCodexManagedRuntimeForTestV01({
+    root, dependencies: deps, entry_id: fixture.artifact.entry_id, archive_bytes: fixture.archive,
+  }), "codex_managed_runtime_ineligible");
+  assert.equal(existsSync(root), false);
+}
+
 async function testVersionProbeOutcomes(): Promise<void> {
   const fixture = fixtureArtifact("0.153.4", 904);
   const registry = registryWith([fixture.artifact]);
@@ -835,6 +863,23 @@ async function testConcurrencyAndRecovery(): Promise<void> {
   assert.deepEqual(readdirSync(path.join(interruptedRoot, "locks")), []);
 }
 
+function testPairedRollbackRetention(): void {
+  // Exercise the exact registered pair without manufacturing a real native seal.
+  // Disk eligibility, revoked receipts and eviction run separately below.
+  const previous = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
+  const next = fixtureArtifact("0.180.0", 180).artifact;
+  const key = (artifact: CodexQualifiedRuntimeArtifactV01) =>
+    path.basename(codexManagedRuntimeArtifactDirectoryForTestV01(temporaryRoot, artifact));
+  const native = key(previous);
+  const pair = `${native}--code-mode-${CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01.slice(7)}`;
+  const both = new Set([native, pair, key(next)]);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, previous), both);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(previous, next), both);
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, null), new Set([key(next)]));
+  const changed = { ...previous, tagged_source_commit: "0".repeat(40) };
+  assert.deepEqual(codexManagedRuntimeRetentionKeysV01(next, changed), new Set([key(next), key(changed)]));
+}
+
 async function testRetentionAndImmediateRevalidation(): Promise<void> {
   const fixtures = [50, 51, 52, 53].map((index) => fixtureArtifact(`0.${index}.0`, index));
   const registry = registryWith(fixtures.map(({ artifact }) => artifact), fixtures[3]!.artifact.entry_id);
@@ -999,7 +1044,7 @@ async function testRetentionBounds(
 function fixtureArtifact(version: string, index: number): FixtureArtifact {
   const native = Buffer.from(`fixture-native:${version}:${index}\n`);
   const archive = archiveFrom([tarMember("codex-aarch64-apple-darwin", native)]);
-  const artifact = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts[0]!) as CodexQualifiedRuntimeArtifactV01;
+  const artifact = structuredClone(HISTORICAL_CODEX_REGISTRY.artifacts[0]!) as CodexQualifiedRuntimeArtifactV01;
   artifact.entry_id = `codex-rust-v${version}-darwin-arm64-${index}`;
   artifact.version = version;
   artifact.release_tag = `rust-v${version}`;
@@ -1039,7 +1084,7 @@ function registryWith(
   artifacts: CodexQualifiedRuntimeArtifactV01[],
   pinnedEntryId = artifacts[0]!.entry_id,
 ): CodexQualifiedRuntimeRegistryV01 {
-  const registry = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01) as CodexQualifiedRuntimeRegistryV01;
+  const registry = structuredClone(HISTORICAL_CODEX_REGISTRY) as CodexQualifiedRuntimeRegistryV01;
   registry.artifacts = artifacts;
   (registry.production_selection as any).entry_id = pinnedEntryId;
   return registry;
@@ -1082,6 +1127,11 @@ function dependencies(
     architecture: options.architecture ?? "arm64",
     read_cli_version: (nativePath: string) => options.version ?? readFileSync(nativePath, "utf8").split(":")[1]!,
     inspect_native: () => options.inspect ?? true,
+    // Ranking and eviction use invented versions of the same fake native.
+    // Keep the real profile check without claiming those releases can start.
+    fixture_compatibility: registry.artifacts.every(a => /-arm64-[0-9]+$/u.test(a.entry_id)) ?
+      (selection: CodexQualifiedRuntimeSelectionV01) =>
+        selection.compatibility_profile.fingerprint === HISTORICAL_CODEX_REGISTRY.compatibility_profiles[0]!.fingerprint : undefined,
     now: options.now,
     before_publish: options.beforePublish,
     after_publish_before_final_seal: options.afterPublishBeforeFinalSeal,

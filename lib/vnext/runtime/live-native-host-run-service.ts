@@ -12,7 +12,7 @@ import {
 } from "@/lib/autonomy/runner-ledger";
 import { isTerminalRunnerStatus } from "@/lib/autonomy/runner-state";
 import { assertNativeHostPublicTextV01 } from "@/lib/vnext/native-host/native-host-contract";
-import { composeNativeHostExecutionV01, type NativeHostExecutionAttemptV01, type NativeHostExecutionCompositionV01, type NativeHostExecutionCompositionOptionsV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { composeNativeHostExecutionV01, readNativeHostAccountBindingV01, type NativeHostExecutionAttemptV01, type NativeHostExecutionCompositionV01, type NativeHostExecutionCompositionOptionsV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 export { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 import { scheduleNativeHostTimeoutV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
@@ -1375,6 +1375,8 @@ export class LiveNativeHostRunServiceV01 {
     }
     const active = this.controllers.get(projectKeyV01(input.config));
     if (active && !active.completionSettled) {
+      if (active.runId !== run.run_id || active.mode !== mode)
+        refuseV01("live_host_resume_controller_conflict", 409);
       return {
         status: "exact_replay",
         projection: this.read(input.config),
@@ -1398,6 +1400,7 @@ export class LiveNativeHostRunServiceV01 {
       },
       resume_binding: binding,
       resume_existing: true,
+      expected_resume_run_id: run.run_id,
       controller_generation:
         numberMetadataV01(run.metadata.controller_generation) + 1,
       before_adapter_invoke: undefined,
@@ -1426,6 +1429,7 @@ export class LiveNativeHostRunServiceV01 {
     };
     resume_binding: NativeHostResumeBindingV01 | null;
     resume_existing: boolean;
+    expected_resume_run_id?: string;
     controller_generation?: number;
     pre_admitted_run_claim?: {
       claim: PreparedNativeHostRunClaimV01;
@@ -1483,6 +1487,7 @@ export class LiveNativeHostRunServiceV01 {
         lifecycle_mode: "managed_live",
         resume_binding: input.resume_binding,
         resume_existing_run: input.resume_existing,
+        expected_resume_run_id: input.expected_resume_run_id,
         live_host_egress_authorized:
           input.mode === "interactive" || input.mode === "repository_attachment",
         pre_admitted_run_claim: input.pre_admitted_run_claim,
@@ -2235,9 +2240,19 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       ) {
         refuseV01("live_host_repository_checkpoint_operation_missing", 422);
       }
+      // Only the first confirmed startup may establish the account binding.
+      // A reconnect must never learn a replacement from the current login.
+      const runtime = event.bounded_metadata.host_runtime_fingerprint;
       const capabilityMetadata =
-        event.event_kind === "capability_confirmed"
+        event.event_kind === "capability_confirmed" && this.controllerGeneration === 1 &&
+        !Object.hasOwn(run.metadata, "host_runtime_binding_version") &&
+        run.metadata.host_cli_version == null && run.metadata.host_thread_ref == null
           ? {
+              // Mark the new contract even when the build field is malformed.
+              host_runtime_binding_version: 1,
+              ...readNativeHostAccountBindingV01(event.bounded_metadata),
+              ...(typeof runtime === "string" && /^sha256:[a-f0-9]{64}$/u.test(runtime)
+                ? { host_runtime_fingerprint: runtime } : {}),
               host_cli_version: boundedVersionMetadataV01(
                 event.bounded_metadata.cli_version,
               ),

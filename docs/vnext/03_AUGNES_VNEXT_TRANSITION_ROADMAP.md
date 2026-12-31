@@ -8075,13 +8075,17 @@ has a credential-free probe for 0.180.0 and refuses its unreviewed authenticated
 profile. The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
-Apply the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy)
-to separate reusable login and compatibility checks from per-build evidence.
-Then provide a resumable executor for each approved build. Use 0.180.0 as
-the initial comparison. Review existing attempts before any separately
-authorized device or account checks. Prove selective assignment, withdrawal
-and same-build recovery before considering a default change. Automatic
-promotion and cross-build migration remain outside this work.
+The ordinary adapter has a separate startup and recovery contract for the
+exact 0.180.0 build. It is unregistered and cannot be selected. Strict
+identity and scoped work remain outside that contract. The credential-free
+probe and ordinary authenticated execution have different scopes.
+
+For a single pinned default, follow the
+[maintenance procedure](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#replace-one-pinned-default)
+before a separately authorized change. Settle existing work on its original
+build, verify the required same-build recovery paths and preserve a usable
+return path. Prove assignment and withdrawal only if introducing per-task
+rollout. Automatic promotion and cross-build migration remain out of scope.
 
 ### Earlier CDX3 qualification and selection
 

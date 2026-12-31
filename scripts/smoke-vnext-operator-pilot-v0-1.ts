@@ -10580,6 +10580,49 @@ async function assertLiveCodexDisconnectResumeCaseOnCloneV01(
           "live_host_cancel_owner_unavailable",
         );
         assert.equal(countRunReceiptsV01(config), receiptsBefore);
+        if (scenario === "disconnect_resume") {
+          const db = openVNextLocalOperatorDatabaseV01(config);
+          try {
+            const runId = projection.run_ref!;
+            const original = readAutonomyRunLedgerRecord(runId, { db })!;
+            const { host_cli_version, ...withoutVersion } = original.metadata;
+            const { host_runtime_fingerprint, ...withoutBuild } = original.metadata;
+            const { host_runtime_binding_version, ...historical } = withoutBuild;
+            assert.equal(host_runtime_binding_version, 1);
+            assert.equal(typeof host_cli_version, "string");
+            assert.match(String(host_runtime_fingerprint), /^sha256:[a-f0-9]{64}$/u);
+            const mismatch = "direct_host_resume_runtime_mismatch";
+            const unsettled = "direct_host_resume_control_unsettled";
+            for (const [name, metadata, code] of [
+              ["missing_cli", withoutVersion, mismatch],
+              ["changed_cli", { ...withoutVersion, host_cli_version: "0.0.0" }, mismatch],
+              ["missing_build", withoutBuild, mismatch],
+              ["unknown_binding", { ...original.metadata, host_runtime_binding_version: 2 }, mismatch],
+              ["other_cli_before_binding", { ...historical, host_cli_version: "0.0.0" }, mismatch],
+              ["partial_owner", { ...historical, host_owner_fingerprint: host_runtime_fingerprint }, mismatch],
+              ["changed_build", { ...withoutBuild, host_runtime_fingerprint: "sha256:" + "a".repeat(64) }, mismatch],
+              ["waiting", { ...original.metadata, pending_approval: {} }, unsettled],
+              ["cancelled", { ...original.metadata, cancellation_requested: true }, unsettled],
+            ] as const) {
+              const paused = updateAutonomyRunLedgerFields(runId, { metadata }, { db });
+              const refused = await post(routeRequest("/api/vnext/operator/host-round-trip", {
+                method: "POST", jar,
+                body: { action: "resume", run_ref: runId, control_revision: projection.control_revision },
+              }));
+              await expectRouteError(refused, 409, code, "live_codex_" + name + "_refused");
+              assert.equal(refused.headers.get("set-cookie"), null);
+              assert.deepEqual(readAutonomyRunLedgerRecord(runId, { db }), paused);
+              assert.equal(countTraceMethodV01(readFakeTraceV01(harness.trace_path), "initialize"), 1);
+            }
+            // Exercise a pre-upgrade ledger under the exact historical pin.
+            // The same-batch case resumes with the complete new observation.
+            updateAutonomyRunLedgerFields(runId, {
+              metadata: host_cli_version === "0.153.4" ? historical : original.metadata,
+            }, { db });
+          } finally {
+            db.close();
+          }
+        }
         const staleResumeJar = cloneRouteCookieJarV01(jar);
         const resume = await postWithProjectionFailure(
           routeRequest("/api/vnext/operator/host-round-trip", {

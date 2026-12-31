@@ -287,6 +287,49 @@ model calls, installation, automatic resumption or production change.
    independent. Registering a build does not grant a task permission to run.
    No local receipt can change the registry or the default.
 
+### Replace one pinned default
+
+Use this path when a maintenance window can cover every affected host. Keep
+one exact default for new work. The assignment and withdrawal trial below
+applies only to a rollout that offers multiple builds.
+
+1. **Reuse evidence.** Review changes to the fields, permissions and data
+   formats the ordinary adapter consumes. Keep original holds, receipts
+   and attempt counts. Link any resolution to the exact change. Check the
+   effective home, SQLite location, credential storage and writeback
+   constraints without moving credentials or changing the user's settings.
+   For 0.180.0 the ordinary contract requires file storage, secret auth
+   storage disabled and SQLite in the same Codex home. Unknown or
+   conflicting settings block activation.
+2. **Check the remaining differences.** Under a separate grant, fill only
+   gaps in startup, permissions, persistence and cleanup. Confirm the same
+   account, workspace, build, session and saved result on reopen. For
+   supported resume paths also check the original turn, remaining budget
+   and approval scope without replacement or replay. Reuse equivalent
+   observations. Record unobserved refresh as unknown. Never force refresh
+   or repeat a login to obtain that observation. Resolve material changes
+   to storage or refresh before qualification.
+3. **Prepare the return path.** Before installation or cleanup can evict
+   the previous build, verify its eligibility, executable, matching helpers
+   and usable installation and recovery records. Rehearse switching and
+   returning in isolation with the formats in use, including attachments
+   where applicable. A startup record alone cannot establish recovery.
+   Protect newer writes. Changing binaries does not undo schema migrations
+   or restore credentials. Hold requests the returning build cannot serve.
+4. **Drain before changing hosts.** Before deploying stricter recovery
+   checks, changing the pin or reverting, stop manual and automated
+   admissions. Check every affected ledger for queued, active, detached,
+   paused, approval-pending, resumable or uncertain work. Settle each on
+   its original build or reconcile it explicitly. Do not invent missing
+   bindings. Block the change while any ownership or outcome is unresolved.
+   If scoped tasks still need service, require support first or a separately
+   accepted pause after outstanding commitments settle.
+5. **Switch by decision.** Qualification, changing the reviewed pin and
+   activating it need their respective decisions. Verify the selected
+   build and managed installation before reopening admissions. Apply the
+   same safeguards on return. Neither direction grants a new attempt or
+   transfers in-flight work.
+
 ### Choose a build for one task
 
 The following rules constrain a future opt-in for ordinary interactive work.
@@ -312,7 +355,8 @@ executable or a caller-supplied path.
 
 ### Prove continuity before expanding a rollout
 
-Use a separately authorized trial with default A and newer qualified B.
+For per-task rollout, use a separately authorized trial with default A and
+newer qualified B.
 Assign one new task to B. Withdraw B for new starts. The next unassigned
 task must use A. Disconnect and reconnect the observer. Reading the first
 task must leave its owner intact. Before takeover, require an explicit

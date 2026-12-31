@@ -34,6 +34,8 @@ import { assertNativeHostResultV01 } from "../lib/vnext/native-host/native-host-
 import { normalizeNativeHostResultResidueV01 } from "../lib/vnext/native-host/native-host-result-normalization";
 import { scopedCodeModeNativeV01 } from "./test-codex-scoped-code-mode";
 
+// Projection fixtures describe the reviewed extension independently of the ordinary pin.
+const pairedArtifact = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
 const ownedScopes: Awaited<ReturnType<typeof createOwnedScopeV01>>[] = [];
 async function createCodexScopedTaskV01(input: Parameters<typeof createOwnedScopeV01>[0]) {
   const scope = await createOwnedScopeV01(input); ownedScopes.push(scope); return scope;
@@ -743,7 +745,7 @@ async function snapshotBindingsV01(testRoot: string): Promise<void> {
   assert.match(readCodexScopedRequestBindingV01(scope, request), /^sha256:[a-f0-9]{64}$/);
   assert.throws(() => readCodexScopedRequestBindingV01(scope, { ...request, request_id: "foreign-request" }), /binding_missing/);
   const env: NodeJS.ProcessEnv = { NODE_ENV: "test", HOME: path.join(testRoot, "home"), CODEX_HOME: path.join(testRoot, "empty-codex-home"), PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
-  const launch = projectScopedCodexLaunchV01(scope, env);
+  const launch = projectScopedCodexLaunchV01(scope, env, pairedArtifact);
   assert.equal(launch.command_environment_check.cwd, snapshot.root);
   const fs = (launch.settings.permissions as any)[launch.profile_name].filesystem;
   for (const f of files) { assert.equal(fs[path.join(snapshot.root, f.relative_path)], "read"); assert.equal(fs[path.join(source, f.relative_path)], undefined); }
@@ -1159,11 +1161,13 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   const scope = await scopeFor();
   await assert.rejects(assertCodexScopedTaskCurrentV01({ ...scope }, request), /not_source_owned/);
   await assert.rejects(assertCodexScopedTaskCurrentV01(scope, { ...request, packet: { ...request.packet, packet_id: "wrong" } }), /binding_mismatch/);
-  const launch = projectScopedCodexLaunchV01(scope, environment);
-  const candidate = { version: "0.153.4", tagged_source_commit: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-    native_executable_sha256: "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3",
-    compatibility_profile_fingerprint: selectPinnedCodexQualifiedRuntimeV01().compatibility_profile.fingerprint };
+  const candidate = pairedArtifact;
   const candidateLaunch = projectScopedCodexLaunchV01(scope, environment, candidate);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, {
+    version: "0.180.0", tagged_source_commit: "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+    native_executable_sha256: "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
+    compatibility_profile_fingerprint: candidate.compatibility_profile_fingerprint,
+  }), /runtime_extension_unqualified/);
   type Profiles = Record<string, { filesystem: Record<string, string> }>;
   const permissions = (candidateLaunch.settings.permissions as Profiles)[candidateLaunch.profile_name]!;
   for (const shared of ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp", "/Applications"]) {
@@ -1180,7 +1184,8 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     /codex_scoped_state_redirected/);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).context_management, false);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).mcp_oauth_refresh_coordination, false);
-  assert.deepEqual(launch.settings, candidateLaunch.settings, "the adopted pin selects the reviewed exact scoped projection");
+  if (selectPinnedCodexQualifiedRuntimeV01().artifact.entry_id === candidate.entry_id)
+    assert.deepEqual(projectScopedCodexLaunchV01(scope, environment).settings, candidateLaunch.settings);
   assert.deepEqual((candidateLaunch.settings.features as Record<string, unknown>).code_mode_host,
     { enabled: true, disable_in_process_fallback: true });
   const response = { config: structuredClone(candidateLaunch.settings), layers: [{ name: { type: "sessionFlags" } }] };
@@ -1214,15 +1219,15 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     { tagged_source_commit: "0".repeat(40) }, { compatibility_profile_fingerprint: "sha256:wrong" }])
     assert.throws(() => projectScopedCodexLaunchV01(scope, environment, { ...candidate, ...changed }), /runtime_extension_unqualified/);
   writeFileSync(configFile, '[shell_environment_policy.set]\nUNAPPROVED="synthetic-only"\n');
-  assert.throws(() => launch.assert_sources_current(), /configuration_changed/);
+  assert.throws(() => candidateLaunch.assert_sources_current(), /configuration_changed/);
   scopedShellEnvironmentV01(scope, environment, configFile);
   writeFileSync(configFile, 'developer_instructions="synthetic private text"\n');
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_configuration_material/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /unapproved_configuration_material/);
   writeFileSync(configFile, 'sqlite_home="/private/tmp"\n');
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /codex_scoped_state_redirected/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /codex_scoped_state_redirected/);
   writeFileSync(configFile, "");
   writeFileSync(path.join(codexHome, "AGENTS.md"), "Synthetic unapproved instructions.\n");
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_instructions/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /unapproved_instructions/);
   rmSync(path.join(codexHome, "AGENTS.md"));
   symlinkSync(held, path.join(stage, "escape.txt"));
   await assert.rejects(assertCodexScopedTaskCurrentV01(scope), /stage_inventory_changed/);
@@ -1242,7 +1247,7 @@ function scopedShellEnvironmentV01(scope: Awaited<ReturnType<typeof createCodexS
   for (const filter of ['include_only=["*"]\nexclude=["PATH"]', '[shell_environment_policy.filters]\n"*"="include"']) {
     writeFileSync(configFile, `[shell_environment_policy]\ninherit="all"\nexperimental_use_profile=true\n${filter}\n[shell_environment_policy.set]\nPATH="/synthetic/unapproved"\nSYNTHETIC_SECRET="secret-like-sentinel"\nORDINARY_SENTINEL="ordinary-sentinel"\n`);
     const original = readFileSync(configFile);
-    const launch = projectScopedCodexLaunchV01(scope, environment);
+    const launch = projectScopedCodexLaunchV01(scope, environment, pairedArtifact);
     const projected = JSON.stringify({ args: launch.args, settings: launch.settings, check: launch.command_environment_check });
     for (const sentinel of ["secret-like-sentinel", "ordinary-sentinel", "/synthetic/unapproved"])
       assert.equal(projected.includes(sentinel), false, "Private set values must not enter launch or diagnostic material");
@@ -1277,7 +1282,7 @@ function scopedShellEnvironmentV01(scope: Awaited<ReturnType<typeof createCodexS
     '[shell_environment_policy.filters]\nPATH="unknown"',
   ]) {
     writeFileSync(configFile, source);
-    assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /shell_environment/);
+    assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /shell_environment/);
   }
   console.log("scoped shell environment: closed final filter, source/effective aliases and malformed policies refused, private values absent from projection, default route unchanged");
 }
