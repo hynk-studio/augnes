@@ -23,7 +23,8 @@ import type { ExternalRefV01 } from "../types/vnext/external-ref";
 
 const root = realpathSync(mkdtempSync(path.join(tmpdir(), "augnes-client-runs-")));
 const databasePath = path.join(root, "workspace.db");
-const at = "2026-08-01T00:00:20.000Z";
+const boundAt = "2026-08-01T00:00:20.000Z";
+let at = boundAt;
 const clock = { now: () => at };
 const db = new Database(databasePath);
 let service: LiveNativeHostRunServiceV01 | undefined;
@@ -36,10 +37,10 @@ let closed = 0;
 function barrier() { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; }
 function credential(value: string): VNextLocalOperatorSessionCredentialV01 { return readVNextLocalOperatorCredentialFromRequestV01(new Request("http://127.0.0.1", { headers: { cookie: `${VNEXT_LOCAL_OPERATOR_SESSION_COOKIE_V01}=${value}` } })); }
 function select(project_id: string) { const previous = readActiveProjectSelectionV01(db, workspace.workspace_id); selectActiveProjectV01(db, { workspace_id: workspace.workspace_id, project_id, expected_project_id: previous?.project_id ?? null, expected_revision: previous?.selection_revision ?? null, now: at }); }
-function hostRef(kind: string, request: NativeHostRequestV01): ExternalRefV01 { return { ref_version: "external_ref.v0.1", ref_type: kind, external_id: `${kind}:${request.project_id}`, provider: "codex", host: "app_server", observed_at: at, trust_class: "direct_local_observation", compatibility_namespace: "client-runs-test.v0.1" }; }
+function hostRef(kind: string, request: NativeHostRequestV01): ExternalRefV01 { return { ref_version: "external_ref.v0.1", ref_type: kind, external_id: `${kind}:${request.project_id}`, provider: "codex", host: "app_server", observed_at: boundAt, trust_class: "direct_local_observation", compatibility_namespace: "client-runs-test.v0.1" }; }
 async function event(projectId: string, index: number) { const { request, control } = invocations.get(projectId)!; await control.lifecycle_sink!.report_event({ event_id: `native-host-event:${projectId}:${index}`, run_id: request.run_id, state: "running", event_kind: "thread_status_changed", observed_at: at, coverage: "observed", host_refs: [hostRef("host_thread", request), hostRef("host_turn", request)], bounded_metadata: { progress: index } }); }
 function openDatabase() { const connection = new Database(databasePath); connection.pragma("foreign_keys = ON"); opened++; const close = connection.close.bind(connection); connection.close = () => { closed++; return close(); }; return connection; }
-async function until(config: VNextLocalOperatorPilotConfigV01, predicate: (value: LiveNativeHostRunProjectionV01) => boolean) { const deadline = performance.now() + 3000; while (performance.now() < deadline) { const projection = service!.read(config); if (predicate(projection)) return projection; await new Promise(resolve => setTimeout(resolve, 1)); } throw new Error("project_run_did_not_settle"); }
+async function until(config: VNextLocalOperatorPilotConfigV01, predicate: (value: LiveNativeHostRunProjectionV01) => boolean) { const deadline = performance.now() + 3000; while (performance.now() < deadline) { const projection = service!.read(config); if (predicate(projection)) return projection; await new Promise(resolve => setTimeout(resolve, 1)); } throw new Error("project_run_did_not_settle:" + service!.read(config).public_reason); }
 
 db.pragma("foreign_keys = ON");
 applyCanonicalDatabaseMigrations(db);
@@ -120,6 +121,34 @@ void (async () => {
     const decisionPromise = invocations.get(a.config.project_id)!.control.lifecycle_sink!.request_approval(approval);
     const pending = service.read(a.config);
     assert.equal(pending.status, "waiting_for_approval"); assert(pending.pending_approval);
+    // Another server's controller map is not evidence of owner exit.
+    const observer = new LiveNativeHostRunServiceV01({
+      adapter_factory: () => adapter, open_database: openDatabase, now: clock.now,
+    });
+    const waiting = readAutonomyRunLedgerRecord(aRequest.run_id, { db });
+    const detached = observer.read(a.config);
+    assert.equal(detached.reconciliation_required, true);
+    assert.equal(detached.capability.status, "disconnected");
+    assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), waiting);
+    await assert.rejects(observer.resume({
+      config: a.config, run_ref: aRequest.run_id, control_revision: detached.control_revision,
+      credential: a.credential, clock,
+    }), /live_host_resume_state_invalid/);
+    await assert.rejects(observer.decide({
+      config: a.config, credential: a.credential, run_ref: aRequest.run_id,
+      approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision,
+      decision: "approve_once", clock,
+    }), /live_host_approval_owner_unavailable/);
+    assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), waiting);
+    assert.deepEqual(service.read(a.config), pending);
+    at = "2026-08-01T00:00:40.000Z";
+    await assert.rejects(service.decide({
+      config: a.config, credential: a.credential, run_ref: aRequest.run_id,
+      approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision,
+      decision: "approve_once", clock,
+    }), /live_host_approval_expired/);
+    assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), waiting);
+    at = boundAt;
     await assert.rejects(service.decide({ config: b.config, credential: b.credential, run_ref: aRequest.run_id, approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision, decision: "approve_once", clock }), /live_host_run_scope_mismatch/);
     await assert.rejects(service.decide({ config: a.config, credential: b.credential, run_ref: aRequest.run_id, approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision, decision: "approve_once", clock }), /operator_session_scope_mismatch/);
     await route(a, { action: "approve_once", run_ref: aRequest.run_id, approval_ref: approval.approval_id, control_revision: pending.pending_approval.control_revision });
@@ -136,10 +165,32 @@ void (async () => {
     assert.equal((await route(a)).live_run.status, "paused");
     assert.equal((await route(b)).live_run.status, "running");
     const paused = service.read(a.config); gates.set(a.config.project_id, barrier());
+    const pausedRecord = readAutonomyRunLedgerRecord(aRequest.run_id, { db })!;
+    for (const outside of ["2026-08-01T00:00:19.999Z", "2026-08-01T00:00:40.000Z"]) {
+      at = outside;
+      await assert.rejects(observer.resume({ config: a.config, credential: a.credential, clock,
+        run_ref: aRequest.run_id, control_revision: paused.control_revision }), /direct_host_resume_budget_unavailable/);
+      assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), pausedRecord);
+    }
+    at = "2026-08-01T00:00:25.000Z";
     const resumed = await route(a, { action: "resume", run_ref: aRequest.run_id, control_revision: paused.control_revision });
     assert.equal(resumed.live_run.run_ref, aRequest.run_id);
-    assert(invocations.get(a.config.project_id)!.control.resume_binding);
+    const continuation = invocations.get(a.config.project_id)!;
+    assert(continuation.control.resume_binding);
+    assert.equal(continuation.control.timeout_ms, 15_000);
+    assert.equal(continuation.request.policy.timeout_ms, 15_000);
+    assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db })!.metadata.approval_decisions,
+      pausedRecord.metadata.approval_decisions);
+    await observer.shutdown();
     await event(a.config.project_id, 5);
+    const beforeRepeat = readAutonomyRunLedgerRecord(aRequest.run_id, { db });
+    await assert.rejects(continuation.control.lifecycle_sink!.request_approval(approval),
+      /live_host_approval_already_resolved/);
+    await assert.rejects(continuation.control.lifecycle_sink!.request_approval({
+      ...approval, approval_id: "native-host-approval:changed-request", idempotency_fingerprint: "sha256:" + "2".repeat(64),
+      host_request_ref: { ...approval.host_request_ref, external_id: "different-wire-id" },
+    }), /live_host_approval_item_already_decided/);
+    assert.deepEqual(readAutonomyRunLedgerRecord(aRequest.run_id, { db }), beforeRepeat);
     const aProjection = service.read(a.config);
     await assert.rejects(service.cancel({ config: a.config, credential: a.credential, run_ref: aRequest.run_id, control_revision: aProjection.control_revision - 1, clock }), /live_host_control_revision_conflict/);
     const movedRoot = `${a.projectRoot}-moved`; renameSync(a.projectRoot, movedRoot);

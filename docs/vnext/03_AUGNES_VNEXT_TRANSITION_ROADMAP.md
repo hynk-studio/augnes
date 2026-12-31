@@ -8071,17 +8071,36 @@ the repository selection. Each installation still needs its own verification.
 The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
 can rank eligible builds. The default adapter still requires the exact pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-has a credential-free probe for 0.180.0 and refuses its unreviewed authenticated
-profile. The earlier CDX3 decisions below retain their historical scope.
+can inspect a named release independently of latest. Its offline receipt
+review preserves the original disposition, reports overlapping areas of
+impact and identifies unclassified paths for a targeted review. Registered Mac
+worktrees share the original attempt history. The dedicated credential-free
+probe for 0.180.0 and later checks the disabled startup signal when present.
+The first native review can exercise the adapter with a pinned synthetic
+server and disposable state. It checks account routing, effective policy,
+one fixed turn and shutdown. The registered Mac trial for 0.180.0 and a
+separately reviewed local follow-up are spent. The fresh-login result covers
+one temporary turn. Ordinary persistent work still needs a separate decision.
+Other builds cannot enter this first trial.
+The earlier CDX3 decisions below retain their historical scope.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
-Apply the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy)
-to separate reusable login and compatibility checks from per-build evidence.
-Then provide a resumable executor for each approved build. Use 0.180.0 as
-the initial comparison. Review existing attempts before any separately
-authorized device or account checks. Prove selective assignment, withdrawal
-and same-build recovery before considering a default change. Automatic
-promotion and cross-build migration remain outside this work.
+Review 0.180.0 against the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy).
+The [proposed ordinary launch](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#ordinary-01800-launch-under-review)
+uses a proposed v0.2 compatibility profile outside the registry. It binds
+the home, user, workspace route and session, checks local permissions and
+restricts remote control and migrations. Persistent authentication, renewal,
+writeback and native recovery remain unconfirmed. Ordinary and repository
+Codex recovery check the original artifact and profile and spend only the
+remaining time. An observer cannot pause another owner's work by reading it.
+Older records missing required bindings need reconciliation.
+Check existing attempts before any separately authorized device or account
+checks. Prove same-build recovery and rollback before a default change.
+Use a maintenance window with admissions blocked and all work settled while
+ordinary resume follows the current pin. Preserve both installed views of an
+eligible paired rollback build. Decide on support or a pause for optional
+scoped work before switching. Automatic promotion and cross-build migration
+remain out of scope.
 
 ### Earlier CDX3 qualification and selection
 

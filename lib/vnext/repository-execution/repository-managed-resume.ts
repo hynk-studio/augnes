@@ -7,6 +7,7 @@ import {
   updateAutonomyRunLedgerFields,
   updateAutonomyRunStepLedgerFields,
 } from "@/lib/autonomy/runner-ledger";
+import { matchesNativeHostResumeRuntimeV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import { readVNextCoreRecordV01 } from "@/lib/vnext/persistence/durable-semantic-store";
 import { readCanonicalProjectWithRootV01 } from "@/lib/vnext/persistence/project-identity-registry";
 import {
@@ -505,6 +506,7 @@ export async function resumeRepositoryManagedDelegationV01(
       result_fingerprint: attempt.attempt_fingerprint,
     });
     dependencies.after_decision_consume_inside_transaction?.();
+    if (!service.hasRemainingRunTimeV01(exact.run)) refuse("repository_managed_resume_budget_unavailable");
     assertRepositoryExecutionDecisionUnexpiredV01(granted, strictNowV01(dependencies.now));
     db.exec("COMMIT");
   } catch (error) {
@@ -948,6 +950,8 @@ async function transferRuntimeClaimV01(
         expected.provider_turn_binding_fingerprint ||
       runtime.capability.adapter_version !== expected.adapter_version ||
       runtime.capability.capability_version !== expected.capability_version ||
+      !matchesNativeHostResumeRuntimeV01(runtime.capability, run.metadata) ||
+      !service.hasRemainingRunTimeV01(run) ||
       runtime.capability.provider_resume_binding_version !==
         expected.provider_resume_binding_version ||
       !runtime.capability.resumable_after_detach
@@ -1221,6 +1225,8 @@ function requireExactDatabaseSourceV01(
     runtime.capability.adapter_version !== expected.expected_state_base.adapter_version ||
     runtime.capability.capability_version !==
       expected.expected_state_base.capability_version ||
+    !matchesNativeHostResumeRuntimeV01(runtime.capability, run.metadata) ||
+    !service.hasRemainingRunTimeV01(run) ||
     runtime.capability.provider_resume_binding_version !==
       expected.expected_state_base.provider_resume_binding_version ||
     !runtime.capability.resumable_after_detach ||
@@ -1354,6 +1360,8 @@ async function requireAdmittedAttemptSourceV01(
           runtimeClaim.runtime_generation_fingerprint)) ||
     runtime.capability.adapter_version !== checkpoint.adapter_version ||
     runtime.capability.capability_version !== checkpoint.capability_version ||
+    !matchesNativeHostResumeRuntimeV01(runtime.capability, run.metadata) ||
+    !service.hasRemainingRunTimeV01(run) ||
     runtime.capability.provider_resume_binding_version !==
       expected.provider_resume_binding_version ||
     !runtime.capability.resumable_after_detach
@@ -1495,6 +1503,8 @@ async function assertImmediateInvocationGateAndMarkV01(
         runtimeClaim.runtime_generation_fingerprint ||
       runtime.capability.adapter_version !== expected.adapter_version ||
       runtime.capability.capability_version !== expected.capability_version ||
+      !matchesNativeHostResumeRuntimeV01(runtime.capability, run.metadata) ||
+      !service.hasRemainingRunTimeV01(run) ||
       runtime.capability.provider_resume_binding_version !==
         expected.provider_resume_binding_version ||
       !runtime.capability.resumable_after_detach ||

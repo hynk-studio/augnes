@@ -10,14 +10,24 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parse as parseToml } from "smol-toml";
+import { probeCodexCredentialFreeExactProfileV01 } from "@/lib/vnext/native-host/codex-app-server-adapter";
 
 import {
   ensurePinnedCodexManagedRuntimeForTestV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
 import {
+  CODEX_0180_PROBE_ARGS_V01,
+  CODEX_DEDICATED_PROBE_METHODS_V01,
+  acceptsCodexDedicatedNotificationsV01,
+  reviewCodexProbeNotificationV01,
+  assertCodexChatGptLoginRequirementsV01,
+  observeCodex0180ProbePolicyV01,
+  usesCodexDedicatedLoginProbeV01,
   CODEX_0_153_2_CANDIDATE_ENTRY_ID_V01,
   assertCodex01532CandidateReviewedIdentityForTestV01,
   evaluateCodex01532CandidateCredentialFreeV01,
@@ -57,6 +67,7 @@ async function mainV01(): Promise<void> {
     evidenceAndLaneConflictsFailClosedV01();
     await candidateNeverBecomesProductionAuthorityV01();
     await emulatedCredentialFreeConformanceRemainsHoldV01();
+    const dedicatedCases = await testDedicatedLoginProbeV01();
     report = {
         status: "passed",
         contract: "codex_ordinary_runtime_candidate_qualification.v0.1",
@@ -65,6 +76,7 @@ async function mainV01(): Promise<void> {
         strict_lane: "hold",
         production_selected_version: "0.153.4",
         emulated_exact_evidence_available: false,
+        synthetic_dedicated_probe_cases: dedicatedCases,
         provider_model_calls: 0,
         keychain_accesses: 0,
         agent_identity_attempts: 0,
@@ -485,6 +497,123 @@ async function emulatedCredentialFreeConformanceRemainsHoldV01(): Promise<void> 
     validateCodex01532CandidateQualificationReceiptV01(wrongUserAgent),
     wrongUserAgent,
   );
+}
+
+async function testDedicatedLoginProbeV01(): Promise<number> {
+  assert.equal(usesCodexDedicatedLoginProbeV01("0.179.99"), false);
+  for (const v of ["0.180.0", "0.180.1", "0.181.0", "1.0.0"])
+    assert.equal(usesCodexDedicatedLoginProbeV01(v), true);
+  assert.throws(() => usesCodexDedicatedLoginProbeV01("0.180.0-beta"), /version_invalid/);
+  for (const methods of [null, undefined, "chatgpt", [], ["chatgpt", "chatgpt"], ["apikey"]])
+    assert.throws(() => assertCodexChatGptLoginRequirementsV01({ requirements: { allowedLoginMethods: methods } }),
+      /login_methods_mismatch/);
+
+  // Exercise the stdio owner against a private synthetic executable. No upstream
+  // binary, test-only launch override, credential or candidate receipt is used.
+  if (process.platform === "win32") return 0;
+  const state = path.join(root, "dedicated-state");
+  mkdirSync(state, { mode: 0o700 });
+  const config = parseToml(CODEX_0180_PROBE_ARGS_V01.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
+  const snapshot = { status: "disabled", serverName: "fixture", installationId: "fixture" };
+  for (const status of ["connected", "connecting", "errored"])
+    assert.equal(reviewCodexProbeNotificationV01("remoteControl/status/changed", { ...snapshot, status }, "startup")?.reason,
+      "not_disabled");
+  for (const change of [{ status: undefined }, { installationId: null }, { serverName: false }, { environmentId: "live" }])
+    assert.equal(reviewCodexProbeNotificationV01("remoteControl/status/changed", { ...snapshot, ...change }, "startup")?.reason,
+      "invalid_snapshot");
+  const snapshots: Record<string, [string, string, string, number]> = {
+    "remote-disabled": ["startup", "disabled", "accepted", 1],
+    "remote-active": ["startup", "connected", "not_disabled", 1],
+    "remote-unknown": ["startup", "invalid", "invalid_snapshot", 1],
+    "remote-repeat": ["startup", "disabled", "repeated", 2],
+    "remote-early": ["before_initialize", "disabled", "out_of_phase", 1],
+    "remote-late": ["after_account", "disabled", "out_of_phase", 1],
+    "remote-close": ["after_account", "disabled", "out_of_phase", 1],
+    "remote-config": ["startup", "disabled", "accepted", 1],
+  };
+  const cases = ["ok", "account", "user", "token", "method", "shell", "login", "missing", "late-event", "late-request",
+    ...Object.keys(snapshots)];
+  for (const scenario of cases) {
+    const command = path.join(root, scenario + ".cjs");
+    const source = `#!/usr/bin/env node
+const assert = require("node:assert/strict");
+const mode = ${JSON.stringify(scenario)}, config = ${JSON.stringify(config)};
+assert.deepEqual(process.argv.slice(-4), ["app-server", "--stdio", "--forced-login-method", "chatgpt"]);
+config.forced_login_method = "chatgpt";
+if (mode === "shell") config.features.shell_tool = true;
+if (mode === "remote-config") config.features.remote_control = true;
+const remote = {method:"remoteControl/status/changed", params:{
+  status:mode === "remote-active" ? "connected" : mode === "remote-unknown" ? "SYNTHETIC_DO_NOT_RETURN" : "disabled",
+  serverName:"SYNTHETIC_DO_NOT_RETURN", installationId:"SYNTHETIC_DO_NOT_RETURN", environmentId:null,
+}};
+const send = (...batch) => process.stdout.write(batch.map(v => JSON.stringify(v)).join("\\n") + "\\n");
+require("node:readline").createInterface({input: process.stdin}).on("line", line => {
+  const {id, method, params} = JSON.parse(line);
+  if (method === "initialized") return;
+  if (method === "account/read" || method === "getAuthStatus") assert.equal(params.refreshToken, false);
+  if (method === "getAuthStatus") assert.equal(params.includeToken, false);
+  if (method === "configRequirements/read") assert.equal(params, undefined);
+  if (method === "configRequirements/read" && mode === "missing")
+    return send({id, error: {code: -32601, message: "missing"}});
+  const reply = {id, result: {
+    initialize: {},
+    "account/read": {requiresOpenaiAuth: true, account: mode === "account" ? {} : null,
+      userId: mode === "user" ? "unexpected" : null},
+    getAuthStatus: {requiresOpenaiAuth: true, authMethod: mode === "method" ? "chatgpt" : null,
+      authToken: mode === "token" ? "SYNTHETIC_DO_NOT_RETURN" : null},
+    "config/read": {config},
+    "configRequirements/read": {requirements:{allowedLoginMethods:mode === "login" ? ["chatgpt", "api"] : ["chatgpt"]}},
+  }[method]};
+  if (method === "initialize" && mode.startsWith("remote-")) {
+    if (mode === "remote-early") return send(remote, reply);
+    if (mode === "remote-repeat") return send(reply, remote, remote);
+    if (mode !== "remote-late" && mode !== "remote-close") return send(reply, remote);
+  }
+  if (method === "account/read" && mode === "remote-late") return send(reply, remote);
+  send(reply);
+}).on("close", () => {
+  if (mode === "remote-close") send(remote);
+  if (mode === "late-event") send({method:"account/updated", params:{}});
+  if (mode === "late-request") send({id:1, method:"item/commandExecution/requestApproval", params:{}});
+});`;
+    writeFileSync(command, source, { mode: 0o700, flag: "wx" });
+    const probe = await probeCodexCredentialFreeExactProfileV01({
+      command, expected_executable_fingerprint: "sha256:" + createHash("sha256").update(source).digest("hex"),
+      executable_identity_class: "qualification_candidate_rolling_stable", accepted_exact_identity: true,
+      expected_cli_version: "0.180.1", config_override_args: CODEX_0180_PROBE_ARGS_V01,
+      state_parent: state, repository_root: root, base_environment: { PATH: path.dirname(process.execPath) },
+      run_cli_version_probe: false, observe_semantic_profile: ({ config }) => ({
+        observed_cli_version: "0.180.1", observed_security_policy_fingerprint: observeCodex0180ProbePolicyV01(config),
+      }),
+    });
+    const expectedState = scenario === "ok" || scenario === "remote-disabled" ? "compatible_exact" :
+      ["login", "shell", "remote-config"].includes(scenario) ? "semantic_profile_mismatch" :
+      scenario.startsWith("late-") || scenario.startsWith("remote-") ? "unavailable" : "method_shape_mismatch";
+    assert.equal(probe.state, expectedState, scenario);
+    if (scenario.startsWith("remote-")) {
+      const review = probe.notification_review;
+      assert.ok(review);
+      const [phase, status, reason, count] = snapshots[scenario]!;
+      assert.deepEqual(review, { phase, status, reason, count }, scenario);
+      assert.equal(acceptsCodexDedicatedNotificationsV01(probe), reason === "accepted");
+      if (scenario === "remote-disabled") {
+        assert.deepEqual(probe.observed_notifications, ["remoteControl/status/changed"]);
+        assert.deepEqual(probe.runtime_exercised_methods, CODEX_DEDICATED_PROBE_METHODS_V01);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, notification_review: undefined }), false);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, notification_review: { ...review, status: "connected" } }), false);
+        assert.equal(acceptsCodexDedicatedNotificationsV01({ ...probe, observed_notifications: Array(2).fill("remoteControl/status/changed") }), false);
+      }
+    } else {
+      const methodCount = scenario === "account" || scenario === "user" ? 3
+        : scenario === "method" || scenario === "token" ? 4 : scenario === "shell" ? 5 : 6;
+      assert.deepEqual(probe.runtime_exercised_methods, CODEX_DEDICATED_PROBE_METHODS_V01.slice(0, methodCount));
+      if (scenario === "late-event") assert.equal(probe.notification_review?.reason, "unexpected_method");
+    }
+    assert.equal(JSON.stringify(probe).includes("SYNTHETIC_DO_NOT_RETURN"), false);
+    assert.ok(probe.process_settled && probe.streams_closed && probe.cleanup_completed);
+    assert.deepEqual(readdirSync(state), []);
+  }
+  return cases.length;
 }
 
 type MutableRegistryV01 = ReturnType<typeof mutableRegistryV01>;

@@ -16,6 +16,8 @@ import {
   createProtocolSha256V01,
 } from "@/lib/vnext/protocol-primitives";
 
+export { assertCodex0180IdentityV01 } from "./codex-runtime-implementation-binding";
+
 export const CODEX_0_153_2_CANDIDATE_ENTRY_ID_V01 =
   "codex-rust-v0.153.2-darwin-arm64" as const;
 export const CODEX_0_153_2_CANDIDATE_QUALIFICATION_RECEIPT_VERSION_V01 =
@@ -767,14 +769,83 @@ function assertExactCandidateInputV01(
     throw new Error("codex_candidate_acquisition_accounting_invalid");
 }
 
-// The 0.180.0 probe owns an empty, disposable home. Its evidence is never
-// interchangeable with a historical broker or native credential canary.
-export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
+export const CODEX_ROLLING_VERSION_V01 = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u;
+export function isNewerCodexRollingStableV01(candidate: string, qualified: string): boolean {
+  if (typeof candidate !== "string" || typeof qualified !== "string" ||
+      !CODEX_ROLLING_VERSION_V01.test(candidate) || !CODEX_ROLLING_VERSION_V01.test(qualified))
+    throw new Error("codex_rolling_version_invalid");
+  const left = candidate.split(".").map(BigInt), right = qualified.split(".").map(BigInt);
+  for (let index = 0; index < 3; index++) if (left[index] !== right[index]) return left[index]! > right[index]!;
+  return false;
+}
+
+// This threshold selects a credential-free test only. It cannot qualify a build.
+export function usesCodexDedicatedLoginProbeV01(version: string): boolean {
+  return !isNewerCodexRollingStableV01("0.180.0", version);
+}
+export const CODEX_DEDICATED_PROBE_METHODS_V01 = Object.freeze([
+  "initialize", "initialized", "account/read", "getAuthStatus", "config/read", "configRequirements/read",
+]);
+const PROBE_WARNINGS = Object.freeze(["configWarning", "deprecationNotice", "warning"]);
+export const CODEX_REMOTE_STATUS_V01 = "remoteControl/status/changed";
+export type CodexProbeNotificationReviewV01 = {
+  phase: "before_initialize" | "startup" | "after_account";
+  status: "disabled" | "connecting" | "connected" | "errored" | "invalid" | "other";
+  count: 1 | 2;
+  reason: "accepted" | "unexpected_method" | "out_of_phase" | "repeated" | "invalid_snapshot" | "not_disabled";
+};
+
+// Stop at the first refusal. Never retain server names, identifiers, unknown
+// methods or raw statuses in the evidence, including when the payload is bad.
+export function reviewCodexProbeNotificationV01(
+  method: string, params: unknown, phase: CodexProbeNotificationReviewV01["phase"],
+  previous?: CodexProbeNotificationReviewV01, allowed = true,
+): CodexProbeNotificationReviewV01 | undefined {
+  if (previous && previous.reason !== "accepted") return previous;
+  if (method !== CODEX_REMOTE_STATUS_V01)
+    return allowed && PROBE_WARNINGS.includes(method) ? previous :
+      { phase, status: "other", count: 1, reason: "unexpected_method" };
+  const value = recordV01(params);
+  const raw = value?.status;
+  const status = raw === "disabled" || raw === "connecting" || raw === "connected" || raw === "errored" ? raw : "invalid";
+  let reason: CodexProbeNotificationReviewV01["reason"] = "accepted";
+  if (!allowed) reason = "unexpected_method";
+  else if (previous) reason = "repeated";
+  else if (phase !== "startup") reason = "out_of_phase";
+  else if (!value || status === "invalid" || typeof value.serverName !== "string" ||
+           typeof value.installationId !== "string" || value.environmentId != null) reason = "invalid_snapshot";
+  else if (status !== "disabled") reason = "not_disabled";
+  return { phase, status, count: previous ? 2 : 1, reason };
+}
+
+// A method name alone cannot establish a disabled startup snapshot.
+export function acceptsCodexDedicatedNotificationsV01(probe: {
+  observed_notifications: readonly string[]; notification_review?: CodexProbeNotificationReviewV01;
+}): boolean {
+  if (!Array.isArray(probe.observed_notifications)) return false;
+  let snapshots = 0;
+  for (const method of probe.observed_notifications) {
+    if (method === CODEX_REMOTE_STATUS_V01) snapshots++;
+    else if (!PROBE_WARNINGS.includes(method)) return false;
+  }
+  const review = probe.notification_review;
+  if (snapshots === 0) return review === undefined;
+  return snapshots === 1 && review?.phase === "startup" && review.status === "disabled" &&
+    review.count === 1 && review.reason === "accepted" && Object.keys(review).length === 4;
+}
+
+export function assertCodexChatGptLoginRequirementsV01(value: unknown): void {
+  const methods = recordV01(recordV01(value)?.requirements)?.allowedLoginMethods;
+  if (!Array.isArray(methods) || methods.length !== 1 || methods[0] !== "chatgpt")
+    throw new Error("codex_candidate_login_methods_mismatch");
+}
+
+const dedicatedOverrides = (approval: "on-request" | "never") => [
   "--strict-config",
   ...COMMON_CANDIDATE_OVERRIDES_V01.map(arg =>
     arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
     arg === "skills={}" ? "skills={bundled={enabled=false},include_instructions=false}" : arg),
-  "-c", 'approval_policy="on-request"',
+  "-c", `approval_policy="${approval}"`,
   "-c", 'approvals_reviewer="user"',
   "-c", 'sandbox_mode="read-only"',
   "-c", "features.skip_host_skill_discovery=true",
@@ -784,11 +855,41 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
   "-c", "features.unified_exec=false",
   "-c", "agents.enabled=false",
   "-c", "analytics.enabled=false",
-]);
+];
+
+// The dedicated probe owns an empty, disposable home. Its evidence is never
+// interchangeable with a historical broker or native credential canary.
+export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze(dedicatedOverrides("on-request"));
 
 // 0.180.0 deprecates passing this setting with -c. The dedicated option
 // belongs after the subcommand and still needs a matching config/read.
-const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+export const CODEX_0180_SERVER_ARGS_V01 = Object.freeze(["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const);
+
+function assertFirstNativeRequest(model: string, effort: string): void {
+  if (!["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.3-astra"].includes(model) ||
+      !["low", "medium", "high", "xhigh", "max"].includes(effort))
+    throw new Error("codex_candidate_first_review_invalid");
+}
+
+export function codexFirstNativeServerArgsV01(model: string, effort: string): string[] {
+  assertFirstNativeRequest(model, effort);
+  return [
+    ...dedicatedOverrides("never"),
+    "-c", 'mcp_oauth_credentials_store="disabled"',
+    "-c", `model="${model}"`, "-c", `model_reasoning_effort="${effort}"`,
+    ...CODEX_0180_SERVER_ARGS_V01,
+  ];
+}
+
+// Share the dedicated restrictions without issuing a credential-free digest
+// for a different approval policy or for an authenticated configuration.
+export function assertCodexFirstNativePolicyV01(value: Record<string, unknown>, model: string, effort: string): void {
+  assertFirstNativeRequest(model, effort);
+  const { config } = assertConfigPolicy(value, true, "never");
+  if (config.sqlite_home != null || config.model !== model || config.model_reasoning_effort !== effort ||
+      config.mcp_oauth_credentials_store !== "disabled")
+    throw new Error("codex_candidate_first_native_config_policy_mismatch");
+}
 
 export function codexCredentialFreeServerArgsV01(input: {
   executable_identity_class: string;
@@ -796,13 +897,13 @@ export function codexCredentialFreeServerArgsV01(input: {
   config_override_args: readonly string[];
 }): string[] {
   const args = input.config_override_args;
-  if (input.executable_identity_class !== "qualification_candidate_rolling_stable" ||
-      input.expected_cli_version !== "0.180.0")
+  if (input.executable_identity_class !== "qualification_candidate_rolling_stable")
     return [...args, "app-server", "--stdio"];
-  if (args.length !== CODEX_0180_PROBE_ARGS_V01.length ||
-      !CODEX_0180_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
-    throw new Error("codex_candidate_0180_probe_args_mismatch");
-  return [...CODEX_0180_PROBE_ARGS_V01, ...CODEX_0180_SERVER_ARGS_V01];
+  const dedicated = usesCodexDedicatedLoginProbeV01(input.expected_cli_version);
+  const expected = dedicated ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01;
+  if (args.length !== expected.length || !expected.every((arg, index) => arg === args[index]))
+    throw new Error("codex_candidate_probe_args_mismatch");
+  return dedicated ? [...expected, ...CODEX_0180_SERVER_ARGS_V01] : [...expected, "app-server", "--stdio"];
 }
 
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {
@@ -813,21 +914,21 @@ export function observeCodex0180ProbePolicyV01(value: Record<string, unknown>): 
   return observeConfigPolicy(value, true);
 }
 
-function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+function assertConfigPolicy(value: Record<string, unknown>, dedicated: boolean, approval: "on-request" | "never") {
   const config = recordV01(value.config);
   const features = recordV01(config?.features);
   const shell = recordV01(config?.shell_environment_policy);
   const orchestrator = recordV01(config?.orchestrator);
   const otel = recordV01(config?.otel);
   const skills = recordV01(config?.skills);
-  if (probe0180 && (
+  if (dedicated && (
       recordV01(recordV01(config?.cloud)?.skills)?.enabled !== false ||
       recordV01(skills?.bundled)?.enabled !== false || skills?.include_instructions !== false ||
       hasActiveLeafV01(skills?.config) || recordV01(config?.agents)?.enabled !== false ||
       recordV01(config?.analytics)?.enabled !== false ||
       features?.skip_host_skill_discovery !== true ||
       features?.shell_tool !== false || features?.unified_exec !== false ||
-      config?.approval_policy !== "on-request" || config.approvals_reviewer !== "user" ||
+      config?.approval_policy !== approval || config.approvals_reviewer !== "user" ||
       config.sandbox_mode !== "read-only" || config.default_permissions != null ||
       config.openai_base_url != null || (config.model_providers != null && !emptyRecordV01(config.model_providers))
   )) throw new Error("codex_candidate_0180_config_policy_mismatch");
@@ -850,9 +951,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     shell.ignore_default_excludes !== false ||
     !emptyRecordV01(config.mcp_servers) ||
     !emptyRecordV01(config.plugins) ||
-    (!probe0180 && !emptyRecordV01(config.skills)) ||
+    (!dedicated && !emptyRecordV01(config.skills)) ||
     hasActiveLeafV01(config.apps) ||
-    (!probe0180 && recordV01(orchestrator.skills)?.enabled !== false) ||
+    (!dedicated && recordV01(orchestrator.skills)?.enabled !== false) ||
     recordV01(orchestrator.mcp)?.enabled !== false ||
     otel.exporter !== "none" ||
     otel.trace_exporter !== "none" ||
@@ -860,6 +961,11 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     REQUIRED_DISABLED_FEATURES_V01.some((key) => features[key] !== false)
   )
     throw new Error("codex_candidate_config_policy_mismatch");
+  return { config, features, otel };
+}
+
+function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+  const { config, features, otel } = assertConfigPolicy(value, probe0180, "on-request");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
       policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",

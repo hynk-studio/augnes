@@ -7,33 +7,70 @@ checked-in qualified-runtime registry and production selection.
 
 ## Run boundary
 
-Use the canonical clean checkout on a task branch, with local `main` equal to
-the authorized exact base, on macOS arm64 with repository-pinned Node 24.22.1:
+Inspect the current public macOS arm64 release, or inspect the exact stable
+tag already under review, from any supported development host.
+
+```sh
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-stable
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts --inspect-release rust-v0.180.0
+```
+
+Both commands report the frozen tuple, `candidate_fingerprint`, probe profile
+and required methods. Neither downloads an archive, opens a Codex process nor
+reserves an attempt. Use a named release for an ongoing review. It resolves
+the official tag, exact release ID, tagged source and asset without consulting
+`latest`. A new stable release cannot redirect this review.
+
+If a signed-out probe already succeeded, inspect its original private receipt
+and sibling history before considering any new execution.
 
 ```sh
 node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
-  --follow-stable --base <exact-main-commit>
+  --review-receipt <absolute-receipt-path> --expect-candidate <candidate-fingerprint>
 ```
 
-`latest` is discovery input only. `discoverCodexRollingStableV01()` reads it
-exactly once at cycle start, resolves the selected release's exact tuple, and
-freezes both the tuple and its asset object. The cycle continues against that
-tuple even if a newer stable appears. Before acquisition, revalidation reads
-only the frozen release ID, tag, peeled source and asset metadata; it never
-rereads `latest`. Changes to the frozen identity fail closed. A newer stable
-is eligible for a later cycle without requiring a patch-specific code change.
-There is no scheduler, global Codex import, or automatic production adoption.
-Use the [release decision policy](#release-decision-policy) to review a
-candidate and to decide what can change for new and existing work.
+This offline read requires the same candidate, registry, production selection,
+profile, source trees, settled probe and cleanup. It reports the original
+Augnes revision and disposition. A mismatched or malformed receipt stops
+reuse. Keep failed and interrupted evidence in the history and review it
+directly. Marker counts describe only the supplied location. They cannot
+reconstruct an authorization or establish any remaining attempts. This
+command makes no reservation, downloads nothing and opens no runtime.
+Use the [impact guide](#select-regressions-from-the-delta) for the next decision.
 
-The skip policy uses the highest version already present for this platform in
+For a separately authorized named probe, use Node 24.22.1 on the registered
+macOS arm64 host. Supply the approved tag and fingerprint from inspection.
+A missing or changed fingerprint stops the probe before reservation.
+
+```sh
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
+  --probe-release rust-v0.180.0 --base <base-commit> \
+  --expect-candidate <candidate-fingerprint> --checkout-context isolated-worktree
+```
+
+Use a clean linked worktree registered to the [authorized checkout](../../.github/LOCAL_CANONICAL_VERIFICATION.md).
+Verify that the fetched `origin/main` represents the reviewed repository.
+The declared base must be the unique merge base of that ref and the tested
+head. The installed checkout can stay on its existing revision with its
+unrelated files intact. The default canonical context still requires a clean
+task checkout with local `main` at the declared base. Both contexts use the
+same private evidence directory under the registered checkout. Moving to
+another worktree cannot replenish the budget. No CLI option accepts an
+alternate evidence directory or anchor.
+
+Use `--follow-stable --base <base-commit>` only when the grant covers
+discovery of the current release. That mode reads `latest` once and can also
+take `--expect-candidate` to decline a changed selection. Both probe modes
+recheck the frozen tuple before acquisition. The [release decision policy](#release-decision-policy)
+applies. Scheduling and automatic adoption remain outside these commands.
+
+Ordinary discovery uses the highest version already present for this platform in
 the reviewed registry or local rolling evidence, regardless of lane outcome.
 It does not retry a registry candidate, older release, or locally attempted
 release. The existing record for the same version returns its original evidence
 without another archive acquisition or runtime attempt. Unreadable or conflicting
-records fail closed. Inventory is bounded at 1,000 previous local records;
-reaching that bound needs separate evidence-retention review, not deletion to
-reset an attempt budget.
+records fail closed. The inventory allows at most 1,000 top-level JSON files.
+Review evidence retention separately if the limit is exceeded.
 
 Discovery cross-checks latest and exact release metadata, the annotated tag,
 its peeled source commit/tree, and the one standalone CLI tarball's asset ID,
@@ -44,12 +81,156 @@ parser checks a single regular native member. The native SHA-256, file mode,
 Mach-O architecture and CLI version bind the isolated provider-free probe.
 The CLI version check executes inside that probe's disposable environment.
 
-The pipeline borrows the existing candidate isolation/config policy and exact
-app-server probe. It exercises only `--version`, `initialize`, `initialized`,
-`account/read` with refresh disabled, and `config/read`. It does not load the
-user's Codex home or use their globally installed binary. No authenticated
+The isolated probe checks `--version`, `initialize`, `initialized`,
+`account/read` with refresh disabled, and `config/read`. For 0.180.0 and
+later stable builds it also checks `getAuthStatus` without requesting tokens
+or refresh and `configRequirements/read`. Require a signed-out account,
+ChatGPT as the sole permitted login method, read-only access and disabled
+cloud skills. Reject unexpected events through shutdown. Never retry with
+older settings. Each build keeps its own source, archive, native and probe
+evidence.
+
+The dedicated probe accepts at most one initial
+`remoteControl/status/changed` between the initialize response and the
+account response. Require a well-formed disabled snapshot with no environment
+binding and verify `features.remote_control=false` in effective configuration.
+Active, unknown, repeated or late status stops the probe. Record only the
+phase, status category, bounded count and reason in `notification_review`.
+Never persist server names, installation IDs, environment IDs or raw params.
+Those observations describe a disposable home. In 0.180.0 the upstream
+[feature key is retired](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/features/src/lib.rs#L2961-L2966).
+Reading its value back cannot prove how an existing home will start.
+
+The probe does not load the user's Codex home or global binary. No authenticated
 canary, thread, turn, provider request, production registry mutation, or Strict
 Agent Identity operation is available through the rolling cycle command.
+
+## One reviewed correction to a failed probe
+
+Keep the original outcome and reservation. A new head, a changed default
+or an empty worktree grants no new attempt. If a defect in the checker
+explains a settled failure, first demonstrate the correction with synthetic
+inputs. Record the prior receipt fingerprint, exact candidate, reviewed
+change and replacement tree, remaining allowance and separate authorization
+in the existing review. Include the reason the new observation can change
+the decision. The trusted operator verifies that grant before invoking the
+command. The review digest identifies the decision and carries no authority
+by itself.
+
+Only for that approved correction, append
+`--supplement <prior-receipt-fingerprint> --review <review-fingerprint>`
+to the named probe above. The original must be a single, settled
+`HOLD_PROVIDER_FREE_CONTRACT` on the dedicated profile with matching
+build and registry, no authenticated claim or result and a different
+checker tree. A fixed sibling directory ending in `.probe-supplement`
+reserves the sole additional observation before acquisition. Interruption
+consumes it. Preserve both records, including any failed result. A change
+of review, worktree or revision cannot reserve a second supplement.
+The old [#1234 procedure](#explicit-reviewed-re-entry-under-1234) remains separate.
+
+An independent diagnostic with no rolling receipt cannot use this option.
+Count it against its own allowance. Any first formal probe requires its own
+authority and must reference the diagnostic in the review. Never fabricate
+a prior receipt or rerun a real-account attempt under this rule.
+
+## First native canary review
+
+Before a Mac probe, check for an existing rolling receipt. If a 0.180.0
+receipt records only four methods, preserve it and review the missing
+observations separately. The six-method check will reject it. Discovery
+cannot renew the attempt or replace the receipt.
+
+`prepareCodexFirstNativeReviewV01` binds the exact build and probe receipt
+to the proposed profile, model, reasoning effort, state access and authority
+scope. The caller supplies fingerprints for the state review and account
+scope. A digest alone cannot establish that access was approved. First
+review requires no earlier failed canary and grants no login, provider call
+or execution. Only the separate manual entry below admits a real 0.180.0
+first trial. Later builds remain closed to it.
+Preserve the historical #1234 re-entry records and attempt limits.
+
+The first review binds a private file store and disposable HOME, CODEX_HOME,
+SQLite, temporary and task directories. The exact server arguments bind the
+model and reasoning effort. They retain the dedicated restrictions with
+approval policy `never` for the trial. The credential-free probe still uses
+`on-request`. Its digest and its six observations keep their original meaning.
+
+`prepareCodexFirstNativeFixtureV01` builds a single-use test binding for
+the pinned zero-network fixture. It uses a temporary marker outside the
+receipt directory. It cannot select a CLI, enter the credential broker,
+use the historical scoped command check or spend a Mac attempt. The fixture
+exercises the normal adapter transport, thread and turn lifecycle. The
+offline check and adapter share the following rules.
+
+- Accept at most one disabled remote-control snapshot before the first
+  account response, after initialization. Accept one optional ChatGPT
+  `account/updated` with reason `workspaceRoutingReady` during the initial
+  reads. Check the user, workspace and backend origin before requesting
+  authentication status. Require ChatGPT and the reviewed effective settings.
+  When readiness arrives, read all four observations again. Stop on missing
+  identity, changed scope or settings, repeated or late events, including
+  changes received as the process closes.
+- Require one fresh ephemeral thread in the empty task directory, no
+  instruction sources or named permission profile, read-only sandbox,
+  disabled sandbox network, user reviewer and no model fallback. Bind
+  model and effort again on the single fixed turn. Refuse resume, tools,
+  commands and server requests. Require the fixed success marker and empty
+  result arrays. Check settlement and cleanup after the result.
+
+**Before a real trial.** Keep the real binding closed until the operator
+has a separately approved login and account scope. Use an official sign-in
+inside the same private environment with file storage. Allow for host
+authentication traffic, refresh and writes there even with
+`refreshToken: false`. Never copy production credentials or open the
+production home, keychain or databases. A temporary thread alone cannot
+isolate startup migrations. If account identity needs an initial lookup,
+authorize that lookup before access. Stop if the account cannot be matched.
+Bind any real reservation to the registered shared history and the exact
+receipt, source review and grant. A copied receipt, a synthetic pass and a
+digest cannot authorize it. Keep the one-attempt, one-turn, 60-second limit.
+
+### Manual 0.180.0 first trial
+
+The original reservation and the separately reviewed follow-up have both
+been spent. The command below documents the original procedure. Keep the
+first hold and the later local result distinct. No attempt remains.
+
+Use only after reviewing the specific upstream changes and obtaining the
+owner's approval for one fresh browser login and one fixed model turn.
+The owner must be present and select their personal ChatGPT workspace.
+The flag records operator intent. A plan label cannot identify the owner.
+Use a clean registered Mac linked worktree at the approved commit and the
+existing six-method receipt in the registered checkout. Verify its file
+hash and both approved fingerprints before starting.
+
+```sh
+node --import tsx scripts/run-codex-first-native-trial.ts --base "$BASE" --head "$HEAD_SHA" --candidate "$CANDIDATE" --receipt "$RECEIPT" --model gpt-6.3-astra --effort medium --owner-browser-login
+```
+
+The command checks shared history, revalidates and stages the exact release
+and checks private inputs, managed preferences and callback port 1455.
+Do not start another login concurrently. With the browser ready, allow the
+official client to open the sign-in page automatically. The exclusive
+`.ordinary-canary-claimed` marker spends the attempt before login. The 60 s
+budget includes browser interaction and the adapter. Cleanup still runs on
+timeout. Never retry after reservation, including on cancellation or uncertain
+completion. Reconcile the registered history after interruption.
+
+Login and app-server use the same disposable file store, with local MCP OAuth
+storage disabled. Strict configuration is specific to app-server. Only the
+fixed prompt can reach the model. Host login, routing, refresh and provider
+traffic are possible. The sandbox network restriction applies to the task.
+The first account response must identify a personal plan and the expected
+ChatGPT origin. Pin the user and workspace route in memory across rereads.
+The owner controls browser sign-in. Never record URLs, credentials, account
+data, or child output. Confirm process settlement and temporary state removal.
+
+Keep the bounded CLI summary with the review outside rolling history.
+`turn_started` means an acknowledgement was observed. Its absence cannot
+establish zero provider calls. Leave the original source-delta hold intact.
+The historical result format describes a different failure. Do not create
+a result in that format. A pass does not qualify the runtime or change the
+default. No ordinary service, updater or CI job invokes this command.
 
 ## Separately authorized ordinary candidate canary binding
 
@@ -186,16 +367,17 @@ to that build.
 | --- | --- |
 | `NO_NEWER_STABLE` | Official stable is not newer than a registered or locally recorded release; no archive or runtime gate runs. |
 | `CANDIDATE_STAGED_GATE_PENDING` | Frozen archive/native bytes have been staged; evidence is incomplete. |
-| `HOLD_PROVIDER_FREE_CONTRACT` | First gate and its one identical confirmation both failed. No source diagnosis follows. |
-| `HOLD_NONDETERMINISTIC_GATE` | First gate failed and confirmation passed. The candidate remains HOLD. |
+| `HOLD_PROVIDER_FREE_CONTRACT` | The probe failed. On the legacy path, its identical confirmation also failed. |
+| `HOLD_NONDETERMINISTIC_GATE` | The legacy probe failed and confirmation passed. The candidate remains HOLD. |
 | `HOLD_CLEANUP` | Process/stream settlement or disposable cleanup was incomplete. Confirmation is suppressed after failed settlement. |
 | `HOLD_INTERRUPTED_OR_INCOMPLETE` | Acquisition, identity, or invocation did not complete. No automatic retry. |
 | `HOLD_EXPLICIT_SEMANTIC_REVIEW_REQUIRED` | Runtime gate passed, but exact upstream runtime source changed. |
 | `HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA` | Runtime gate passed, but schema, removed source, unknown scope, incomplete source coverage, or unavailable comparison needs review. |
 | `AUTHENTICATED_CANARY_REQUIRED` | Runtime gate passed and complete exact trees establish compatible irrelevant differences. Candidate evidence is ready for review; a separately authorized ordinary canary is required before qualification. |
 
-The first successful provider-free attempt proceeds without repetition. A first
-failure permits at most one unchanged confirmation with fresh isolated state.
+The first successful provider-free attempt proceeds without repetition.
+For 0.180.0 and later, stop at the first failure. Only the legacy path
+permits one unchanged confirmation with fresh isolated state after failure.
 There are no request-ID experiments, environment variations, child sampling,
 release-specific workarounds, or forensic diagnosis.
 
@@ -213,22 +395,35 @@ irrelevant differences. Review can separately establish safe additive
 compatibility; this pipeline does not weaken a profile or accept an external
 review assertion as qualification authority. Relevant runtime differences go
 to review; unclassified differences, removals and incomplete trees fail closed.
-An authenticated ordinary canary remains separately authorized review work
-once the provider-free/source gates permit it.
+Keep the original disposition. For a proposed trial, review the fields the
+adapter consumes and changed behavior affecting authentication, configuration,
+state, effects and cleanup. Record that assessment against the exact receipt
+and name any unresolved risk that could affect that trial. A generated
+schema path count alone cannot determine compatibility. Unused UI changes
+need no individual sign-off. A bounded review can support a separate
+authorization decision while automatic qualification stays blocked.
 
 ## Evidence and lifecycle
 
 Local records live in `.augnes-local-verification/codex-rolling-candidates/`,
 keyed by release tag/platform/architecture and bound to the frozen tuple.
-A changed tuple for that same release cannot create another attempt budget. Exclusive creation happens before
+The [history reader](../../lib/vnext/native-host/codex-rolling-history.ts)
+counts only exact release receipts. A historical ordinary canary result
+uses its own fingerprint and must match the original receipt, claim, build
+and settled execution. A claim without a result stays consumed. Orphaned,
+malformed, pending or inconsistent evidence stops new reservations. Never
+rename or delete historical records to make the scan pass.
+
+A changed tuple for that same release cannot create another attempt budget.
+Exclusive creation happens before
 acquisition. Atomic updates bind the exact Augnes base/head/tree, registry and
 profile fingerprints, archive/native identity, bounded probe results, source
 classification, and cleanup. A record prevents a new invocation from granting
 the same candidate another attempt budget, including after interruption.
-Repeated invocations return existing evidence with its original source binding;
-they do not requalify it for a new head. Mismatched registry/evidence fails
-closed. A record is local integrity evidence, not signed attestation or a
-production adoption grant. Do not delete records to retry a failing release.
+Ordinary repeated invocations return existing evidence with its original
+source binding. They cannot requalify it for a new head. A registry or
+evidence mismatch stops the operation. Local records provide integrity
+evidence and grant no adoption authority. Do not delete records to retry a failing release.
 
 Artifacts use a private OS-temporary root and are removed after settlement.
 They are not placed in production's immutable managed-store directories.
@@ -287,38 +482,159 @@ model calls, installation, automatic resumption or production change.
    independent. Registering a build does not grant a task permission to run.
    No local receipt can change the registry or the default.
 
+### Select regressions from the delta
+
+Use the original exact-tree classification first. The offline index groups
+changed paths by likely consumers. Groups overlap. An empty group does not
+prove absence of an effect. Trace renamed, removed and unclassified code to
+the compiled target and the methods Augnes actually uses. Sample by contract
+and affected dependency, including shared code behind other clients. Avoid
+assigning a separate test to each changed path. Keep unresolved relevant
+changes on hold.
+
+| Changed surface | Compare first | Reuse or select |
+| --- | --- | --- |
+| Packaging, release or store | Tag, commit, target, archive and native bytes, helper and rollback tuple | Registry, production-runtime and managed-store fixtures. Verify new bytes before an authorized launch. |
+| Configuration, account or refresh | Effective and managed policy, login, storage, account route, refresh and persistence | Rolling startup fixtures and ordinary-auth cases. New account access or writeback needs a scoped trial. |
+| Protocol or permissions | Used request and response fields, notification ordering, opt-ins, local paths, sandbox, decision scope and replies | Rolling and adapter callback fixtures. Refuse hidden grants and change the profile when semantics change. |
+| Persistent state | Migrations, rollout formats, media, recovery and effects of opening the home | Reuse the matching state round trip. Exercise only uncovered data formats or settings on disposable state before cutover. |
+| Lifecycle | Owner release, same-turn read and resume, approvals, time left, cancellation and cleanup | Project-client runs, operator pilot and repository delegation fixtures. Confirm live continuity separately. |
+| Other clients and platforms | Build graph and shared library use | Document why a UI or platform change is outside the selected target. Route shared effects to the appropriate row. |
+
+Use `scripts/test-codex-rolling-stable-candidate.ts` for the common gate.
+For changes confined to upstream documentation with an unchanged runtime
+and schema, keep applicable protocol and fixture evidence. Record the new
+release identity and complete any required build-specific checks. When the
+semantics still apply, bind the reviewed build to the existing startup
+policy in the [implementation binding](../../lib/vnext/native-host/codex-runtime-implementation-binding.ts).
+Confirm the target and profile before downloading or staging. A matching
+profile alone cannot select an unknown build. Preserve each earlier
+result's inputs, scope, failures and consumption. A different build does
+not inherit an authenticated result, a native digest or approval to run.
+
+### Ordinary 0.180.0 launch under review
+
+The [adapter](../../lib/vnext/native-host/codex-app-server-adapter.ts)
+prepares these restrictions only for the exact reviewed macOS arm64 build.
+They confer no eligibility. Keep the proposed entry outside the registry
+until the review is complete. An ordinary qualification must match its
+reviewed release tag and source commit and resolve every outstanding delta.
+
+The [proposed v0.2 profile](../../lib/vnext/native-host/codex-runtime-implementation-binding.ts)
+is review material outside the registry. The v0.1 profile fixes null client
+capabilities. This build needs visibility of experimental fields, including
+[workspace routing](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L683-L708).
+The [transport](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/transport.rs#L178-L185)
+can otherwise strip [extra command permissions](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1759-L1786).
+Keep the narrow method and effect checks below. A renamed copy of the old
+semantics cannot satisfy a new-profile decision.
+
+1. Require the expected absolute home and native file-backed ChatGPT login,
+   including the reviewed file default. Check managed requirements and
+   effective project configuration. Refuse split SQLite storage, another
+   credential backend, account switching, a custom provider or endpoint,
+   unreviewed hooks, managed network or auto-review rules, conflicting
+   restrictions and broader sandbox settings. Do not
+   override a user's credential backend. Suppress background rollout
+   conversion and image blob storage for the process. These settings cannot
+   prevent every state migration or credential write.
+2. Set `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1` only in
+   the child's environment. This [internal CLI switch](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/cli/src/main.rs#L1457-L1468)
+   selects ephemeral disablement. Otherwise the [initial disabled snapshot](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-transport/src/transport/remote_control/controller.rs#L275-L295)
+   can precede resolution of saved preferences. Verify the switch again when
+   reviewing another build. Require one disabled snapshot after initialization
+   and before the first account response. Reject later status changes.
+3. On one initial `workspaceRoutingReady`, recheck the same owner, any
+   previously observed route and effective policy once. Reject subsequent
+   changes. Check timing on the native build. Require a persistent thread
+   reporting the selected CLI on start, read and resume.
+4. For this build, require a stable ChatGPT user ID and verified workspace
+   route before opening a thread. On the first confirmed startup retain only
+   per-run fingerprints of the user with the home, and of the route. Both direct and delegated
+   recovery take these from the original run. Compare the owner on the first
+   account response. Defer `getAuthStatus` until the route is available and
+   matches, since the CLI may refresh credentials. Allow the single routing
+   reread above. Require a no-token ChatGPT status, then recheck the owner
+   and route. Stop on later drift. Missing or conflicting bindings prevent
+   `thread/read`. Preserve the task for reconciliation. Never backfill an
+   earlier identity from the current login or substitute an email address.
+5. Confirm the same session, provider, working directory and one local
+   environment and workspace root on start and resume. A disk-only read can
+   lack environment details. Require user review on request, disabled network
+   and no extra writable roots or temporary directories for workspace writes.
+   Accept only representable local path grants for the turn. Refuse command
+   permission additions, network or session grants, incompatible path
+   entries and settings changes. Offer only supported one-shot decisions.
+   Missing confirmation, unexpected messages or an auth recovery during
+   execution require settlement before further work.
+
+#### Evidence still needed for persistent work
+
+The native [authentication manager starts before the client checks](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/lib.rs#L604-L618).
+Even with both [status flags disabled](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/account_processor.rs#L1142-L1168),
+the manager [may refresh or return cached state](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/login/src/auth/manager.rs#L2853-L2866)
+and [write back tokens](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/login/src/auth/manager.rs#L4016-L4038).
+A status reply cannot establish a successful renewal or prove zero writes.
+
+Use one separately authorized, isolated persistent-work trial for the
+uncovered questions. Agree on the exact bytes, approved login and workspace,
+storage and renewal effects, permitted model and tool, total time, calls,
+attempts and cleanup before startup. Use a disposable home and project.
+Exclude production state, stores and unrelated integrations. Never copy
+credentials into a fixture. Preserve the spent one-shot trial and its
+original invocation rules. Before qualification use a reviewed isolated
+protocol exercise within that grant. The production selector must continue
+to refuse the candidate.
+
+- Confirm startup order, route, policy and state location. Use a bounded
+  persistent task with one harmless approval. Observe from a second client,
+  settle the decision once and verify release of the first owner.
+- Reopen under the same account and build. Read the original thread and
+  reconcile its turn with the remaining allowance. Resume only when needed.
+  Record completed, interrupted, still active or unknown as observed. Never
+  create another turn to replace it. Reopen after a legitimate credential
+  renewal and verify only the permitted store changed, without collecting
+  secret values. If renewal was not observed, keep it unknown until covered
+  by a scoped observation or equivalent evidence for that backend.
+- Verify return to A on the disposable data B wrote, including the formats
+  actually needed. A signed-out marker round trip and a temporary authenticated
+  turn do not cover authenticated history. Verify process and stream settlement
+  and authorized cleanup. Use the existing selector with an isolated checkout
+  pinned to B only after separate qualification and execution decisions.
+  Preserve the production pin throughout the rehearsal.
+
 ### Choose a build for one task
 
-The following rules constrain a future opt-in for ordinary interactive work.
-Keep the production pin and its checks. An approved rollout specifies the
-eligible builds, tasks, exposure, budget and withdrawal conditions. Resolve
-the preference once per new task, then enforce the exact choice.
-
-| Decision | Rule |
-| --- | --- |
-| New task without an assignment | Use the exact approved default (`pinned_exact`). Stop if it is ineligible. |
-| New task within an approved rollout | Prefer the unique newest eligible build (`latest_qualified`) within the approved set for this task. A non-default offer must be newer than the pin. Stop on ambiguity or an empty set. |
-| Bind the choice | Bind one exact registry entry and profile to the workspace, project, packet ID and fingerprint. Require a separately authorized, resumable adapter for that build. Recheck the assignment before committing admission. A changed or withdrawn choice stops this attempt. |
-| Explicit recovery | Use the recorded build and profile, even after a default change. Check current eligibility and resume authority again. Never run the new-task selector or create a replacement turn. |
-| Withdrawal | Remove the offer for future starts. Retain the executor and bytes needed by existing work. |
-| Revocation, expiry or failed security floor | Block starts and recovery on that build. Preserve the run for reconciliation. Retention grants no right to launch. |
-
-Filter for current lane qualification, platform, architecture, validity,
-security floor, implemented profile, available adapter and verified managed
-bytes before ranking. Recheck eligibility and executable identity immediately
-before spawn and the observed CLI identity after startup. Refuse a missing or
-changed binding without silently substituting another build, a global
-executable or a caller-supplied path.
+Use one eligible `pinned_exact` default. Resolve the qualified artifact and
+implemented profile for a new task, recheck managed bytes before spawn and
+check the observed CLI identity after startup. The store's `latest_qualified`
+ranking can inform a review. It does not assign a runtime to a live task.
+Keep a candidate out of production and retain the eligible last-known-good
+build for rollback. A withdrawn, revoked, expired or ineligible build cannot
+start or recover work. Do not substitute another build, a global executable
+or a caller-supplied path.
 
 ### Prove continuity before expanding a rollout
 
 Use a separately authorized trial with default A and newer qualified B.
-Assign one new task to B. Withdraw B for new starts. The next unassigned
-task must use A. Disconnect and reconnect the observer. Reading the first
-task must leave its owner intact. Before takeover, require an explicit
-recovery decision and either confirmed release or verified exit of the
-owning process group. After a host restart,
-resume the first task on B with its original run, thread, turn, packet, root
+
+- **Single default during a maintenance window.** Rehearse switching to B
+  and back to A in isolation. For either switch, block new admissions across
+  all affected hosts and databases. Let existing owners finish. Keep
+  admissions blocked through the switch. Just before switching, verify
+  that no queued, running, detached, approval-pending, resumable or
+  unresolved work remains. Include automated starts and recovery requests.
+  Check all affected run ledgers, pending decisions, unsettled resume attempts
+  and current runtime claims read-only. A latest-run projection can miss older
+  work. Shutdown can cancel work. Neither proves that owners have finished.
+  Hold if coverage is uncertain.
+- **Same-build continuity.** Prove recovery of a task on B with its original
+  build and profile. Disconnect and reconnect the observer. Reading the task
+  must leave its owner intact.
+
+Before takeover, require an explicit recovery decision and either confirmed
+release or verified exit of the owning process group. After a host restart, resume that task on B
+with its original run, thread, turn, packet, root
 and remaining budget. Block recovery if ownership or an in-flight decision
 is uncertain. Check for zero replacement turns, duplicate approval decisions
 and false cancellation receipts. Repeat the decision with B revoked or
@@ -331,17 +647,54 @@ Distinguish observed incompatibility from missing access or an unknown outcome.
 Simulations exercise control flow. A live continuity claim needs observations
 from the exact executor.
 
-Changing the default requires a separate user decision and reviewed manifest
-change. Before activation, verify the managed installation and an eligible
-rollback target. Apply the same checks to rollback. Changing the default
-never migrates an existing run or restores account state. Retire a build
-only under separate removal authority after checking all affected hosts and
-databases for unfinished work, active selections and rollback obligations.
+### Protect existing work and the return path
+
+Both cutover and rollback require a separate user decision and reviewed
+manifest change. The ordinary adapter reads the current pin on resume.
+Before resuming ordinary or delegated Codex work, compare the original
+adapter, capability, CLI and managed artifact fingerprint, including native
+bytes and profile, with the current selection. For the proposed startup also
+require the saved account, route and session bindings. Reads and replayed
+starts cannot claim a missing writer or change a live run to paused. A
+disconnected view can require reconciliation while the durable owner remains
+active. Preserve the run until the owner is known to have exited or released it.
+
+Keep the original run start and timeout through disconnects. Subtract elapsed
+wall time, including admission, and apply any tighter current cap. Reject
+missing bounds, clock regression, exhausted time, pending approval or
+cancellation and changed bindings. Only the owning controller may submit a
+new operator decision. A resolved approval cannot be reused after reconnect.
+Legacy records without the required evidence stay intact for reconciliation.
+The ledger cannot select a different build or renew a grant.
+
+- **Before installation or cleanup**, retain both registry entries and
+  verify the managed files and A's eligible last-known-good manifest.
+  Cleanup can run even when reusing an installation. For a reviewed pair,
+  it protects the installed native-only and helper directories together
+  for the active and eligible rollback builds. Each still requires its own
+  validation before use. Stop on missing or uncertain rollback evidence.
+- **Scoped work** requires a separately supported build. If none is available
+  on B, require an explicit decision to pause new scoped work and verify no
+  unfinished scoped obligation remains. Otherwise hold the switch. Never
+  substitute ordinary permissions or infer helper support from an account test.
+- **State** can change at startup. Compare ordinary home, authentication,
+  effective migration settings and persistent-thread behavior with the trial.
+  In isolation check A can reopen and update the state touched by B, including
+  the history and attachment formats actually used. Preserve B's new writes.
+  Stop if required data cannot be recovered. Do not restore a stale snapshot
+  over new work.
+
+Roll back only the default selection. Hold tasks if A cannot run the requested
+model. A default change never migrates a run, reverses a database migration
+or restores account state. Retire a build only under separate removal authority after
+checking all affected hosts and databases for unfinished work, active
+selections and rollback obligations.
 
 ## Verification ownership
 
-Synthetic tests cover one-time freeze, later latest drift, frozen identity
-conflicts, supported acquisition,
+Synthetic tests cover named releases independent of latest, mixed historical
+records, shared worktree reservations, bounded initial notifications,
+reviewed correction eligibility, frozen identity conflicts, acquisition,
 archive safety, first-pass/two-failure/fail-pass outcomes, cleanup refusal,
 replay budgets, conservative source classification, and production isolation.
 The rolling test also invokes `scripts/test-codex-candidate-canary-binding.ts`

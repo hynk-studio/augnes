@@ -2112,7 +2112,9 @@ async function assertRepositoryManagedResumeV01(
   let resumeInvocations = 0;
   let startInvocations = 0;
   let workerAvailable = true;
+  let budgetClock: string | null = null;
   const resumedService = new LiveNativeHostRunServiceV01({
+    now: () => budgetClock ?? new Date().toISOString(),
     open_database: () => openDatabaseV01(),
     adapter_factory: () => {
       const adapter = createCanonicalRepositoryDelegationTestAdapterV01(
@@ -2288,6 +2290,21 @@ async function assertRepositoryManagedResumeV01(
         1,
       );
     }
+    const deadline = new Date(Date.parse(before.started_at!) + Number(before.metadata.host_timeout_ms)).toISOString();
+    budgetClock = deadline;
+    const expired = await readFolderResumeV01(db, fixture.root, resumedService);
+    assert.deepEqual(expired.resume_eligibility?.gaps, ["original_run_budget_unavailable"]);
+    assert.equal(expired.resume_request_binding, undefined);
+    budgetClock = null;
+    await assert.rejects(resumeRepositoryManagedDelegationV01(db, resumeInput, resumedService, {
+      platform: "darwin", now: () => "2026-08-04T04:00:22.000Z",
+      after_decision_consume_inside_transaction: () => { budgetClock = deadline; },
+    }), { code: "repository_managed_resume_budget_unavailable" });
+    budgetClock = null;
+    assert.equal(readRepositoryExecutionDecisionRequestV01(db, granted.request_fingerprint)?.status, "granted");
+    assert.equal(countWhere(db, "vnext_repository_managed_resume_attempts", "run_id = '" + started.run_id + "'"), 0);
+    assert.deepEqual(readAutonomyRunLedgerRecord(started.run_id, { db }), before);
+    assert.equal(startInvocations + resumeInvocations, 0);
     const expires = Date.parse(granted.expires_at);
     const beforeExpiry = new Date(expires - 1).toISOString();
     for (const boundary of ["equal", "past", "staged"] as const) {
@@ -2510,7 +2527,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
   ] as const) {
     const db = scenario === "before_marker" ? previousDb : recoveryDb;
     const openDatabase = () => openTestDatabaseV01(db.name);
-    const baseMs = scenario === "before_marker"
+    const baseMs = scenario === "before_marker" || scenario === "settlement_clock_back"
       ? completed.nextRunTimeMs
       : scenario === "after_marker"
         ? Date.parse("2026-08-04T06:00:00.000Z")
@@ -2536,8 +2553,11 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
     let workerAvailable = true;
     const markerDelta = scenario === "marker_clock_back" ? -1 : scenario === "marker_clock_forward" ? 1 : 0;
     const interrupted = scenario === "after_marker" || scenario === "settlement_clock_back" || markerDelta !== 0;
+    // The race and settlement use the synthetic claim clock after a
+    // wall-clock terminal run. Regress only at the intended failure point.
+    let serviceTime = at(23_000);
     const resumedService = new LiveNativeHostRunServiceV01({
-      ...(scenario === "settlement_clock_back" && { now: () => at(21_999) }),
+      ...((scenario === "before_marker" || scenario === "settlement_clock_back") && { now: () => serviceTime }),
       open_database: openDatabase,
       adapter_factory: () => {
         const adapter = createCanonicalRepositoryDelegationTestAdapterV01(
@@ -2926,6 +2946,7 @@ async function assertRepositoryManagedResumeCrashBoundariesV01(
               platform: "darwin",
               before_invocation_marker: () => { now = at(22_000 + markerDelta); },
               after_invocation_marker: () => {
+                if (scenario === "settlement_clock_back") serviceTime = at(21_999);
                 marker = readAttempt().provider_invocation_started_at;
                 markerValid = validateRecoveryCanonicalDatabaseV01(db).status === "valid";
                 throw new Error("simulated_crash_after_invocation_marker");
