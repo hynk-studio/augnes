@@ -10586,15 +10586,28 @@ async function assertLiveCodexDisconnectResumeCaseOnCloneV01(
             const runId = projection.run_ref!;
             const original = readAutonomyRunLedgerRecord(runId, { db })!;
             const { host_cli_version, ...withoutVersion } = original.metadata;
+            const { host_runtime_fingerprint, ...withoutBuild } = original.metadata;
+            const { host_timeout_ms, ...withoutBudget } = original.metadata;
             assert.equal(typeof host_cli_version, "string");
-            for (const metadata of [withoutVersion, { ...withoutVersion, host_cli_version: "0.0.0" }]) {
+            assert.match(String(host_runtime_fingerprint), /^sha256:[a-f0-9]{64}$/u);
+            assert.equal(typeof host_timeout_ms, "number");
+            const mismatch = "direct_host_resume_runtime_mismatch";
+            const unsettled = "direct_host_resume_control_unsettled";
+            for (const [name, metadata, code] of [
+              ["missing_cli", withoutVersion, mismatch],
+              ["changed_cli", { ...withoutVersion, host_cli_version: "0.0.0" }, mismatch],
+              ["missing_build", withoutBuild, mismatch],
+              ["changed_build", { ...withoutBuild, host_runtime_fingerprint: "sha256:" + "a".repeat(64) }, mismatch],
+              ["missing_budget", withoutBudget, "direct_host_resume_budget_unavailable"],
+              ["waiting", { ...original.metadata, pending_approval: {} }, unsettled],
+              ["cancelled", { ...original.metadata, cancellation_requested: true }, unsettled],
+            ] as const) {
               const paused = updateAutonomyRunLedgerFields(runId, { metadata }, { db });
               const refused = await post(routeRequest("/api/vnext/operator/host-round-trip", {
                 method: "POST", jar,
                 body: { action: "resume", run_ref: runId, control_revision: projection.control_revision },
               }));
-              await expectRouteError(refused, 409, "direct_host_resume_runtime_mismatch",
-                "host_cli_version" in metadata ? "live_codex_changed_cli_refused" : "live_codex_missing_cli_refused");
+              await expectRouteError(refused, 409, code, "live_codex_" + name + "_refused");
               assert.equal(refused.headers.get("set-cookie"), null);
               assert.deepEqual(readAutonomyRunLedgerRecord(runId, { db }), paused);
               assert.equal(countTraceMethodV01(readFakeTraceV01(harness.trace_path), "initialize"), 1);

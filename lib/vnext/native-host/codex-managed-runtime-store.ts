@@ -1447,10 +1447,13 @@ function artifactDirectoryV01(root: string, artifact: CodexQualifiedRuntimeArtif
   return storePathV01(root, "artifacts", artifactKeyV01(artifact));
 }
 
+/** Stable across unrelated registry edits. Includes the reviewed native bytes and profile. */
+export function codexStoreArtifactFingerprintV01(artifact: CodexQualifiedRuntimeArtifactV01): string {
+  return createProtocolSha256V01(canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)));
+}
+
 function artifactKeyV01(artifact: CodexQualifiedRuntimeArtifactV01, scopedCodeMode = false): string {
-  const tupleFingerprint = createProtocolSha256V01(
-    canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)),
-  ).slice("sha256:".length);
+  const tupleFingerprint = codexStoreArtifactFingerprintV01(artifact).slice("sha256:".length);
   return `${artifact.entry_id}--${tupleFingerprint}${scopedCodeMode ? `--code-mode-${CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01.slice(7)}` : ""}`;
 }
 

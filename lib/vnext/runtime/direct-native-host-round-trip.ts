@@ -93,7 +93,7 @@ import {
   buildNativeHostBoundaryTerminalResultV01 as buildBoundaryTerminalResult,
   type NativeHostInputSnapshotValidationV01,
 } from "@/lib/vnext/native-host/native-host-boundary-result";
-import { bindNativeHostRoundTripExecutionV01, matchesNativeHostResumeRuntimeV01, readNativeHostAccountBindingV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { bindNativeHostRoundTripExecutionV01, matchesNativeHostResumeRuntimeV01, remainingNativeHostRunMsV01, readNativeHostAccountBindingV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import {
   buildTaskStartGuideBriefCodexProjectionV02,
   unavailableGuideBriefCodexProjectionV02,
@@ -706,7 +706,7 @@ export async function runDirectNativeHostRoundTripV01(
   )) {
     refuse("pi_patch_operator_approval_required", 403);
   }
-  const timeoutMs = dependencies.timeout_ms ?? DEFAULT_TIMEOUT_MS;
+  let timeoutMs = dependencies.timeout_ms ?? DEFAULT_TIMEOUT_MS;
   const stopSettleTimeoutMs =
     dependencies.stop_settle_timeout_ms ?? DEFAULT_STOP_SETTLE_TIMEOUT_MS;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 900_000) {
@@ -924,9 +924,10 @@ export async function runDirectNativeHostRoundTripV01(
   if (db.inTransaction) refuse("direct_host_nested_transaction", 409);
   let sessionAdmission: VNextLocalOperatorSessionMutationAdmissionV01 | null =
     preAdmitted?.session_admission ?? null;
-  const startedAt = strictTimestamp(now());
+  let startedAt: string;
   db.exec("BEGIN IMMEDIATE");
   try {
+    startedAt = strictTimestamp(now());
     if (input.operator_mutation) {
       sessionAdmission = admitVNextLocalOperatorMutationInsideTransactionV01(
         db,
@@ -979,6 +980,17 @@ export async function runDirectNativeHostRoundTripV01(
       // transaction. Never accept an account binding supplied by the caller.
       if (resumeBinding) {
         const { account_binding: _untrusted, ...refs } = resumeBinding;
+        if (existingRun.metadata.pending_approval != null || existingRun.metadata.cancellation_requested === true ||
+            existingRun.metadata.resume_reacquisition_forbidden === true)
+          refuse("direct_host_resume_control_unsettled", 409);
+        for (const key of ["host_thread_ref", "host_turn_ref", "host_session_ref"] as const) {
+          if (canonicalizeProtocolValueV01(existingRun.metadata[key] ?? null) !== canonicalizeProtocolValueV01(refs[key]))
+            refuse("direct_host_resume_binding_mismatch", 409);
+        }
+        if (!matchesNativeHostResumeRuntimeV01(adapter, existingRun.metadata))
+          refuse("direct_host_resume_runtime_mismatch", 409);
+        timeoutMs = Math.min(timeoutMs, remainingNativeHostRunMsV01(existingRun, startedAt));
+        if (!timeoutMs) refuse("direct_host_resume_budget_unavailable", 409);
         const binding = readNativeHostAccountBindingV01(existingRun.metadata);
         resumeBinding = binding ? { ...refs, account_binding: binding } : refs;
       }
@@ -992,6 +1004,7 @@ export async function runDirectNativeHostRoundTripV01(
         assertPreparedRunClaimMatchesV01(existingRun, preAdmitted.claim);
         startPreparedRunInsideTransactionV01(db, {
           run: existingRun,
+          timeout_ms: timeoutMs,
           admission: admitted,
           automation_context: input.automation_context!,
           repository_delegation_context:
@@ -1016,8 +1029,6 @@ export async function runDirectNativeHostRoundTripV01(
       ) {
         if (existingRun.metadata.control_revision !== dependencies.resume_binding.control_revision)
           refuse("live_host_control_revision_conflict", 409);
-        if (!matchesNativeHostResumeRuntimeV01(adapter, existingRun.metadata))
-          refuse("direct_host_resume_runtime_mismatch", 409);
         resumeManagedLiveRunInsideTransactionV01(db, {
           run: existingRun,
           observed_at: startedAt,
@@ -1051,6 +1062,7 @@ export async function runDirectNativeHostRoundTripV01(
         request_id: identity.request_id,
         run_id: identity.run_id,
         started_at: startedAt,
+        timeout_ms: timeoutMs,
         adapter,
         lifecycle_mode: dependencies.lifecycle_mode ?? "synchronous",
       });
@@ -1096,7 +1108,8 @@ export async function runDirectNativeHostRoundTripV01(
     try {
       await dependencies.before_adapter_invoke(request);
     } catch (error) {
-      markRunLaunchGateBlockedV01(db, {
+      const markFailure = resumeBinding ? markRunStopUnconfirmedV01 : markRunLaunchGateBlockedV01;
+      markFailure(db, {
         run_id: identity.run_id,
         admission: admitted,
         observed_at: strictTimestamp(now()),
@@ -1115,6 +1128,13 @@ export async function runDirectNativeHostRoundTripV01(
   let adapterInvocationStarted = false;
   let resultFromAdapter = false;
   try {
+    if (resumeBinding) {
+      // Admission and the repository's final worktree gate may take time.
+      const elapsed = Date.parse(strictTimestamp(now())) - Date.parse(startedAt);
+      if (elapsed < 0 || elapsed >= timeoutMs)
+        throw new NativeHostReconciliationRequiredErrorV01("native_host_resume_budget_unavailable");
+      timeoutMs -= elapsed;
+    }
     const terminal = await invokeAdapterBounded(adapter, request, {
       timeout_ms: timeoutMs,
       stop_settle_timeout_ms: stopSettleTimeoutMs,
@@ -1964,6 +1984,7 @@ function createRunLedgerRecord(
     adapter: NativeHostAdapterV01;
     lifecycle_mode: "synchronous" | "managed_live";
     initial_claim_only?: boolean;
+    timeout_ms?: number;
   },
 ): void {
   const packet = input.admission.packet;
@@ -2086,6 +2107,7 @@ function createRunLedgerRecord(
       raw_packet_persisted_in_ledger: false,
       absolute_root_persisted_in_ledger: false,
       lifecycle_mode: input.lifecycle_mode,
+      ...(managedLive && !initialClaimOnly ? { host_timeout_ms: input.timeout_ms } : {}),
       control_revision: managedLive ? 1 : 0,
       reconciliation_required: false,
       terminal_receipt_persisted: false,
@@ -2230,6 +2252,7 @@ function startPreparedRunInsideTransactionV01(
   db: Database.Database,
   input: {
     run: AutonomyRunRecord;
+    timeout_ms: number;
     admission: PersistedHostPacketAdmissionV01;
     automation_context: NativeHostAutomationContextV01 | null;
     repository_delegation_context: NativeHostRepositoryDelegationContextV01 | null;
@@ -2274,6 +2297,7 @@ function startPreparedRunInsideTransactionV01(
       metadata: {
         ...input.run.metadata,
         host_invocation_started_at: input.observed_at,
+        host_timeout_ms: input.timeout_ms,
       },
     },
     { db },

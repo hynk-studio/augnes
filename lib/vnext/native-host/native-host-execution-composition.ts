@@ -1,3 +1,5 @@
+import type { AutonomyRunSummary } from "@/types/autonomy-runner-execution";
+import { parseStrictIsoTimestampV01 } from "@/lib/vnext/protocol-primitives";
 import type { CodexFeasibilityWindowV01, CodexScopedTaskV01 } from "./codex-scoped-task";
 import type { NativeHostAccountBindingV01, NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
 import type { DirectNativeHostRoundTripDependenciesV01, NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
@@ -81,6 +83,21 @@ export function readNativeHostAccountBindingV01(
   return { host_owner_fingerprint, host_route_fingerprint };
 }
 
+/** A reconnect spends the original wall-clock allowance, including time
+ * disconnected. A different service can impose a smaller cap, never renew it. */
+export function remainingNativeHostRunMsV01(
+  run: Pick<AutonomyRunSummary, "started_at" | "updated_at" | "metadata">,
+  observedAt: string,
+): number {
+  const limit = run.metadata.host_timeout_ms;
+  const start = parseStrictIsoTimestampV01(run.started_at);
+  const last = parseStrictIsoTimestampV01(run.updated_at);
+  const now = parseStrictIsoTimestampV01(observedAt);
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 900_000 ||
+      start === null || last === null || now === null || now < start || now < last) return 0;
+  return Math.max(0, limit - (now - start));
+}
+
 /** Check the durable observation against the selected ordinary build without
  * opening a host, reading its configuration or acquiring an executable. */
 export function matchesNativeHostResumeRuntimeV01(
@@ -88,14 +105,20 @@ export function matchesNativeHostResumeRuntimeV01(
   metadata: Readonly<Record<string, unknown>>,
 ): boolean {
   const { CODEX_APP_SERVER_CLIENT_VERSION_V01 } = require("@/types/vnext/codex-isolated-auth-projection") as typeof import("@/types/vnext/codex-isolated-auth-projection");
-  if (adapter.adapter_version !== CODEX_APP_SERVER_CLIENT_VERSION_V01) return true;
   if (metadata.adapter_version !== adapter.adapter_version ||
-    metadata.capability_version !== adapter.capability_version ||
-    typeof metadata.host_cli_version !== "string" ||
-    (metadata.host_cli_version === "0.180.0" && !readNativeHostAccountBindingV01(metadata))) return false;
+      metadata.capability_version !== adapter.capability_version) return false;
+  if (adapter.adapter_version !== CODEX_APP_SERVER_CLIENT_VERSION_V01) return true;
   try {
     const { selectPinnedCodexQualifiedRuntimeV01 } = require("./codex-qualified-runtime-registry") as typeof import("./codex-qualified-runtime-registry");
-    return metadata.host_cli_version === selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" }).artifact.version;
+    const { codexStoreArtifactFingerprintV01 } = require("./codex-managed-runtime-store") as typeof import("./codex-managed-runtime-store");
+    const { artifact } = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+    const { codexOrdinaryStartupPolicyV01 } = require("./codex-runtime-implementation-binding") as typeof import("./codex-runtime-implementation-binding");
+    const policy = codexOrdinaryStartupPolicyV01(artifact);
+    const session = metadata.host_session_ref as { ref_type?: unknown; external_id?: unknown } | null;
+    return policy !== null && metadata.host_cli_version === artifact.version &&
+      metadata.host_runtime_fingerprint === codexStoreArtifactFingerprintV01(artifact) &&
+      (policy === "legacy" || (!!readNativeHostAccountBindingV01(metadata) &&
+        session?.ref_type === "host_session" && typeof session.external_id === "string" && !!session.external_id.trim()));
   } catch {
     return false;
   }

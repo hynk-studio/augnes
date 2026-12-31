@@ -21,6 +21,23 @@ reserves an attempt. Use a named release for an ongoing review. It resolves
 the official tag, exact release ID, tagged source and asset without consulting
 `latest`. A new stable release cannot redirect this review.
 
+If a signed-out probe already succeeded, inspect its original private receipt
+and sibling history before considering any new execution.
+
+```sh
+node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
+  --review-receipt <absolute-receipt-path> --expect-candidate <candidate-fingerprint>
+```
+
+This offline read requires the same candidate, registry, production selection,
+profile, source trees, settled probe and cleanup. It reports the original
+Augnes revision and disposition. A mismatched or malformed receipt stops
+reuse. Keep failed and interrupted evidence in the history and review it
+directly. Marker counts describe only the supplied location. They cannot
+reconstruct an authorization or establish any remaining attempts. This
+command makes no reservation, downloads nothing and opens no runtime.
+Use the [impact guide](#select-regressions-from-the-delta) for the next decision.
+
 For a separately authorized named probe, use Node 24.22.1 on the registered
 macOS arm64 host. Supply the approved tag and fingerprint from inspection.
 A missing or changed fingerprint stops the probe before reservation.
@@ -465,6 +482,33 @@ model calls, installation, automatic resumption or production change.
    independent. Registering a build does not grant a task permission to run.
    No local receipt can change the registry or the default.
 
+### Select regressions from the delta
+
+Use the original exact-tree classification first. The offline index groups
+changed paths by likely consumers. Groups overlap. An empty group does not
+prove absence of an effect. Trace renamed, removed and unclassified code to
+the compiled target and the methods Augnes actually uses. Sample by contract
+and affected dependency, including shared code behind other clients. Avoid
+assigning a separate test to each changed path. Keep unresolved relevant
+changes on hold.
+
+| Changed surface | Compare first | Reuse or select |
+| --- | --- | --- |
+| Packaging, release or store | Tag, commit, target, archive and native bytes, helper and rollback tuple | Registry, production-runtime and managed-store fixtures. Verify new bytes before an authorized launch. |
+| Configuration, account or refresh | Effective and managed policy, login, storage, account route, refresh and persistence | Rolling startup fixtures and ordinary-auth cases. New account access or writeback needs a scoped trial. |
+| Protocol or permissions | Used request and response fields, notification ordering, opt-ins, local paths, sandbox, decision scope and replies | Rolling and adapter callback fixtures. Refuse hidden grants and change the profile when semantics change. |
+| Persistent state | Migrations, rollout formats, media, recovery and effects of opening the home | Reuse the matching state round trip. Exercise only uncovered data formats or settings on disposable state before cutover. |
+| Lifecycle | Owner release, same-turn read and resume, approvals, time left, cancellation and cleanup | Project-client runs, operator pilot and repository delegation fixtures. Confirm live continuity separately. |
+| Other clients and platforms | Build graph and shared library use | Document why a UI or platform change is outside the selected target. Route shared effects to the appropriate row. |
+
+Use `scripts/test-codex-rolling-stable-candidate.ts` for the common gate.
+For changes confined to upstream documentation with an unchanged runtime
+and schema, keep applicable protocol and fixture evidence. Record the new
+release identity and complete any required build-specific checks. A later
+build may reuse the same semantics after review. Preserve each earlier
+result's inputs, scope, failures and consumption. A different build does
+not inherit an authenticated result, a native digest or approval to run.
+
 ### Ordinary 0.180.0 launch under review
 
 The [adapter](../../lib/vnext/native-host/codex-app-server-adapter.ts)
@@ -473,11 +517,24 @@ They confer no eligibility. Keep the proposed entry outside the registry
 until the review is complete. An ordinary qualification must match its
 reviewed release tag and source commit and resolve every outstanding delta.
 
-1. Keep the normal home and authentication manager. Select the OpenAI
-   provider and require ChatGPT login. Suppress background rollout conversion
-   and image blob storage for this process. Check the effective settings,
-   login requirements and no-token authentication response before opening
-   or reading a thread. Keep the ordinary approval and sandbox checks.
+The [proposed v0.2 profile](../../lib/vnext/native-host/codex-runtime-implementation-binding.ts)
+is review material outside the registry. The v0.1 profile fixes null client
+capabilities. This build needs visibility of experimental fields, including
+[workspace routing](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/account.rs#L683-L708).
+The [transport](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/transport.rs#L178-L185)
+can otherwise strip [extra command permissions](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1759-L1786).
+Keep the narrow method and effect checks below. A renamed copy of the old
+semantics cannot satisfy a new-profile decision.
+
+1. Require the expected absolute home and native file-backed ChatGPT login,
+   including the reviewed file default. Check managed requirements and
+   effective project configuration. Refuse split SQLite storage, another
+   credential backend, account switching, a custom provider or endpoint,
+   unreviewed hooks, managed network or auto-review rules, conflicting
+   restrictions and broader sandbox settings. Do not
+   override a user's credential backend. Suppress background rollout
+   conversion and image blob storage for the process. These settings cannot
+   prevent every state migration or credential write.
 2. Set `CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED=1` only in
    the child's environment. This [internal CLI switch](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/cli/src/main.rs#L1457-L1468)
    selects ephemeral disablement. Otherwise the [initial disabled snapshot](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-transport/src/transport/remote_control/controller.rs#L275-L295)
@@ -490,41 +547,73 @@ reviewed release tag and source commit and resolve every outstanding delta.
    reporting the selected CLI on start, read and resume.
 4. For this build, require a stable ChatGPT user ID and verified workspace
    route before opening a thread. On the first confirmed startup retain only
-   per-run fingerprints of the owner and route. Both direct and delegated
+   per-run fingerprints of the user with the home, and of the route. Both direct and delegated
    recovery take these from the original run. Compare the owner on the first
    account response. Defer `getAuthStatus` until the route is available and
    matches, since the CLI may refresh credentials. Allow the single routing
-   reread above. If either binding is absent or differs, stop before
-   `thread/read` and preserve the task for reconciliation. Do not backfill
-   a missing binding from a later login or substitute an email address.
+   reread above. Require a no-token ChatGPT status, then recheck the owner
+   and route. Stop on later drift. Missing or conflicting bindings prevent
+   `thread/read`. Preserve the task for reconciliation. Never backfill an
+   earlier identity from the current login or substitute an email address.
+5. Confirm the same session, provider, working directory and one local
+   environment and workspace root on start and resume. A disk-only read can
+   lack environment details. Require user review on request, disabled network
+   and no extra writable roots or temporary directories for workspace writes.
+   Accept only representable local path grants for the turn. Refuse command
+   permission additions, network or session grants, incompatible path
+   entries and settings changes. Offer only supported one-shot decisions.
+   Missing confirmation, unexpected messages or an auth recovery during
+   execution require settlement before further work.
+
+#### Evidence still needed for persistent work
+
+The native [authentication manager starts before the client checks](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/lib.rs#L604-L618).
+Even with both [status flags disabled](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/account_processor.rs#L1142-L1168),
+the manager [may refresh or return cached state](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/login/src/auth/manager.rs#L2853-L2866)
+and [write back tokens](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/login/src/auth/manager.rs#L4016-L4038).
+A status reply cannot establish a successful renewal or prove zero writes.
+
+Use one separately authorized, isolated persistent-work trial for the
+uncovered questions. Agree on the exact bytes, approved login and workspace,
+storage and renewal effects, permitted model and tool, total time, calls,
+attempts and cleanup before startup. Use a disposable home and project.
+Exclude production state, stores and unrelated integrations. Never copy
+credentials into a fixture. Preserve the spent one-shot trial and its
+original invocation rules. Before qualification use a reviewed isolated
+protocol exercise within that grant. The production selector must continue
+to refuse the candidate.
+
+- Confirm startup order, route, policy and state location. Use a bounded
+  persistent task with one harmless approval. Observe from a second client,
+  settle the decision once and verify release of the first owner.
+- Reopen under the same account and build. Read the original thread and
+  reconcile its turn with the remaining allowance. Resume only when needed.
+  Record completed, interrupted, still active or unknown as observed. Never
+  create another turn to replace it. Reopen after a legitimate credential
+  renewal and verify only the permitted store changed, without collecting
+  secret values. If renewal was not observed, keep it unknown until covered
+  by a scoped observation or equivalent evidence for that backend.
+- Verify return to A on the disposable data B wrote, including the formats
+  actually needed. A signed-out marker round trip and a temporary authenticated
+  turn do not cover authenticated history. Verify process and stream settlement
+  and authorized cleanup. Use the existing selector with an isolated checkout
+  pinned to B only after separate qualification and execution decisions.
+  Preserve the production pin throughout the rehearsal.
 
 ### Choose a build for one task
 
-The following rules constrain a future opt-in for ordinary interactive work.
-Keep the production pin and its checks. An approved rollout specifies the
-eligible builds, tasks, exposure, budget and withdrawal conditions. Resolve
-the preference once per new task, then enforce the exact choice.
-
-| Decision | Rule |
-| --- | --- |
-| New task without an assignment | Use the exact approved default (`pinned_exact`). Stop if it is ineligible. |
-| New task within an approved rollout | Prefer the unique newest eligible build (`latest_qualified`) within the approved set for this task. A non-default offer must be newer than the pin. Stop on ambiguity or an empty set. |
-| Bind the choice | Bind one exact registry entry and profile to the workspace, project, packet ID and fingerprint. Require a separately authorized, resumable adapter for that build. Recheck the assignment before committing admission. A changed or withdrawn choice stops this attempt. |
-| Explicit recovery | Use the recorded build and profile, even after a default change. Check current eligibility and resume authority again. Never run the new-task selector or create a replacement turn. |
-| Withdrawal | Remove the offer for future starts. Retain the executor and bytes needed by existing work. |
-| Revocation, expiry or failed security floor | Block starts and recovery on that build. Preserve the run for reconciliation. Retention grants no right to launch. |
-
-Filter for current lane qualification, platform, architecture, validity,
-security floor, implemented profile, available adapter and verified managed
-bytes before ranking. Recheck eligibility and executable identity immediately
-before spawn and the observed CLI identity after startup. Refuse a missing or
-changed binding without silently substituting another build, a global
-executable or a caller-supplied path.
+Use one eligible `pinned_exact` default. Resolve the qualified artifact and
+implemented profile for a new task, recheck managed bytes before spawn and
+check the observed CLI identity after startup. The store's `latest_qualified`
+ranking can inform a review. It does not assign a runtime to a live task.
+Keep a candidate out of production and retain the eligible last-known-good
+build for rollback. A withdrawn, revoked, expired or ineligible build cannot
+start or recover work. Do not substitute another build, a global executable
+or a caller-supplied path.
 
 ### Prove continuity before expanding a rollout
 
 Use a separately authorized trial with default A and newer qualified B.
-Choose the procedure that matches the intended deployment.
 
 - **Single default during a maintenance window.** Rehearse switching to B
   and back to A in isolation. For either switch, block new admissions across
@@ -536,15 +625,12 @@ Choose the procedure that matches the intended deployment.
   and current runtime claims read-only. A latest-run projection can miss older
   work. Shutdown can cancel work. Neither proves that owners have finished.
   Hold if coverage is uncertain.
-  This procedure replaces only the concurrent assignment and withdrawal test.
-- **Concurrent rollout.** Assign one new task to B. Withdraw B for new
-  starts. The next unassigned task must use A.
+- **Same-build continuity.** Prove recovery of a task on B with its original
+  build and profile. Disconnect and reconnect the observer. Reading the task
+  must leave its owner intact.
 
-In both cases, prove recovery of a task on B with its original build and
-profile. Disconnect and reconnect the observer. Reading the task must
-leave its owner intact. Before takeover, require an explicit
-recovery decision and either confirmed release or verified exit of the
-owning process group. After a host restart, resume that task on B
+Before takeover, require an explicit recovery decision and either confirmed
+release or verified exit of the owning process group. After a host restart, resume that task on B
 with its original run, thread, turn, packet, root
 and remaining budget. Block recovery if ownership or an in-flight decision
 is uncertain. Check for zero replacement turns, duplicate approval decisions
@@ -562,11 +648,21 @@ from the exact executor.
 
 Both cutover and rollback require a separate user decision and reviewed
 manifest change. The ordinary adapter reads the current pin on resume.
-Before resuming ordinary or delegated Codex work, compare the recorded CLI
-version and adapter capability with the current selection. A missing or
-different version blocks recovery. Preserve the paused run for reconciliation.
-A version match cannot prove the original executable hash or profile. The
-ledger cannot select the original build. Use the single-default procedure.
+Before resuming ordinary or delegated Codex work, compare the original
+adapter, capability, CLI and managed artifact fingerprint, including native
+bytes and profile, with the current selection. For the proposed startup also
+require the saved account, route and session bindings. Reads and replayed
+starts cannot claim a missing writer or change a live run to paused. A
+disconnected view can require reconciliation while the durable owner remains
+active. Preserve the run until the owner is known to have exited or released it.
+
+Keep the original run start and timeout through disconnects. Subtract elapsed
+wall time, including admission, and apply any tighter current cap. Reject
+missing bounds, clock regression, exhausted time, pending approval or
+cancellation and changed bindings. Only the owning controller may submit a
+new operator decision. A resolved approval cannot be reused after reconnect.
+Legacy records without the required evidence stay intact for reconciliation.
+The ledger cannot select a different build or renew a grant.
 
 - **Before installation or cleanup**, retain both registry entries and
   verify the managed files and A's eligible last-known-good manifest.

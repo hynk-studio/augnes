@@ -299,11 +299,20 @@ function qualifiedSourceReviewMustMatchV01(): void {
   }), conflict);
   const hold = replaceReview({ compatibility_profile_decision: "hold_unresolved" });
   expectRegistryFailureV01(hold, conflict);
-  // Profile implementation is checked separately. Even a new profile
-  // cannot resolve an explicitly unresolved delta by itself.
-  const revised = mutableRegistryV01();
-  replaceReview({ compatibility_profile_decision: "new_profile_required" })(revised);
-  validateCodexQualifiedRuntimeRegistryV01(revised);
+  // Recomputing a review digest cannot make the unchanged baseline
+  // profile satisfy a decision that requires a new one.
+  const needsProfile = replaceReview({ compatibility_profile_decision: "new_profile_required" });
+  expectRegistryFailureV01(needsProfile, conflict);
+  expectRegistryFailureV01(value => {
+    needsProfile(value);
+    const renamed = structuredClone(value.compatibility_profiles[0]!);
+    renamed.profile_id = "unchanged_ordinary_semantics";
+    renamed.fingerprint = codexRuntimeCompatibilityProfileFingerprintV01(renamed);
+    value.compatibility_profiles.push(renamed);
+    const artifact = value.artifacts.find(entry => entry.entry_id === selected.artifact.entry_id)!;
+    artifact.compatibility_profile_id = renamed.profile_id;
+    artifact.compatibility_profile_fingerprint = renamed.fingerprint;
+  }, conflict);
   expectRegistryFailureV01(replaceReview({
     compatibility_profile_decision: "new_profile_required",
     deltas: [{ ...review.deltas[0]!, classification: "incompatible_or_unresolved" }],

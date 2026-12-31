@@ -8071,7 +8071,9 @@ the repository selection. Each installation still needs its own verification.
 The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
 can rank eligible builds. The default adapter still requires the exact pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-can inspect a named release independently of latest. Registered Mac
+can inspect a named release independently of latest. Its offline receipt
+review preserves the original disposition, reports overlapping areas of
+impact and identifies unclassified paths for a targeted review. Registered Mac
 worktrees share the original attempt history. The dedicated credential-free
 probe for 0.180.0 and later checks the disabled startup signal when present.
 The first native review can exercise the adapter with a pinned synthetic
@@ -8085,10 +8087,13 @@ The earlier CDX3 decisions below retain their historical scope.
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
 Review 0.180.0 against the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy).
 The [proposed ordinary launch](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#ordinary-01800-launch-under-review)
-adds process-local remote control and migration restrictions. Its native
-behavior still needs confirmation. Ordinary and repository Codex recovery
-refuse missing or mismatched recorded CLI versions. They cannot select a
-different installation for an old run.
+uses a proposed v0.2 compatibility profile outside the registry. It binds
+the home, user, workspace route and session, checks local permissions and
+restricts remote control and migrations. Persistent authentication, renewal,
+writeback and native recovery remain unconfirmed. Ordinary and repository
+Codex recovery check the original artifact and profile and spend only the
+remaining time. An observer cannot pause another owner's work by reading it.
+Older records missing required bindings need reconciliation.
 Check existing attempts before any separately authorized device or account
 checks. Prove same-build recovery and rollback before a default change.
 Use a maintenance window with admissions blocked and all work settled while

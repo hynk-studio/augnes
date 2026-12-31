@@ -4,7 +4,7 @@ import {
   readAutonomyRunLedgerRecord,
 } from "@/lib/autonomy/runner-ledger";
 import { isTerminalRunnerStatus } from "@/lib/autonomy/runner-state";
-import { matchesNativeHostResumeRuntimeV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { matchesNativeHostResumeRuntimeV01, remainingNativeHostRunMsV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import { readCanonicalProjectWithRootV01 } from "@/lib/vnext/persistence/project-identity-registry";
 import {
   insertRepositoryRunResumeCheckpointInsideTransactionV01,
@@ -69,6 +69,7 @@ export interface RepositoryRunResumeDependenciesV01
     runId: string,
   ) => RepositoryRunControllerObservationV01;
   read_capability?: () => RepositoryRunResumeCapabilityV01;
+  has_remaining_time?: (run: AutonomyRunRecord) => boolean;
   supports_repository_worker?: (platform: NodeJS.Platform, architecture?: NodeJS.Architecture) => boolean;
   on_ready_binding?: (binding: string) => void;
   before_checkpoint_transaction?: () => void;
@@ -424,6 +425,7 @@ export function repositoryResumeObserversV01(service: LiveNativeHostRunServiceV0
   return {
     read_controller: (config, runId) => service.readRepositoryControllerObservationV01(config, runId),
     read_capability: () => service.readCapabilityContractV01(),
+    has_remaining_time: run => service.hasRemainingRunTimeV01(run),
     supports_repository_worker: (platform, architecture) =>
       service.supportsRepositoryWorkerV01(platform, architecture),
   } satisfies RepositoryRunResumeDependenciesV01;
@@ -699,6 +701,12 @@ export async function readRepositoryRunResumeEligibilityV01(
       checkpoint: latest,
     });
     if (!workerSupported()) return unsupportedWorker();
+    if (!(dependencies.has_remaining_time?.(run) ?? (remainingNativeHostRunMsV01(run, generatedAt) > 0))) {
+      return projectionV01(generatedAt, "reconciliation_required", {
+        summary: "The original run has no confirmed time remaining.",
+        gap: "original_run_budget_unavailable",
+      });
+    }
     if (
       capability.adapter_version !== latest.adapter_version ||
       capability.capability_version !== latest.capability_version ||

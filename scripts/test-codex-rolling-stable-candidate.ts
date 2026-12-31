@@ -5,8 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
+import { codexBoundAccountProfileForReviewV01, codexRuntimeSelectionHasImplementedCompatibilityV01 } from "../lib/vnext/native-host/codex-runtime-implementation-binding";
 import {
-  inspectCodexRollingStableV01, reviewCodexProbeSupplementV01, type CodexRollingReceiptV01, prepareCodexFirstNativeReviewV01, prepareCodexCandidateCanaryV01, CODEX_ROLLING_CANDIDATE_VERSION_V01,
+  inspectCodexRollingStableV01, reviewCodexRollingReceiptV01, reviewCodexProbeSupplementV01, type CodexRollingReceiptV01, prepareCodexFirstNativeReviewV01, prepareCodexCandidateCanaryV01, CODEX_ROLLING_CANDIDATE_VERSION_V01,
   classifyCodexRollingDeltaV01, codexRollingFingerprintV01, codexRollingProbeProfileV01, freezeCodexRollingIdentityV01,
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
@@ -14,7 +15,7 @@ import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-h
 import { prepareCodexOrdinaryStartupV01, rehearseCodexFirstNativeStartupV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
 import { FIRST_LOGIN_ARGS, FRESH_PERSONAL_SCOPE, firstNativeEnvironment, reserveFirstLogin } from "../lib/vnext/native-host/codex-first-native-login";
 import { CODEX_0180_PROBE_ARGS_V01, codexFirstNativeServerArgsV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
-import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+import { CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01, CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01, validateCodexQualifiedRuntimeRegistryV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexFirstNativeAdapterV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
 
 import { testCodexRollingHistoryV01 } from "./test-codex-rolling-history";
@@ -166,6 +167,52 @@ async function checkFirstReview() {
       account_scope_fingerprint: codexRollingFingerprintV01(scope), state_review_fingerprint: hash(Buffer.from("fixture")) } as const;
     const review = prepareCodexFirstNativeReviewV01(input);
     if (version === "0.180.0") checkSupplement(JSON.parse(readFileSync(receipt_path, "utf8")));
+    const directory = mkdtempSync(path.join(root, "offline-review-"));
+    const file = path.join(directory, path.basename(receipt_path));
+    const paths = ["codex-rs/app-server-protocol/schema/v2", "codex-rs/config/src/lib.rs",
+      "codex-rs/core/src/thread.rs", "codex-rs/login/src/auth.rs", "codex-rs/state/src/lib.rs",
+      "codex-rs/tools/src/approval.rs", "unknown/path"];
+    const evidence = selected.qualification_evidence;
+    assert.equal(evidence.kind, "reviewed_exact_ordinary_qualified_v0_1");
+    const delta = { ...material.delta, classification: "incompatible_or_unclear",
+      baseline_tree: evidence.source_schema_review.candidate.source_tree, changed_paths: paths };
+    const disposition = "HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA";
+    const write = (change = {}) => {
+      const source = { ...material, delta, disposition, ...change };
+      const receipt_fingerprint = codexRollingFingerprintV01(source);
+      writeFileSync(file, JSON.stringify({ ...source, receipt_fingerprint }), { mode: 0o600 });
+      return receipt_fingerprint;
+    };
+    const before = reads;
+    const original = write();
+    const offline = () => reviewCodexRollingReceiptV01(file, preview.candidate_fingerprint);
+    const impact = offline();
+    assert.equal(impact.receipt_fingerprint, original);
+    assert.equal(impact.changed_paths, paths.length);
+    assert.equal(impact.impact.length, 6);
+    assert.equal(impact.unclassified_paths, 1);
+    assert.equal(impact.original_disposition, disposition);
+    assert.equal(impact.proposed_ordinary_profile?.profile_id, version === "0.180.0" ? "codex_app_server_augnes_operator.v0.2" : undefined);
+    assert.equal(impact.launch_authorized || impact.qualified || impact.production_adoption, false);
+    assert.equal(impact.remaining_attempts, "unknown");
+    assert.deepEqual(readdirSync(directory), [path.basename(file)]);
+    assert.throws(() => reviewCodexRollingReceiptV01(file, hash(tar())), /binding_invalid/);
+    for (const change of [{ delta: { ...delta, baseline_tree: "0".repeat(40) } }, { delta: { ...delta, changed_paths: ["../"] } },
+      { registry_fingerprint: hash(tar()) }, { disposition: "AUTHENTICATED_CANARY_REQUIRED" },
+      { delta: { ...delta, classification: "compatible_irrelevant_delta" }, disposition: "AUTHENTICATED_CANARY_REQUIRED" },
+      { delta: { ...delta, classification: "behavior_bearing_review_required" }, disposition: material.disposition },
+      { cleanup: { ...material.cleanup, streams_closed: false } }]) {
+      write(change);
+      assert.throws(offline);
+    }
+    writeFileSync(file, "malformed-private-value");
+    assert.throws(offline, /^Error: codex_candidate_canary_receipt_invalid$/);
+    write();
+    writeFileSync(file + ".ordinary-canary-claimed", original + "\n", { mode: 0o600 });
+    assert.equal(offline().observed_markers.ordinary_claim, true);
+    writeFileSync(file + ".ordinary-canary-claimed", "wrong\n");
+    assert.throws(offline, /existing_evidence_invalid/);
+    assert.equal(reads, before);
     const legacy = { ...material, attempts: [{ ...successful, runtime_exercised_methods: pass().runtime_exercised_methods }] };
     const oldDigest = codexRollingFingerprintV01(legacy);
     writeFileSync(receipt_path, JSON.stringify({ ...legacy, receipt_fingerprint: oldDigest }));
@@ -295,10 +342,34 @@ async function checkPersistentStartup() {
   const release = metadata("0.180.0");
   const native_executable_sha256 = reviewed0180(release);
   const artifact = { ...freezeCodexRollingIdentityV01(release), native_executable_sha256 };
-  const policy = () => prepareCodexOrdinaryStartupV01(artifact)!;
+  // Check the implementation without creating a qualified record for this build.
+  const registry = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01;
+  const baseline = registry.compatibility_profiles[0]!;
+  const proposed = codexBoundAccountProfileForReviewV01(baseline);
+  const checked = validateCodexQualifiedRuntimeRegistryV01({
+    ...registry, compatibility_profiles: [...registry.compatibility_profiles, proposed],
+  });
+  assert.deepEqual(checked.production_selection, registry.production_selection);
+  assert.deepEqual(checked.artifacts, registry.artifacts);
+  const supported = (profile: typeof proposed, lane: "ordinary_chatgpt_auth" | "strict_agent_identity" = "ordinary_chatgpt_auth") =>
+    codexRuntimeSelectionHasImplementedCompatibilityV01({ lane, compatibility_profile: profile,
+      artifact: { ...artifact, compatibility_profile_id: profile.profile_id, compatibility_profile_fingerprint: profile.fingerprint } });
+  assert(supported(proposed));
+  assert(!supported(baseline));
+  assert(!supported(proposed, "strict_agent_identity"));
+  assert(!supported({ ...proposed, semantics: baseline.semantics }));
+  assert.throws(() => codexBoundAccountProfileForReviewV01(proposed), /baseline_profile_mismatch/);
+  assert.throws(() => validateCodexQualifiedRuntimeRegistryV01({ ...registry, compatibility_profiles: [
+    baseline, { ...proposed, semantics: { ...proposed.semantics, required_app_server_methods: baseline.semantics.required_app_server_methods } },
+  ] }), /lane_contract_invalid/);
+  const env = { CODEX_HOME: root };
+  const init = { platformFamily: "unix", platformOs: "macos", codexHome: root };
+  const policy = () => prepareCodexOrdinaryStartupV01(artifact, env, "read-only")!;
   const prior = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a => a.version === "0.153.4")!;
-  assert.equal(prepareCodexOrdinaryStartupV01(prior), null);
-  assert.throws(() => prepareCodexOrdinaryStartupV01({ ...artifact, native_executable_sha256: hash(tar()) }), /identity_mismatch/);
+  assert.equal(prepareCodexOrdinaryStartupV01(prior, env, "read-only"), null);
+  assert.throws(() => prepareCodexOrdinaryStartupV01({ ...artifact, version: "0.181.0" }, env, "read-only"), /runtime_mismatch/);
+  assert.throws(() => prepareCodexOrdinaryStartupV01(artifact, { ...env, CODEX_SQLITE_HOME: "/other" }, "read-only"), /policy_drift/);
+  assert.throws(() => prepareCodexOrdinaryStartupV01({ ...artifact, native_executable_sha256: hash(tar()) }, env, "read-only"), /identity_mismatch/);
   const startup = policy();
   assert.deepEqual(startup.environment, { CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1" });
   assert.deepEqual(startup.args, ["-c", 'model_provider="openai"', "-c", "features.background_paginated_rollout_migration=false",
@@ -314,12 +385,12 @@ async function checkPersistentStartup() {
   assert.throws(() => duplicate.notify(method, snapshot, 1), /policy_drift/);
   const features = { background_paginated_rollout_migration: false, rollout_image_blobs: false };
   const config = { forced_login_method: "chatgpt", model_provider: "openai", features };
-  const methods = ["account/read", "getAuthStatus", "config/read", "configRequirements/read"];
+  const methods = ["account/read", "config/read", "configRequirements/read"];
   const owner = { account: { type: "chatgpt" }, userId: "owner", requiresOpenaiAuth: true };
   const destination = { chatgptAccountId: "workspace", backendOrigin: "https://chatgpt.com", accountRoutingOverride: "us" };
   const run = async (guard: typeof startup, change: Record<string, unknown> = {}, reread = false,
     route: unknown = destination, resume: Parameters<typeof startup.verify>[3] = null,
-    calls: string[] = [], runId = "run-a") => {
+    calls: string[] = [], runId = "run-a", initialization = init) => {
     let reads = 0;
     const binding = await guard.verify({
       failure: null, async settleNotifications() {},
@@ -337,20 +408,27 @@ async function checkPersistentStartup() {
           "config/read": { config },
           "configRequirements/read": { requirements: { allowedLoginMethods: ["chatgpt"] } },
         };
+        if (name === "account/read" && calls.includes("getAuthStatus") && Object.hasOwn(change, "afterRefresh"))
+          return change.afterRefresh;
         return (!reread || reads > 1) && Object.hasOwn(change, name) ? change[name] : responses[name];
       },
-    }, root, runId, resume);
-    const first = route ? methods : methods.filter(name => name !== "getAuthStatus");
-    assert.deepEqual(calls, reread ? [...first, ...methods] : methods);
+    }, root, runId, resume, initialization);
+    assert.deepEqual(calls, [...(reread ? methods : []), ...methods, "getAuthStatus", "account/read"]);
     return binding;
   };
   await assert.rejects(run(policy()), /policy_drift/);
   startup.notify(method, snapshot, 1);
   const account_binding = await run(startup);
-  const thread = { cliVersion: artifact.version, ephemeral: false };
-  startup.assertPersistentThread(thread);
-  for (const change of [{ cliVersion: "0.153.4" }, { ephemeral: true }, { ephemeral: undefined }])
-    assert.throws(() => startup.assertPersistentThread({ ...thread, ...change }), /policy_drift/);
+  const thread = { cliVersion: artifact.version, ephemeral: false, cwd: root, sessionId: "session" };
+  startup.assertPersistentThread(thread, false);
+  assert.throws(() => startup.assertPersistentThread(thread, true), /policy_drift/);
+  const localEnv = { environmentId: "local", cwd: root, runtimeWorkspaceRoots: [root] };
+  const loaded = { ...thread, environments: [localEnv] };
+  startup.assertPersistentThread(loaded, true);
+  for (const change of [{ cliVersion: "0.153.4" }, { ephemeral: true }, { ephemeral: undefined }, { sessionId: null }, { cwd: null },
+    { environments: [{ ...localEnv, environmentId: "remote" }] }, { environments: [localEnv, localEnv] },
+    { environments: [{ ...localEnv, runtimeWorkspaceRoots: [root, "/other"] }] }])
+    assert.throws(() => startup.assertPersistentThread({ ...loaded, ...change }, true), /policy_drift/);
   assert.throws(() => startup.notify(method, snapshot, 8), /policy_drift/);
   assert.throws(() => startup.notify("account/updated", routing, 8), /policy_drift/);
   const initialized = () => {
@@ -365,6 +443,70 @@ async function checkPersistentStartup() {
   };
   const resume = { account_binding };
   const ready = { "account/read": { ...owner, workspaceRouting: destination } };
+  const beforeRefresh = async (change: Record<string, unknown>) => {
+    const calls: string[] = [];
+    await assert.rejects(run(initialized(), change, false, destination, resume, calls), /policy_drift/);
+    assert(!calls.includes("getAuthStatus"));
+  };
+  for (const invalid of [
+    ...["keyring", "auto", "ephemeral"].map(cli_auth_credentials_store => ({ cli_auth_credentials_store })),
+    { sqlite_home: "/other" }, { chatgpt_base_url: "https://other.invalid/" }, { forced_chatgpt_workspace_id: ["other"] },
+    { approvals_reviewer: "auto_review" }, { approval_policy: "never" }, { default_permissions: "other" },
+    { hooks: { before: ["unreviewed"] } },
+    ...["use_agent_identity", "secret_auth_storage", "chatgpt_account_switching"].map(key => ({ features: { ...features, [key]: true } })),
+  ]) await beforeRefresh({ "config/read": { config: { ...config, ...invalid } } });
+  for (const invalid of [
+    { cliAuthCredentialsStore: "keyring" }, { modelProvider: "other" }, { allowedModelProviders: [] },
+    { sqliteHome: "/other" }, { chatgptBaseUrl: "https://other.invalid" }, { allowedSandboxModes: ["workspace-write"] },
+    { allowLocal: false }, { featureRequirements: { rollout_image_blobs: true } },
+    { hooks: {} }, { network: {} }, { autoReview: { requiredOnModels: ["other"] } },
+    { allowedApprovalPolicies: ["never"] }, { allowedApprovalsReviewers: ["auto_review"] },
+    { defaultPermissions: ":danger-full-access" }, { allowedPermissionProfiles: {} },
+  ]) await beforeRefresh({ "configRequirements/read": { requirements: { allowedLoginMethods: ["chatgpt"], ...invalid } } });
+  await assert.rejects(run(initialized(), {}, false, destination, resume, [], "run-a", { ...init, codexHome: "/other" }), /policy_drift/);
+  const movedHome = prepareCodexOrdinaryStartupV01(artifact, { CODEX_HOME: "/other" }, "read-only")!;
+  movedHome.notify(method, snapshot, 1);
+  await assert.rejects(run(movedHome, {}, false, destination, resume, [], "run-a", { ...init, codexHome: "/other" }), /account_mismatch/);
+  for (const changed of [{ userId: "other" }, { workspaceRouting: null }, { workspaceRouting: { ...destination, chatgptAccountId: "other" } }]) {
+    const calls: string[] = [];
+    await assert.rejects(run(initialized(), { afterRefresh: { ...ready["account/read"], ...changed } }, false, destination, resume, calls),
+      /account_mismatch|policy_drift/);
+    assert.deepEqual(calls.slice(-2), ["getAuthStatus", "account/read"]);
+  }
+  const write = prepareCodexOrdinaryStartupV01(artifact, env, "workspace-write")!;
+  write.notify(method, snapshot, 1);
+  const limits = { exclude_tmpdir_env_var: true, exclude_slash_tmp: true, network_access: false, writable_roots: [] };
+  await run(write, { "config/read": { config: { ...config, cli_auth_credentials_store: "file",
+    forced_chatgpt_workspace_id: ["workspace"], sandbox_workspace_write: limits } } });
+  const sandbox = { type: "workspaceWrite", networkAccess: false, writableRoots: [root], excludeTmpdirEnvVar: true, excludeSlashTmp: true };
+  const location = { cwd: root, runtimeWorkspaceRoots: [root] };
+  write.assertPermissions({ ...location, sandbox }, root);
+  write.assertPermissions({ ...location, sandbox, activePermissionProfile: { id: ":workspace", extends: null } }, root);
+  assert.throws(() => write.assertPermissions({ ...location, sandbox, runtimeWorkspaceRoots: [root, "/other"] }, root), /policy_drift/);
+  write.assertPermissions({ ...location, sandbox: { ...sandbox, writableRoots: [] } }, root);
+  for (const delta of [{ type: "readOnly" }, { networkAccess: true }, { writableRoots: [root, "/other"] },
+    { excludeTmpdirEnvVar: false }, { excludeSlashTmp: undefined }])
+    assert.throws(() => write.assertPermissions({ ...location, sandbox: { ...sandbox, ...delta } }, root), /policy_drift/);
+  assert.throws(() => write.assertPermissions({ ...location, sandbox, activePermissionProfile: { id: "other" } }, root), /policy_drift/);
+  assert.equal(write.capabilities.experimentalApi, true);
+  const command = "item/commandExecution/requestApproval", permission = "item/permissions/requestApproval";
+  const local = { cwd: root, environmentId: "local", command: "pwd", availableDecisions: ["accept", "cancel"] };
+  assert.deepEqual(write.approvalOptions(command, local), ["approve_once", "cancel_run"]);
+  for (const change of [{ additionalPermissions: {} }, { environmentId: "other" }, { networkApprovalContext: {} },
+    { cwd: "file:///tmp" }, { availableDecisions: ["acceptForSession", "cancel"] }, { availableDecisions: null }])
+    assert.throws(() => write.approvalOptions(command, { ...local, ...change }), /policy_drift/);
+  const entry = { access: "write", path: { type: "path", path: root } };
+  const request = (change = {}) => ({ cwd: root, permissions: { fileSystem: { write: [root], entries: [entry], ...change } } });
+  assert.deepEqual(write.approvalOptions(permission, request()), ["approve_once", "decline", "cancel_run"]);
+  assert.throws(() => startup.approvalOptions(permission, request()), /policy_drift/);
+  for (const change of [{ write: ["file:///tmp"] }, { entries: [{ ...entry, access: "read" }] },
+    { entries: [{ path: { type: "special" } }] }, { entries: [{ ...entry, access: ["write"] }] },
+    { entries: [] }, { write: null }, { globScanMaxDepth: 2 }])
+    assert.throws(() => write.approvalOptions(permission, request(change)), /policy_drift/);
+  assert.throws(() => write.approvalOptions("item/fileChange/requestApproval", { grantRoot: root }), /policy_drift/);
+  const readOnly = { type: "readOnly", networkAccess: false };
+  startup.assertPermissions({ ...location, sandbox: readOnly }, root);
+  assert.throws(() => startup.assertPermissions({ ...location, sandbox: { ...readOnly, writableRoots: [root] } }, root), /policy_drift/);
   assert.deepEqual(await run(routed(), {}, true, destination, resume), account_binding);
   assert.deepEqual(await run(routed(), ready, true, null, resume), account_binding);
   const otherRun = await run(initialized(), {}, false, destination, null, [], "run-b");
@@ -599,6 +741,11 @@ async function fullFailureAndReplay(): Promise<void> {
   reads = []; latestVersion = selectedVersion; releaseReads = commitReads = 0;
   const replay = await runCodexRollingStableCandidateV01(input);
   assert.equal(replay.reused, true); assert.deepEqual(replay.receipt, first.receipt);
+  latestVersion = selectedVersion;
+  const wrong = first.receipt_path + ".ordinary-canary-claimed";
+  writeFileSync(wrong, "wrong\n", { mode: 0o600 });
+  await assert.rejects(runCodexRollingStableCandidateV01(input), /existing_evidence_invalid/);
+  rmSync(wrong);
   assert.equal(reads.some((url) => url.includes("/releases/download/")), false);
   assert.equal(reads.some((url) => url.includes("0.153.2")), false);
   for (const olderVersion of ["0.1.0", "0.153.2", "0.179.6"]) {

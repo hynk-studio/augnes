@@ -388,10 +388,16 @@ export function validateCodexQualifiedRuntimeRegistryV01(
       evidence.kind === "reviewed_exact_ordinary_qualified_v0_1"
     ) {
       const review = evidence.source_schema_review;
+      const baseline = artifacts.find(entry => entry.release_tag === review.baseline.release_tag &&
+        entry.tagged_source_commit === review.baseline.tagged_source_commit &&
+        entry.platform === artifact.platform && entry.architecture === artifact.architecture);
+      const previous = profiles.find(candidate => candidate.profile_id === baseline?.compatibility_profile_id);
       if (
         review.candidate.release_tag !== artifact.release_tag ||
         review.candidate.tagged_source_commit !== artifact.tagged_source_commit ||
         review.compatibility_profile_decision === "hold_unresolved" ||
+        (review.compatibility_profile_decision === "new_profile_required" &&
+          (!previous || canonicalizeProtocolValueV01(previous.semantics) === canonicalizeProtocolValueV01(profile.semantics))) ||
         review.deltas.some((delta) => delta.classification === "incompatible_or_unresolved")
       )
         failV01("codex_qualified_runtime_registry_source_review_conflict");
@@ -717,10 +723,15 @@ function validateProfileSemanticsV01(
     ],
     "codex_runtime_compatibility_profile_lane_contract_invalid",
   );
+  const bound = ordinaryLane.account_contract === "same_run_user_home_workspace_before_and_after_auth_status";
+  const required = bound
+    ? ["account/read", "config/read", "configRequirements/read", "getAuthStatus"]
+    : ["account/read"];
   if (
-    canonicalizeProtocolValueV01(ordinaryLane.required_methods_after_initialized) !==
-      canonicalizeProtocolValueV01(["account/read"]) ||
-    ordinaryLane.account_contract !== "non_null_account_object" ||
+    canonicalizeProtocolValueV01(ordinaryLane.required_methods_after_initialized) !== canonicalizeProtocolValueV01(required) ||
+    (bound && (required.some(name => !methods.some(method => method.method === name)) ||
+      !methods.some(method => method.method === "initialize" && method.request_contract === "exact_client_info_with_permission_and_route_visibility"))) ||
+    (!bound && ordinaryLane.account_contract !== "non_null_account_object") ||
     ordinaryLane.refresh_token_requests !== false ||
     ordinaryLane.ordinary_user_state_copy !== "not_performed"
   )
