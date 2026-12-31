@@ -955,7 +955,7 @@ function bindReviewCopy(details) {
     for (const claim of review.claims) {
       lines.push((claim.disposition === 'revise' ? 'Revised' : 'Retained') + ' · ' + claim.after);
       if (claim.id === 'within-group-trend') {
-        lines.push('The six group slopes pool data from 2007–2009. Check each year separately.');
+        lines.push('These six slopes pool 2007–2009 data. A claim about each year needs separate fits.');
       }
       if (include && csv) lines.push(...citedRows(review, claim));
     }
