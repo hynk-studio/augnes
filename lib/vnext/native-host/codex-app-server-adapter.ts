@@ -1873,7 +1873,8 @@ export function prepareCodexOrdinaryStartupV01(artifact: Pick<CodexQualifiedRunt
     args: [
       "-c", 'model_provider="openai"',
       "-c", "features.background_paginated_rollout_migration=false",
-      "-c", "features.rollout_image_blobs=false",
+      // 0.180.0 accepts this feature through --disable. Its frozen -c list omits the key.
+      "--disable", "rollout_image_blobs",
       ...CODEX_0180_SERVER_ARGS_V01,
     ],
     notify(method: string, params: unknown, responses: number) {

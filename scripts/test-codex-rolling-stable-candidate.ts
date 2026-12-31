@@ -302,7 +302,7 @@ async function checkPersistentStartup() {
   const startup = policy();
   assert.deepEqual(startup.environment, { CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: "1" });
   assert.deepEqual(startup.args, ["-c", 'model_provider="openai"', "-c", "features.background_paginated_rollout_migration=false",
-    "-c", "features.rollout_image_blobs=false", "app-server", "--stdio", "--forced-login-method", "chatgpt"]);
+    "--disable", "rollout_image_blobs", "app-server", "--stdio", "--forced-login-method", "chatgpt"]);
   const method = "remoteControl/status/changed";
   const snapshot = { status: "disabled", serverName: "fixture", installationId: "fixture", environmentId: null };
   const routing = { authMode: "chatgpt", reason: "workspaceRoutingReady" };
