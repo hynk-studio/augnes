@@ -1,4 +1,5 @@
 import originals from '../../../examples/conditional-evidence-review/release-editions/sources.json' with {type: 'json'};
+import { apiSamplePair, apiSampleQuestion, reviewApiSample } from './news-watch-api-sample';
 import { droughtSentencePair, reviewDroughtSentences } from './news-watch-drought';
 
 export const newsWatchSentenceReviewPath = '/api/project/news-watch/sentence-review';
@@ -18,6 +19,8 @@ export type NewsWatchReviewClaim = {
 };
 export type NewsWatchSentenceReview = {
   id: string; label: string; provenance: string; claims: NewsWatchReviewClaim[];
+  draft?: {question:string; source:string; trigger:string};
+  markdown?: string;
 };
 export class NewsWatchReviewInputError extends Error {}
 
@@ -30,7 +33,8 @@ const missingIssue = {id: 'bls-missing-issue', label: 'BLS archive · October 20
 
 export function newsWatchReviewCatalog() {
   return {
-    comparisons: [...pairs.map(({id, label}) => ({id, label})), {...droughtSentencePair}, {...missingIssue}],
+    comparisons: [...pairs.map(({id, label}) => ({id, label})), {...droughtSentencePair}, {...missingIssue}, {...apiSamplePair}],
+    exercise: apiSampleQuestion,
     example: structuredClone({previous: originals['bls-jul'], current: originals['bls-aug']}),
     eurostatExample: structuredClone({previous: originals['euro-feb'], current: originals['euro-mar']}),
     instructions: 'Supply two dated BLS payroll or Eurostat unemployment table extracts in the example format. An optional period (YYYY-MM) selects a month in the earlier edition. Give the original URL, digest, printed precision and table coordinates for each edition.',
@@ -354,6 +358,7 @@ function reviewArchiveIssue(): NewsWatchSentenceReview {
 }
 
 export function reviewNewsWatchEditions(id: string, supplied?: unknown): NewsWatchSentenceReview {
+  if (id === apiSamplePair.id && supplied === undefined) return reviewApiSample();
   if (id === droughtSentencePair.id && supplied === undefined) return reviewDroughtSentences();
   if (id === missingIssue.id && supplied === undefined) return reviewArchiveIssue();
   let previous: Edition, current: Edition, label: string, target: string | undefined;

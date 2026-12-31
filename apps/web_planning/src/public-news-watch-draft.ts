@@ -2,7 +2,7 @@ import { dot, foldMark, graphic, repeat, round } from './fold-graphics';
 import { appearanceHead } from './web-appearance';
 import { escape } from './page';
 import { newsWatchPath as path, publicFooter, publicHeader } from './public-shell';
-import { newsWatchHeading as heading, newsWatchFields as fields } from './news-watch-format';
+import { newsWatchMarkdown as article, newsWatchFields as fields } from './news-watch-format';
 import client from './public-news-watch-draft.js.txt?raw';
 import { publicDroughtExample } from './news-watch-drought';
 import { aiHistory, historyDraftSource, historyExample, historyResponse } from './public-news-watch-history';
@@ -14,10 +14,6 @@ const continuation = {
   required_access: 'Permission to create work in the selected project',
   instructions: 'Sign in and choose a project where you can create work. Use the draft link beside its name or open Use a template → News Watch. Select your Markdown file, review it and save the article with its original attached.',
 };
-
-function article(value: (field: typeof fields[number]) => string) {
-  return heading + '\n\n' + fields.map(field => `## ${field.label}\n\n${value(field)}`).join('\n\n') + '\n';
-}
 
 export const newsWatchDraft = {
   goal: 'Track a story across editions',
