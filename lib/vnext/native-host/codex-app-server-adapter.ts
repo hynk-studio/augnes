@@ -2239,6 +2239,18 @@ class CodexAppServerInvocationV01 {
         await this.transport!.settleNotifications();
         if (this.transport!.failure) throw this.transport!.failure;
       }
+      if (this.candidateCanary && !this.candidateCanary.native_auth) {
+        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
+        // Check the effective private configuration before either account RPC.
+        // This profile has no authority to choose a workspace or a custom route.
+        const effective = objectV01(config.config, "codex_candidate_config_invalid");
+        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
+            effective.sqlite_home != null || effective.forced_chatgpt_workspace_id != null)
+          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
+        const observe = this.candidateCanary.probe_profile ? observeRollingProbePolicyV01 : observeCandidateConfigPolicyV01;
+        if (observe(config) !== this.candidateCanary.policy_fingerprint)
+          throw new Error("codex_candidate_canary_config_policy_changed");
+      }
       const account = objectV01(
         await this.transport!.request(
           CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
@@ -2268,19 +2280,6 @@ class CodexAppServerInvocationV01 {
       if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
           status.authToken !== null)
         throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
-      if (this.candidateCanary && !this.candidateCanary.native_auth) {
-        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
-        // Ordinary AuthManager's home may contain ambient configuration. Apply
-        // the existing built-in-provider/no-custom-route boundary as well as
-        // the candidate policy; private SQLite must not be redirected by it.
-        const effective = objectV01(config.config, "codex_candidate_config_invalid");
-        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
-            effective.sqlite_home != null)
-          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
-        const observe = this.candidateCanary.probe_profile ? observeRollingProbePolicyV01 : observeCandidateConfigPolicyV01;
-        if (observe(config) !== this.candidateCanary.policy_fingerprint)
-          throw new Error("codex_candidate_canary_config_policy_changed");
-      }
       await this.transport!.settleNotifications();
       if (this.transport!.failure) throw this.transport!.failure;
       if (this.managedRuntimeSelection && this.managedRuntimeRoot && !this.scopedLaunch) {

@@ -374,6 +374,8 @@ async function runCodexCandidateCycleV01(input: {
     // Even an interrupted/pending record is terminal for automatic invocation.
     if (receipt.disposition === "CANDIDATE_STAGED_GATE_PENDING")
       throw new Error("codex_rolling_interrupted_candidate_no_retry");
+    // The same release must not skip validation of its consumed sidecars.
+    readCodexRollingHistoryV01(directory, CODEX_ROLLING_CANDIDATE_VERSION_V01);
     return { receipt, receipt_path: receiptPath, reused: true };
   }
   let receipt: CodexRollingReceiptV01 = {
@@ -595,13 +597,14 @@ interface CanaryStateV01 {
   command: string;
   executable_hash: string;
   claim: string;
+  result_path: string;
   credential_profile_fingerprint: string;
   state: "prepared" | "consumed" | "closed";
   broker_claimed?: boolean;
   isolated_source?: string;
   native_auth?: NativeCanaryContextV01;
   assert_source_integrity?: () => void;
-  fixture?: "result_mismatch" | "auth_mismatch" | "failed" | "unauthenticated" | "success" | "config_mismatch" | "user_agent_mismatch" | "server_request" | "effect" | "descendant_cleanup" | "prethread_request" | "provider_mismatch" | "sqlite_mismatch" | "model_mismatch" | "effort_mismatch";
+  fixture?: "result_mismatch" | "auth_mismatch" | "failed" | "unauthenticated" | "success" | "config_mismatch" | "user_agent_mismatch" | "server_request" | "effect" | "descendant_cleanup" | "prethread_request" | "provider_mismatch" | "workspace_mismatch" | "sqlite_mismatch" | "model_mismatch" | "effort_mismatch";
   fixture_file?: { path: string; hash: string };
 }
 const CANARY_BINDINGS_V01 = new WeakMap<CodexCandidateCanaryBindingV01, CanaryStateV01>();
@@ -662,7 +665,13 @@ export async function prepareCodexCandidateCanaryV01(input: {
         config_policy_fingerprint: probe.observed_policy_fingerprint,
         credential_profile_fingerprint: input.native_auth ? codexCandidateNativeAuthProfileFingerprintV01() : codexCandidateOrdinaryBrokerProfileFingerprintV01(receipt.probe_profile) }))
     throw new Error("codex_candidate_canary_evidence_or_review_invalid");
-  const isolatedSource = receipt.probe_profile ? privateCodexCanarySourceV01() : undefined;
+  const claim = `${receiptPath}.ordinary-canary-claimed`;
+  const resultPath = `${receiptPath}.ordinary-canary-result.json`;
+  // A partial restore must not renew an attempt. Neither marker authorizes
+  // another launch, even when the other file is missing or malformed.
+  if (lstatSync(claim, { throwIfNoEntry: false }) || lstatSync(resultPath, { throwIfNoEntry: false }))
+    throw new Error("codex_candidate_canary_already_consumed");
+  const isolatedSource = input.native_auth ? undefined : privateCodexCanarySourceV01();
   await reverifyCodexRollingIdentityV01(receipt.candidate);
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), "augnes-candidate-canary-")));
   try {
@@ -691,7 +700,7 @@ export async function prepareCodexCandidateCanaryV01(input: {
     CANARY_BINDINGS_V01.set(binding, { receipt, root, directories, command: native.native_executable,
       native_auth: nativeAuth, isolated_source: isolatedSource,
       credential_profile_fingerprint: input.review.credential_profile_fingerprint,
-      executable_hash: native.native_executable_sha256, claim: `${receiptPath}.ordinary-canary-claimed`, state: "prepared" });
+      executable_hash: native.native_executable_sha256, claim, result_path: resultPath, state: "prepared" });
     return binding;
   } catch (error) { rmSync(root, { recursive: true, force: false }); throw error; }
 }
@@ -754,6 +763,8 @@ export function consumeCodexCandidateCanaryV01(binding: CodexCandidateCanaryBind
   // Burn before validation/spawn. A new object/process cannot renew this receipt's attempt budget.
   state.state = "consumed";
   try {
+    if (lstatSync(state.result_path, { throwIfNoEntry: false }))
+      throw new Error("codex_candidate_canary_already_consumed");
     writeFileSync(state.claim, `${binding.receipt_fingerprint}\n`, { flag: "wx", mode: 0o600 });
     assertCanaryDirectoriesV01(state);
     if (state.credential_profile_fingerprint !== (state.native_auth ? codexCandidateNativeAuthProfileFingerprintV01() : codexCandidateOrdinaryBrokerProfileFingerprintV01(state.receipt.probe_profile)))

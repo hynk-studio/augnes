@@ -405,6 +405,10 @@ export function validateCodexQualifiedRuntimeRegistryV01(
         failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
       continue;
     }
+    const rollingRef = "rolling_candidate_receipt_fingerprint:";
+    if (artifact.lanes.ordinary_chatgpt_auth.evidence_refs.some(ref =>
+      ref.startsWith(rollingRef) && ref !== `${rollingRef}sha256:${receipt}`))
+      failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
     const review = evidence.source_schema_review;
     if (review.candidate.release_tag !== artifact.release_tag ||
         review.candidate.tagged_source_commit !== artifact.tagged_source_commit ||

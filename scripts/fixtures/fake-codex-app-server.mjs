@@ -472,6 +472,7 @@ async function handle(message) {
         };
         if (scenario === "candidate_canary_config_mismatch") config.features.shell_snapshot_v2 = true;
         if (scenario === "candidate_canary_provider_mismatch") config.model_providers = { openai: { base_url: "https://example.invalid/v1" } };
+        if (scenario === "candidate_canary_workspace_mismatch") config.forced_chatgpt_workspace_id = "synthetic";
         if (scenario === "candidate_canary_sqlite_mismatch") config.sqlite_home = "/not-the-private-state";
         if (scenario === "candidate_canary_prethread_request") requestUnknownApproval();
         respond(message.id, {

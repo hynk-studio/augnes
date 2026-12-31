@@ -1016,6 +1016,11 @@ async function compatibleSuccessor(): Promise<void> {
     download_reviewed_archive: async candidate => { downloads++; assert.deepEqual(candidate, artifact); return archive; },
   });
   await assert.rejects(ensure(unsupportedProfileRegistry(artifact)), /ineligible/);
+  const mismatched = structuredClone(artifact);
+  mismatched.lanes = { ...mismatched.lanes, ordinary_chatgpt_auth: {
+    ...mismatched.lanes.ordinary_chatgpt_auth, evidence_refs: previous.lanes.ordinary_chatgpt_auth.evidence_refs,
+  } };
+  await assert.rejects(ensure(registryWith([mismatched])), /qualification_evidence_conflict/);
   const held = structuredClone(previous);
   held.lanes = { ...held.lanes, ordinary_chatgpt_auth: { ...held.lanes.ordinary_chatgpt_auth, status: "hold", qualified_at: null } };
   const borrowed = structuredClone(artifact);
@@ -1075,12 +1080,15 @@ function fixtureArtifact(version: string, index: number): FixtureArtifact {
     tagged_source_commit: artifact.tagged_source_commit, source_tree: sha256(native).slice(7, 47),
     extracted_native_size_bytes: native.length };
   review.deltas = [{ area: "synthetic_contract", classification: "unchanged_exact", evidence: "fixture only" }];
+  const receipt = sha256(Buffer.from(`synthetic-receipt:${artifact.entry_id}`));
   artifact.qualification_evidence = {
-    kind: seed.kind, ordinary_deciding_receipt_fingerprint: sha256(archive).slice(7),
+    kind: seed.kind, ordinary_deciding_receipt_fingerprint: receipt.slice(7),
     source_schema_review: { ...review, fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(review) },
   };
-  (artifact.lanes.ordinary_chatgpt_auth as any).qualified_at =
-    "2026-09-03T01:17:35.000Z";
+  artifact.lanes = { ...artifact.lanes, ordinary_chatgpt_auth: {
+    ...artifact.lanes.ordinary_chatgpt_auth, qualified_at: "2026-09-03T01:17:35.000Z",
+    evidence_refs: [`rolling_candidate_receipt_fingerprint:${receipt}`], review_refs: ["fixture:synthetic"],
+  } };
   return { artifact, archive, native };
 }
 

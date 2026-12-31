@@ -266,6 +266,10 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.deepEqual(inventory(), ["9.8.7"]);
   writeFileSync(`${history}.ordinary-canary-result.json`, JSON.stringify({ ...result, fingerprint: "wrong" }));
   assert.throws(inventory, /existing_evidence_invalid/);
+  latestVersion = selectedVersion; reads = [];
+  await assert.rejects(runCodexRollingStableCandidateV01({ ...input, evidence_directory: historyRoot }),
+    /existing_evidence_invalid/);
+  assert.equal(reads.some(url => url.includes("/releases/download/")), false);
   writeFileSync(`${history}.ordinary-canary-result.json`, JSON.stringify(result));
   const reentry = { augnes_source: input.augnes_source, historical_receipt_path: history,
     authorization_ref: "https://github.com/hynk-studio/augnes/issues/1234#issuecomment-123",

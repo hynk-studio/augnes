@@ -33,7 +33,7 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   const syntheticAuth = syntheticOrdinaryAuth();
   const resetAuth = () => writeFileSync(sourceAuth, JSON.stringify(syntheticAuth, null, 2), { mode: 0o600 });
   resetAuth();
-  writeFileSync(path.join(sourceHome, "config.toml"), "# synthetic private config\n", { mode: 0o600 });
+  writeFileSync(path.join(sourceHome, "config.toml"), 'cli_auth_credentials_store="file"\n', { mode: 0o600 });
   for (const name of ["sessions", "archived_sessions", "rules", "skills", "plugins", "apps", "memories"]) {
     mkdirSync(path.join(sourceHome, name), { mode: 0o700 });
     // Metadata cardinality, not timing, models a non-empty historical home.
@@ -96,6 +96,7 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     const configFile = path.join(sourceHome, "config.toml");
     const originalConfig = readFileSync(configFile);
     writeFileSync(configFile, 'cli_auth_credentials_store="keyring"\n[features]\nsecret_auth_storage=true\n');
+    await assert.rejects(prepare(), /isolated_file_source_required/); // Historical receipt, same source guard.
     await assert.rejects(prepareCodexCandidateCanaryV01(strictInput), /isolated_file_source_required/);
     assert.equal(existsSync(strictPath + ".ordinary-canary-claimed"), false);
     for (const restriction of ['forced_login_method="api"', 'forced_chatgpt_workspace_id="synthetic"']) {
@@ -134,6 +135,15 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     assert.notEqual((await forgedInvocation.result).outcome, "completed");
     await forgedInvocation.settled;
 
+    const restored = await prepare();
+    const orphanResult = restored.receiptPath + ".ordinary-canary-result.json";
+    writeFileSync(orphanResult, "{}", { mode: 0o600 });
+    await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: restored.receiptPath, review, archive_bytes: archive }),
+      /already_consumed/);
+    assert.throws(() => consumeCodexCandidateCanaryV01(restored.binding), /already_consumed/);
+    assert.equal(existsSync(restored.binding.execution_root), false);
+    assert.equal(existsSync(restored.receiptPath + ".ordinary-canary-claimed"), false);
+    assert.equal(readFileSync(orphanResult, "utf8"), "{}");
     const mismatch = await prepare();
     const native = path.join(path.dirname(mismatch.binding.execution_root), "artifact", receipt.native!.archive_member_name);
     chmodSync(native, 0o700); writeFileSync(native, "changed exact bytes");
@@ -179,14 +189,10 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     resetAuth();
     const originalAuth = path.join(sourceHome, "synthetic-original-auth");
     renameSync(sourceAuth, originalAuth); symlinkSync(originalAuth, sourceAuth);
-    const symlinked = await prepare(); emulateCodexCandidateCanaryForTestV01(symlinked.binding, "success");
-    assert.throws(() => consumeCodexCandidateCanaryV01(symlinked.binding), /projection_refused/);
-    assert.equal(existsSync(symlinked.binding.execution_root), false);
+    await assert.rejects(prepare(), /isolated_file_source_required/);
     unlinkSync(sourceAuth); renameSync(originalAuth, sourceAuth);
     chmodSync(sourceAuth, 0o644);
-    const permissive = await prepare(); emulateCodexCandidateCanaryForTestV01(permissive.binding, "success");
-    assert.throws(() => consumeCodexCandidateCanaryV01(permissive.binding), /projection_refused/);
-    assert.equal(existsSync(permissive.binding.execution_root), false);
+    await assert.rejects(prepare(), /isolated_file_source_required/);
     chmodSync(sourceAuth, 0o600);
     const profileDrift = await prepare(); emulateCodexCandidateCanaryForTestV01(profileDrift.binding, "success");
     const args = CANDIDATE_CONFIG_OVERRIDE_ARGS_V01 as unknown as string[];
@@ -251,6 +257,7 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     writeFileSync(path.join(sourceHome, "config.toml"), "# synthetic concurrent config change\n");
     assert.throws(() => configLaunch.cleanup(), /source_integrity_failed/);
     assert.equal(existsSync(configDrift.binding.execution_root), false);
+    writeFileSync(configFile, originalConfig);
     // Legacy ordinary files omit auth_mode. An unrelated Agent Identity field
     // is never projected, and cannot replace ordinary TokenData.
     const { auth_mode: ignoredMode, ...legacy } = syntheticAuth; void ignoredMode;
@@ -260,7 +267,7 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     assert.equal(JSON.parse(readFileSync(path.join(legacyLaunch.environment.CODEX_HOME!, "auth.json"), "utf8")).agent_identity, undefined);
     legacyLaunch.cleanup(); resetAuth();
 
-    for (const scenario of ["success", "config_mismatch", "user_agent_mismatch", "server_request", "effect", "descendant_cleanup", "prethread_request", "provider_mismatch", "sqlite_mismatch"] as const) {
+    for (const scenario of ["success", "config_mismatch", "user_agent_mismatch", "server_request", "effect", "descendant_cleanup", "prethread_request", "provider_mismatch", "workspace_mismatch", "sqlite_mismatch"] as const) {
       const { binding, receiptPath } = await prepare();
       emulateCodexCandidateCanaryForTestV01(binding, scenario);
       const observations: string[] = [];
@@ -280,11 +287,15 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
       assert.equal(containsCodexCredentialSecretShapeV01(JSON.stringify({ result, trace, observations })), false);
       assert.equal(received.includes("mcpServerStatus/list"), false, "no Strict Agent Identity preflight");
       assert.equal(received.includes("thread/resume"), false);
-      if (["config_mismatch", "user_agent_mismatch", "prethread_request", "provider_mismatch", "sqlite_mismatch"].includes(scenario)) {
+      if (["config_mismatch", "user_agent_mismatch", "prethread_request", "provider_mismatch", "workspace_mismatch", "sqlite_mismatch"].includes(scenario)) {
+        if (scenario === "workspace_mismatch") {
+          assert(received.includes("config/read"));
+          assert(!received.includes("account/read") && !received.includes("getAuthStatus"));
+        }
         assert.equal(received.includes("thread/start"), false, scenario);
         assert.equal(received.includes("turn/start"), false, scenario);
       } else {
-        assert.deepEqual(received.slice(0, 7), ["initialize", "initialized", "account/read", "getAuthStatus", "config/read", "thread/start", "turn/start"]);
+        assert.deepEqual(received.slice(0, 7), ["initialize", "initialized", "config/read", "account/read", "getAuthStatus", "thread/start", "turn/start"]);
         assert.equal(received.filter((m) => m === "turn/start").length, 1);
       }
       if (scenario === "success") {
@@ -307,11 +318,8 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
       // A second adapter cannot reuse the token, or a new token renew the persisted receipt claim.
       const replay = adapter.invoke(request(root, binding.execution_root), control());
       assert.notEqual((await replay.result).outcome, "completed"); await replay.settled;
-      const reminted = await prepareCodexCandidateCanaryV01({ receipt_path: receiptPath, review, archive_bytes: archive });
-      emulateCodexCandidateCanaryForTestV01(reminted, "success");
-      const retry = createCodexAppServerAdapterV01({ candidate_canary: reminted }).invoke(request(reminted.execution_root), control());
-      assert.notEqual((await retry.result).outcome, "completed"); await retry.settled;
-      assert.equal(existsSync(reminted.execution_root), false);
+      await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: receiptPath, review, archive_bytes: archive }),
+        /already_consumed/);
     }
     // A reviewed re-entry binds the requested model/effort, without changing
     // historical/default canary args, broker profile, or candidate authority.

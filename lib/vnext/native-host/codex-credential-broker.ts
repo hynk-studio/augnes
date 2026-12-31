@@ -111,7 +111,7 @@ export function provisionCodexCandidateOrdinaryAuthV01(binding: CodexCandidateCa
     const configMetadata = candidateProtectedFileMetadataV01(configPath);
     const sourceDirectory = lstatSync(sourceHome, { bigint: true });
     const source = exactCodexAuthFileIdentityV01(path.join(sourceHome, "auth.json"), policy);
-    if (context.isolated_source !== undefined && privateCodexCanarySourceV01() !== context.isolated_source)
+    if (!context.isolated_source || privateCodexCanarySourceV01() !== context.isolated_source)
       throw new Error("source_changed");
     const assertSource = () => {
       let fd = -1;

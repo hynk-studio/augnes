@@ -94,7 +94,9 @@ arguments. They recheck effective configuration against that probe. The file
 broker needs an explicitly selected, separate test home with only
 `cli_auth_credentials_store = "file"` in its configuration. It binds the home,
 configuration and auth file metadata before consumption. It refuses a keyring
-source even if an old auth file exists. Keep the
+source even if an old auth file exists. All new private launches, including
+ones with historical receipts, check the source and verify the effective
+provider, workspace and file settings before account requests. Keep the
 ordinary user's configuration and storage unchanged. For native authentication,
 review the effective backend, including secret storage, under its own grant.
 A private file test establishes no keyring, refresh or rollback claim.
@@ -240,7 +242,8 @@ profile fingerprints, archive/native identity, bounded probe results, source
 classification, and cleanup. A record prevents a new invocation from granting
 the same candidate another attempt budget, including after interruption.
 The inventory checks canary claims and results against their parent receipt.
-They do not compete with release records or award another attempt.
+An existing claim or result prevents another canary, including after a
+partial restore that lost one of these files.
 Repeated invocations return existing evidence with its original source binding.
 They do not requalify it for a new head. Mismatched registry/evidence fails
 closed. A record is local integrity evidence, not signed attestation or a
