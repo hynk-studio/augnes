@@ -590,6 +590,12 @@ export interface CodexCandidateCanaryBindingV01 {
   readonly receipt_fingerprint: string;
   readonly native_auth?: Readonly<{ profile_fingerprint: string; context_fingerprint: string; configuration_fingerprint: string }>;
 }
+const CANARY_TEST_SCENARIOS = [
+  "result_mismatch", "auth_mismatch", "failed", "unauthenticated",
+  "success", "config_mismatch", "user_agent_mismatch", "server_request",
+  "effect", "descendant_cleanup", "prethread_request", "provider_mismatch",
+  "workspace_mismatch", "sqlite_mismatch", "model_mismatch", "effort_mismatch",
+] as const;
 interface CanaryStateV01 {
   receipt: CodexRollingReceiptV01;
   root: string;
@@ -604,7 +610,7 @@ interface CanaryStateV01 {
   isolated_source?: string;
   native_auth?: NativeCanaryContextV01;
   assert_source_integrity?: () => void;
-  fixture?: "result_mismatch" | "auth_mismatch" | "failed" | "unauthenticated" | "success" | "config_mismatch" | "user_agent_mismatch" | "server_request" | "effect" | "descendant_cleanup" | "prethread_request" | "provider_mismatch" | "workspace_mismatch" | "sqlite_mismatch" | "model_mismatch" | "effort_mismatch";
+  fixture?: typeof CANARY_TEST_SCENARIOS[number];
   fixture_file?: { path: string; hash: string };
 }
 const CANARY_BINDINGS_V01 = new WeakMap<CodexCandidateCanaryBindingV01, CanaryStateV01>();
@@ -830,7 +836,7 @@ export function consumeCodexCandidateCanaryV01(binding: CodexCandidateCanaryBind
  * no caller-supplied executable, environment, credential owner, or launch args. */
 export function emulateCodexCandidateCanaryForTestV01(binding: CodexCandidateCanaryBindingV01, scenario: NonNullable<CanaryStateV01["fixture"]>): void {
   if (process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE !== "1" ||
-      !["result_mismatch", "auth_mismatch", "failed", "unauthenticated", "success", "config_mismatch", "user_agent_mismatch", "server_request", "effect", "descendant_cleanup", "prethread_request", "provider_mismatch", "sqlite_mismatch", "model_mismatch", "effort_mismatch"].includes(scenario))
+      !CANARY_TEST_SCENARIOS.includes(scenario))
     throw new Error("codex_candidate_canary_test_controls_refused");
   const state = canaryStateV01(binding);
   state.fixture = scenario;
