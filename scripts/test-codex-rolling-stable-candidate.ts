@@ -356,6 +356,12 @@ async function checkPersistentStartup() {
       artifact: { ...artifact, compatibility_profile_id: profile.profile_id, compatibility_profile_fingerprint: profile.fingerprint } });
   assert(supported(proposed));
   assert(!supported(baseline));
+  for (const mutation of [{ version: "0.181.0" }, { platform: "linux" }, { architecture: "x64" }] as const) {
+    for (const profile of [baseline, proposed])
+      assert(!codexRuntimeSelectionHasImplementedCompatibilityV01({ lane: "ordinary_chatgpt_auth", compatibility_profile: profile,
+        artifact: { ...artifact, ...mutation, compatibility_profile_id: profile.profile_id,
+          compatibility_profile_fingerprint: profile.fingerprint } }));
+  }
   assert(!supported(proposed, "strict_agent_identity"));
   assert(!supported({ ...proposed, semantics: baseline.semantics }));
   assert.throws(() => codexBoundAccountProfileForReviewV01(proposed), /baseline_profile_mismatch/);

@@ -504,8 +504,11 @@ changes on hold.
 Use `scripts/test-codex-rolling-stable-candidate.ts` for the common gate.
 For changes confined to upstream documentation with an unchanged runtime
 and schema, keep applicable protocol and fixture evidence. Record the new
-release identity and complete any required build-specific checks. A later
-build may reuse the same semantics after review. Preserve each earlier
+release identity and complete any required build-specific checks. When the
+semantics still apply, bind the reviewed build to the existing startup
+policy in the [implementation binding](../../lib/vnext/native-host/codex-runtime-implementation-binding.ts).
+Confirm the target and profile before downloading or staging. A matching
+profile alone cannot select an unknown build. Preserve each earlier
 result's inputs, scope, failures and consumption. A different build does
 not inherit an authenticated result, a native digest or approval to run.
 

@@ -34,6 +34,7 @@ import {
   recordCodexManagedRuntimeLastKnownGoodV01,
   selectCodexManagedRuntimeForTestV01,
   stageCodexManagedRuntimeForTestV01,
+  supportsManagedRuntimeTargetV01,
 } from "../lib/vnext/native-host/codex-managed-runtime-store";
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
@@ -42,6 +43,7 @@ import {
   selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeArtifactV01,
   type CodexQualifiedRuntimeRegistryV01,
+  type CodexQualifiedRuntimeSelectionV01,
 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 
 process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = "1";
@@ -64,6 +66,7 @@ async function main(): Promise<void> {
   await testPublishedSealContract();
   await testExactStagingAndSafety();
   await testVersionProbeOutcomes();
+  await testUnknownStartupCannotDownload();
   await testLocalArchiveCannotBypassReviewedIdentity();
   await testSelectionPoliciesAndLanes();
   await testConcurrencyAndRecovery();
@@ -84,6 +87,7 @@ async function main(): Promise<void> {
     archive_safety: "passed",
     pinned_exact: "passed",
     latest_qualified_numeric: "passed",
+    unsupported_startup: "refused_before_download_or_staging",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
     paired_rollback_directory_plan: "passed",
@@ -569,6 +573,23 @@ async function testExactStagingAndSafety(): Promise<void> {
     "codex_managed_runtime_native_identity_mismatch",
   );
   assert.deepEqual(readdirSync(path.join(beforePublishRoot, "staging")), []);
+}
+
+async function testUnknownStartupCannotDownload(): Promise<void> {
+  const fixture = fixtureArtifact("0.181.0", 181);
+  const registry = registryWith([fixture.artifact]);
+  const root = rootFor("no-startup-policy");
+  const selected = selectPinnedCodexQualifiedRuntimeV01({ registry, lane: "ordinary_chatgpt_auth" });
+  assert.equal(supportsManagedRuntimeTargetV01(selected, "darwin", "arm64"), false);
+  const deps = { ...dependencies(registry), fixture_compatibility: undefined };
+  assert.equal(existsSync(root), false);
+  await expectCode(() => ensurePinnedCodexManagedRuntimeForTestV01({
+    root, dependencies: deps, download_reviewed_archive: async () => assert.fail("No download without startup support"),
+  }), "codex_managed_runtime_ineligible");
+  await expectCode(() => stageCodexManagedRuntimeForTestV01({
+    root, dependencies: deps, entry_id: fixture.artifact.entry_id, archive_bytes: fixture.archive,
+  }), "codex_managed_runtime_ineligible");
+  assert.equal(existsSync(root), false);
 }
 
 async function testVersionProbeOutcomes(): Promise<void> {
@@ -1104,6 +1125,11 @@ function dependencies(
     architecture: options.architecture ?? "arm64",
     read_cli_version: (nativePath: string) => options.version ?? readFileSync(nativePath, "utf8").split(":")[1]!,
     inspect_native: () => options.inspect ?? true,
+    // Ranking and eviction use invented versions of the same fake native.
+    // Keep the real profile check without claiming those releases can start.
+    fixture_compatibility: registry.artifacts.every(a => /-arm64-[0-9]+$/u.test(a.entry_id)) ?
+      (selection: CodexQualifiedRuntimeSelectionV01) =>
+        selection.compatibility_profile.fingerprint === CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.compatibility_profiles[0]!.fingerprint : undefined,
     now: options.now,
     before_publish: options.beforePublish,
     after_publish_before_final_seal: options.afterPublishBeforeFinalSeal,

@@ -61,7 +61,9 @@ export function codexRuntimeSelectionHasImplementedCompatibilityV01(
       artifact.compatibility_profile_fingerprint !== profile.fingerprint ||
       codexRuntimeCompatibilityProfileFingerprintV01(profile) !== profile.fingerprint) return false;
   try {
-    if (codexOrdinaryStartupPolicyV01(artifact) === "bound_account")
+    const startup = codexOrdinaryStartupPolicyV01(artifact);
+    if (!startup) return false;
+    if (startup === "bound_account")
       return selection.lane === "ordinary_chatgpt_auth" && profile.profile_id === BOUND_PROFILE_ID &&
         profile.fingerprint === BOUND_PROFILE_FINGERPRINT;
     return profile.profile_id === CODEX_APP_SERVER_IMPLEMENTED_COMPATIBILITY_PROFILE_ID_V01 &&
@@ -86,9 +88,9 @@ export function codexOrdinaryStartupPolicyV01(
   artifact: Pick<CodexQualifiedRuntimeSelectionV01["artifact"], "version" | "tagged_source_commit" |
     "native_executable_sha256" | "qualified_provenance_asset" | "platform" | "architecture">,
 ): "legacy" | "bound_account" | null {
+  if (artifact.platform !== "darwin" || artifact.architecture !== "arm64") return null;
   if (artifact.version === "0.152.1" || artifact.version === "0.153.4") return "legacy";
-  if (artifact.version !== "0.180.0" || artifact.platform !== "darwin" || artifact.architecture !== "arm64")
-    return null;
+  if (artifact.version !== "0.180.0") return null;
   assertCodex0180IdentityV01(artifact.tagged_source_commit, artifact.qualified_provenance_asset.digest, artifact.native_executable_sha256);
   return "bound_account";
 }

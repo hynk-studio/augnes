@@ -120,6 +120,7 @@ interface StoreValidationDependenciesV01 {
 
 interface StoreTestDependenciesV01 extends StoreValidationDependenciesV01 {
   registry?: unknown;
+  fixture_compatibility?: (selection: CodexQualifiedRuntimeSelectionV01) => boolean;
   now?: () => number;
   lock_wait_ms?: number;
   before_publish?: () => void | Promise<void>;
@@ -392,6 +393,9 @@ async function ensurePinnedFromRegistryV01(input: {
     selection_mode: "pinned_exact",
   });
   assertManagedDirectNativeAdmittedV01(selection);
+  // A missing root must not turn an unsupported startup into a download.
+  if (!storeSupportsTargetV01(selection, input.dependencies))
+    throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
   try {
     const selected = selectFromStoreV01({
       root: input.root,
@@ -843,9 +847,7 @@ function selectFromStoreV01(input: {
       if (input.mode === "pinned_exact") throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
       continue;
     }
-    if (
-      !supportsManagedRuntimeTargetV01(registrySelection, input.dependencies.platform, input.dependencies.architecture)
-    ) {
+    if (!storeSupportsTargetV01(registrySelection, input.dependencies)) {
       if (input.mode === "pinned_exact") throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
       continue;
     }
@@ -1005,14 +1007,9 @@ async function stageSelectionV01(input: {
   const scopedCodeMode = input.helper_archive_bytes !== undefined;
   const helperBytes = scopedCodeMode ? extractCodeModeHostBytesV01(input.helper_archive_bytes!, input.selection.artifact) : null;
   assertManagedDirectNativeAdmittedV01(input.selection);
-  assertStoreRootV01(input.root, true);
-  if (
-    input.selection.artifact.platform !== input.dependencies.platform ||
-    input.selection.artifact.architecture !== input.dependencies.architecture ||
-    !codexRuntimeSelectionHasImplementedCompatibilityV01(input.selection)
-  ) {
+  if (!storeSupportsTargetV01(input.selection, input.dependencies))
     throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
-  }
+  assertStoreRootV01(input.root, true);
   verifyArchiveIdentityV01(input.archive_bytes, input.selection.artifact);
   const owner = await acquireStageLockV01({
     root: input.root,
@@ -1463,10 +1460,19 @@ export function supportsManagedRuntimeTargetV01(
   platform: NodeJS.Platform,
   architecture: string,
 ): boolean {
-  return selection.artifact.platform === platform &&
-    selection.artifact.architecture === architecture &&
-    codexRuntimeSelectionHasImplementedCompatibilityV01(selection) &&
-    managedDirectNativeAdmittedV01(selection.artifact);
+  return storeSupportsTargetV01(selection, { platform, architecture });
+}
+
+function storeSupportsTargetV01(
+  selection: CodexQualifiedRuntimeSelectionV01,
+  dependencies: Pick<StoreTestDependenciesV01, "platform" | "architecture" | "fixture_compatibility">,
+): boolean {
+  const fixture = Object.hasOwn(dependencies, "fixture_compatibility") && dependencies.fixture_compatibility;
+  if (fixture) requireTestModeV01();
+  return selection.artifact.platform === dependencies.platform &&
+    selection.artifact.architecture === dependencies.architecture &&
+    managedDirectNativeAdmittedV01(selection.artifact) &&
+    (fixture || codexRuntimeSelectionHasImplementedCompatibilityV01)(selection);
 }
 
 function managedDirectNativeAdmittedV01(
