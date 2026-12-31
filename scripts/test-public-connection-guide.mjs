@@ -633,10 +633,12 @@ async function browser(root) {
     const simple = await copyResult('#review-copy');
     assert.equal(activityURL(simple),origin+'/research/palmer-penguins#review-study');
     assert.match(simple,/Revised · Within each/);
+    assert.match(simple,/2007–2009/);
     assert(!simple.includes('Retained') && !simple.includes(digest) && !simple.includes('CSV'));
     await click(page,'#include-evidence');
     const measured = await copyResult('#review-copy');
     assert.equal(activityURL(measured),activityURL(simple));
+    assert.match(measured,/2007–2009/);
     assert(measured.includes(digest));
     assert.deepEqual(sourceRows.filter(id=>measured.includes('- '+id+' · n=')),sourceRows.slice(2));
     await grid('#review-copy summary, #review-copy label, #review-copy button, #review-copy pre');
@@ -645,6 +647,11 @@ async function browser(root) {
     await click(page,'#choose-pooled-trend');
     const pooled = await copyResult('#review-copy');
     assert.deepEqual(sourceRows.filter(id=>pooled.includes('- '+id+' · n=')),sourceRows.slice(0,2));
+    assert.doesNotMatch(pooled,/2007–2009/);
+    await click(page,'#choose-within-group-trend');
+    const both = await copyResult('#review-copy');
+    assert.equal(both.match(/2007–2009/g)?.length,1);
+    assert.deepEqual(sourceRows.filter(id=>both.includes('- '+id+' · n=')),sourceRows);
     // Losing the original between preview and click must not copy a stale link.
     const writes = await page.eval('copies.length');
     await page.eval(`{
@@ -664,6 +671,7 @@ async function browser(root) {
     assert.equal(await page.eval('copies.length'),writes);
     const noSource = await copyResult('#review-copy');
     assert.equal(activityURL(noSource),activityURL(simple));
+    assert.match(noSource,/2007–2009/);
     assert(!noSource.includes(digest) && !noSource.includes('CSV') && !noSource.includes(' · n='));
 
     // A second browser profile gets the clipboard text only. Use exactly
