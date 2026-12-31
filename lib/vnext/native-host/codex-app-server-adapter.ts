@@ -2857,6 +2857,14 @@ class CodexAppServerInvocationV01 {
       );
     }
     const value = objectV01(params, "codex_notification_params_invalid");
+    // Ordinary sessions do not cache skills/list. An empty invalidation
+    // requires no refresh and must never bind a thread or turn.
+    if (method === "skills/changed") {
+      if (this.scopedLaunch || this.candidateCanary || this.options.isolated_authenticated_execution ||
+          Object.keys(value).length !== 0)
+        throw new CodexProtocolErrorV01("codex_notification_method_unsupported");
+      return;
+    }
     if (method === "account/updated")
       throw new CodexProtocolErrorV01("codex_ordinary_auth_mode_changed");
     if (this.scopedLaunch) {
