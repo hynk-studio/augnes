@@ -1,5 +1,5 @@
 import type { CodexFeasibilityWindowV01, CodexScopedTaskV01 } from "./codex-scoped-task";
-import type { NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
+import type { NativeHostAccountBindingV01, NativeHostAdapterV01, NativeHostObservedCheckV01, NativeHostRequestV01, NativeHostRunModeV01 } from "@/types/vnext/native-host-adapter";
 import type { DirectNativeHostRoundTripDependenciesV01, NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 
 /** Compatibility input owned by this static host composition, never an HTTP,
@@ -71,6 +71,16 @@ export function composeNativeHostExecutionV01<T extends NativeHostExecutionCompo
   };
 }
 
+export function readNativeHostAccountBindingV01(
+  metadata: Readonly<Record<string, unknown>>,
+): NativeHostAccountBindingV01 | undefined {
+  const { host_owner_fingerprint, host_route_fingerprint } = metadata;
+  const digest = /^sha256:[a-f0-9]{64}$/u;
+  if (typeof host_owner_fingerprint !== "string" || !digest.test(host_owner_fingerprint) ||
+      typeof host_route_fingerprint !== "string" || !digest.test(host_route_fingerprint)) return undefined;
+  return { host_owner_fingerprint, host_route_fingerprint };
+}
+
 /** Check the durable observation against the selected ordinary build without
  * opening a host, reading its configuration or acquiring an executable. */
 export function matchesNativeHostResumeRuntimeV01(
@@ -81,7 +91,8 @@ export function matchesNativeHostResumeRuntimeV01(
   if (adapter.adapter_version !== CODEX_APP_SERVER_CLIENT_VERSION_V01) return true;
   if (metadata.adapter_version !== adapter.adapter_version ||
     metadata.capability_version !== adapter.capability_version ||
-    typeof metadata.host_cli_version !== "string") return false;
+    typeof metadata.host_cli_version !== "string" ||
+    (metadata.host_cli_version === "0.180.0" && !readNativeHostAccountBindingV01(metadata))) return false;
   try {
     const { selectPinnedCodexQualifiedRuntimeV01 } = require("./codex-qualified-runtime-registry") as typeof import("./codex-qualified-runtime-registry");
     return metadata.host_cli_version === selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" }).artifact.version;

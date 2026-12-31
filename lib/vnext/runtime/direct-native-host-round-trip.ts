@@ -93,7 +93,7 @@ import {
   buildNativeHostBoundaryTerminalResultV01 as buildBoundaryTerminalResult,
   type NativeHostInputSnapshotValidationV01,
 } from "@/lib/vnext/native-host/native-host-boundary-result";
-import { bindNativeHostRoundTripExecutionV01, matchesNativeHostResumeRuntimeV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { bindNativeHostRoundTripExecutionV01, matchesNativeHostResumeRuntimeV01, readNativeHostAccountBindingV01, readOfflineFilePatchEvidenceV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import {
   buildTaskStartGuideBriefCodexProjectionV02,
   unavailableGuideBriefCodexProjectionV02,
@@ -746,6 +746,9 @@ export async function runDirectNativeHostRoundTripV01(
   const preAdmitted = dependencies.pre_admitted_run_claim ?? null;
   const preAdmittedResume =
     dependencies.pre_admitted_repository_resume_claim ?? null;
+  let resumeBinding = dependencies.resume_binding;
+  if (Boolean(resumeBinding) !== Boolean(preAdmittedResume || dependencies.resume_existing_run))
+    refuse("direct_host_resume_binding_mismatch", 409);
   if (
     input.mode === "repository_attachment" &&
     (!managedLive || (!preAdmitted && !preAdmittedResume) ||
@@ -972,6 +975,13 @@ export async function runDirectNativeHostRoundTripV01(
     }
     const existingRun = readAutonomyRunLedgerRecord(identity.run_id, { db });
     if (existingRun) {
+      // Both direct and delegated resumes use the original run in this
+      // transaction. Never accept an account binding supplied by the caller.
+      if (resumeBinding) {
+        const { account_binding: _untrusted, ...refs } = resumeBinding;
+        const binding = readNativeHostAccountBindingV01(existingRun.metadata);
+        resumeBinding = binding ? { ...refs, account_binding: binding } : refs;
+      }
       if (preAdmittedResume) {
         assertPreAdmittedRepositoryResumeMatchesV01(
           existingRun,
@@ -1111,7 +1121,7 @@ export async function runDirectNativeHostRoundTripV01(
       schedule_timeout: dependencies.schedule_timeout,
       cancellation_signal: dependencies.cancellation_signal,
       lifecycle_sink: dependencies.lifecycle_sink,
-      resume_binding: dependencies.resume_binding,
+      resume_binding: resumeBinding,
       now,
       on_invocation_started: () => {
         adapterInvocationStarted = true;

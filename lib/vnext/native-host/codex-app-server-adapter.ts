@@ -105,12 +105,14 @@ import {
 import {
   NATIVE_HOST_APPROVAL_VERSION_V01,
   NATIVE_HOST_RESULT_VERSION_V01,
+  type NativeHostAccountBindingV01,
   type NativeHostAdapterV01,
   type NativeHostApprovalDecisionV01,
   type NativeHostApprovalRequestV01,
   type NativeHostArtifactV01,
   type NativeHostChangedFileV01,
   type NativeHostInvocationControlV01,
+  type NativeHostResumeBindingV01,
   type NativeHostInvocationV01,
   type NativeHostLifecycleEventV01,
   type NativeHostObservedCheckV01,
@@ -1887,29 +1889,47 @@ export function prepareCodexOrdinaryStartupV01(artifact: Pick<CodexQualifiedRunt
         routing = true;
       } else throw drift();
     },
-    async verify(transport: Pick<CodexStdioJsonRpcTransportV01, "request" | "settleNotifications" | "failure">, cwd: string) {
+    async verify(
+      transport: Pick<CodexStdioJsonRpcTransportV01, "request" | "settleNotifications" | "failure">,
+      cwd: string,
+      runId: string,
+      resume: Pick<NativeHostResumeBindingV01, "account_binding"> | null,
+    ): Promise<NativeHostAccountBindingV01> {
       if (sealed) throw drift();
+      const expected = resume?.account_binding;
+      if (resume && !expected) throw new CodexProtocolErrorV01("codex_ordinary_account_binding_missing");
       let owner: string | undefined;
       let route: string | undefined;
       const read = async () => {
         const account = objectV01(await transport.request("account/read", { refreshToken: false }), "codex_account_response_invalid");
         assertOrdinaryAccount(account);
         if (!disabled || transport.failure) throw drift();
-        // Check a routing reread before getAuthStatus can refresh credentials.
-        // workspaceRouting is experimental and may first appear on the reread.
-        const id = account.userId ?? objectV01(account.account, "codex_account_response_invalid").email;
-        const identity = typeof id === "string" && id.trim() ? codexRollingFingerprintV01({ id }) : undefined;
+        // Compare the principal immediately, even when the first read has no
+        // workspace yet. Email and plan are not stable account identifiers.
+        const id = account.userId;
+        if (typeof id !== "string" || !id.trim())
+          throw new CodexProtocolErrorV01("codex_ordinary_account_unconfirmed");
+        const identity = codexRollingFingerprintV01({ runId, userId: id });
+        if (expected && identity !== expected.host_owner_fingerprint)
+          throw new CodexProtocolErrorV01("codex_ordinary_account_mismatch");
         const observed = account.workspaceRouting;
         if (observed != null && (!isObjectV01(observed) || typeof observed.chatgptAccountId !== "string" ||
             !observed.chatgptAccountId.trim() || observed.backendOrigin !== "https://chatgpt.com" ||
             !["us", "us_cr", "NO_CONSTRAINT"].some(value => value === observed.accountRoutingOverride))) throw drift();
-        const destination = observed == null ? undefined : codexRollingFingerprintV01(observed);
-        if (sealed && (!owner || identity !== owner || (route && route !== destination))) throw drift();
+        const destination = observed == null ? undefined :
+          codexRollingFingerprintV01({ runId, owner: identity, workspaceRouting: observed });
+        if (expected && destination && destination !== expected.host_route_fingerprint)
+          throw new CodexProtocolErrorV01("codex_ordinary_account_mismatch");
+        if (sealed && (identity !== owner || (route && route !== destination))) throw drift();
         owner = identity;
         route = destination;
-        assertOrdinaryAuthMethod(objectV01(await transport.request("getAuthStatus", {
-          includeToken: false, refreshToken: false,
-        }), "codex_auth_status_response_invalid"));
+        // getAuthStatus may refresh credentials. Defer it until the route is
+        // known, allowing only the existing workspaceRoutingReady reread.
+        if (route) {
+          assertOrdinaryAuthMethod(objectV01(await transport.request("getAuthStatus", {
+            includeToken: false, refreshToken: false,
+          }), "codex_auth_status_response_invalid"));
+        }
         const response = objectV01(await transport.request("config/read", { cwd, includeLayers: false }), "codex_config_response_invalid");
         const config = objectV01(response.config, "codex_config_invalid");
         const features = objectV01(config.features, "codex_features_invalid");
@@ -1923,7 +1943,9 @@ export function prepareCodexOrdinaryStartupV01(artifact: Pick<CodexQualifiedRunt
       await read();
       sealed = true;
       if (routing) await read();
+      if (!owner || !route) throw new CodexProtocolErrorV01("codex_ordinary_account_unconfirmed");
       verified = true;
+      return { host_owner_fingerprint: owner, host_route_fingerprint: route };
     },
     assertPersistentThread(thread: Record<string, unknown>) {
       if (!verified || thread.ephemeral !== false || thread.cliVersion !== version) throw drift();
@@ -2442,6 +2464,7 @@ class CodexAppServerInvocationV01 {
   }
 
   private async initializeAndCheckAccount(): Promise<void> {
+    let accountBinding: NativeHostAccountBindingV01 | undefined;
     const isolatedPreflight = this.isolatedPreflightSession;
     const isolatedOwner = this.options.isolated_authenticated_execution;
     if (isolatedOwner) {
@@ -2516,7 +2539,9 @@ class CodexAppServerInvocationV01 {
         const initial = await readPolicy();
         if (startup.seal() && await readPolicy() !== initial) throw firstNativeDrift();
       } else if (this.ordinaryStartup) {
-        await this.ordinaryStartup.verify(this.transport!, this.executionRoot);
+        accountBinding = await this.ordinaryStartup.verify(
+          this.transport!, this.executionRoot, this.request.run_id, this.control.resume_binding ?? null,
+        );
       } else {
         const account = objectV01(
           await this.transport!.request(
@@ -2570,6 +2595,7 @@ class CodexAppServerInvocationV01 {
         adapter_version: CODEX_APP_SERVER_ADAPTER_VERSION_V01,
         capability_version: CODEX_APP_SERVER_CAPABILITY_VERSION_V01,
         cli_version: this.cliVersion,
+        ...(!this.control.resume_binding ? accountBinding : undefined),
         ...(this.isolatedAuthObservation
           ? {
               isolated_auth_projection_fingerprint:

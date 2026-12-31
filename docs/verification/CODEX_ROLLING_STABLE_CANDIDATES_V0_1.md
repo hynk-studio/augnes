@@ -488,6 +488,15 @@ reviewed release tag and source commit and resolve every outstanding delta.
    previously observed route and effective policy once. Reject subsequent
    changes. Check timing on the native build. Require a persistent thread
    reporting the selected CLI on start, read and resume.
+4. For this build, require a stable ChatGPT user ID and verified workspace
+   route before opening a thread. On the first confirmed startup retain only
+   per-run fingerprints of the owner and route. Both direct and delegated
+   recovery take these from the original run. Compare the owner on the first
+   account response. Defer `getAuthStatus` until the route is available and
+   matches, since the CLI may refresh credentials. Allow the single routing
+   reread above. If either binding is absent or differs, stop before
+   `thread/read` and preserve the task for reconciliation. Do not backfill
+   a missing binding from a later login or substitute an email address.
 
 ### Choose a build for one task
 

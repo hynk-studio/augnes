@@ -317,13 +317,18 @@ async function checkPersistentStartup() {
   const methods = ["account/read", "getAuthStatus", "config/read", "configRequirements/read"];
   const owner = { account: { type: "chatgpt" }, userId: "owner", requiresOpenaiAuth: true };
   const destination = { chatgptAccountId: "workspace", backendOrigin: "https://chatgpt.com", accountRoutingOverride: "us" };
-  const run = async (guard: typeof startup, change: Record<string, unknown> = {}, reread = false, route: unknown = null) => {
-    const calls: string[] = [];
-    await guard.verify({
+  const run = async (guard: typeof startup, change: Record<string, unknown> = {}, reread = false,
+    route: unknown = destination, resume: Parameters<typeof startup.verify>[3] = null,
+    calls: string[] = [], runId = "run-a") => {
+    let reads = 0;
+    const binding = await guard.verify({
       failure: null, async settleNotifications() {},
       async request(name, params) {
         calls.push(name);
-        if (name === "account/read") assert.deepEqual(params, { refreshToken: false });
+        if (name === "account/read") {
+          reads++;
+          assert.deepEqual(params, { refreshToken: false });
+        }
         if (name === "getAuthStatus") assert.deepEqual(params, { includeToken: false, refreshToken: false });
         if (name === "config/read") assert.deepEqual(params, { includeLayers: false, cwd: root });
         const responses: Record<string, unknown> = {
@@ -332,28 +337,61 @@ async function checkPersistentStartup() {
           "config/read": { config },
           "configRequirements/read": { requirements: { allowedLoginMethods: ["chatgpt"] } },
         };
-        return (!reread || calls.length > methods.length) && Object.hasOwn(change, name) ? change[name] : responses[name];
+        return (!reread || reads > 1) && Object.hasOwn(change, name) ? change[name] : responses[name];
       },
-    }, root);
-    assert.deepEqual(calls, reread ? [...methods, ...methods] : methods);
+    }, root, runId, resume);
+    const first = route ? methods : methods.filter(name => name !== "getAuthStatus");
+    assert.deepEqual(calls, reread ? [...first, ...methods] : methods);
+    return binding;
   };
   await assert.rejects(run(policy()), /policy_drift/);
   startup.notify(method, snapshot, 1);
-  await run(startup);
+  const account_binding = await run(startup);
   const thread = { cliVersion: artifact.version, ephemeral: false };
   startup.assertPersistentThread(thread);
   for (const change of [{ cliVersion: "0.153.4" }, { ephemeral: true }, { ephemeral: undefined }])
     assert.throws(() => startup.assertPersistentThread({ ...thread, ...change }), /policy_drift/);
   assert.throws(() => startup.notify(method, snapshot, 8), /policy_drift/);
   assert.throws(() => startup.notify("account/updated", routing, 8), /policy_drift/);
-  const routed = () => {
+  const initialized = () => {
     const guard = policy();
     guard.notify(method, snapshot, 1);
+    return guard;
+  };
+  const routed = () => {
+    const guard = initialized();
     guard.notify("account/updated", routing, 2);
     return guard;
   };
-  await run(routed(), {}, true);
-  await run(routed(), { "account/read": { ...owner, workspaceRouting: destination } }, true);
+  const resume = { account_binding };
+  const ready = { "account/read": { ...owner, workspaceRouting: destination } };
+  assert.deepEqual(await run(routed(), {}, true, destination, resume), account_binding);
+  assert.deepEqual(await run(routed(), ready, true, null, resume), account_binding);
+  const otherRun = await run(initialized(), {}, false, destination, null, [], "run-b");
+  for (const key of ["host_owner_fingerprint", "host_route_fingerprint"] as const) {
+    assert.match(account_binding[key], /^sha256:[a-f0-9]{64}$/);
+    assert.notEqual(otherRun[key], account_binding[key]);
+  }
+  await assert.rejects(run(initialized(), {}, false, destination, {}), /account_binding_missing/);
+  await assert.rejects(run(initialized(), {}, false, destination, { account_binding: otherRun }), /account_mismatch/);
+  for (const changed of [
+    { ...owner, userId: "other", workspaceRouting: destination },
+    { ...owner, userId: "other", workspaceRouting: null },
+    { ...owner, workspaceRouting: { ...destination, chatgptAccountId: "other" } },
+    { ...owner, workspaceRouting: { ...destination, accountRoutingOverride: "us_cr" } },
+    { ...owner, account: { type: "chatgpt", email: owner.userId }, userId: null, workspaceRouting: destination },
+  ]) {
+    const calls: string[] = [];
+    await assert.rejects(run(initialized(), { "account/read": changed }, false, destination, resume, calls),
+      /account_mismatch|account_unconfirmed/);
+    assert.deepEqual(calls, ["account/read"]);
+  }
+  for (const original of [null, resume]) {
+    const calls: string[] = [];
+    await assert.rejects(run(routed(), {}, true, null, original, calls), /account_unconfirmed/);
+    assert.equal(calls.filter(name => name === "account/read").length, 2);
+    assert(!calls.includes("getAuthStatus"));
+  }
   await assert.rejects(run(routed(), { "account/read": {
     ...owner, workspaceRouting: { ...destination, chatgptAccountId: "other" },
   } }, true, destination), /policy_drift/);

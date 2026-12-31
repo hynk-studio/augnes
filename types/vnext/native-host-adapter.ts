@@ -311,7 +311,14 @@ export interface NativeHostInvocationControlV01 {
   resume_binding?: NativeHostResumeBindingV01 | null;
 }
 
+/** Run-scoped comparisons only. Never store account identifiers or credentials here. */
+export type NativeHostAccountBindingV01 = Readonly<{
+  host_owner_fingerprint: string;
+  host_route_fingerprint: string;
+}>;
+
 export interface NativeHostResumeBindingV01 {
+  account_binding?: NativeHostAccountBindingV01;
   host_connection_ref: ExternalRefV01 | null;
   host_thread_ref: ExternalRefV01;
   host_session_ref: ExternalRefV01 | null;

@@ -12,7 +12,7 @@ import {
 } from "@/lib/autonomy/runner-ledger";
 import { isTerminalRunnerStatus } from "@/lib/autonomy/runner-state";
 import { assertNativeHostPublicTextV01 } from "@/lib/vnext/native-host/native-host-contract";
-import { composeNativeHostExecutionV01, type NativeHostExecutionAttemptV01, type NativeHostExecutionCompositionV01, type NativeHostExecutionCompositionOptionsV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
+import { composeNativeHostExecutionV01, readNativeHostAccountBindingV01, type NativeHostExecutionAttemptV01, type NativeHostExecutionCompositionV01, type NativeHostExecutionCompositionOptionsV01 } from "@/lib/vnext/native-host/native-host-execution-composition";
 import { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 export { LiveNativeHostRunServiceErrorV01 } from "./live-native-host-run-error";
 import { scheduleNativeHostTimeoutV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
@@ -2238,9 +2238,16 @@ class LiveRunControllerV01 implements NativeHostLifecycleSinkV01 {
       ) {
         refuseV01("live_host_repository_checkpoint_operation_missing", 422);
       }
+      // Only the first confirmed startup may establish the account binding.
+      // A reconnect must never learn a replacement from the current login.
+      const accountBinding = event.event_kind === "capability_confirmed" &&
+        run.metadata.host_cli_version == null && run.metadata.host_thread_ref == null
+          ? readNativeHostAccountBindingV01(event.bounded_metadata)
+          : undefined;
       const capabilityMetadata =
         event.event_kind === "capability_confirmed"
           ? {
+              ...accountBinding,
               host_cli_version: boundedVersionMetadataV01(
                 event.bounded_metadata.cli_version,
               ),
