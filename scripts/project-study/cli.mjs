@@ -2,10 +2,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { chronicle, contract, files, readWorkResume, store, withProject } from './local.mjs';
+import { openDatabase, storedEnvironment } from './environment.mjs';
+
+// The original version must be discoverable even if this checkout's Web modules have changed.
+const { chronicle, contract, files, readWorkResume, store, withProject } =
+  process.argv[2] === 'environment' ? {} : await import('./local.mjs');
 
 const usage = `node scripts/project-study/cli.mjs
   create NEW_DIR PLAN.json
+  environment DIR
   resume DIR
   append DIR UPDATE.json
   history DIR
@@ -108,14 +113,24 @@ async function execute(ctx, command, input, args) {
   const pins = new Map(chain.map(row => [row.fingerprint, row.revision]));
   if (command === 'history') return chain.map(row => describe(row, pins));
   const current = chain.at(-1);
-  const { head, next_steps } = await readWorkResume(await request(), chain);
+  const resume = await readWorkResume(await request(), chain);
   const { notes, files: selected } = describe(current, pins);
   return { name: ctx.name, project_id: current.project_id, definition: current.definition,
-    head, next_steps, notes, files: selected };
+    head: resume.head, next_steps: resume.next_steps, resume, notes, files: selected };
 }
 
 async function main([command, dir, ...args]) {
   if (command === '--help') return console.log(usage);
+  if (command === 'environment') {
+    assert(dir && !args.length, usage);
+    const db = openDatabase(dir, true);
+    try {
+      console.log(JSON.stringify(storedEnvironment(db).metadata));
+    } finally {
+      db.close();
+    }
+    return;
+  }
   const arity = { create: 1, append: 1, resume: 0, history: 0, read: 2, export: 0 };
   assert(dir && Object.hasOwn(arity, command) && args.length === arity[command], usage);
   const input = arity[command] === 1 ? JSON.parse(readFileSync(args[0] === '-' ? 0 : args[0], 'utf8')) : null;
@@ -124,7 +139,7 @@ async function main([command, dir, ...args]) {
     fields(input.setup, ['name', 'purpose', 'judgment', 'unfinished', 'next_action', 'success_criterion']);
     assert(input.revisions === undefined || Array.isArray(input.revisions), 'Expected an array of seed revisions');
   }
-  const output = await withProject(dir, command, command === 'create' ? input.setup : undefined,
+  const output = await withProject(dir, command, command === 'create' ? input : undefined,
     ctx => execute(ctx, command, input, args));
   process.stdout.write(command === 'read' ? output : JSON.stringify(output) + '\n');
 }

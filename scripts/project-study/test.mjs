@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { contract, readWorkResume, withProject } from './local.mjs';
 
 const root = mkdtempSync(join(process.env.AUGNES_CANONICAL_TEMP_ROOT || tmpdir(), 'project-study-'));
 const cli = join(import.meta.dirname, 'cli.mjs');
@@ -50,6 +51,15 @@ try {
   const plan = { setup, revisions: [evidence] };
   const start = invoke('create', 'first', plan);
   assert.equal(start.head.revision, 2);
+  const record = invoke('environment', 'first');
+  const { environment } = record;
+  assert.equal(record.initial_plan_digest, contract.hash(contract.canonical(plan)));
+  assert.match(environment.commit, /^[0-9a-f]{40}$/);
+  assert.equal(environment.format, 'augnes.project-study.v2');
+  assert.equal(environment.runtime.node, process.versions.node);
+  assert.equal(environment.runtime.sqlite, process.versions.sqlite);
+  assert.match(environment.source_digest, /^sha256:[0-9a-f]{64}$/);
+  assert.match(environment.migrations.digest, /^sha256:[0-9a-f]{64}$/);
   invoke('create', 'first', plan, /EEXIST/);
   const second = invoke('create', 'second', { setup });
   assert.notEqual(second.project_id, start.project_id);
@@ -57,6 +67,12 @@ try {
 
   const resumed = invoke('resume', 'first');
   assert.deepEqual(resumed, start);
+  // Compare every field exposed by the native service, including future additions.
+  const native = await withProject(join(root, 'first'), 'resume', undefined,
+    async ctx => readWorkResume(await ctx.request(), ctx.chain));
+  assert.deepEqual(resumed.resume, JSON.parse(JSON.stringify(native)));
+  assert.deepEqual(resumed.head, native.head);
+  assert.deepEqual(resumed.next_steps, native.next_steps);
   assert.equal(resumed.next_steps[0].text, 'Check the south ramp.');
   assert.deepEqual(invoke('read', 'first', ['2', '0']), Buffer.from(notice));
   assert.deepEqual(invoke('read', 'first', ['2', '1']), bytes);
@@ -65,6 +81,7 @@ try {
     notes: [
       { kind: 'Decision', source: 'Successor', text: 'Use the south ramp.', basis: 2 },
       { kind: 'Open question', source: 'Successor', text: 'Any Sunday service?' },
+      evidence.notes[1],
     ],
     files: [resumed.files[0], { name: 'map.md', role: 'report', text: 'South ramp' }],
   };
@@ -74,6 +91,9 @@ try {
   const changed = invoke('append', 'first', update);
   assert.equal(changed.head.revision, 3);
   assert.equal(changed.next_steps[0].text, 'Any Sunday service?');
+  assert.equal(changed.next_steps[0].basis.revision, 3);
+  assert.deepEqual(changed.next_steps[1], resumed.next_steps[0]);
+  assert.deepEqual(invoke('environment', 'first'), record);
   invoke('append', 'first', update, /Project or head changed/);
   invoke('append', 'first', { ...update, expected: changed.head, files: [resumed.files[1]] },
     /file_not_in_saved_selection/);
@@ -88,6 +108,28 @@ try {
   assert.equal(exported.revisions[2].predecessor, resumed.head.fingerprint);
   assert.equal(exported.revisions[2].fingerprint, changed.head.fingerprint);
   assert.equal(exported.files.length, 3);
+
+  // Simulate a study created on another revision. Metadata remains available
+  // for recovery. Neither a matching work head nor an unchanged schema suffices.
+  const other = join(root, 'second', 'project.sqlite');
+  const fixture = new DatabaseSync(other);
+  try {
+    fixture.exec("UPDATE study_v2 SET metadata = json_set(metadata, '$.environment.commit', 'different')");
+  } finally {
+    fixture.close();
+  }
+  const snapshot = readFileSync(other);
+  assert.equal(invoke('environment', 'second').environment.commit, 'different');
+  invoke('resume', 'second', undefined, /environment changed/);
+  invoke('append', 'second', { expected: second.head, ...evidence }, /environment changed/);
+  assert.deepEqual(readFileSync(other), snapshot);
+  const older = new DatabaseSync(other);
+  try {
+    older.exec('ALTER TABLE study_v2 RENAME TO study_v1');
+  } finally {
+    older.close();
+  }
+  invoke('resume', 'second', undefined, /original checkout/);
 
   const bad = { ...evidence, notes: [{ ...evidence.notes[0], basis: 3 }] };
   invoke('create', 'failed', { setup, revisions: [evidence, bad] }, /Unknown basis/);
@@ -108,7 +150,7 @@ try {
   invoke('export', 'first', undefined, /file_content_integrity/);
   invoke('append', 'first', { ...update, expected: changed.head, files: [] }, /file_content_integrity/);
   assert.deepEqual(invoke('resume', 'first'), changed);
-  console.log('PASS project creation, succession, attachment bytes, history, isolation, refusals and export integrity');
+  console.log('PASS study pinning, native resume parity, succession, attachment bytes, isolation, refusals and export');
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

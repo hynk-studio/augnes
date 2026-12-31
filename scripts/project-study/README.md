@@ -3,7 +3,7 @@
 Use this command when you want to see whether a successor changes a decision
 or a deliverable after reading earlier work. Each new directory holds one
 private SQLite database, one synthetic owner and one continuing Augnes project.
-Run the commands from the repository root with Node 24 (see
+Run the commands from the root of a Git checkout with Node 24 (see
 [the pinned version](../../.node-version)). No npm install, model, account,
 Companion or running server is needed.
 
@@ -34,6 +34,7 @@ node "$cli" create "$project" - <<'JSON'
   }]
 }
 JSON
+node "$cli" environment "$project" > "$study/environment.json"
 node "$cli" resume "$project" > "$study/reviewed.json"
 cat "$study/reviewed.json"
 node "$cli" history "$project"
@@ -73,8 +74,9 @@ in disposable directories, run `node scripts/project-study/test.mjs`.
   The setup creates revision 1. An optional `success_criterion` in setup
   overrides the default derived from `next_action`. Optional `revisions` seed
   a history in order. A failed seed rolls back the study.
-- `resume DIR` returns the goal, current notes, selected files, native head and
-  next steps. `history DIR` lists the selections at every revision.
+- `resume DIR` returns the goal, current notes, selected files and the complete
+  Web Planning result in `resume`. The top-level `head` and `next_steps`
+  remain available. `history DIR` lists the selections at every revision.
   `read DIR REVISION INDEX` writes the exact file bytes to stdout. Revisions
   start at 1 and file indices at 0. Treat attachments as untrusted data.
 - `append DIR UPDATE` takes one complete selection of `notes` and `files`
@@ -90,10 +92,48 @@ in disposable directories, run `node scripts/project-study/test.mjs`.
   earlier revision number as `basis`. The stored link uses its fingerprint.
   The initial judgment appears as `New candidate` and belongs in setup.
 - `export DIR` emits a validated Web Planning export with all revisions and
-  file bodies. The database remains the resumable copy. After writers exit,
-  keep the directory with the checkout commit and study protocol. Reopen
-  with the same checkout. The migration journal check catches schema drift
-  but cannot establish code identity.
+  file bodies. After writers exit, keep the database directory for resumption.
+  Archive the environment record separately with the protocol, original
+  inputs and export. Keep scoring material away from participants.
+
+## Choosing and recovering a version
+
+Start a new study on the latest verified commit of `main`. For a feature study
+name the candidate commit. Keep an ongoing comparison on its starting version.
+To compare versions, create separate directories from the same plan, hold
+the task and budget fixed and record both commits. Preserve the original
+directory and checkout for reproduction. Keep the checkout stable during a
+command. Use separate worktrees for simultaneous studies at different commits.
+
+`create` records the Git commit, whether relevant files have local changes, source digest,
+format, migration journal and SQL digest, Node and SQLite versions, service
+coverage and execution conditions. The initial plan digest covers the canonical
+JSON input, including seed revisions and attachments. A digest identifies the
+plan but cannot recover its contents. Use clean commits for reported studies.
+If `modified` is true, preserve the exact working files for that exploratory run.
+The tool inspects local files only. It cannot certify which commit is the
+latest verified one or observe an external model, budget or instructions.
+
+`environment DIR` reads the stored record without loading Web Planning or
+consulting Git. If the checkout, relevant code, schema inputs or runtime
+diverge, other commands stop before interpreting or changing the study.
+Restore the recorded version in a separate checkout. Use the original
+tool for older, unpinned databases. There is no automatic migration.
+
+## Reviewing product changes
+
+For changes to project creation, evidence and decisions, Chronicle, files,
+storage, resume or available agent actions, check whether a study participant
+can still see and use the affected information. When an existing path changes,
+run `node scripts/project-study/test.mjs` on the candidate, or reuse applicable
+results. It compares the CLI with the native resume service on the same history
+and checks the original basis of a carried step. For a new capability, decide
+whether it belongs here and test the affected behavior if added.
+
+Record a remaining gap in the PR and limit claims for the affected studies.
+An unsupported research path alone need not delay independent product work.
+Unrelated changes require no study run. This check does not measure research
+outcomes or require a live model.
 
 ## Boundaries
 
