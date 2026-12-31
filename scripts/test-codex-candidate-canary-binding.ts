@@ -69,6 +69,12 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   };
   try {
     const invalidPath = path.join(root, `${receipt.candidate.release_tag}-darwin-arm64.json`);
+    const unreviewed = path.join(root, "rust-v0.180.0-darwin-arm64.json");
+    writeFileSync(unreviewed, JSON.stringify({ ...receipt, candidate: { ...receipt.candidate, version: "0.180.0" } }),
+      { mode: 0o600 });
+    await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: unreviewed, review, archive_bytes: archive }),
+      /0180_authenticated_profile_unreviewed/);
+    assert.equal(existsSync(unreviewed + ".ordinary-canary-claimed"), false);
     // The successor uses the current probe and separately reviewed private
     // canary arguments, without inheriting the legacy credential decision.
     assert.equal(initial.probe_profile, "isolated_strict_config.v0.2");

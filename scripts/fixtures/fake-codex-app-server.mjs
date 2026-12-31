@@ -898,6 +898,10 @@ async function handle(message) {
             scenario === "callback_human" ? "humanCommand" : scenario === "callback_unknown" ? "newKind" : "command";
           requestCommandApprovalWithParams(approvalRequestId, {
             ...params, kind, approvalId: scenario === "callback_subcommand" ? "callback-private-first" : null,
+            ...(scenario === "callback_null_permissions" ? { additionalPermissions: null } :
+              scenario === "callback_extra_permissions" ? { additionalPermissions: {
+                network: null, fileSystem: { read: ["/tmp/callback-private-read"], write: null },
+              } } : {}),
           });
         } else if (
           scenario === "command_approval" ||

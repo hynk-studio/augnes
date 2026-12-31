@@ -1016,9 +1016,6 @@ async function compatibleSuccessor(): Promise<void> {
     download_reviewed_archive: async candidate => { downloads++; assert.deepEqual(candidate, artifact); return archive; },
   });
   await assert.rejects(ensure(unsupportedProfileRegistry(artifact)), /ineligible/);
-  const restricted = structuredClone(artifact);
-  restricted.native_executable_sha256 = "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c";
-  await assert.rejects(ensure(registryWith([restricted])), /ineligible/);
   const held = structuredClone(previous);
   held.lanes = { ...held.lanes, ordinary_chatgpt_auth: { ...held.lanes.ordinary_chatgpt_auth, status: "hold", qualified_at: null } };
   const borrowed = structuredClone(artifact);

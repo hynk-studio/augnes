@@ -10,6 +10,7 @@ import {
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
+import { codexRuntimeSelectionHasImplementedCompatibilityV01 } from "../lib/vnext/native-host/codex-runtime-implementation-binding";
 import { EXPECTED_ORDINARY_PIN } from "./fixtures/codex-runtime-expectations";
 import { readCodexRollingHistoryV01 } from "../lib/vnext/native-host/codex-rolling-history";
 import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observeCandidateConfigPolicyV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
@@ -63,6 +64,15 @@ function check0180Probe() {
     { ...exact, qualified_provenance_asset: { ...exact.qualified_provenance_asset, digest: hash(tar()) } }])
     assert.throws(() => codexRollingProbeProfileV01(wrong, native), /identity_mismatch/);
   assert.throws(() => codexRollingProbeProfileV01(exact, hash(tar())), /identity_mismatch/);
+  // Compare the implemented semantics only. The fabricated selection is
+  // never registered and must not carry production or canary authority.
+  const selected = selectPinnedCodexQualifiedRuntimeV01();
+  const hypothetical = { ...selected, artifact: { ...selected.artifact, version: exact.version,
+    release_tag: exact.release_tag, tagged_source_commit: exact.tagged_source_commit, native_executable_sha256: native } };
+  assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01(hypothetical), true);
+  assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01({ ...hypothetical, artifact: {
+    ...hypothetical.artifact, compatibility_profile_fingerprint: hash(tar()),
+  } }), false);
   const profile = codexRollingProbeProfileV01(exact, native);
   const successor = freezeCodexRollingIdentityV01(metadata());
   const next = codexRollingProbeProfileV01(successor, hash(tar()));

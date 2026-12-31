@@ -7,7 +7,6 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 
-import { CODEX_RESTRICTED_APPROVAL_BUILD_V01 } from "./codex-runtime-implementation-binding";
 import { readCodexRollingHistoryV01 } from "./codex-rolling-history";
 import { CODEX_APP_SERVER_ADAPTER_VERSION_V01, probeCodexCredentialFreeExactProfileV01, boundedCodexChildEnvironmentV01 } from "./codex-app-server-adapter";
 import { prepareCodexNativeCanaryLaunchV01, assertCodexScopedRuntimeArtifactV01, type ScopedCodexLaunchV01 } from "./codex-scoped-task";
@@ -259,6 +258,15 @@ export async function reverifyCodexRollingIdentityV01(candidate: CodexRollingIde
     throw new Error("codex_rolling_frozen_identity_changed");
 }
 
+// This identity binds the existing isolated probe and its separate auth hold.
+// It says nothing about the implemented command approval contract.
+const REVIEWED_PROBE_0180 = Object.freeze({
+  version: "0.180.0",
+  source: "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+  archive: "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a",
+  native: "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
+});
+
 /** Probe the same restricted interface on every new stable. The archived
  * identity check guards against substitution, never selects capabilities. */
 export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, nativeSha256: string) {
@@ -268,7 +276,7 @@ export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, 
       !/^sha256:[a-f0-9]{64}$/u.test(candidate.qualified_provenance_asset.digest) ||
       !/^sha256:[a-f0-9]{64}$/u.test(nativeSha256))
     throw new Error("codex_candidate_identity_mismatch");
-  const known = CODEX_RESTRICTED_APPROVAL_BUILD_V01;
+  const known = REVIEWED_PROBE_0180;
   if (candidate.version === known.version && (candidate.tagged_source_commit !== known.source ||
       candidate.qualified_provenance_asset.digest !== known.archive || nativeSha256 !== known.native))
     throw new Error("codex_candidate_0180_identity_mismatch");
@@ -618,7 +626,7 @@ export async function prepareCodexCandidateCanaryV01(input: {
   const selected = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
   // No authenticated 0.180.0 profile has been qualified. Refuse before
   // reserving a claim or provisioning the historical credential broker.
-  const restricted = CODEX_RESTRICTED_APPROVAL_BUILD_V01;
+  const restricted = REVIEWED_PROBE_0180;
   if (receipt.candidate?.version === restricted.version || receipt.candidate?.tagged_source_commit === restricted.source ||
       receipt.native?.native_executable_sha256 === restricted.native)
     throw new Error("codex_candidate_0180_authenticated_profile_unreviewed");

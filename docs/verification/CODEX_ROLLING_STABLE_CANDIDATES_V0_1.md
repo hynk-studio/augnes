@@ -314,11 +314,15 @@ The manifest supplies current test expectations. Historical fixtures continue
 to check their original identities. An incompatible interface needs adapter work
 only for the affected behavior.
 
-For example, the reviewed 0.180.0 [transport](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/transport.rs#L167-L174)
-[removes additional permissions](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1779-L1785)
-from command approval requests without experimental capabilities. The ordinary
-adapter uses null capabilities. This build cannot borrow its approval contract.
-A login or non-tool turn cannot settle permission visibility.
+The ordinary adapter initializes with null capabilities. Both
+[0.153.4](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/app-server/src/transport_tests.rs#L275-L414)
+and [0.180.0](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/transport_tests.rs#L326-L415)
+omit `additionalPermissions` from ordinary command approvals. Absence cannot
+prove that no extra permissions were requested. A visible profile binds the
+approval identity and prevents automatic acceptance. Keep the same checks
+for callbacks, repeated commands, network requests and separate permission
+requests. This shared behavior establishes neither a new incompatibility nor
+qualification of either build. Review any change in actual permission effects.
 
 For a single default, pause starts and drain all affected hosts and databases
 before switching in either direction. Check for running, interrupted, queued,

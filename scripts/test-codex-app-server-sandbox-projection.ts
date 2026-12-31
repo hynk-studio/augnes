@@ -127,6 +127,7 @@ async function main(): Promise<void> {
       kind: string;
       value: Record<string, unknown>;
     });
+  assert.equal(trace.find(row => row.kind === "received" && row.value.method === "initialize")?.value.capabilities, null);
   const threadStart = trace.find(
     (entry) =>
       entry.kind === "received" && entry.value.method === "thread/start",
@@ -422,6 +423,9 @@ async function commandCallbacksV01(testRoot: string): Promise<void> {
   await cancelledCommandCallbackV01(testRoot, "resume_approval", true);
   await cancelledCommandCallbackV01(testRoot, "resume_approval");
   const cases = [
+    // First command, same envelope, no callback. Only permission visibility varies.
+    ["omitted_permissions", "automatic"], ["null_permissions", "automatic"],
+    ["extra_permissions", "automatic"], ["extra_permissions", "explicit"], ["extra_permissions", "decline"],
     ["retry", "decline"], ["legacy", "decline"], ["subcommand", "decline"],
     ["stdin", "decline"], ["human", "decline"], ["refused", "decline"],
     ["retry", "stale"], ["retry", "automatic"], ["retry", "explicit"], ["unknown", "decline"],
@@ -474,6 +478,17 @@ async function commandCallbacksV01(testRoot: string): Promise<void> {
       const repeated = kind === "retry" || kind === "legacy" || kind === "refused";
       assert.equal(seen.length, repeated ? 2 : 1, label);
       const last = seen.at(-1)!;
+      if (kind === "omitted_permissions" || kind === "null_permissions") {
+        assert.equal(last.requires_explicit_approval, undefined, label);
+        assert.equal(last.repository_envelope_classification, "preauthorized", label);
+        assert.equal(repositoryEnvelopeDecisionV01(request, last), "approve", label);
+        assert.equal(result, "completed", label);
+        continue;
+      }
+      if (kind === "extra_permissions") {
+        assert.equal(last.repository_envelope_classification, "approval_required", label);
+        assert.match(last.public_risk_summary, /fresh operator decision/);
+      }
       if (repeated) {
         assert.equal(repositoryEnvelopeDecisionV01(request, seen[0]!), "approve", label);
         assert.notEqual(last.approval_id, seen[0]!.approval_id);
@@ -488,6 +503,7 @@ async function commandCallbacksV01(testRoot: string): Promise<void> {
     } finally { clear(); }
   }
   console.log("Independent command callback decisions passed", cases.length);
+  console.log("First preauthorized command: omitted/null allowed, visible extra permissions deferred, automatic reply refused, explicit accept/decline honored");
 }
 
 async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
