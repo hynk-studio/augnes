@@ -40,6 +40,7 @@ import { accountOverviewPage } from './account-overview-page';
 import { accountOverviewQuery } from './account-overview-query';
 import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
+import { recheckSavedReview, type CheckShares } from './news-watch-recheck';
 import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
 import { readWorkResume } from './work-resume';
 import { followUpOccurrences, followUpView } from './follow-up-questions';
@@ -241,7 +242,7 @@ function checkReplayedOccurrences(saved: Revision,edits: any[]) {
     !saved.relations?.materials.some(m=>m.source_ref===edit.historical.source_ref && canonical(m.from)===canonical(edit.historical)))
     fail("historical_selection_conflict",409);
 }
-export async function handle(request:Request,env:Environment,principal:Principal):Promise<Response> {
+export async function handle(request:Request,env:Environment,principal:Principal,checkShares?:CheckShares):Promise<Response> {
   try {
     const url=new URL(request.url), path=url.pathname;
     const asset=workspaceAssetResponse(request,url,env.APP_ORIGIN);
@@ -640,6 +641,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       }
       const exchanges=path.match(/^\/api\/work\/([a-f0-9-]+)\/exchanges$/);
       if(exchanges && UUID.test(exchanges[1]) && !url.search) return json(exchangeList(await readWork(access,exchanges[1])));
+      const recheck=path.match(/^\/api\/work\/([a-f0-9-]+)\/news-watch-recheck\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])$/);
+      if(recheck && UUID.test(recheck[1]) && !url.search)
+        return json(await recheckSavedReview(access,recheck[1],Number(recheck[2]),'sha256:'+recheck[3],Number(recheck[4]),checkShares));
       const fileMatch=path.match(/^\/api\/work\/([a-f0-9-]+)\/(files|exchange-files)\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])$/);
       if(fileMatch && UUID.test(fileMatch[1]) && !url.search) {
         const chain=await readWork(access,fileMatch[1]);

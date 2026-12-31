@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
-import { authorize, editorIdentity, type Environment, type Principal } from "../access";
+import { authorize, editorIdentity, type Access, type Environment, type Principal } from "../access";
+import { grantProblem, supportReuse, type SupportGrant } from "./support-reuse";
+import { paused } from "../news-watch-recheck";
 import { canonical, Refusal } from "../contract";
 import { changes, correction, index, load, reference, sources, type PrivateReview } from "./snapshot";
 import shell from "./shell.txt?raw";
@@ -9,13 +11,14 @@ import reader from "./reader.txt?raw";
 
 // Only the owner Worker imports this reader. There is no production binding,
 // public directory registration, storage mutation or fetch to a publisher.
-type Register = Omit<PrivateReview,"read">;
+type OwnerReview = PrivateReview & { support_reuse?:SupportGrant };
+type Register = Omit<OwnerReview,"read">;
 interface StoredReview {
   register:Register;
   store:{get(key:string, signal:AbortSignal, maxBytes:number):Promise<Uint8Array|null>};
 }
 export interface PrivateEnvironment extends Environment {
-  AGENT_WATCH_REVIEW?:PrivateReview | StoredReview;
+  AGENT_WATCH_REVIEW?:OwnerReview | StoredReview;
 }
 
 // loadPin supplies a known source and an explicitly granted digest. No key,
@@ -31,6 +34,42 @@ function connect({register,store}:StoredReview):PrivateReview {
     return new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);
   }};
 }
+// Optional, owner-only projection for one fixed comparison. An ordinary
+// register grants no project linkage. Private routes keep their own guards.
+export async function checkOwnerShares(env:PrivateEnvironment, principal:Principal, access:Access) {
+  const closed = () => paused('unlinked');
+  const config = env.AGENT_WATCH_REVIEW;
+  if (!config || typeof config !== 'object' || principal.ingress !== 'cloudflare-access' ||
+      principal.localFixture || access.local || access.project_id !== env.PROJECT_ID) return closed;
+  editorIdentity(access);
+  const register = 'register' in config ? config.register : config;
+  const grant = register?.support_reuse;
+  if (!grant) return closed;
+  const allowed = () => env.AGENT_WATCH_REVIEW === config &&
+    ('register' in config ? config.register : config) === register &&
+    register.visibility === 'private' && register.workspace_id === access.workspace_id &&
+    register.project_id === access.project_id && register.owner_hash === access.principalHash &&
+    register.support_reuse === grant;
+  if (!allowed()) return closed;
+  try {
+    const selection = () => canonical([grant, register.sources?.api ?? null]);
+    const before = selection();
+    const review = 'register' in config ? connect(config) : config;
+    const stillAllowed = () => allowed() && selection() === before;
+    const result = await supportReuse({...review,async read(source,pin,signal) {
+      if (!stillAllowed() || grantProblem(grant)) return null;
+      return review.read(source,pin,signal);
+    }},grant);
+    // The project head is checked after storage reads. Never return a
+    // delayed projection after a disconnection, grant change or expiry.
+    return () => {
+      if (!stillAllowed()) return closed();
+      const problem = grantProblem(grant);
+      return problem ? paused(problem) : result;
+    };
+  } catch { return () => paused('unavailable'); }
+}
+
 const root = "/private/agent-watch";
 const script = createHash("sha256").update(reader).digest("base64");
 const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; "+

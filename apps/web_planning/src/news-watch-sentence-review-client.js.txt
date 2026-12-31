@@ -142,6 +142,74 @@ const newsSentenceReview = (() => {
     content.append(recordElement('p',origin+' '+comparison),basis);
   }
 
+  // A recheck reads the selected report. It never changes a staged review,
+  // the article or the original dispositions. Closing discards the result.
+  function clearRechecks(container) {
+    for (const output of container.querySelectorAll('.news-recheck-result')) output.replaceChildren();
+    for (const check of container.querySelectorAll('.news-recheck')) check.disabled = false;
+  }
+  window.addEventListener('pagehide', () => clearRechecks(history));
+  panel.addEventListener('toggle', event => {
+    if (!panel.open || event.oldState === 'open') clearRechecks(history);
+  });
+
+  function offerRecheck(content, head, file, decisions) {
+    const measures = {'support-headline':'Full sample', 'support-topics':'Within the 20 published topics', 'support-volume':'Request counts'};
+    const states = {
+      current:'The cited observation is in the review set.', corrected:'A correction is linked to the cited observation.',
+      hold:'The evidence is on hold.', withdrawn:'Withdrawn from this review set.',
+      unknown:'Source status is unknown.', unavailable:'The source is unavailable.',
+      expired:'Access has expired.', unlinked:'No confirmed source link.',
+      scope_changed:'The comparison scope changed.', counts_unknown:'Request counts remain unknown.',
+    };
+    const actions = {
+      retain:'Keep the recorded basis.', review:'Review before reuse.',
+      update_citation:'The inputs for this measure are unchanged. Check the replacement citation.', pause:'Pause reuse.',
+      keep_open:'Keep the question open.',
+    };
+    const output = recordElement('div', null, 'news-recheck-result');
+    output.setAttribute('role', 'status');
+    const visible = () => content.isConnected && content.open && panel.open && article() && saved === head && work === head.work_id;
+    const check = button('Recheck saved evidence', async () => {
+      if (check.disabled || !visible()) return;
+      check.disabled = true;
+      // This node also identifies the request across close and reopen.
+      const waiting = recordElement('p', 'Checking the saved evidence…');
+      output.replaceChildren(waiting);
+      let result;
+      try {
+        const data = await api('/api/work/'+head.work_id+'/news-watch-recheck/'+head.revision+'/'+head.fingerprint.slice(7)+'/'+head.files.indexOf(file));
+        if (data.revision !== head.revision || data.fingerprint !== head.fingerprint || data.report_digest !== file.digest ||
+            typeof data.article_matches !== 'boolean' || !Array.isArray(data.claims) || data.claims.length !== decisions.length) throw Error();
+        const rows = data.claims.map(({id,line,state,action,later}, i) => {
+          const decision = decisions[i];
+          if (!Object.hasOwn(measures,id) || id !== decision.claim_id || line !== decision.line || !Number.isSafeInteger(line) || line < 1 ||
+              !Object.hasOwn(states,state) || !Object.hasOwn(actions,action) || typeof later !== 'boolean') throw Error();
+          const label = decision.match === 'editor_linked' ? 'linked statistic' : 'saved claim';
+          const row = recordElement('p', measures[id]+' · '+label+' on line '+line+' · '+states[state]+' '+actions[action]+
+            (later ? ' A later observation covers a different period.' : ''));
+          row.dataset.recheckState = state;
+          row.dataset.recheckAction = action;
+          return row;
+        });
+        result = [recordElement('p', 'Checked against records available here. Live source status remains unverified. '+
+          (data.article_matches ? 'Lines refer to the recorded review.' : 'The saved article has changed. Lines refer to the earlier review.')), ...rows];
+      } catch (error) {
+        result = [recordElement('p', error.status === 409 ?
+          'The saved version changed. Refresh the work before checking again.' :
+          'This report could not be checked. Its saved decisions remain unchanged.')];
+      }
+      if (waiting.parentNode !== output) return;
+      check.disabled = false;
+      output.replaceChildren(...(visible() ? result : []));
+    });
+    check.className = 'news-recheck';
+    content.addEventListener('toggle', event => {
+      if (!content.open || event.oldState === 'open') clearRechecks(content);
+    });
+    content.append(check, output);
+  }
+
   function showHistory() {
     history.replaceChildren();
     const head = saved;
@@ -165,6 +233,7 @@ const newsSentenceReview = (() => {
           content.append(recordElement('summary', report.comparison.label),
             recordElement('p',report.comparison.provenance));
           showReviewBasis(content, report.article, head);
+          if (report.comparison.id === 'aei-support-2026-10') offerRecheck(content, head, file, report.decisions);
           for (const decision of report.decisions) {
             const row = recordElement('section',null,'context-note');
             row.dataset.claimId = decision.claim_id;

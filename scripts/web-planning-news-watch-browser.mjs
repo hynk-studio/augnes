@@ -541,6 +541,35 @@ async function checkSample(page) {
   }
 }
 
+// The beta editor has a saved comparison but no private register. A missing
+// owner-only mapping must not look like an approved citation or a transport error.
+async function checkSavedSample(page) {
+  await click(page,'#news-watch-story button[type=submit]','Create article');
+  await ready(page,'editingNewsArticle && !busy && $("authored-text").value.includes("1p_api.csv")','sample article');
+  const sentence = 'Customer support requests fell from September to October 2026.';
+  await fill(page,{'#authored-text':sentence});
+  await click(page,'#news-sentence-open','Review statistical sentences');
+  await ready(page,'Array.from($("news-sentence-comparison").options).some(o=>o.value==="aei-support-2026-10")','sample option');
+  await fill(page,{'#news-sentence-comparison':'aei-support-2026-10'});
+  await click(page,'#news-sentence-compare');
+  await click(page,'#news-sentence-claims [data-claim-id="support-headline"] input[type=checkbox]');
+  await click(page,'#news-sentence-apply');
+  await ready(page,'$("authored-text").value.includes("7.38%") && !busy','sample wording');
+  await click(page,'#news-watch-context button','Save article');
+  await ready(page,'saved?.revision===1 && !dirty && !busy','saved support review');
+  await click(page,'#news-sentence-open');
+  await click(page,'#news-sentence-history button');
+  await ready(page,'!!document.querySelector(".news-recheck-result")','verified saved review');
+  await fill(page,{'#authored-text':'Unfinished local revision.'});
+  const snapshot = () => page.eval('JSON.stringify([saved,selectedFiles,draft(),dirty,location.href,$("authored-text").value])');
+  const before = await snapshot();
+  assert.equal(await readText(page,'.news-recheck-result'),'');
+  await click(page,'.news-recheck','Recheck saved evidence');
+  await ready(page,'document.querySelector(".news-recheck-result [data-recheck-state]")?.dataset.recheckState==="unlinked"','no register');
+  assert.equal(await page.eval('document.querySelector("[data-recheck-action]").dataset.recheckAction'),'pause');
+  assert.equal(await snapshot(),before);
+}
+
 async function checkReattribution(page, story, originalText, projectAuthor) {
   await openNewsWatch(page);
   // Keep the original basename even on hosts where article.md already
@@ -789,9 +818,7 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
     await checkReattribution(resumed, story, originalText, articleRecord.author_ref);
     await openNewsWatch(resumed);
     await checkSample(resumed);
-    await fill(resumed, {'#news-watch-title':''});
-    await click(resumed, '#news-watch-draft-clear');
-    await click(resumed, '#news-watch-close');
+    await checkSavedSample(resumed);
   } else {
     // The same owner's next ordinary article can still start with an empty editor.
     await openNewsWatch(page);

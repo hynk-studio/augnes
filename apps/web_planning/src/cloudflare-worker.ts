@@ -1,6 +1,6 @@
 import { handle } from "./handler";
 import type { Principal } from "./access";
-import { privateWatch, type PrivateEnvironment } from "./agent-watch/private";
+import { checkOwnerShares, privateWatch, type PrivateEnvironment } from "./agent-watch/private";
 
 // Platform-verified Access context, supplied by workerd only for a direct
 // authenticated invocation. Headers, cookies and request bodies are not identity.
@@ -16,6 +16,7 @@ export default {
         if (typeof identity?.email === "string") principal.login = identity.email;
       } catch { /* Identity lookup failure grants no access; never log its payload. */ }
     }
-    return (await privateWatch(request, env, principal)) ?? handle(request, env, principal);
+    return (await privateWatch(request, env, principal)) ??
+      handle(request, env, principal, access => checkOwnerShares(env, principal, access));
   },
 };
