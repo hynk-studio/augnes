@@ -21,7 +21,14 @@ ${a.publicParticipant?'':`<details><summary>Use a local or agent client</summary
 <form id="retain-form"><fieldset id="retain-fields"><legend>Start your own work from selected material</legend><div id="retain-files"></div><p>Select the method together with its necessary conditions and permitted supporting material. Retained work supports up to 8 files, 256 KiB each and 512 KiB together. Larger originals remain available through the permitted request reader.</p>
 <label>Title for your work<input id="own-title" required maxlength="500"></label><label>Your next step<input id="own-next" required maxlength="500" aria-describedby="own-next-hint"></label>
 <p id="own-next-hint">Your next step also becomes your first success criterion. You can edit the two separately in the saved work.</p>
-<button id="retain" type="submit">Keep selected originals in my project</button></fieldset></form>
+<div id="retain-preview" class="record-handoff" hidden>
+<h3>Review starting material</h3>
+<p id="retain-count" role="status" aria-atomic="true"></p>
+<div id="retain-selection"></div>
+<details id="retain-details"><summary>Exact starting work and selection</summary><div id="retain-identities"></div></details>
+<p>Returning selected saved files here is a separate choice.</p>
+</div>
+<button id="retain" type="submit" aria-describedby="retain-count">Keep selected originals in my project</button></fieldset></form>
 <p id="retained-link"></p><button id="load-own-works" type="button">Read my saved contribution work</button><div id="own-works"></div><button id="more-own-works" type="button" hidden>More contribution work</button>
 <form id="project-return-form"><label>Saved contribution work<select id="own-work" aria-label="Saved contribution work"></select></label><fieldset id="project-return-fields"><legend>Return selected saved results</legend><div id="result-files"></div>
 <label>What did you learn or change?<textarea id="project-message" required maxlength="500"></textarea></label><label>Suggested next action<input id="project-next" required maxlength="500"></label>
