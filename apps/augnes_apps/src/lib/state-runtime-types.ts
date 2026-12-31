@@ -20,10 +20,10 @@ export const EvidenceStatusSchema = z.enum([
   "needs_review",
 ]);
 
-export const StateRuntimeStateItemSchema = z.record(z.unknown());
+export const StateRuntimeStateItemSchema = z.record(z.string(), z.unknown());
 export const StateRuntimeStateBlockSchema = z.union([
   z.array(StateRuntimeStateItemSchema),
-  z.record(z.unknown()),
+  z.record(z.string(), z.unknown()),
 ]);
 
 export const StateRuntimeProposalSchema = z
@@ -34,7 +34,7 @@ export const StateRuntimeProposalSchema = z
   })
   .passthrough();
 
-export const StateRuntimeActionRecordSchema = z.record(z.unknown());
+export const StateRuntimeActionRecordSchema = z.record(z.string(), z.unknown());
 
 export const PlannerRecommendationSchema = z.object({
   title: z.string(),
@@ -60,7 +60,7 @@ export const StateBriefAgentHandoffSchema = z
     current_status: z
       .object({
         summary: z.string(),
-        state_counts: z.record(z.number()),
+        state_counts: z.record(z.string(), z.number()),
         notable_state_keys: z.array(z.string()),
       })
       .passthrough(),
@@ -620,7 +620,7 @@ export const PlanResultSchema = z
   })
   .strict();
 
-export const ActionRecordResultSchema = z.record(z.unknown());
+export const ActionRecordResultSchema = z.record(z.string(), z.unknown());
 
 export const WorkScopeSchema = z.string().trim().min(1);
 export const WorkReadScopeSchema = WorkScopeSchema;
@@ -638,7 +638,7 @@ export const WorkItemSchema = z
     updated_at: z.string(),
     user_attention_required: z.boolean().optional(),
     related_state_keys: z.array(z.string()),
-    links: z.record(z.unknown()),
+    links: z.record(z.string(), z.unknown()),
     created_at: z.string(),
   })
   .passthrough();
@@ -661,7 +661,7 @@ export const WorkBriefSchema = z
     scope: z.string(),
     work_id: z.string(),
     as_of: z.string(),
-    framing: z.record(z.string()),
+    framing: z.record(z.string(), z.string()),
     work: WorkItemSchema,
     next_action: z.string(),
     user_attention_required: z.boolean(),
@@ -675,7 +675,7 @@ export const WorkBriefSchema = z
         action_ids: z.array(z.string()),
         prs: z.array(z.string()),
         docs: z.array(z.string()),
-        links: z.record(z.unknown()),
+        links: z.record(z.string(), z.unknown()),
       })
       .passthrough(),
     codex_handoff: z
@@ -683,7 +683,7 @@ export const WorkBriefSchema = z
         task_brief: z.string(),
         constraints: z.array(z.string()),
         suggested_verification: z.array(z.string()),
-        work_event_template: z.record(z.unknown()),
+        work_event_template: z.record(z.string(), z.unknown()),
       })
       .passthrough(),
   })
@@ -794,7 +794,7 @@ export const SessionTraceWorkEventCountsSchema = z
   .object({
     total: z.number().optional(),
     has_more: z.boolean().optional(),
-    by_event_type: z.record(z.number()).optional(),
+    by_event_type: z.record(z.string(), z.number()).optional(),
     with_related_action_id: z.number().optional(),
     with_related_pr: z.number().optional(),
   })
@@ -829,13 +829,13 @@ export const SessionTraceSessionSchema = z
     latest_message: SessionTraceLatestMessageSchema.nullable().optional(),
     work_event_counts: SessionTraceWorkEventCountsSchema.nullable().optional(),
     recent_work_event_refs: z.array(SessionTraceWorkEventRefSchema).optional(),
-    action_records_by_session: z.union([z.number(), z.array(z.unknown()), z.record(z.unknown())]).nullable().optional(),
+    action_records_by_session: z.union([z.number(), z.array(z.unknown()), z.record(z.string(), z.unknown())]).nullable().optional(),
     action_records_by_session_count: z.number().nullable().optional(),
     verification_evidence_records_total: z.number().nullable().optional(),
     latest_work_event: SessionTraceLatestWorkEventSchema.nullable().optional(),
     latest_evidence_record: SessionTraceLatestEvidenceRecordSchema.nullable().optional(),
     action_records: z.array(z.unknown()).optional(),
-    work: z.record(z.unknown()).nullable().optional(),
+    work: z.record(z.string(), z.unknown()).nullable().optional(),
     gaps: z.array(z.string()).optional(),
   })
   .passthrough();
@@ -846,7 +846,7 @@ export const SessionTraceListResultSchema = z
     generated_at: z.string(),
     sessions: z.array(SessionTraceSessionSchema),
     session_count: z.number().optional(),
-    action_records_by_session: z.record(z.union([z.number(), z.array(z.unknown())])).nullable().optional(),
+    action_records_by_session: z.record(z.string(), z.union([z.number(), z.array(z.unknown())])).nullable().optional(),
     gaps: z.array(z.string()).optional(),
     boundaries: z.array(z.string()).optional(),
   })
@@ -855,7 +855,7 @@ export const SessionTraceListResultSchema = z
 export const SessionTraceSingleResultSchema = SessionTraceSessionSchema.extend({
   scope: z.string().optional(),
   generated_at: z.string().optional(),
-  action_records_by_session: z.record(z.union([z.number(), z.array(z.unknown())])).nullable().optional(),
+  action_records_by_session: z.record(z.string(), z.union([z.number(), z.array(z.unknown())])).nullable().optional(),
   boundaries: z.array(z.string()).optional(),
 }).passthrough();
 
@@ -1016,7 +1016,7 @@ export const ConstellationPreviewResultSchema = z
   .object({
     response_version: z.string(),
     boundary_class: z.string(),
-    meta: z.record(z.unknown()),
+    meta: z.record(z.string(), z.unknown()),
     source_refs: z.array(ConstellationPreviewSourceRefSchema),
     project_constellation: ConstellationPreviewProjectSchema,
     evidence_pointers: z.array(ConstellationPreviewEvidencePointerSchema),
@@ -1540,7 +1540,7 @@ export const ControlPacketSchema = z
     packet_version: z.string(),
     scope: z.string(),
     as_of: z.string(),
-    source_refs: z.record(z.unknown()),
+    source_refs: z.record(z.string(), z.unknown()),
     relevant_publication_state: z
       .object({
         drafts: z.array(PublicationSummaryItemSchema),
@@ -1552,15 +1552,15 @@ export const ControlPacketSchema = z
       .passthrough(),
     relevant_delivery_state: z
       .object({
-        status_counts: z.record(z.number()),
+        status_counts: z.record(z.string(), z.number()),
         failed_deliveries: z.array(FailedDeliverySummaryItemSchema),
       })
       .passthrough(),
     pending_user_decisions: z.array(z.unknown()),
     active_risks: z.array(z.unknown()),
-    authority_boundaries: z.record(z.unknown()),
-    next_suggested_goal: z.record(z.unknown()),
-    surface_rendering_hints: z.record(z.unknown()),
+    authority_boundaries: z.record(z.string(), z.unknown()),
+    next_suggested_goal: z.record(z.string(), z.unknown()),
+    surface_rendering_hints: z.record(z.string(), z.unknown()),
     forbidden_actions: z.array(z.unknown()).optional(),
     boundaries: ControlPacketBoundariesSchema,
   })

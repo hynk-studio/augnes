@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { NODE_SECURITY_FLOORS } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 import childProcess, { spawn, spawnSync } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { once } from "node:events";
@@ -385,7 +386,7 @@ async function assertServiceLifecycle() {
   assert.match(node.version, /^v24\./u);
   // Inspect real disposable executable files through the production selector.
   // Below-floor candidates must be skipped without weakening path/version binding.
-  for (const version of ["v24.22.0", "v24.18.0", "v22.23.4", "v26.0.0", "v24.22.1-rc.1"]) {
+  for (const version of ["v24.22.1", "v24.18.0", "v" + NODE_SECURITY_FLOORS[22], "v26.0.0", "v" + NODE_SECURITY_FLOORS[24] + "-rc.1"]) {
     await families.checkpoint("node-candidate");
     const candidate = path.join(root, `node-${version}`);
     writeFileSync(candidate, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
@@ -396,7 +397,7 @@ async function assertServiceLifecycle() {
     }
   }
   const floorCandidate = path.join(root, "node-security-floor");
-  writeFileSync(floorCandidate, "#!/bin/sh\nprintf '%s\\n' 'v24.22.1'\n", { mode: 0o700 });
+  writeFileSync(floorCandidate, `#!/bin/sh\nprintf '%s\\n' 'v${NODE_SECURITY_FLOORS[24]}'\n`, { mode: 0o700 });
   assert.equal(selectSupportedNode24Binary({ candidates: [floorCandidate], environment: {} }).path, floorCandidate);
 
   const installedLifecycle = supportsInstalledService

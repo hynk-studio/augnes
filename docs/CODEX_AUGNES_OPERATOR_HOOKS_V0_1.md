@@ -73,7 +73,7 @@ npm run test:canonical-contract
 The plugin setup test verifies that the plugin contributes no default hook
 configuration, the checkout registers exactly the two current hook events,
 generic source-first prompts receive no reuse context, the reviewed plugin cache
-matches version `0.5.0`, and a missing or changed runtime dependency prevents
+matches the approved release, and a missing or changed runtime dependency prevents
 that cache from passing verification. The source inventory and installed/live
 evidence for each user task are listed in [host integrations](HOST_INTEGRATIONS.md).
 

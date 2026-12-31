@@ -1,6 +1,7 @@
 // Structural/refusal fixtures only; successful predicates are not real causal
 // witnesses, current authority, preparation or deciding verification.
 import assert from "node:assert/strict";
+import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { chmodSync, existsSync, linkSync, mkdirSync, readFileSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { digest, observeInputFile } from "./local-canonical-inputs.mjs";
@@ -25,7 +26,7 @@ const p={schema:"augnes.local-canonical-source-correction.v10",kind:"reviewed_re
 const prior={head:old,tree:old},command="node --import tsx "+driver;
 const dep={contract:"augnes.local-canonical-prepared-dependencies.v2",phase_id:"dependencies-root",location_fingerprint:digest(root+"/node_modules"),sources:["package.json","package-lock.json"].map(name=>({name,sha256:digest(files.get(name)),bytes:files.get(name).length})),entries:5,bytes:40,layout_sha256:"1".repeat(64),content_sha256:"2".repeat(64),permission_sha256:"3".repeat(64),generated_directories:[{path:".cache",state:"absent"},{path:".vite-temp",state:"absent"}]};
 const witness=(ref,exit,time)=>({scope:"SYNTHETIC structural fixture",attribution:"candidate-driver-prior-implicated-source",driver_source_head:head,tested_source_head:ref,
- source_files:save(ref===old?"before-source.json":"after-source.json",source(ref)),fixture_sha256:digest(source(head).filter(v=>[driver,fixture].includes(v.path))),environment:"e".repeat(64),file_sha256:digest(files.get(driver)),modules:[{path:module,sha256:digest(content(ref,module))}],command,node_version:"24.22.1",runtime_inputs_sha256:p.inputs.identity_sha256,prepared_dependencies:{before:structuredClone(dep),after:structuredClone(dep)},result:{exit_code:exit,timed_out:false,cancelled:false,cleanup_completed:true,remaining_owned_processes:0,termination_reason:"natural_exit",exit_observed:true,streams_closed:true},finished_at:time,stdout:save("output-"+exit+".log",Buffer.from("synthetic fixture "+exit))});
+ source_files:save(ref===old?"before-source.json":"after-source.json",source(ref)),fixture_sha256:digest(source(head).filter(v=>[driver,fixture].includes(v.path))),environment:"e".repeat(64),file_sha256:digest(files.get(driver)),modules:[{path:module,sha256:digest(content(ref,module))}],command,node_version:CANONICAL_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,prepared_dependencies:{before:structuredClone(dep),after:structuredClone(dep)},result:{exit_code:exit,timed_out:false,cancelled:false,cleanup_completed:true,remaining_owned_processes:0,termination_reason:"natural_exit",exit_observed:true,streams_closed:true},finished_at:time,stdout:save("output-"+exit+".log",Buffer.from("synthetic fixture "+exit))});
 const before=witness(old,1,"2026-01-02T00:00:00.000Z"),after=witness(head,0,"2026-01-03T00:00:00.000Z");
 const focused={failed_phase:"e2e-project-experience",implicated_paths:[module],input_remedy_resources:[],source_files:[{path:driver},{path:module}],regression:{path:driver,node_args:["--import","tsx"],args:[],fixture_paths:[driver,fixture],attribution:"candidate-driver-prior-implicated-source",before:"before",after:"after"},finished_at:"2026-01-04T00:00:00.000Z",commands:[{command,tested_source_head:head,record:"after",stdout:after.stdout}]};
 let parsed=0,refusals=0;

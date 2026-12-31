@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
+import { REVIEWED_OPERATOR_PLUGIN_VERSION } from "./augnes-operator-plugin-setup.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
@@ -216,7 +217,7 @@ const operatorManifest = JSON.parse(readFileSync(
 ));
 const operatorDefaultPrompt = operatorManifest.interface?.defaultPrompt;
 assert.equal(typeof operatorDefaultPrompt, "string");
-assert.equal(operatorManifest.version, "0.5.0");
+assert.equal(operatorManifest.version, REVIEWED_OPERATOR_PLUGIN_VERSION);
 assert.ok(operatorDefaultPrompt.length <= 256);
 assert.match(operatorDefaultPrompt, /augnes_companion_lifecycle_status/u);
 assert.match(operatorDefaultPrompt, /augnes_start_companion_service once/u);

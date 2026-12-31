@@ -11,6 +11,7 @@ import { isSerialAggregateRevision } from "./local-canonical-serial-aggregate.mj
 import { isProspectiveRequalification, PROSPECTIVE_REQUALIFICATION } from "./local-canonical-prospective-requalification.mjs";
 import { isBrowserRevision, verifyBrowserRevisionPreservation } from "./local-canonical-browser-revision.mjs";
 import assert from "node:assert/strict";
+import { NODE_SECURITY_FLOORS } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 import { digest, INPUT_CONTRACT } from "./local-canonical-inputs.mjs";
 import { spawnSync } from "node:child_process";
 import {
@@ -253,7 +254,7 @@ const executorSource = readFileSync(
       const file = path.join(owner.root, relative); mkdirSync(path.dirname(file), { recursive: true });
       writeFileSync(file, readFileSync(path.join(repositoryRoot, relative)));
     }
-    for (const relative of ["scripts/local-canonical-pure-contract-witness.mjs", "scripts/canonical-revision-reader.mjs",
+    for (const relative of [".node-version", "scripts/local-canonical-pure-contract-witness.mjs", "scripts/canonical-revision-reader.mjs",
       "scripts/local-canonical-fixture-budget-witness.mjs", "scripts/capture-local-canonical-fixture-budget.mjs",
       "scripts/local-canonical-stock-lifecycle-witness.mjs", "scripts/local-canonical-improvement.mjs", "scripts/local-canonical-maintenance.mjs",
       "scripts/local-canonical-common-driver.mjs", "scripts/local-canonical-material-stock-predecessor.mjs",
@@ -991,14 +992,20 @@ assert.deepEqual(
   ],
 );
 
-assert.equal(CANONICAL_NODE_VERSION, "24.22.1");
-assert.equal(CANONICAL_NODE_COMPATIBILITY, "^22.23.4 || ^24.22.1");
+assert.equal(CANONICAL_NODE_VERSION, readFileSync(path.join(repositoryRoot, ".node-version"), "utf8").trim());
+assert.equal(CANONICAL_NODE_COMPATIBILITY, packageJson.engines.node);
 assert.equal(evaluateNodePolicy(CANONICAL_NODE_VERSION).canonical_match, true);
-for (const version of ["22.23.4", "22.24.0", "24.22.1", "24.23.0"]) {
+for (const floor of Object.values(NODE_SECURITY_FLOORS)) {
+  const [major, minor, patch] = floor.split(".").map(Number);
+  const below = patch ? [major, minor, patch - 1] : [major, minor - 1, 999];
+  assert.equal(evaluateNodePolicy(below.join(".")).compatibility_match, false);
+}
+for (const version of [...Object.values(NODE_SECURITY_FLOORS), "22.99.0", "24.99.0"]) {
   assert.equal(evaluateNodePolicy(version).compatibility_match, true, version);
   assert.equal(evaluateNodePolicy(version).canonical_match, version === CANONICAL_NODE_VERSION);
 }
-for (const version of ["22.23.3", "24.22.0", "24.18.0", "20.99.0", "23.0.0", "26.0.0", "v24.22.1", "24.22.1-rc.1", "024.22.1", "24.22.1\n"]) {
+for (const version of ["22.23.4", "24.22.1", "24.18.0", "20.99.0", "23.0.0", "26.0.0",
+  "v" + CANONICAL_NODE_VERSION, CANONICAL_NODE_VERSION + "-rc.1", "0" + CANONICAL_NODE_VERSION, CANONICAL_NODE_VERSION + "\n"]) {
   assert.equal(evaluateNodePolicy(version).compatibility_match, false, version);
 }
 assert.equal(evaluateNodePolicy("25.9.0").canonical_match, false);
@@ -1146,7 +1153,7 @@ for (const scenario of ["native_probe_refused", "native_probe_ready", "native_pr
     const preflightIssues = [];
     if (scenario === "wrong_npm") {
       try {
-        assertDecidingEnvironment({ host: { operating_system: "macOS", architecture: "arm64", node_version: "24.22.1", path_node_version: "24.22.1", npm_version: "11.12.1" }, nodePolicy: evaluateNodePolicy("24.22.1"), diskMinimumBytes: 0 });
+        assertDecidingEnvironment({ host: { operating_system: "macOS", architecture: "arm64", node_version: CANONICAL_NODE_VERSION, path_node_version: CANONICAL_NODE_VERSION, npm_version: "11.12.1" }, nodePolicy: evaluateNodePolicy(CANONICAL_NODE_VERSION), diskMinimumBytes: 0 });
       } catch (error) { preflightIssues.push(error.code); }
       assert.deepEqual(preflightIssues, ["canonical_npm_mismatch"]);
     }

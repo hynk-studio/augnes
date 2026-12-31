@@ -3,6 +3,7 @@ import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, re
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { NODE_SECURITY_FLOORS } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 import { createCanonicalTestResourceRoot, cleanupCanonicalTestResources, buildCanonicalChildEnvironment, beginCanonicalTestResourceUse, settleCanonicalTestResourceUse } from "./canonical-test-environment.mjs";
 import { runCanonicalChild as executeChild } from "./canonical-child-runner.mjs";
 import { INPUT_CONTRACT, LEGACY_INPUT_CONTRACT, freezeInputContract, classifyInputChange, observeInputFile, monitorInputContract, digest, deriveOperationalDisposition, commonInputResources, inputReadOptions, inputEventIdentity, createInputReader, observeCanonicalRuntimeInputs, canonicalRuntimeInputEnvironment, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
@@ -364,7 +365,7 @@ async function observedChild({ consumes = false, mutation = changed, observerFai
     write(correctionFile, JSON.stringify(correctionProof));
     const afterFile = path.join(correctionRoot, correctionProof.after.artifact);
     const originalAfter = readFileSync(afterFile);
-    for (const node_version of [`v${process.versions.node}`, "24.18.0", "22.23.4"]) {
+    for (const node_version of [`v${process.versions.node}`, "24.18.0", NODE_SECURITY_FLOORS[22]]) {
       write(afterFile, JSON.stringify({ ...JSON.parse(originalAfter), node_version }));
       write(correctionFile, JSON.stringify({ ...correctionProof,
         after: { ...correctionProof.after, sha256: digest(readFileSync(afterFile)) } }));

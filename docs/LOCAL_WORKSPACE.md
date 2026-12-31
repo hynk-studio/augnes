@@ -11,10 +11,10 @@ access controls. To bring selected Web material into it, use the
 
 ## Local source setup
 
-The source checkout supports patched Node.js `^22.23.4 || ^24.22.1`
-with npm 10 or 11. Node 22 is a source compatibility line. Companion requires
-Node 24.22.1 or later within Node 24. Exact Local Canonical verification uses
-Node.js 24.22.1 and npm 11.16.0.
+Use the [recommended Node.js version](../.node-version) with npm 10 or 11.
+The source checkout supports the patched Node 22 and 24 releases listed in
+[package.json](../package.json). Companion requires a supported Node 24.
+Local Canonical uses an [exact Node.js and npm pair](../.github/LOCAL_CANONICAL_VERIFICATION.md#node-and-platform-policy).
 
 Install both dependency sets from the root of the Augnes checkout.
 
@@ -148,7 +148,7 @@ the registered project folder.
 Resume this repository with Augnes and read the saved notes.
 ```
 
-Operator 0.5.0 checks service status, starts an already-installed matching
+The Operator checks service status, starts an already-installed matching
 service at most once when offered and performs one read-only Resume through
 the verified Companion. It never installs the service from MCP. The private
 channel needs no fixed port, open browser tab, browser token or managed run.

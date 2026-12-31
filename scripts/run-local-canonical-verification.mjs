@@ -214,6 +214,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-stock-verifier-output.mjs",
   "scripts/local-canonical-companion-matrix-integration.mjs",
   "scripts/local-canonical-companion-observer.mjs",
+  ".node-version",
 ]);
 const RECEIPT_RETENTION = 20;
 const LOG_RUN_RETENTION = 5;

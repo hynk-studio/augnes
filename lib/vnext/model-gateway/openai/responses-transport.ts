@@ -30,7 +30,7 @@ import {
 import { projectModelTransportFailureObservationV01 } from "../transport-failure-observation";
 
 export const OPENAI_RESPONSES_ENDPOINT_V01 = "https://api.openai.com/v1/responses" as const;
-const DEFAULT_MODEL = "gpt-4.1-mini";
+const DEFAULT_MODEL = "gpt-6-luna";
 const MAX_PROVIDER_REJECTION_DIAGNOSTIC_BYTES_V02 = 4_096;
 
 export interface OpenAIResponsesTransportRequestV01 {

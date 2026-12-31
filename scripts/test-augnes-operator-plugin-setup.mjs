@@ -66,7 +66,7 @@ try {
     else process.env.CODEX_HOME = originalProfile;
   }
   assert.equal(addCalls, 1);
-  assert.equal(verified.version, "0.5.0");
+  assert.equal(verified.version, REVIEWED_OPERATOR_PLUGIN_VERSION);
   assert.equal(verified.stale_cache_versions, 0);
   assert.equal(verified.reviewed_files_verified, 20);
   assert.equal(verified.canonical_developer_identity, true);
@@ -123,7 +123,7 @@ try {
     ? commandResult({ marketplaces: [{ name: "augnes-local", root: repositoryRoot }] })
     : commandResult({
         pluginId: "augnes-operator@augnes-local",
-        version: "0.5.0",
+        version: REVIEWED_OPERATOR_PLUGIN_VERSION,
         installedPath: currentCache,
       });
   assert.throws(
@@ -139,7 +139,7 @@ try {
   assert.equal(trackedCache.stdout.trim(), "");
   console.log(JSON.stringify({
     status: "pass",
-    reviewed_plugin_version: "0.5.0",
+    reviewed_plugin_version: REVIEWED_OPERATOR_PLUGIN_VERSION,
     default_runtime_modules_checked: runtimeFiles.length,
     canonical_developer_identity: true,
     stale_0_3_0_refused: true,

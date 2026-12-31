@@ -27,9 +27,13 @@ export async function checkCloudflarePlanning({root,start,client,newWork,save,ed
  const code=await readFile(path.join(artifact,'worker.js'),'utf8'),runtimeConfig=JSON.parse(await readFile(path.join(artifact,'wrangler.json'),'utf8'));
  const directWorker=(await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'))).default;
  const require=createRequire(path.join(webRoot,'package.json'));
- assert.equal(require('wrangler/package.json').version,'4.126.0');
+ const {packages}=require('./package-lock.json');
  const wranglerRequire=createRequire(require.resolve('wrangler'));
- assert.equal(wranglerRequire('miniflare/package.json').version,'5.20260825.0-alpha');
+ for(const [consumer,name] of [[require,'wrangler'],[wranglerRequire,'miniflare']]){
+   const manifest=consumer.resolve(name+'/package.json');
+   const location=path.relative(webRoot,path.dirname(manifest)).split(path.sep).join('/');
+   assert.equal(consumer(manifest).version,packages[location].version,location);
+ }
  assert.equal(runtimeConfig.assets,undefined);assert.equal(runtimeConfig.access,undefined);assert.equal(runtimeConfig.vars,undefined);
  assert.equal(runtimeConfig.preview_urls,false);assert.equal(runtimeConfig.workers_dev,false);assert.equal(runtimeConfig.no_bundle,true);assert.equal(runtimeConfig.main,'worker.js');
  assert.equal(runtimeConfig.d1_databases[0].database_id,'00000000-0000-4000-8000-000000000000');

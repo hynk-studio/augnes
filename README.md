@@ -59,8 +59,10 @@ and return to the same assignment.
 ## Local source setup
 
 The local app keeps its own projects on your computer. Web projects stay
-separate. For foreground development on macOS, Linux or Windows, use Node.js
-`^22.23.4 || ^24.22.1` and npm 10 or 11. Run from the Augnes checkout.
+separate. For foreground development on macOS, Linux or Windows, use the
+[recommended Node.js version](.node-version) and npm 10 or 11.
+The supported Node 22 and 24 patch ranges are in [package.json](package.json).
+Run from the Augnes checkout.
 
 ```sh
 npm install
@@ -74,7 +76,7 @@ Keep that terminal open. In another terminal in the same checkout, run
 [unlock local review](docs/LOCAL_WORKSPACE.md#unlock-local-review).
 
 For a persistent service on macOS, use the [Companion and Codex Operator setup](plugins/augnes-operator/INSTALL.md)
-with Node 24.22.1 or later in the 24.x line. See the [local workspace guide](docs/LOCAL_WORKSPACE.md)
+with a supported Node 24 release. See the [local workspace guide](docs/LOCAL_WORKSPACE.md)
 for access, recovery and platform limits.
 
 <a id="compare-recent-activity" name="compare-recent-activity"></a>
@@ -119,7 +121,7 @@ Follow the [verification policy](.github/LOCAL_CANONICAL_VERIFICATION.md)
 and [choose the environment](.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 that can observe the changed behavior. Ordinary explanatory documentation
 requires diff and content review. Authority documents use the applicable
-static checks. Use Node.js 24.22.1 and npm 11.16.0 for Local Canonical runs.
+static checks. Use the [exact Node.js and npm pair](.github/LOCAL_CANONICAL_VERIFICATION.md#node-and-platform-policy) for Local Canonical runs.
 
 `quick` provides developer feedback. On Linux or the registered Mac, the bare
 `changed` and `full` commands report the plan. Exit 2 directs you to the

@@ -35,7 +35,11 @@ export const AUTHORIZED_REPOSITORY_ROOT = process.platform === "win32"
   : CANONICAL_DARWIN_REPOSITORY_ROOT;
 export const AUTHORIZED_REPOSITORY_ID = CANONICAL_REPOSITORY_ID;
 export const AUTHORIZED_ORIGIN_URL = CANONICAL_ORIGIN_URL;
-export const CANONICAL_NODE_VERSION = "24.22.1";
+export const CANONICAL_NODE_VERSION = readFileSync(new URL("../.node-version", import.meta.url), "utf8").replace(/\r?\n$/u, "");
+if (!isSupportedNodeVersion(CANONICAL_NODE_VERSION, { major: 24 })) {
+  throw new Error(".node-version must select a supported Node 24 release");
+}
+export const CANONICAL_NPM_VERSION = "11.21.3";
 export const CANONICAL_NODE_COMPATIBILITY = SUPPORTED_NODE_RANGE;
 export const LOCAL_ARTIFACT_DIRECTORY = ".augnes-local-verification";
 export const QUICK_MINIMUM_DISK_BYTES = 1024 ** 3;
@@ -234,9 +238,9 @@ export function assertDecidingEnvironment({
     error.code = "canonical_node_mismatch";
     throw error;
   }
-  if (host.npm_version !== "11.16.0") {
+  if (host.npm_version !== CANONICAL_NPM_VERSION) {
     const error = new Error(
-      "deciding local canonical execution requires npm 11.16.0",
+      `deciding local canonical execution requires npm ${CANONICAL_NPM_VERSION}`,
     );
     error.code = "canonical_npm_mismatch";
     throw error;

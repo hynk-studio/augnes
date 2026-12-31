@@ -13,7 +13,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const REVIEWED_OPERATOR_PLUGIN_VERSION = "0.5.0";
+export const REVIEWED_OPERATOR_PLUGIN_VERSION = "0.6.0";
 const MARKETPLACE_NAME = "augnes-local";
 const PLUGIN_ID = `augnes-operator@${MARKETPLACE_NAME}`;
 const REVIEWED_SKILLS = Object.freeze([
@@ -89,11 +89,25 @@ export function verifyOperatorPluginCache({
       throw setupError("operator_plugin_cache_content_mismatch");
     }
   }
+  assertReviewedManifest(expectedInstalledPath);
+  return {
+    plugin_id: PLUGIN_ID,
+    version: REVIEWED_OPERATOR_PLUGIN_VERSION,
+    cache_locator:
+      `${MARKETPLACE_NAME}/augnes-operator/${REVIEWED_OPERATOR_PLUGIN_VERSION}`,
+    reviewed_files_verified: REVIEWED_FILES.length,
+    canonical_developer_identity: true,
+    stale_cache_versions: 0,
+  };
+}
+
+function assertReviewedManifest(root) {
   const manifest = JSON.parse(readFileSync(
-    path.join(expectedInstalledPath, ".codex-plugin", "plugin.json"),
+    safeRegularFile(root, ".codex-plugin/plugin.json"),
     "utf8",
   ));
   if (
+    manifest.name !== "augnes-operator" ||
     manifest.version !== REVIEWED_OPERATOR_PLUGIN_VERSION ||
     manifest.author?.name !== "hynk-studio" ||
     manifest.interface?.developerName !== "hynk-studio" ||
@@ -104,15 +118,6 @@ export function verifyOperatorPluginCache({
   ) {
     throw setupError("operator_plugin_cache_manifest_invalid");
   }
-  return {
-    plugin_id: PLUGIN_ID,
-    version: REVIEWED_OPERATOR_PLUGIN_VERSION,
-    cache_locator:
-      `${MARKETPLACE_NAME}/augnes-operator/${REVIEWED_OPERATOR_PLUGIN_VERSION}`,
-    reviewed_files_verified: REVIEWED_FILES.length,
-    canonical_developer_identity: true,
-    stale_cache_versions: 0,
-  };
 }
 
 function assertNoDefaultHookConfig(root) {
@@ -140,6 +145,12 @@ export function runOperatorPluginSetup({
   runCodex = runCodexCommand,
   cacheRoot = selectedPluginCacheRoot(),
 } = {}) {
+  // Refuse an unreviewed checkout before touching the selected profile.
+  const sourceRoot = path.join(repositoryRoot, "plugins", "augnes-operator");
+  assertReviewedManifest(sourceRoot);
+  assertNoDefaultHookConfig(sourceRoot);
+  assertReviewedSkillInventory(sourceRoot);
+  for (const file of REVIEWED_FILES) safeRegularFile(sourceRoot, file);
   let marketplaces = parseJsonCommand(
     runCodex(["plugin", "marketplace", "list", "--json"]),
     "operator_plugin_marketplace_list_failed",

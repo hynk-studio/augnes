@@ -8,7 +8,7 @@ import { runCanonicalChild, canonicalChildAcceptanceFailure } from "./canonical-
 import { buildCanonicalChildEnvironment, createCanonicalTestResourceRoot,
   createCanonicalTestResourceDirectory, beginCanonicalTestResourceUse,
   settleCanonicalTestResourceUse, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { CANONICAL_NODE_VERSION, CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { historicalRootInstalledIdentity } from "./merged-r8a-fixture-dependencies.mjs";
 import { DURABLE_WORK_PREDECESSOR, DURABLE_WORK_TREE, DURABLE_DEPENDENCY_DIRECTORY,
   DURABLE_DEPENDENCY_SOURCES, assertDurableDependencySources, readPreparedDurableDependencies } from "./durable-work-dependency-provision.mjs";
@@ -56,7 +56,7 @@ try {
   }
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   const version = spawnSync(npm, ["--version"], { env: environment, encoding: "utf8", timeout: 10_000 });
-  assert.equal(version.status, 0); assert.equal(version.stdout.trim(), "11.16.0");
+  assert.equal(version.status, 0); assert.equal(version.stdout.trim(), CANONICAL_NPM_VERSION);
   for (const prefix of [""]) {
     settled = false;
     const result = await runCanonicalChild({ suite: "historical-dependency-preparation",
@@ -69,7 +69,7 @@ try {
   }
   const record = { schema: "augnes.durable-work-dependencies.v1", commit: DURABLE_WORK_PREDECESSOR,
     tree: DURABLE_WORK_TREE, platform: process.platform, arch: process.arch,
-    node: process.versions.node, abi: process.versions.modules, npm: "11.16.0",
+    node: process.versions.node, abi: process.versions.modules, npm: version.stdout.trim(),
     sources: DURABLE_DEPENDENCY_SOURCES, installed: historicalRootInstalledIdentity(root) };
   writeFileSync(path.join(root, "provision.json"), `${JSON.stringify(record, null, 2)}\n`, { flag: "wx", mode: 0o600 });
   const verified = readPreparedDurableDependencies(repositoryRoot);

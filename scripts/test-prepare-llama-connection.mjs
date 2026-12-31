@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import assert from "node:assert/strict";
+import { NODE_SECURITY_FLOORS } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 import { spawn } from "node:child_process";
 import {
   copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync,
@@ -227,8 +228,8 @@ try {
     ["--mode", "local", "--project-root", project, "--output"]]) {
     assert.throws(() => parseConnectionOptions(args), error => error.code === "invalid_arguments");
   }
-  for (const version of ["22.23.4", "22.24.0", "24.22.1", "24.23.0"]) assert.doesNotThrow(() => assertPreparationNode(version));
-  for (const version of ["22.23.3", "24.22.0", "20.99.0", "23.0.0", "26.0.0", "v24.22.1", "24.22.1-rc.1"]) {
+  for (const version of [...Object.values(NODE_SECURITY_FLOORS), "22.99.0", "24.99.0"]) assert.doesNotThrow(() => assertPreparationNode(version));
+  for (const version of ["22.23.4", "24.22.1", "20.99.0", "23.0.0", "26.0.0", "v" + NODE_SECURITY_FLOORS[24], NODE_SECURITY_FLOORS[24] + "-rc.1"]) {
     assert.throws(() => assertPreparationNode(version), error => error.code === "unsupported_node");
   }
   count += 1;

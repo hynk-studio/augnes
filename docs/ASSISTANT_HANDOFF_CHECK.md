@@ -30,7 +30,7 @@ own evidence.
 
 ## Run the check
 
-Use a clean trusted checkout with Node 24.22.1 and npm 11.16.0. Install the
+Use a clean trusted checkout with the [Canonical toolchain](../.github/LOCAL_CANONICAL_VERIFICATION.md#node-and-platform-policy). Install the
 repository dependencies and **only the clients you want to test**. The
 examples use the native Apple silicon executables observed on macOS.
 A package launcher may start an updater or need a separate runtime. Use the

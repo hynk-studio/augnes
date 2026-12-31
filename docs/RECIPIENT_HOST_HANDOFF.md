@@ -105,7 +105,7 @@ Each result was reopened and matched the owner's download. Direct access to the 
 
 ## Reproduce without an external account
 
-Use Node 24.22.1, npm 11.16.0, OpenSSL with `-addext` and the root and Web planning dependencies. Install peers in a separate private directory. The host drivers load trusted, version-specific code. From the Augnes root, replace `PEERS` with a new absolute path outside the checkout.
+Use the [Canonical toolchain](../.github/LOCAL_CANONICAL_VERIFICATION.md#node-and-platform-policy), OpenSSL with `-addext` and the root and Web planning dependencies. Install peers in a separate private directory. The host drivers load trusted, version-specific code. From the Augnes root, replace `PEERS` with a new absolute path outside the checkout.
 
 ```sh
 npm ci

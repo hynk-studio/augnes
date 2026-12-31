@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { MERGED_R8A_COMMIT, MERGED_R8A_TREE } from "./merged-r8a-fixture-build-config.mjs";
 import { mergedR8AInstalledIdentity } from "./merged-r8a-fixture-dependencies.mjs";
 
@@ -34,7 +35,7 @@ export function assertR8AProvisionRecord(record, installed) {
   assert.equal(record.arch, process.arch);
   assert.equal(record.node, process.versions.node);
   assert.equal(record.abi, process.versions.modules);
-  assert.equal(record.npm, "11.16.0");
+  assert.equal(record.npm, CANONICAL_NPM_VERSION);
   assert.deepEqual(record.sources, R8A_DEPENDENCY_SOURCES);
   assert.deepEqual(record.installed, installed, "historical installed material differs from preparation");
 }
