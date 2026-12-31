@@ -349,9 +349,9 @@ prove the original executable on recovery. If anything remains or the inventory
 is uncertain, retain the original build and defer the switch. Never discard
 work to drain a host. Verify the approved installation, its eligible rollback
 bytes and a recovery path for affected authentication and state. Protect both
-installed views of an eligible paired rollback. If no eligible previous
-last-known-good record exists, the store preserves the eligible reviewed
-baseline of the pin. Retention alone cannot grant a launch. A binary rollback does not
+installed views of the eligible reviewed predecessor, even if the last
+successful start was on an older build. Keep that eligible last-known-good
+record separately. Retention alone cannot grant a launch. A binary rollback does not
 undo credential rotation or database migrations. Reopen starts only after
 checking the authorized target. Apply the same conditions to rollback.
 

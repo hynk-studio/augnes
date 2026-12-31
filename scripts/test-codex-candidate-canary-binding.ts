@@ -389,15 +389,21 @@ export async function testCodexNativeCandidateCanaryV01(root: string, initial: C
   let count = 0;
   const keyring = { cli_auth_credentials_store: "keyring", secret_auth_storage: true } as const;
   const fileStorage = { cli_auth_credentials_store: "file", secret_auth_storage: null } as const;
-  const prepare = async (instructions = approved, storage: Parameters<typeof codexCandidateNativeAuthProfileFingerprintV01>[1] = keyring) => {
+  const prepare = async (instructions = approved, storage: Parameters<typeof codexCandidateNativeAuthProfileFingerprintV01>[1] = keyring, changeAfterReview = false) => {
     const directory = path.join(root, `native-canary-${count++}`); mkdirSync(directory, { mode: 0o700 });
     const file = path.join(directory, `${receipt.candidate.release_tag}-darwin-arm64.json`); writeFileSync(file, JSON.stringify(receipt), { mode: 0o600 });
-    return { directory, file, binding: await prepareCodexCandidateCanaryV01({ receipt_path: file, archive_bytes: archive,
+    const request = { receipt_path: file, archive_bytes: archive,
       native_auth: { storage, approved_instruction_files: instructions }, review: {
-        decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED", receipt_fingerprint: receipt.receipt_fingerprint,
+        decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED" as const, receipt_fingerprint: receipt.receipt_fingerprint,
         compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint, config_policy_fingerprint: policy,
         credential_profile_fingerprint: codexCandidateNativeAuthProfileFingerprintV01(receipt, storage),
-      } }) };
+      } };
+    const pending = prepareCodexCandidateCanaryV01(request);
+    if (changeAfterReview) {
+      request.native_auth.storage = keyring;
+      request.review.credential_profile_fingerprint = codexCandidateNativeAuthProfileFingerprintV01(receipt, keyring);
+    }
+    return { directory, file, binding: await pending };
   };
   const configure = (backend: string) => writeFileSync(config, `cli_auth_credentials_store="${backend}"
 forced_chatgpt_workspace_id="synthetic-workspace"
@@ -420,6 +426,10 @@ enabled=true
     }
     assert.notEqual(reviewed,
       codexCandidateNativeAuthProfileFingerprintV01({ ...receipt, native: { ...receipt.native!, native_executable_sha256: "sha256:" + "0".repeat(64) } }, keyring));
+    // Metadata verification yields to the caller. Late changes cannot turn
+    // an approved file request into a keyring request.
+    await assert.rejects(prepare(approved, fileStorage, true).then(({ binding }) =>
+      disposeCodexCandidateCanaryV01(binding)), /native_auth_source_unreviewed/);
     await assert.rejects(prepare([]), /unapproved_instructions/);
     process.env.CODEX_SQLITE_HOME = path.join(root, "fresh-private-sqlite");
     await assert.rejects(prepare(), /state_context_mismatch/); delete process.env.CODEX_SQLITE_HOME;

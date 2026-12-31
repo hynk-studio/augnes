@@ -1060,6 +1060,13 @@ async function compatibleSuccessor(): Promise<void> {
   const noReceipt = enforceCodexManagedRuntimeRetentionForTestV01({ root, active: installed, dependencies: dependencies(updated) });
   assert.deepEqual(new Set(noReceipt.protected_entry_ids), new Set([artifact.entry_id, previous.entry_id]));
   assert(!existsSync(path.join(root, "state", "last-known-good.json")));
+  // An older success must not displace the reviewed predecessor on a pin change.
+  const older = fixtureArtifact("0.151.9", 1519);
+  const withHistory = registryWith([older.artifact, ...updated.artifacts], artifact.entry_id);
+  const good = await stage(root, older, withHistory);
+  recordCodexManagedRuntimeLastKnownGoodV01({ root, selection: good });
+  const retained = enforceCodexManagedRuntimeRetentionForTestV01({ root, active: installed, dependencies: dependencies(withHistory) });
+  assert.deepEqual(new Set(retained.protected_entry_ids), new Set([artifact.entry_id, previous.entry_id, older.artifact.entry_id]));
   const keys = [...codexManagedRuntimeRetentionKeysV01(artifact, previous)];
   assert.equal(keys.length, 3);
   assert.equal(keys.filter(key => key.startsWith(previous.entry_id)).length, 2);

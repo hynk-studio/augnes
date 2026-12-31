@@ -694,13 +694,14 @@ function installedViewKeysV01(artifact: CodexQualifiedRuntimeArtifactV01): strin
 export function codexManagedRuntimeRetentionKeysV01(
   active: CodexQualifiedRuntimeArtifactV01,
   eligibleRollback: CodexQualifiedRuntimeArtifactV01 | null,
+  predecessor: CodexQualifiedRuntimeArtifactV01 | null = null,
 ): ReadonlySet<string> {
-  return new Set((eligibleRollback ? [active, eligibleRollback] : [active]).flatMap(installedViewKeysV01));
+  return new Set([active, eligibleRollback, predecessor].flatMap(a => a ? installedViewKeysV01(a) : []));
 }
 
-// A pin can change before the first successful authenticated start records a
-// last-known-good manifest. Retain the reviewed predecessor's bytes in that
-// gap. This never selects it, records success, or grants recovery authority.
+// The last successful start may predate the pin being replaced. Protect
+// the reviewed predecessor independently. Retention grants no launch and
+// does not add a second last-known-good record.
 function reviewedPredecessorV01(active: CodexQualifiedRuntimeArtifactV01,
   registry: CodexQualifiedRuntimeRegistryV01, observed_at: string) {
   const evidence = active.qualification_evidence;
@@ -742,11 +743,12 @@ function enforceRetentionV01(input: {
     observed_at: input.observed_at,
     dependencies: input.dependencies,
   });
-  const rollbackArtifact = rollback?.qualified_runtime_selection.artifact ??
-    reviewedPredecessorV01(activeArtifact, input.registry, input.observed_at);
+  const rollbackArtifact = rollback?.qualified_runtime_selection.artifact ?? null;
+  const predecessor = reviewedPredecessorV01(activeArtifact, input.registry, input.observed_at);
   const protectedIds = new Set([activeArtifact.entry_id]);
   if (rollbackArtifact) protectedIds.add(rollbackArtifact.entry_id);
-  const protectedKeys = codexManagedRuntimeRetentionKeysV01(activeArtifact, rollbackArtifact);
+  if (predecessor) protectedIds.add(predecessor.entry_id);
+  const protectedKeys = codexManagedRuntimeRetentionKeysV01(activeArtifact, rollbackArtifact, predecessor);
   if (assertArtifactsRootV01(input.root) !== artifactsDirectory) {
     throw new CodexManagedRuntimeStoreErrorV01(
       "codex_managed_runtime_store_root_invalid",
