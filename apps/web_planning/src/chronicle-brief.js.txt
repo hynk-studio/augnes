@@ -66,21 +66,44 @@ function chronicleBrief(view,pages={},today=new Date().toISOString().slice(0,10)
         ...d.non_goals.map(t=>'Outside scope · '+t)].filter(Boolean)};
   });
 
+  function reviewSummary(item){
+    const last=item.reviews.at(-1);
+    if(!last)return {links:[],detail:[]};
+    if(item.state!=='conflicting_reviews')return {links:[cite('Review',last)],
+      detail:[join(last.earlier_application?'Earlier review':'Recorded review',last.outcome,last.text)]};
+    // The case retains the current reviews plus recent history. Pick one
+    // example per outcome by stable statement ID, independent of save order.
+    const examples=new Map(),links=[],detail=[];
+    for(const review of item.reviews){
+      if(review.earlier_application||review.ref.revision!==last.ref.revision)continue;
+      const prior=examples.get(review.outcome);
+      if(!prior||review.statement<prior.statement)examples.set(review.outcome,review);
+    }
+    for(const outcome of [...examples.keys()].sort()){
+      const review=examples.get(outcome),link=cite('Review',review);
+      if(!link)continue;
+      links.push(link);
+      detail.push(join('Review ['+link.index+']',outcome,review.text));
+    }
+    detail.push(examples.size===1?'Conflicting edits · inspect Review changes':
+      'One example per outcome · see all in Review changes');
+    return {links,detail};
+  }
+
   const impact=chronicleImpact(view,null,false,true,pages.changes||0);
   if(impact.cases.length||impact.more||impact.page){
     sections.push({id:'changes',title:'Changes & affected decisions',page:impact.page,more:impact.more,
       rows:impact.cases.map(item=>{
         const {decision,basis,change,application,order,match}=item;
-        const review=item.reviews.at(-1);
-        const disputed=item.state==='conflicting_reviews';
         const changed=cite('Change',change),source=cite('Basis',basis);
+        const decided=cite('Decision',decision),terms=cite('Terms',item.current_version);
+        const reviews=reviewSummary(item);
         return {...line(join(words(item.state),change.kind),change.text,
-          changed,source,cite('Decision',decision),
-          cite('Terms',item.current_version),cite('Review',review),...item.indirect.map(p=>cite('Linked use',p))),
+          changed,source,decided,terms,...reviews.links,...item.indirect.map(p=>cite('Linked use',p))),
           state:item.state,open:item.open,order,match,
           detail:[join(item.in_use?'Cited by':'Past use',item.current_text,application),join('Original',basis.text),...trial(basis,source),
             join(words(order),words(match),'Applicability unverified'),
-            review&&!disputed&&join(review.earlier_application?'Earlier review':'Recorded review',review.outcome,review.text),
+            ...reviews.detail,
             ...item.indirect.map(p=>join('Possible effect only',p.text,p.application)),
             item.more_indirect&&'More linked uses in Review changes'].filter(Boolean)};
       })});

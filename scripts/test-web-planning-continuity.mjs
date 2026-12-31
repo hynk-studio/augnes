@@ -2,7 +2,7 @@
 // identities, not integrity evidence. Worker round trips have separate tests.
 import assert from 'node:assert/strict';
 
-export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact}){
+export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact,chronicleBrief}){
   const origin=chain(70,6),work=chain(71,12),reader=chain(72,1);
   const save=(r,day,...sources)=>Object.assign(r,{recorded_at:at(day),sources});
   const pin=(role,r,s)=>({role,pin:r.fingerprint,note:s.source_ref});
@@ -293,6 +293,9 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
     assert.equal(terms(2).status,'conflict');
     assert.equal(terms(2).conflicts.length,2);
     assert.equal(basis(2),'M14');
+    const change=chronicleBrief(shared(2)).sections.find(s=>s.id==='changes').rows.find(r=>r.state==='conflicting_reviews');
+    assert.equal(change.refs.filter(r=>r.role==='Review').length,1);
+    assert(change.detail.some(t=>t.includes('Conflicting edits')));
   }
   save(work[2],19,reviseTerms(3112,{after:work[1].fingerprint,mode:'Confirm'}));
   assert.equal(terms(3).status,'declared');
@@ -341,6 +344,8 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(selectCase(5,'M19b').state,'recheck_scope');
   assert.equal(selectCase(5,'M19b').open,true);
   assert.equal(selectCase(5,'M19b').reviews[0].earlier_application,true);
+  const reused=chronicleBrief(shared(5)).sections.find(s=>s.id==='changes').rows;
+  assert(reused.some(r=>r.state==='recheck_scope'&&r.detail.some(t=>t.startsWith('Earlier review'))));
   assert.equal(terms(5).inactive_basis[0].retired.statement,retirement.source_ref);
   assert.equal(terms(5).current_basis[1].role,'Support');
   function recordedUse(n,r){
