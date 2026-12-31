@@ -1,6 +1,7 @@
 import { newsWatchFields, newsWatchHeading } from './news-watch-format';
 import { droughtComparisonPath, droughtDates, droughtQuestion } from './news-watch-drought';
 import { newsWatchSentenceReviewPath } from './news-watch-sentence-review';
+import { newsWatchReplays } from './news-watch-replays';
 import { escape } from './page';
 
 export function newsWatchSentenceReview(owner: boolean) {
@@ -70,6 +71,7 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
     </div>
     <form id="news-watch-story" aria-labelledby="news-watch-new">
     <h3 id="news-watch-new">New article in ${escape(projectName)}</h3>
+    ${newsWatchReplays()}
     <label for="news-watch-draft-file">Use a draft file</label><input id="news-watch-draft-file" type="file" accept=".md,.markdown" aria-describedby="news-watch-file-help">
     <p class="hint" id="news-watch-file-help">Optional Markdown file, up to 256 KiB. Preview stays on this device.</p>
     <p role="status" id="news-watch-draft-status"></p><button id="news-watch-draft-clear" type="button" hidden>Remove draft file</button>
