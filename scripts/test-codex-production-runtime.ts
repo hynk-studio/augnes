@@ -30,6 +30,8 @@ import {
   resolveDefaultCodexAppServerLaunchV01,
 } from "../lib/vnext/native-host/codex-app-server-adapter";
 
+import { EXPECTED_ORDINARY_PIN, HISTORICAL_CODEX_REGISTRY } from "./fixtures/codex-runtime-expectations";
+
 const root = realpathSync(
   mkdtempSync(path.join(tmpdir(), "augnes-codex-runtime-test-")),
 );
@@ -606,24 +608,24 @@ function canonicalFakeRouteRemainsUnchangedV01(): void {
   assert.equal(launch.production_runtime_identity, undefined);
   assert.equal(
     launch.qualified_runtime_selection?.artifact.version,
-    "0.153.4",
+    EXPECTED_ORDINARY_PIN.version,
   );
   assert.equal(
     launch.qualified_runtime_selection?.compatibility_profile.fingerprint,
-    "sha256:a4cfb0e38fd6a2af0d29a467c2c5db2579cdc784e93a820f3482fa2c8a1d663a",
+    EXPECTED_ORDINARY_PIN.compatibility_profile_fingerprint,
   );
 }
 
 function ordinaryPostSpawnIdentityIsExactV01(): void {
   assert.equal(
     observeOrdinaryCodexAppServerUserAgentV01(
-      "augnes/0.153.4 (Mac OS 15.7.1; arm64) fake-terminal/1.0 (augnes; codex_app_server_adapter.v0.1)",
+      `augnes/${EXPECTED_ORDINARY_PIN.version} (Mac OS 15.7.1; arm64) fake-terminal/1.0 (augnes; codex_app_server_adapter.v0.1)`,
     ),
-    "0.153.4",
+    EXPECTED_ORDINARY_PIN.version,
   );
   for (const userAgent of [
     "augnes/0.151.0 (Mac OS 15.7.1; arm64) fake-terminal/1.0 (augnes; codex_app_server_adapter.v0.1)",
-    "codex-cli/fake-0.153.4",
+    `codex-cli/fake-${EXPECTED_ORDINARY_PIN.version}`,
   ]) {
     expectRuntimeCodeV01(
       () => observeOrdinaryCodexAppServerUserAgentV01(userAgent),
@@ -709,7 +711,7 @@ function expectRuntimeCodeV01(action: () => unknown, code: string): void {
 
 // Historical wrapper/rollback fixtures keep their explicit reviewed 0.152.1 base.
 function legacyRegistryV01(): any {
-  const value = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01);
+  const value = structuredClone(HISTORICAL_CODEX_REGISTRY);
   return { ...value, production_selection: {
     ...value.production_selection, entry_id: "codex-rust-v0.152.1-darwin-arm64",
   } };
@@ -721,12 +723,12 @@ function reviewedOrdinaryIdentityHasNoLegacyAttestationV01(): void {
   const identity = resolveFixtureV01({
     path_value: directory, expected_fingerprint: sha256V01(executable),
     qualified_runtime_registry: CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
-    read_cli_version: () => "0.153.4",
+    read_cli_version: () => EXPECTED_ORDINARY_PIN.version,
   });
-  assert.equal(identity.qualified_runtime_entry_id, "codex-rust-v0.153.4-darwin-arm64");
+  assert.equal(identity.qualified_runtime_entry_id, EXPECTED_ORDINARY_PIN.entry_id);
   assert.equal(identity.semantic_profile_fingerprint, null);
   assert.equal(identity.compatibility_profile_fingerprint,
-    "sha256:a4cfb0e38fd6a2af0d29a467c2c5db2579cdc784e93a820f3482fa2c8a1d663a");
+    EXPECTED_ORDINARY_PIN.compatibility_profile_fingerprint);
   assertCodexProductionRuntimeIdentityUnchangedV01(identity);
   assert.throws(() => assertCodexProductionRuntimeIdentityUnchangedV01({
     ...identity, semantic_profile_fingerprint:

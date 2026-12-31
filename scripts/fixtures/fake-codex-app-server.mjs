@@ -21,6 +21,14 @@ import { parse as parseToml } from "smol-toml";
 
 import { waitForBoundedFileSignal } from "../bounded-file-signal.mjs";
 
+// Resolve relative to the fixture, never the disposable task directory.
+const registry = JSON.parse(readFileSync(
+  new URL("../../lib/vnext/native-host/codex-qualified-runtime-registry.v1.json", import.meta.url), "utf8",
+));
+const ordinaryVersion = registry.artifacts.find(
+  artifact => artifact.entry_id === registry.production_selection.entry_id,
+).version;
+
 const root = process.cwd();
 let scriptedWorkResult = null;
 const canonicalTestRoot = process.env.AUGNES_CANONICAL_TEMP_ROOT ?? null;
@@ -93,7 +101,9 @@ if (candidateCanaryScenario && process.argv.at(-1) === "--version") {
   process.exit(0);
 }
 
-if (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio") {
+const strictLogin = candidateCanaryScenario && !nativeCandidateScenario &&
+  process.argv.slice(-4).join(" ") === "app-server --stdio --forced-login-method chatgpt";
+if (!strictLogin && (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio")) {
   process.exit(2);
 }
 
@@ -452,10 +462,9 @@ async function handle(message) {
         return;
       }
       if (candidate01532Scenario || candidateCanaryScenario) {
-        const entries = isolatedAuthRuntimeOverrideEntriesV01(
-          process.argv.slice(2, -2),
-        );
-        const config = isolatedAuthRuntimeOverrideProjectionV01(entries);
+        const config = strictLogin
+          ? { ...parseToml(process.argv.slice(3, -4).filter((_, i) => i % 2 === 1).join("\n")), forced_login_method: "chatgpt" }
+          : isolatedAuthRuntimeOverrideProjectionV01(isolatedAuthRuntimeOverrideEntriesV01(process.argv.slice(2, -2)));
         config.features = {
           background_paginated_rollout_migration: false,
           remote_control: false,
@@ -1153,7 +1162,7 @@ function fakeCodexUserAgentV01(value, clientInfo) {
     return `${name}/${cliVersion} (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
   }
   if (!value.startsWith("isolated_auth_"))
-    return `${name}/0.153.4 (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
+    return `${name}/${ordinaryVersion} (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
   const qualification01521 = value.startsWith(
     "isolated_auth_qualification_0_152_1",
   );
@@ -2108,7 +2117,7 @@ function thread(options = {}) {
     status: turnActive ? { type: "active", activeFlags: [] } : { type: "idle" },
     path: null,
     cwd: root,
-    cliVersion: candidateCanaryScenario ? candidateCanaryVersion : isolatedAuthScenario ? "0.152.1" : scopedScenario ? "0.153.4" : "0.147.0",
+    cliVersion: candidateCanaryScenario ? candidateCanaryVersion : isolatedAuthScenario ? "0.152.1" : scopedScenario ? ordinaryVersion : "0.147.0",
     source: "appServer",
     threadSource: null,
     agentNickname: null,

@@ -44,8 +44,10 @@ parser checks a single regular native member. The native SHA-256, file mode,
 Mach-O architecture and CLI version bind the isolated provider-free probe.
 The CLI version check executes inside that probe's disposable environment.
 
-The pipeline borrows the existing candidate isolation/config policy and exact
-app-server probe. It exercises only `--version`, `initialize`, `initialized`,
+New releases use the same isolated strict-config probe. The exact CLI version
+binds the observed executable and user agent. It does not select flags or
+infer feature support. Never retry with the historical configuration.
+The probe exercises only `--version`, `initialize`, `initialized`,
 `account/read` with refresh disabled, and `config/read`. It does not load the
 user's Codex home or use their globally installed binary. No authenticated
 canary, thread, turn, provider request, production registry mutation, or Strict
@@ -86,7 +88,19 @@ in-memory token and an exclusive `.ordinary-canary-claimed` marker beside the
 receipt before execution. Do not remove or relocate evidence to renew a budget.
 An unused preparation can be disposed without invoking the adapter.
 
-The historical/default invocation uses the #1207 ordinary credential broker to validate a
+New receipts name the isolated probe profile. Private canaries require a
+separate review of the matching broker fingerprint, including the exact server
+arguments. They recheck effective configuration against that probe. The file
+broker needs an explicitly selected, separate test home with only
+`cli_auth_credentials_store = "file"` in its configuration. It binds the home,
+configuration and auth file metadata before consumption. It refuses a keyring
+source even if an old auth file exists. Keep the
+ordinary user's configuration and storage unchanged. For native authentication,
+review the effective backend, including secret storage, under its own grant.
+A private file test establishes no keyring, refresh or rollback claim.
+
+Historical receipts without this field retain their original fingerprints.
+The historical invocation uses the #1207 ordinary credential broker to validate a
 selected ordinary AuthDotJson and reconstruct only its required TokenData
 and optional refresh timestamp inside a private home. Credential values never
 leave that owner and refreshed child credentials are not written back. The
@@ -186,18 +200,18 @@ to that build.
 | --- | --- |
 | `NO_NEWER_STABLE` | Official stable is not newer than a registered or locally recorded release; no archive or runtime gate runs. |
 | `CANDIDATE_STAGED_GATE_PENDING` | Frozen archive/native bytes have been staged; evidence is incomplete. |
-| `HOLD_PROVIDER_FREE_CONTRACT` | First gate and its one identical confirmation both failed. No source diagnosis follows. |
-| `HOLD_NONDETERMINISTIC_GATE` | First gate failed and confirmation passed. The candidate remains HOLD. |
-| `HOLD_CLEANUP` | Process/stream settlement or disposable cleanup was incomplete. Confirmation is suppressed after failed settlement. |
+| `HOLD_PROVIDER_FREE_CONTRACT` | The isolated probe failed. No automatic confirmation or source comparison follows. |
+| `HOLD_NONDETERMINISTIC_GATE` | Historical failure followed by a passing confirmation. Preserve the HOLD. |
+| `HOLD_CLEANUP` | Process/stream settlement or disposable cleanup was incomplete. |
 | `HOLD_INTERRUPTED_OR_INCOMPLETE` | Acquisition, identity, or invocation did not complete. No automatic retry. |
 | `HOLD_EXPLICIT_SEMANTIC_REVIEW_REQUIRED` | Runtime gate passed, but exact upstream runtime source changed. |
 | `HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA` | Runtime gate passed, but schema, removed source, unknown scope, incomplete source coverage, or unavailable comparison needs review. |
 | `AUTHENTICATED_CANARY_REQUIRED` | Runtime gate passed and complete exact trees establish compatible irrelevant differences. Candidate evidence is ready for review; a separately authorized ordinary canary is required before qualification. |
 
-The first successful provider-free attempt proceeds without repetition. A first
-failure permits at most one unchanged confirmation with fresh isolated state.
-There are no request-ID experiments, environment variations, child sampling,
-release-specific workarounds, or forensic diagnosis.
+Run one provider-free probe. An unchanged confirmation cannot qualify a
+failure. Preserve prior attempts and their dispositions, including historical
+two-attempt records. Diagnose a failure before considering any separately
+admitted corrective work.
 
 Only after a first-attempt PASS does the owner compare complete exact upstream
 Git-tree identities against the selected qualified runtime and bind the unchanged
@@ -225,8 +239,10 @@ acquisition. Atomic updates bind the exact Augnes base/head/tree, registry and
 profile fingerprints, archive/native identity, bounded probe results, source
 classification, and cleanup. A record prevents a new invocation from granting
 the same candidate another attempt budget, including after interruption.
-Repeated invocations return existing evidence with its original source binding;
-they do not requalify it for a new head. Mismatched registry/evidence fails
+The inventory checks canary claims and results against their parent receipt.
+They do not compete with release records or award another attempt.
+Repeated invocations return existing evidence with its original source binding.
+They do not requalify it for a new head. Mismatched registry/evidence fails
 closed. A record is local integrity evidence, not signed attestation or a
 production adoption grant. Do not delete records to retry a failing release.
 
@@ -287,9 +303,39 @@ model calls, installation, automatic resumption or production change.
    independent. Registering a build does not grant a task permission to run.
    No local receipt can change the registry or the default.
 
+### Update one ordinary default
+
+A compatible release normally changes one manifest. Add the exact artifact,
+its source review, independent deciding evidence and lane status. Reuse the
+implemented profile only after checking the fields and effects Augnes consumes.
+Keep prior entries for recovery. A candidate entry alone leaves the default
+unchanged. Change `production_selection.entry_id` only with explicit approval.
+The manifest supplies current test expectations. Historical fixtures continue
+to check their original identities. An incompatible interface needs adapter work
+only for the affected behavior.
+
+For example, the reviewed 0.180.0 [transport](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/transport.rs#L167-L174)
+[removes additional permissions](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server-protocol/src/protocol/v2/item.rs#L1779-L1785)
+from command approval requests without experimental capabilities. The ordinary
+adapter uses null capabilities. This build cannot borrow its approval contract.
+A login or non-tool turn cannot settle permission visibility.
+
+For a single default, pause starts and drain all affected hosts and databases
+before switching in either direction. Check for running, interrupted, queued,
+detached and resumable work and unresolved approvals. Current records cannot
+prove the original executable on recovery. If anything remains or the inventory
+is uncertain, retain the original build and defer the switch. Never discard
+work to drain a host. Verify the approved installation, its eligible rollback
+bytes and a recovery path for affected authentication and state. Protect both
+installed views of an eligible paired rollback. A binary rollback does not
+undo credential rotation or database migrations. Reopen starts only after
+checking the authorized target. Apply the same conditions to rollback.
+
 ### Choose a build for one task
 
-The following rules constrain a future opt-in for ordinary interactive work.
+The following assignment rules and continuity trial apply when offering
+multiple builds concurrently. A drained single-default update needs neither
+an assignment service nor a withdrawal trial.
 Keep the production pin and its checks. An approved rollout specifies the
 eligible builds, tasks, exposure, budget and withdrawal conditions. Resolve
 the preference once per new task, then enforce the exact choice.
@@ -342,7 +388,7 @@ databases for unfinished work, active selections and rollback obligations.
 
 Synthetic tests cover one-time freeze, later latest drift, frozen identity
 conflicts, supported acquisition,
-archive safety, first-pass/two-failure/fail-pass outcomes, cleanup refusal,
+archive safety, one-probe outcomes, historical records, cleanup refusal,
 replay budgets, conservative source classification, and production isolation.
 The rolling test also invokes `scripts/test-codex-candidate-canary-binding.ts`
 for synthetic candidate admission, pre-thread gates, refusal, replay, and

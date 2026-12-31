@@ -5,9 +5,10 @@ import path from "node:path";
 import { genericCliBuilderInputFixture } from "../fixtures/vnext/protocol/task-context-packet-v0-1";
 import { buildTaskContextPacketV01 } from "../lib/vnext/task-context-packet";
 import { createCodexAppServerAdapterV01 } from "../lib/vnext/native-host/codex-app-server-adapter";
-import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observeCandidateConfigPolicyV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
+import { parse as parseToml } from "smol-toml";
+import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, ROLLING_PROBE_ARGS_V01, observeRollingProbePolicyV01, observeCandidateConfigPolicyV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import {
-  codexRollingFingerprintV01, prepareCodexCandidateCanaryV01, disposeCodexCandidateCanaryV01,
+  isNewerCodexRollingStableV01, codexRollingFingerprintV01, prepareCodexCandidateCanaryV01, disposeCodexCandidateCanaryV01,
   emulateCodexCandidateCanaryForTestV01, type CodexRollingReceiptV01,
   consumeCodexCandidateCanaryV01, codexCandidateNativeAuthProfileFingerprintV01, claimCodexCandidateOrdinaryBrokerContextV01,
   codexCandidateCanaryLaunchContainsSecretForTestV01,
@@ -42,6 +43,8 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = "1";
   testCodexSyntheticFixtureIdentityV01(root);
   const receipt = structuredClone(initial);
+  // Reconstruct the historical broker fixture only, never relabel live evidence.
+  delete receipt.probe_profile;
   receipt.registry_fingerprint = CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01;
   receipt.attempts = [{ ...receipt.attempts[0]!, state: "compatible_exact", observed_cli_version: receipt.candidate.version,
     cli_reported_version: receipt.candidate.version, observed_policy_fingerprint: policyFingerprint(),
@@ -66,6 +69,54 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   };
   try {
     const invalidPath = path.join(root, `${receipt.candidate.release_tag}-darwin-arm64.json`);
+    // The successor uses the current probe and separately reviewed private
+    // canary arguments, without inheriting the legacy credential decision.
+    assert.equal(initial.probe_profile, "isolated_strict_config.v0.2");
+    const config = parseToml(ROLLING_PROBE_ARGS_V01.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
+    const policy = observeRollingProbePolicyV01({ config: { ...config, forced_login_method: "chatgpt" } });
+    const strict = { ...material, probe_profile: initial.probe_profile,
+      attempts: [{ ...material.attempts[0]!, observed_policy_fingerprint: policy }] };
+    const fingerprint = codexRollingFingerprintV01(strict);
+    const strictReview = { ...review, receipt_fingerprint: fingerprint, config_policy_fingerprint: policy,
+      credential_profile_fingerprint: codexCandidateOrdinaryBrokerProfileFingerprintV01(strict.probe_profile) };
+    const strictPath = path.join(root, "successor", path.basename(invalidPath));
+    mkdirSync(path.dirname(strictPath), { mode: 0o700 });
+    writeFileSync(strictPath, JSON.stringify({ ...strict, receipt_fingerprint: fingerprint }), { mode: 0o600 });
+    const strictInput = { receipt_path: strictPath, review: strictReview, archive_bytes: archive };
+    await assert.rejects(prepareCodexCandidateCanaryV01({ ...strictInput, review: { ...strictReview,
+      credential_profile_fingerprint: review.credential_profile_fingerprint } }), /evidence_or_review_invalid/);
+    await assert.rejects(prepareCodexCandidateCanaryV01({ ...strictInput, native_auth: { approved_instruction_files: [] } }),
+      /authenticated_profile_unreviewed/);
+    const configFile = path.join(sourceHome, "config.toml");
+    const originalConfig = readFileSync(configFile);
+    writeFileSync(configFile, 'cli_auth_credentials_store="keyring"\n[features]\nsecret_auth_storage=true\n');
+    await assert.rejects(prepareCodexCandidateCanaryV01(strictInput), /isolated_file_source_required/);
+    assert.equal(existsSync(strictPath + ".ordinary-canary-claimed"), false);
+    for (const restriction of ['forced_login_method="api"', 'forced_chatgpt_workspace_id="synthetic"']) {
+      writeFileSync(configFile, `cli_auth_credentials_store="file"\n${restriction}\n`);
+      await assert.rejects(prepareCodexCandidateCanaryV01(strictInput), /isolated_file_source_required/);
+      assert.equal(existsSync(strictPath + ".ordinary-canary-claimed"), false);
+    }
+    writeFileSync(configFile, 'cli_auth_credentials_store="file"\n');
+    const changedPath = path.join(root, "changed-source", path.basename(strictPath));
+    mkdirSync(path.dirname(changedPath), { mode: 0o700 });
+    writeFileSync(changedPath, readFileSync(strictPath), { mode: 0o600 });
+    const changedBinding = await prepareCodexCandidateCanaryV01({ ...strictInput, receipt_path: changedPath });
+    emulateCodexCandidateCanaryForTestV01(changedBinding, "success");
+    renameSync(sourceAuth, sourceAuth + ".previous");
+    resetAuth();
+    assert.throws(() => consumeCodexCandidateCanaryV01(changedBinding), /auth_projection_refused/);
+    assert.equal(existsSync(changedBinding.execution_root), false);
+    assert.equal(existsSync(changedPath + ".ordinary-canary-claimed"), true);
+    const strictBinding = await prepareCodexCandidateCanaryV01(strictInput);
+    emulateCodexCandidateCanaryForTestV01(strictBinding, "success");
+    const run = createCodexAppServerAdapterV01({ candidate_canary: strictBinding }).invoke(request(strictBinding.execution_root), control());
+    const outcome = await run.result;
+    await run.settled;
+    assert.equal(outcome.outcome, "completed");
+    assert.equal(existsSync(strictBinding.execution_root), false);
+    assert.deepEqual(JSON.parse(readFileSync(sourceAuth, "utf8")), syntheticAuth);
+    writeFileSync(configFile, originalConfig);
     writeFileSync(invalidPath, JSON.stringify(receipt), { mode: 0o600 });
     await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: invalidPath, review: { ...review, receipt_fingerprint: "wrong" }, archive_bytes: archive }));
     await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: invalidPath, review: { ...review, credential_profile_fingerprint: "wrong" }, archive_bytes: archive }));
@@ -307,6 +358,8 @@ export async function testCodexNativeCandidateCanaryV01(root: string, initial: C
   process.env.CODEX_HOME = home; delete process.env.CODEX_SQLITE_HOME;
   process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = "1";
   const receipt = structuredClone(initial);
+  // Reconstruct the historical broker fixture only, never relabel live evidence.
+  delete receipt.probe_profile;
   receipt.attempts = [{ ...receipt.attempts[0]!, state: "compatible_exact", observed_cli_version: "0.153.4", cli_reported_version: "0.153.4",
     observed_policy_fingerprint: policyFingerprint(), runtime_exercised_methods: ["initialize", "initialized", "account/read", "config/read"],
     private_environment_observed: true, account_disposition: "unauthenticated_empty_state", executable_fingerprint: receipt.native!.native_executable_sha256 }];
@@ -347,12 +400,12 @@ enabled=true
     // This exact native-auth profile is historical after 0.153.4 adoption.
     // Preserve the single-use/newer-candidate gate: current qualification is
     // not authority to replay its former candidate canary.
-    if (selected.artifact.version === receipt.candidate.version) {
+    if (!isNewerCodexRollingStableV01(receipt.candidate.version, selected.artifact.version)) {
       await assert.rejects(prepare(), /codex_candidate_canary_evidence_or_review_invalid/);
       assert.deepEqual([metadata(auth), metadata(database)], before);
       const directory = path.join(root, "native-canary-0");
       assert.deepEqual(readdirSync(directory), ["rust-v0.153.4-darwin-arm64.json"]);
-      console.log(JSON.stringify({ native_canary: "already_selected_candidate_refused_before_claim_or_launch",
+      console.log(JSON.stringify({ native_canary: "non_newer_candidate_refused_before_claim_or_launch",
         historical_native_auth_positive_cases: "retained_at_accepted_1239_head", provider_model_calls: 0 }));
       return;
     }

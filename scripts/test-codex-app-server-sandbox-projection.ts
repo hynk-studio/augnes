@@ -34,6 +34,10 @@ import { assertNativeHostResultV01 } from "../lib/vnext/native-host/native-host-
 import { normalizeNativeHostResultResidueV01 } from "../lib/vnext/native-host/native-host-result-normalization";
 import { scopedCodeModeNativeV01 } from "./test-codex-scoped-code-mode";
 
+// Ordinary approval alone does not qualify the scoped extension. Keep testing
+// the reviewed projections even when the current pin cannot start scoped work.
+const pairedArtifact = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
+const rollbackArtifact = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.152.1-darwin-arm64" }).artifact;
 const ownedScopes: Awaited<ReturnType<typeof createOwnedScopeV01>>[] = [];
 async function createCodexScopedTaskV01(input: Parameters<typeof createOwnedScopeV01>[0]) {
   const scope = await createOwnedScopeV01(input); ownedScopes.push(scope); return scope;
@@ -743,7 +747,7 @@ async function snapshotBindingsV01(testRoot: string): Promise<void> {
   assert.match(readCodexScopedRequestBindingV01(scope, request), /^sha256:[a-f0-9]{64}$/);
   assert.throws(() => readCodexScopedRequestBindingV01(scope, { ...request, request_id: "foreign-request" }), /binding_missing/);
   const env: NodeJS.ProcessEnv = { NODE_ENV: "test", HOME: path.join(testRoot, "home"), CODEX_HOME: path.join(testRoot, "empty-codex-home"), PATH: "/usr/bin:/bin:/usr/sbin:/sbin" };
-  const launch = projectScopedCodexLaunchV01(scope, env);
+  const launch = projectScopedCodexLaunchV01(scope, env, pairedArtifact);
   assert.equal(launch.command_environment_check.cwd, snapshot.root);
   const fs = (launch.settings.permissions as any)[launch.profile_name].filesystem;
   for (const f of files) { assert.equal(fs[path.join(snapshot.root, f.relative_path)], "read"); assert.equal(fs[path.join(source, f.relative_path)], undefined); }
@@ -1085,7 +1089,9 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   incidentRecorder!.closeCapture(); incidentRecorder!.closeIncidentCapture();
   assert.equal(incidentRecorder!.readIncidentCapture().artifact, null);
   assert.equal(incidentRecorder!.readIncidentCaptureStatus().hook_status, "not_observed");
-  const scenarios = ["scoped_success", "scoped_external", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"];
+  const pin = selectPinnedCodexQualifiedRuntimeV01().artifact;
+  const scopedPin = pin.entry_id === pairedArtifact.entry_id || pin.entry_id === rollbackArtifact.entry_id;
+  const scenarios = scopedPin ? ["scoped_success", "scoped_external", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"] : ["scoped_success"];
   for (const scenario of scenarios) {
     const scope = await scopeFor();
     const tracePath = path.join(testRoot, `${scenario}.jsonl`);
@@ -1121,6 +1127,14 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     try { result = await invocation.result.catch(() => null); await invocation.settled; }
     finally { clearDeadline(); }
     assert.equal(testDeadlineExpired, false, scenario);
+    if (!scopedPin) {
+      assert.equal(result?.outcome, "failed");
+      assert.equal(approvals, 0);
+      assert.equal(existsSync(tracePath), false, "unsupported scoped pin must refuse before starting the fixture");
+      await consumeScopedCodexTaskV01(scope, request); // The refusal left this synthetic grant unused.
+      settleCodexScopedTaskV01(scope);
+      continue;
+    }
     if (scenario === "scoped_success") assert.equal(result?.outcome, "completed");
     else assert.notEqual(result?.outcome, "completed", scenario);
     assert.equal(approvals, 0, scenario);
@@ -1159,10 +1173,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   const scope = await scopeFor();
   await assert.rejects(assertCodexScopedTaskCurrentV01({ ...scope }, request), /not_source_owned/);
   await assert.rejects(assertCodexScopedTaskCurrentV01(scope, { ...request, packet: { ...request.packet, packet_id: "wrong" } }), /binding_mismatch/);
-  const launch = projectScopedCodexLaunchV01(scope, environment);
-  const candidate = { version: "0.153.4", tagged_source_commit: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-    native_executable_sha256: "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3",
-    compatibility_profile_fingerprint: selectPinnedCodexQualifiedRuntimeV01().compatibility_profile.fingerprint };
+  const candidate = pairedArtifact;
   const candidateLaunch = projectScopedCodexLaunchV01(scope, environment, candidate);
   type Profiles = Record<string, { filesystem: Record<string, string> }>;
   const permissions = (candidateLaunch.settings.permissions as Profiles)[candidateLaunch.profile_name]!;
@@ -1180,7 +1191,6 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     /codex_scoped_state_redirected/);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).context_management, false);
   assert.equal((candidateLaunch.settings.features as Record<string, unknown>).mcp_oauth_refresh_coordination, false);
-  assert.deepEqual(launch.settings, candidateLaunch.settings, "the adopted pin selects the reviewed exact scoped projection");
   assert.deepEqual((candidateLaunch.settings.features as Record<string, unknown>).code_mode_host,
     { enabled: true, disable_in_process_fallback: true });
   const response = { config: structuredClone(candidateLaunch.settings), layers: [{ name: { type: "sessionFlags" } }] };
@@ -1197,32 +1207,46 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     assert.throws(() => candidateLaunch.assert_configuration({ ...response, config: { ...response.config, agents } }), /agents_enabled/);
   assert.throws(() => candidateLaunch.assert_configuration({ ...response, config: { ...response.config,
     features: { ...(response.config.features as object), shell_tool: false } } }), /nested_command_tool_disabled/);
-  const rollbackLaunch = projectScopedCodexLaunchV01(scope, environment,
-    getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.152.1-darwin-arm64" }).artifact);
+  const rollbackLaunch = projectScopedCodexLaunchV01(scope, environment, rollbackArtifact);
+  if (scopedPin) {
+    const expected = pin.entry_id === pairedArtifact.entry_id ? candidateLaunch : rollbackLaunch;
+    assert.deepEqual(projectScopedCodexLaunchV01(scope, environment).settings, expected.settings);
+  } else {
+    assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /runtime_extension_unqualified/);
+  }
   assert.equal((rollbackLaunch.settings.features as Record<string, unknown>).context_management, undefined, "old extension projection stays exact");
   assert.equal((rollbackLaunch.settings.features as Record<string, unknown>).code_mode_host, false);
   assert.equal(rollbackLaunch.code_mode_profile_fingerprint, null);
+  // Only synthetic settings. A private probe's file override is not a
+  // requirement on native AuthManager, which must preserve the effective route.
+  writeFileSync(configFile, 'cli_auth_credentials_store="keyring"\n[features]\nsecret_auth_storage=true\n');
   const canaryLaunch = prepareCodexNativeCanaryLaunchV01({ root: stage, fingerprint: scope.fingerprint,
     approved_instruction_files: [] }, environment, candidate);
   assert.equal((canaryLaunch.settings.features as Record<string, unknown>).code_mode_host, false);
   assert.equal((canaryLaunch.settings.features as Record<string, unknown>).shell_tool, false);
   assert.equal(canaryLaunch.code_mode_profile_fingerprint, null);
-  canaryLaunch.assert_configuration({ config: structuredClone(canaryLaunch.settings), layers: [] });
+  const effective = { ...canaryLaunch.settings, cli_auth_credentials_store: "keyring",
+    features: { ...(canaryLaunch.settings.features as object), secret_auth_storage: true } };
+  canaryLaunch.assert_configuration({ config: effective, layers: [] });
+  for (const changed of [{ cli_auth_credentials_store: "file" },
+    { features: { ...effective.features, secret_auth_storage: false } }])
+    assert.throws(() => canaryLaunch.assert_configuration({ config: { ...effective, ...changed }, layers: [] }),
+      /native_auth_effective_source_mismatch/);
   assert.throws(() => canaryLaunch.assert_configuration({ config: { ...canaryLaunch.settings,
     features: { ...(canaryLaunch.settings.features as object), code_mode_host: { enabled: false, disable_in_process_fallback: true } } }, layers: [] }), /code_mode_backend_mismatch/);
   for (const changed of [{ version: "0.153.5" }, { version: "0.152.1" }, { native_executable_sha256: "sha256:wrong" },
     { tagged_source_commit: "0".repeat(40) }, { compatibility_profile_fingerprint: "sha256:wrong" }])
     assert.throws(() => projectScopedCodexLaunchV01(scope, environment, { ...candidate, ...changed }), /runtime_extension_unqualified/);
   writeFileSync(configFile, '[shell_environment_policy.set]\nUNAPPROVED="synthetic-only"\n');
-  assert.throws(() => launch.assert_sources_current(), /configuration_changed/);
+  assert.throws(() => candidateLaunch.assert_sources_current(), /configuration_changed/);
   scopedShellEnvironmentV01(scope, environment, configFile);
   writeFileSync(configFile, 'developer_instructions="synthetic private text"\n');
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_configuration_material/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /unapproved_configuration_material/);
   writeFileSync(configFile, 'sqlite_home="/private/tmp"\n');
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /codex_scoped_state_redirected/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /codex_scoped_state_redirected/);
   writeFileSync(configFile, "");
   writeFileSync(path.join(codexHome, "AGENTS.md"), "Synthetic unapproved instructions.\n");
-  assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /unapproved_instructions/);
+  assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /unapproved_instructions/);
   rmSync(path.join(codexHome, "AGENTS.md"));
   symlinkSync(held, path.join(stage, "escape.txt"));
   await assert.rejects(assertCodexScopedTaskCurrentV01(scope), /stage_inventory_changed/);
@@ -1234,7 +1258,8 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   await clockBoundaryV01(scopeFor, request);
   if (process.argv.includes("--pinned-host-sandbox") || process.argv.includes("--candidate-01534-archive"))
     await pinnedSandboxV01(testRoot, stage, held, environment, await scopeFor());
-  console.log(`codex scoped projection: ${scenarios.length} fake-host scenarios; source/ambient/clock refusals passed; study calls=0`);
+  const coverage = scopedPin ? `${scenarios.length} fake-host scenarios` : "unsupported pin refused before spawn, fake-host scenarios not run";
+  console.log(`codex scoped projection: ${coverage}; source/ambient/clock refusals passed; study calls=0`);
 }
 
 function scopedShellEnvironmentV01(scope: Awaited<ReturnType<typeof createCodexScopedTaskV01>>, environment: NodeJS.ProcessEnv, configFile: string): void {
@@ -1242,7 +1267,7 @@ function scopedShellEnvironmentV01(scope: Awaited<ReturnType<typeof createCodexS
   for (const filter of ['include_only=["*"]\nexclude=["PATH"]', '[shell_environment_policy.filters]\n"*"="include"']) {
     writeFileSync(configFile, `[shell_environment_policy]\ninherit="all"\nexperimental_use_profile=true\n${filter}\n[shell_environment_policy.set]\nPATH="/synthetic/unapproved"\nSYNTHETIC_SECRET="secret-like-sentinel"\nORDINARY_SENTINEL="ordinary-sentinel"\n`);
     const original = readFileSync(configFile);
-    const launch = projectScopedCodexLaunchV01(scope, environment);
+    const launch = projectScopedCodexLaunchV01(scope, environment, pairedArtifact);
     const projected = JSON.stringify({ args: launch.args, settings: launch.settings, check: launch.command_environment_check });
     for (const sentinel of ["secret-like-sentinel", "ordinary-sentinel", "/synthetic/unapproved"])
       assert.equal(projected.includes(sentinel), false, "Private set values must not enter launch or diagnostic material");
@@ -1277,7 +1302,7 @@ function scopedShellEnvironmentV01(scope: Awaited<ReturnType<typeof createCodexS
     '[shell_environment_policy.filters]\nPATH="unknown"',
   ]) {
     writeFileSync(configFile, source);
-    assert.throws(() => projectScopedCodexLaunchV01(scope, environment), /shell_environment/);
+    assert.throws(() => projectScopedCodexLaunchV01(scope, environment, pairedArtifact), /shell_environment/);
   }
   console.log("scoped shell environment: closed final filter, source/effective aliases and malformed policies refused, private values absent from projection, default route unchanged");
 }

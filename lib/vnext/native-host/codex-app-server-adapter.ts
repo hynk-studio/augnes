@@ -6,7 +6,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import {
   assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
-  projectScopedCodexLaunchV01,
+  assertCodexScopedRuntimeArtifactV01, projectScopedCodexLaunchV01,
   readCodexScopedRequestBindingV01, readCodexScopedSnapshotV01, settleCodexScopedTaskV01,
   SCOPED_CODEX_CONTRACT_V01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01,
   type CodexScopedTaskV01, type ScopedCodexLaunchV01,
@@ -32,14 +32,14 @@ import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
   type CodexCandidateCanaryBindingV01,
 } from "./codex-rolling-stable-candidate";
-import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
+import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, observeRollingProbePolicyV01 } from "./codex-ordinary-runtime-candidate";
 import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
   managedRootFromEnvironmentV01,
   supportsManagedRuntimeTargetV01,
-  recordCodexManagedRuntimeLastKnownGoodV01,
+  CODEX_SCOPED_CODE_MODE_HOST_V01, recordCodexManagedRuntimeLastKnownGoodV01,
   type CodexManagedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
 import {
@@ -2103,9 +2103,13 @@ class CodexAppServerInvocationV01 {
           environment: process.env,
         });
       }
+      // Ordinary approval alone never grants the scoped extension. Refuse
+      // before inspecting a helper installation or consuming this task.
+      const scoped = this.options.scoped_task ? selectPinnedCodexQualifiedRuntimeV01().artifact : null;
+      if (scoped) assertCodexScopedRuntimeArtifactV01(scoped);
       const launch =
         this.options.launch ?? resolveDefaultCodexAppServerLaunchV01(process.env, undefined,
-          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === "0.153.4");
+          scoped?.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version);
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
@@ -2273,7 +2277,8 @@ class CodexAppServerInvocationV01 {
         if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
             effective.sqlite_home != null)
           throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
-        if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
+        const observe = this.candidateCanary.probe_profile ? observeRollingProbePolicyV01 : observeCandidateConfigPolicyV01;
+        if (observe(config) !== this.candidateCanary.policy_fingerprint)
           throw new Error("codex_candidate_canary_config_policy_changed");
       }
       await this.transport!.settleNotifications();

@@ -1,3 +1,9 @@
+import {
+  CODEX_0_152_1_EXECUTABLE_FINGERPRINT_V01,
+  CODEX_0_152_1_RELEASE_ARCHIVE_FINGERPRINT_V01,
+  CODEX_0_152_1_UPSTREAM_SOURCE_COMMIT_V01,
+  CODEX_0_152_1_UPSTREAM_TAG_V01,
+} from "@/types/vnext/codex-isolated-auth-projection";
 import rawRegistryManifest from "./codex-qualified-runtime-registry.v1.json";
 
 import {
@@ -350,6 +356,7 @@ export function validateCodexQualifiedRuntimeRegistryV01(
   const entryIds = new Set<string>();
   const artifactTuples = new Set<string>();
   const releaseAssets = new Set<string>();
+  const decidingReceipts = new Set<string>();
   for (const artifact of artifacts) {
     if (entryIds.has(artifact.entry_id))
       failV01("codex_qualified_runtime_registry_duplicate_entry_id");
@@ -380,6 +387,38 @@ export function validateCodexQualifiedRuntimeRegistryV01(
       failV01("codex_qualified_runtime_registry_profile_missing");
     if (profile.fingerprint !== artifact.compatibility_profile_fingerprint)
       failV01("codex_qualified_runtime_registry_profile_reference_mismatch");
+
+    // A valid fingerprint authenticates neither a different build nor a
+    // decision to reuse a profile while the review still requires a change.
+    const evidence = artifact.qualification_evidence;
+    const receipt = evidence.ordinary_deciding_receipt_fingerprint;
+    if (receipt && decidingReceipts.has(receipt))
+      failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
+    if (receipt) decidingReceipts.add(receipt);
+    if (artifact.lanes.ordinary_chatgpt_auth.status !== "qualified") continue;
+    if (evidence.kind === "legacy_exact_ordinary_qualified_v0_1") {
+      // The one pre-review record has no candidate metadata of its own.
+      if (artifact.release_tag !== CODEX_0_152_1_UPSTREAM_TAG_V01 ||
+          artifact.tagged_source_commit !== CODEX_0_152_1_UPSTREAM_SOURCE_COMMIT_V01 ||
+          artifact.qualified_provenance_asset.digest !== CODEX_0_152_1_RELEASE_ARCHIVE_FINGERPRINT_V01 ||
+          artifact.native_executable_sha256 !== CODEX_0_152_1_EXECUTABLE_FINGERPRINT_V01)
+        failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
+      continue;
+    }
+    const review = evidence.source_schema_review;
+    if (review.candidate.release_tag !== artifact.release_tag ||
+        review.candidate.tagged_source_commit !== artifact.tagged_source_commit ||
+        review.compatibility_profile_decision === "hold_unresolved" ||
+        review.deltas.some(delta => delta.classification === "incompatible_or_unresolved"))
+      failV01("codex_qualified_runtime_registry_source_review_conflict");
+    if (review.compatibility_profile_decision === "new_profile_required") {
+      const baseline = artifacts.find(entry => entry.release_tag === review.baseline.release_tag &&
+        entry.tagged_source_commit === review.baseline.tagged_source_commit &&
+        entry.platform === artifact.platform && entry.architecture === artifact.architecture);
+      const prior = profiles.find(candidate => candidate.profile_id === baseline?.compatibility_profile_id);
+      if (!prior || canonicalizeProtocolValueV01(prior.semantics) === canonicalizeProtocolValueV01(profile.semantics))
+        failV01("codex_qualified_runtime_registry_source_review_conflict");
+    }
   }
 
   const productionSelection = validateProductionSelectionV01(

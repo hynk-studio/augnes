@@ -9,7 +9,7 @@ import { parse } from "smol-toml";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "@/lib/vnext/protocol-primitives";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import { selectPinnedCodexQualifiedRuntimeV01 } from "./codex-qualified-runtime-registry";
-import { CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 } from "./codex-managed-runtime-store";
+import { CODEX_SCOPED_CODE_MODE_HOST_V01, CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 } from "./codex-managed-runtime-store";
 import type { NativeHostPhysicalRootIdentityV01, NativeHostRequestV01, NativeHostRootScopeV01 } from "@/types/vnext/native-host-adapter";
 import type { NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 import type Database from "better-sqlite3";
@@ -63,9 +63,10 @@ export interface CodexScopedRuntimeArtifactV01 {
   compatibility_profile_fingerprint: string;
 }
 export function assertCodexScopedRuntimeArtifactV01(artifact: CodexScopedRuntimeArtifactV01): void {
+  const paired = CODEX_SCOPED_CODE_MODE_HOST_V01;
   const tuples = [
     ["0.152.1", "sha256:8194ea3181f330e63023b234b0b231855e5874e0331c5ef7cbc490591497a7bf", "5adb68a49933ae446bf11935662c83dba55a0804"],
-    ["0.153.4", "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3", "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a"],
+    [paired.version, paired.native_executable_sha256, paired.tagged_source_commit],
   ];
   if (artifact.compatibility_profile_fingerprint !== "sha256:a4cfb0e38fd6a2af0d29a467c2c5db2579cdc784e93a820f3482fa2c8a1d663a" ||
       !tuples.some(([version, hash, source]) => artifact.version === version &&
@@ -402,7 +403,7 @@ function assertPrivatePlacement(location: string) {
 export function prepareScopedCodexLaunchV01(scope: CodexScopedTaskV01, environment: NodeJS.ProcessEnv,
   runtime: CodexScopedRuntimeArtifactV01 = selectPinnedCodexQualifiedRuntimeV01().artifact): ScopedCodexLaunchV01 {
   const m = material(scope);
-  if (runtime.version === "0.153.4" && process.platform === "darwin") {
+  if (runtime.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version && process.platform === "darwin") {
     const home = environment.HOME ?? os.homedir();
     const codexHome = environment.CODEX_HOME ?? path.join(home, ".codex");
     for (const location of [m.root, m.snapshot.root, ...m.approved_instruction_files.map(file => file.path),
@@ -429,7 +430,7 @@ export function prepareCodexNativeCanaryLaunchV01(input: {
   root: string; fingerprint: string;
   approved_instruction_files: readonly Readonly<{ path: string; sha256: string }>[];
 }, environment: NodeJS.ProcessEnv, runtime: CodexScopedRuntimeArtifactV01): ScopedCodexLaunchV01 {
-  if (runtime.version !== "0.153.4" || !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
+  if (runtime.version !== CODEX_SCOPED_CODE_MODE_HOST_V01.version || !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
       input.approved_instruction_files.length > 4 || input.approved_instruction_files.some(f =>
         !path.isAbsolute(f.path) || !/^[a-f0-9]{64}$/u.test(f.sha256) || digest(fileBytes(f.path)) !== f.sha256))
     refuse("native_canary_inputs_invalid");
@@ -444,11 +445,12 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
   // Model metadata still owns tool-mode routing. Only the exact task extension
   // selects the process provider; it neither forces code mode nor changes the
   // catalog. Scalar false on the other routes replaces inherited host tables.
-  const processCodeMode = runtimeVersion === "0.153.4" && !nativeCanary;
+  const paired = runtimeVersion === CODEX_SCOPED_CODE_MODE_HOST_V01.version;
+  const processCodeMode = paired && !nativeCanary;
   const codeModeHost = processCodeMode ? { enabled: true, disable_in_process_fallback: true } : false;
   const disabledFeatures = [
     ...DISABLED_FEATURES,
-    ...(runtimeVersion === "0.153.4" ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
+    ...(paired ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
     ...(nativeCanary ? ["shell_tool", "unified_exec"] : []),
   ];
   const codexHome = path.resolve(environment.CODEX_HOME ?? path.join(environment.HOME ?? os.homedir(), ".codex"));
