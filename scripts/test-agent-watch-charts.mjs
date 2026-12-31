@@ -5,7 +5,7 @@ import {test} from "node:test";
 import {Script} from "node:vm";
 
 const source = readFileSync(new URL("../apps/web_planning/src/agent-watch/reader.txt",import.meta.url),"utf8");
-const reader = new Script(source+"\n;({chart,headline,method,basis})",{filename:"reader.txt"});
+const reader = new Script(source+"\n;({chart,headline,method,basis,explain,group})",{filename:"reader.txt"});
 const held = (from,period) => ({from,period,reason:"coverage",values:[null,null],change_pp:null});
 
 function page(lang="en") {
@@ -41,6 +41,27 @@ test("API labels follow the selected population and sampling method",()=>{
   assert.equal(basis("topics",p),"10 topics");
   assert.match(method("api",p),/regional.*sessions.*daily/);
   assert.doesNotMatch(method("api",p),/Worldwide/);
+});
+
+test("a reversal adds a denominator warning without losing the limit on API counts",()=>{
+  for (const [lang,reversal,volume,hold] of [
+    ["en",/reverses/,/number of requests/,/cannot be quoted/],
+    ["ko",/방향이 바뀝니다/,/요청 건수/,/인용할 수 없습니다/]
+  ]) {
+    const {explain,group} = page(lang);
+    const sample = group("api")["first-sample"], topics = group("api")["first-topics"];
+    assert.match(explain("api",sample,sample.points[0]),hold);
+    const period = sample.points[0].period;
+    sample.points = [{period,change_pp:1}];
+    for (const change_pp of [1,-1]) {
+      topics.points = [{period,change_pp}];
+      for (const q of [sample,topics]) {
+        const note = explain("api",q,q.points[0]);
+        assert.match(note,volume);
+        assert.equal(reversal.test(note),change_pp < 0);
+      }
+    }
+  }
 });
 
 test("a selected comparison owns both endpoints across a missing row or a revised boundary",()=>{

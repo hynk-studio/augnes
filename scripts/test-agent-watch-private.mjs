@@ -69,6 +69,8 @@ test("discovery, embedded data, download and exact point all agree",async t=>{
   assert.match(head.headers.get("link"),/\/guide.json/);
   const guide = await body(visit("/guide.json"));
   assert.equal(guide.index,root+".json");
+  assert.match(guide.api,/same sample.*denominators.*reverse.*request counts/i);
+  assert.match(guide.world,/invited.*simulated.*spontaneous visits/i);
   const response = await visit("");
   assert.match(response.headers.get("content-security-policy"),/script-src 'sha256-/);
   const html = await response.text();
