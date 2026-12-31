@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { digest } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { usesDeclaredIntegrationBase } from "./local-canonical-integration-base.mjs";
 
 export const REGISTERED_FIXTURE_VALIDITY_WINDOW = "registered-fixture-validity-window-v1";
@@ -171,7 +171,7 @@ function naturalRecord(record, exit, completedAt, finishedAt) {
   const result = record.child, cleanup = record.cleanup;
   requireThat(typeof record.schema === "string" && record.schema.length < 160 && record.deciding === false && record.timeout_ms === 60000 &&
     Date.parse(completedAt) < Date.parse(record.started_at) && Date.parse(record.started_at) <= Date.parse(record.finished_at) && Date.parse(record.finished_at) <= Date.parse(finishedAt) &&
-    record.host?.node_version === CANONICAL_NODE_VERSION && record.host.path_node_version === CANONICAL_NODE_VERSION && record.host.operating_system === "macOS" && record.host.architecture === "arm64" &&
+    record.host?.node_version === HISTORICAL_REVISION_NODE_VERSION && record.host.path_node_version === HISTORICAL_REVISION_NODE_VERSION && record.host.operating_system === "macOS" && record.host.architecture === "arm64" &&
     result?.exit_code === exit && result.signal === null && result.timed_out === false && result.cancelled === false && result.spawn_error_code === null &&
     Number.isSafeInteger(result.duration_ms) && result.duration_ms > 0 && result.duration_ms < 60000 && result.exit_observed === true && result.streams_closed === true &&
     result.cleanup_started === true && result.cleanup_completed === true && result.remaining_owned_processes === 0 && result.termination_reason === "natural_exit" &&

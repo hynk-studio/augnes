@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { createCanonicalRevisionReader } from "./canonical-revision-reader.mjs";
 import { digest, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { revisionWitnessNodeVersion } from "./local-canonical-environment.mjs";
 
 export const REPOSITORY_PURE_CONTRACT = "repository-pure-contracts-v1";
 export const PURE_CONTRACT_PATH = "scripts/test-vnext-operator-pure-contracts-v0-1.ts";
@@ -145,7 +145,7 @@ export function verifyRepositoryPureContract(p, prior, focused, { git, parse, by
         !equal(w.config, configAt(head)) || dependency.phase_id !== "dependencies-root" ||
         dependency.sources.some((source, i) => source.sha256 !== w.config[i].sha256) ||
         !equal(w.dependencies_before, w.dependencies_after) ||
-        w.runtime_inputs_sha256 !== p.inputs.identity_sha256 || w.node_version !== CANONICAL_NODE_VERSION ||
+        w.runtime_inputs_sha256 !== p.inputs.identity_sha256 || w.node_version !== revisionWitnessNodeVersion(git, p.head) ||
         r?.exit_code !== exit || r.timed_out !== false || r.cancelled !== false || r.cleanup_completed !== true ||
         r.remaining_owned_processes !== 0 || r.termination_reason !== "natural_exit" || r.exit_observed !== true || r.streams_closed !== true ||
         !(Date.parse(completedAt) < Date.parse(w.started_at) && Date.parse(w.started_at) < Date.parse(w.finished_at))) fail();

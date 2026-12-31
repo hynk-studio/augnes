@@ -2,7 +2,6 @@ import { historicalReviewedFixtureSource } from "./local-canonical-reviewed-budg
 // Disposable synthetic incident material. No record from this fixture is real
 // authority, host accounting, workload execution, or qualification evidence.
 import assert from "node:assert/strict";
-import { CANONICAL_NODE_VERSION } from "../local-canonical-environment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -178,7 +177,7 @@ export function createFailedIntegrationMaintenanceFixture({c,successfulReceipt,c
     prior_family_id:old.family_id,prior_number:1,prior_attempt_id:old.attempt_id,prior_receipt_fingerprint:failed.integrity.content_fingerprint,prior_receipt_path:receiptPath,evidence:null,review:null,authorization:null};
   const source=Object.fromEntries(fixtureSourcePaths.map(name=>[name,digest(c.git(["show",head+":"+name]))]));
   const registration=registeredFixtureBudget(args=>c.git(args),head,"serial-aggregate");
-  f.sourceBefore={head:old.head,tree:old.tree,status:"synthetic task-owned snapshot; five unparsed support entries are binding-only placeholders",source,node:"v"+CANONICAL_NODE_VERSION,executable};
+  f.sourceBefore={head:old.head,tree:old.tree,status:"synthetic task-owned snapshot; five unparsed support entries are binding-only placeholders",source,node:"v24.22.1",executable};
   f.sourceAfter={source,unchanged:true};f.registration={group_count:registration.groups.length,groups:registration.groups,limits:registration.limits,old25_preserved:true};
   const owner=JSON.stringify({root:path.join(c.root,"synthetic-shared-reviewed-owner"),device:"1",inode:"1"});
   f.checks=groups.map((group,i)=>{

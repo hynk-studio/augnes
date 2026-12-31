@@ -2,7 +2,7 @@
 // Reads and seals evidence only; authority and reservation remain with owners.
 import path from "node:path";
 import {digest} from "./local-canonical-inputs.mjs";
-import {CANONICAL_NODE_VERSION} from "./local-canonical-environment.mjs";
+import {HISTORICAL_REVISION_NODE_VERSION} from "./local-canonical-environment.mjs";
 import {artifactReader,readImprovementOwnerRegistration} from "./local-canonical-improvement.mjs";
 import {gitRevisionInventory} from "./local-canonical-git-observation.mjs";
 import {CANONICAL_AMBIENT_ENVIRONMENT_ALLOWLIST,CANONICAL_OPTIONAL_AMBIENT_ENVIRONMENT_ALLOWLIST} from "./canonical-test-environment.mjs";
@@ -91,7 +91,7 @@ function profileOperations(refs,observed,{read,git,head,after}){
   const rows=jsonLines(text(read,refs.profile)),starts=new Map(),complete=[];
   requireThat(rows.length>=4&&rows.length<=2000,"profile_invalid");
   const first=rows[0],last=rows.at(-1);
-  requireThat(first.event==="bootstrap"&&Number.isSafeInteger(first.pid)&&first.pid>0&&first.node==="v"+CANONICAL_NODE_VERSION&&
+  requireThat(first.event==="bootstrap"&&Number.isSafeInteger(first.pid)&&first.pid>0&&first.node==="v"+HISTORICAL_REVISION_NODE_VERSION&&
     first.scope==="current process only; cold children remain independent and uninstrumented"&&last.event==="exit"&&last.code===0&&
     equal(last.open_frames,[])&&finite(last.elapsed_ms)&&last.elapsed_ms<=observed.record.result.duration_ms&&last.totals&&typeof last.totals==="object","profile_invalid");
   let elapsed=-1;

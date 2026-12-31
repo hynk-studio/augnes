@@ -1,7 +1,6 @@
 // Synthetic, model-free reader controls. No retained private evidence, service,
 // network, model or historical collector is executed by this test.
 import assert from "node:assert/strict";
-import { CANONICAL_NODE_VERSION, CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import path from "node:path";
@@ -95,7 +94,7 @@ function record(head, from, exit, control = null) {
   return { schema: "synthetic.fixture-evidence.original.v1", started_at: time(from), timeout_ms: 60000, deciding: false,
     ...(control ? { synthetic_clock_control: true, admissible_regression_witness: false, ...control } : { command }),
     tested_source_head: head, source: [...sourceRows(head), ...(control ? [{ path: ".augnes-local-verification/synthetic/clock-control.mjs", bytes: observer.length, sha256: digest(observer) }] : [])],
-    host: { node_version: CANONICAL_NODE_VERSION, path_node_version: CANONICAL_NODE_VERSION, npm_version: CANONICAL_NPM_VERSION, operating_system: "macOS", architecture: "arm64" },
+    host: { node_version: "24.22.1", path_node_version: "24.22.1", npm_version: "11.16.0", operating_system: "macOS", architecture: "arm64" },
     child: { label: "synthetic evidence control", exit_code: exit, signal: null, timed_out: false, cancelled: false, spawn_error_code: null,
       duration_ms: 10, exit_observed: true, streams_closed: true, cleanup_started: true, cleanup_completed: true, remaining_owned_processes: 0, termination_reason: "natural_exit" },
     cleanup: { settled: true, resources: [{ root: "/synthetic/private-root", completed: true, failure_count: 0, failures: [] }],

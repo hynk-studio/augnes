@@ -8,7 +8,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {fixtureRunId} from './local-canonical-improvement.mjs';
 import {fixtureNow} from './local-canonical-authority-clock.mjs';
 import {digest} from '../local-canonical-inputs.mjs';
-import {CANONICAL_NODE_VERSION} from '../local-canonical-environment.mjs';
+import {HISTORICAL_REVISION_NODE_VERSION} from '../local-canonical-environment.mjs';
 import {beginAttempt,finishAttempt,readSourceCorrectionProof,inspectGitRevisionPreparation,inspectAttemptRecords,reconstructAttemptTip,reviewedRevisionAuthorityObservation,
  prepareAcceptedMainIntegrationCandidate,integrationMaterial,integrationTarget,authorizeIntegration,INTEGRATION_ACCEPT,INTEGRATION_GRANT,
  observeMaterialIntegrationPredecessorAuthority,observeReviewedIntegrationPredecessorAuthority,
@@ -492,7 +492,7 @@ export async function prepareMaterialSourcePredecessor(c,h,initial,firstAttempt,
  p.originals.stock=h.artifact(c,'prior-stock.log',JSON.stringify(first.stock));
  const green=await h.behavior(c);assert.equal(red.result.exit_code,1);assert.equal(green.result.exit_code,0);
  const source=c.git(['show',p.head+':'+predecessorDriver]);
- const witness=(label,run,head)=>h.artifact(c,label+'.json',{...run,node_version:CANONICAL_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
+ const witness=(label,run,head)=>h.artifact(c,label+'.json',{...run,node_version:HISTORICAL_REVISION_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
   file_sha256:digest(c.git(['show',head+':'+predecessorDriver])),stdout:h.artifact(c,label+'.log',run.output)});
  const before=witness('red',red,priorHead),after=witness('green',green,p.head);
  const focused=h.read(path.join(c.artifacts,p.focused.artifact));
@@ -554,7 +554,7 @@ export async function runMaterialSourceControls(c,h,group) {
   const witness=(label,run,head)=>{
    const source_files=[driver,product].map(name=>{const b=c.git(['show',head+':'+name]);return{path:name,byte_size:b.length,sha256:digest(b)};});
    return ref(label+'.json',{...run,output:undefined,dirty:'',environment:digest({runtime:c.inputs,environment:'owned fixture environment'}),
-    modules:[{path:product,sha256:source_files[1].sha256}],source_files,node_version:CANONICAL_NODE_VERSION,
+    modules:[{path:product,sha256:source_files[1].sha256}],source_files,node_version:HISTORICAL_REVISION_NODE_VERSION,
     file_sha256:source_files[0].sha256,runtime_inputs_sha256:digest(c.inputs),stdout:ref(label+'.log',run.output)});
   };
   const before=witness('before',red,priorHead),after=witness('after',green,green.tested_source_head);

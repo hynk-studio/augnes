@@ -2,7 +2,7 @@ import path from "node:path";
 import { STOCK_VERIFIER_RESULT_PREFIX } from "./local-canonical-stock-verifier-output.mjs";
 export { STOCK_VERIFIER_RESULT_PREFIX } from "./local-canonical-stock-verifier-output.mjs";
 import { digest } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { revisionWitnessNodeVersion } from "./local-canonical-environment.mjs";
 import { buildCanonicalChildEnvironment } from "./canonical-test-environment.mjs";
 import { commonDriverSources, commonDriverNaturalResult, commonDriverDependencies } from "./local-canonical-common-driver.mjs";
 import { gitRevisionInventory } from "./local-canonical-git-observation.mjs";
@@ -60,7 +60,7 @@ function verifyStockVerifierPair(p,prior,focused,{git,parse,bytes,completedAt,re
         w.common_source_sha256!==sources.common_sha256 || w.file_sha256!==digest(driver) || w.command!==command ||
         !equal(w.modules,catalogue.filter(v=>modules.includes(v.path)).map(({path,sha256})=>({path,sha256}))) ||
         !equal(w.runtime_before,runtime)||!equal(w.runtime_after,runtime)||w.runtime_inputs_sha256!==p.inputs.identity_sha256||
-        w.node_version!==CANONICAL_NODE_VERSION || digest(w.node_executable)!==runtime.node.location_fingerprint ||
+        w.node_version!==revisionWitnessNodeVersion(git, p.head) || digest(w.node_executable)!==runtime.node.location_fingerprint ||
         !sha(w.environment)||w.environment!==before.environment||!equal(w.environment_before,w.environment_after)||
         digest(w.environment_before)!==w.environment||!commonDriverNaturalResult(w.result,exit)||
         !equal(commonDriverDependencies(w,repositoryRoot,git,p.head),dependencyIdentity))fail();

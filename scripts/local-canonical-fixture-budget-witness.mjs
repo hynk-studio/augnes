@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { constants, closeSync, fstatSync, openSync, readSync, readFileSync, lstatSync, realpathSync, existsSync } from "node:fs";
 import path from "node:path";
 import { comparePreparedDependencyInputs, digest, observePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { revisionWitnessNodeVersion } from "./local-canonical-environment.mjs";
 import { buildCanonicalChildEnvironment } from "./canonical-test-environment.mjs";
 import { observePureContractSource, observePureContractLoader, pureContractGitSource } from "./local-canonical-pure-contract-witness.mjs";
 import { gitRevisionInventory } from "./local-canonical-git-observation.mjs";
@@ -400,7 +400,7 @@ export function readMaintenanceFixtureBudgetPositive(ref,p,{git,parse,bytes,comp
       !equal(w.environment_before,fixtureBudgetEnvironment(w.resource_root,w.environment_before))||!path.isAbsolute(w.resource_root)||
       !natural(w.result)||!integer(w.result.duration_ms)||w.result.duration_ms>=boundMs||
       !equal(w.runtime_before,w.runtime_after)||digest(w.runtime_before)!==p.inputs.identity_sha256||w.runtime_inputs_sha256!==p.inputs.identity_sha256||
-      w.node_version!==CANONICAL_NODE_VERSION||gitRevisionInventory(w.input_inventory_before)!==p.inputs.inventory_sha256||
+      w.node_version!==revisionWitnessNodeVersion(git, p.head)||gitRevisionInventory(w.input_inventory_before)!==p.inputs.inventory_sha256||
       gitRevisionInventory(w.input_inventory_after)!==p.inputs.inventory_sha256||!equal(w.dependencies_before,w.dependencies_after)||
       preparedDependencyIdentity(w.dependencies_before).phase_id!=="dependencies-root"||!equal(w.loader_before,w.loader_after)||
       w.loader_before.path!=="node_modules/tsx/dist/loader.mjs"||w.loader_before.version!==JSON.parse(sourceAt(git,p.head,"package-lock.json")).packages["node_modules/tsx"].version||
@@ -655,7 +655,7 @@ export function verifyRegisteredFixtureBudget(p,prior,focused,options) {
         !path.isAbsolute(w.resource_root)||!natural(w.result)||!integer(w.result.duration_ms)||
         !Array.isArray(w.owned_cleanup)||w.owned_cleanup.length!==1||w.owned_cleanup[0].root!==w.resource_root||w.owned_cleanup[0].completed!==true||w.owned_cleanup[0].failure_count!==0||w.owned_cleanup[0].failures.length||
         gitRevisionInventory(w.input_inventory_before)!==p.inputs.inventory_sha256||gitRevisionInventory(w.input_inventory_after)!==p.inputs.inventory_sha256||
-        w.runtime_inputs_sha256!==p.inputs.identity_sha256||digest(w.runtime_before)!==p.inputs.identity_sha256||!equal(w.runtime_before,w.runtime_after)||w.node_version!==CANONICAL_NODE_VERSION||
+        w.runtime_inputs_sha256!==p.inputs.identity_sha256||digest(w.runtime_before)!==p.inputs.identity_sha256||!equal(w.runtime_before,w.runtime_after)||w.node_version!==revisionWitnessNodeVersion(git, p.head)||
         !equal(w.dependencies_before,w.dependencies_after)||preparedDependencyIdentity(w.dependencies_before).phase_id!=="dependencies-root"||
         !equal(w.loader_before,w.loader_after)||w.loader_before.path!=="node_modules/tsx/dist/loader.mjs"||
         w.loader_before.version!==JSON.parse(sourceAt(git,p.head,"package-lock.json")).packages["node_modules/tsx"].version||
@@ -1363,7 +1363,7 @@ export function readIdentityBudgetPositive(ref,p,{git,parse,bytes,completedAt,af
       !equal(source,pureContractGitSource(git,p.head).summary)||!equal(w.source_before,w.source_after)||
       !Array.isArray(root_generated)||root_generated.length>1||root_generated.some(v=>v.path!=="next-env.d.ts"||!/^([a-f0-9]{64})$/u.test(v.sha256))||
       !natural(w.result)||!integer(w.result.duration_ms)||w.result.duration_ms>=90000||
-      !equal(w.runtime_before,w.runtime_after)||digest(w.runtime_before)!==p.inputs.identity_sha256||w.runtime_inputs_sha256!==p.inputs.identity_sha256||w.node_version!==CANONICAL_NODE_VERSION||
+      !equal(w.runtime_before,w.runtime_after)||digest(w.runtime_before)!==p.inputs.identity_sha256||w.runtime_inputs_sha256!==p.inputs.identity_sha256||w.node_version!==revisionWitnessNodeVersion(git, p.head)||
       gitRevisionInventory(w.input_inventory_before)!==p.inputs.inventory_sha256||gitRevisionInventory(w.input_inventory_after)!==p.inputs.inventory_sha256||
       !equal(w.dependencies_before,w.dependencies_after)||preparedDependencyIdentity(w.dependencies_before).phase_id!=="dependencies-root"||
       !equal(w.loader_before,w.loader_after)||w.loader_before.path!=="node_modules/tsx/dist/loader.mjs"||w.loader_before.version!==JSON.parse(sourceAt(git,p.head,"package-lock.json")).packages["node_modules/tsx"].version||

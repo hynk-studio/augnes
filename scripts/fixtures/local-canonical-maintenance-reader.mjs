@@ -1,7 +1,6 @@
 // Controlled synthetic evidence and physical fixture accounting only. Nothing
 // here is historical execution, provider authority, profiling or qualification.
 import assert from "node:assert/strict";
-import { CANONICAL_NODE_VERSION } from "../local-canonical-environment.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import {fileURLToPath} from "node:url";
@@ -108,7 +107,7 @@ function controlledProfile(c,head,before,owner){
   const metrics=Object.fromEntries(Object.entries(counts).map(([name,count])=>[name,{count,duration_ms:count}]));
   const frame={id:2,parent_id:1,name:"readMaintenanceEvidence",operation_id:2};
   const stage={id:1,parent_id:null,name:"failedIntegrationMaintenanceControls",operation_id:null};
-  const rows=[{event:"bootstrap",pid:42,node:"v"+CANONICAL_NODE_VERSION,scope:"current process only; cold children remain independent and uninstrumented",elapsed_ms:0},
+  const rows=[{event:"bootstrap",pid:42,node:"v24.22.1",scope:"current process only; cold children remain independent and uninstrumented",elapsed_ms:0},
     {event:"start",...stage,duration_ms:0,child_ms:0,elapsed_ms:10},{event:"start",...frame,duration_ms:0,child_ms:0,elapsed_ms:20},
     {event:"end",...frame,duration_ms:200,child_ms:100,git,metrics,elapsed_ms:220},{event:"end",...stage,duration_ms:240,child_ms:200,elapsed_ms:250},
     {event:"exit",code:0,totals:{...metrics,failedIntegrationMaintenanceControls:{count:1,duration_ms:240}},open_frames:[],elapsed_ms:260}];

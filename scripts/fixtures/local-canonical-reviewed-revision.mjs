@@ -20,7 +20,7 @@ import {createPrivateReviewExport,inspectPrivateReviewExport} from "../local-can
 import {runBrowserRevisionControls, browserFixtureReceipt} from "./local-canonical-browser-revision.mjs";
 import {checkSpentCommission,completeGitRevisionControls,checkFinalDependency,checkPostPass,gitFixtureDeclaration,gitFixtureReceipt,runGitRevisionControls,runGitInputRevisionControls} from "./local-canonical-git-observation.mjs";
 import {GIT_ACQUISITION_REPAIR,gitAcquisitionIncident,gitRevisionInventory,gitReviewTarget} from "../local-canonical-git-observation.mjs";
-import {CANONICAL_NODE_VERSION} from "../local-canonical-environment.mjs";
+import {HISTORICAL_REVISION_NODE_VERSION} from "../local-canonical-environment.mjs";
 import {inspectGitRevisionPreparation} from "../local-canonical-attempts.mjs";
 import {fixtureRunId} from "./local-canonical-improvement.mjs";
 import {baseReceipt} from "./local-canonical-receipt-v3.mjs";
@@ -315,7 +315,7 @@ async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterial
     p.originals.stock=artifact(c,"prior-stock.log",JSON.stringify(historicalStock));
     const green=await acquisitionBehavior();assert.equal(green.result.exit_code,0);
     const source=name=>c.git(["show",p.head+":"+name]);
-    const witness=(name,result,head)=>artifact(c,name+".json",{...result,node_version:CANONICAL_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
+    const witness=(name,result,head)=>artifact(c,name+".json",{...result,node_version:HISTORICAL_REVISION_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
       file_sha256:digest(source(driver)),fixture_sha256:digest(source(driver)),modules:[{path:input,sha256:digest(c.git(["show",head+":"+input]))}],
       stdout:artifact(c,name+".log",result.result.exit_code?"synthetic acquisition assertion failed\n":"synthetic acquisition assertion passed\n")});
     const before=witness("red",red,priorHead),after=witness("green",green,p.head),afterRecord=read(path.join(c.artifacts,after.artifact));

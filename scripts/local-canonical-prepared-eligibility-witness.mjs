@@ -5,7 +5,7 @@ import { BROWSER_IDENTITY_PREFIX, parseBrowserUseLine, validPhaseBrowserUse } fr
 import { digest, comparePreparedDependencyInputs, preparedDependencyIdentity } from "./local-canonical-inputs.mjs";
 import { pureContractGitSource } from "./local-canonical-pure-contract-witness.mjs";
 import { gitRevisionInventory } from "./local-canonical-git-observation.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { GENERATED_STOCK_REPAIR } from "./local-canonical-stock-lifecycle-witness.mjs";
 
 export const PREPARED_ELIGIBILITY_REPAIR = "prepared-dependency-eligibility-repair-v1";
@@ -149,7 +149,7 @@ export function verifyPreparedEligibilityRepair(p, prior, focused, { git, parse,
   }
   const command = `node scripts/test-prepared-dependency-eligibility.mjs --prior-head ${prior.head}`;
   let controls; try { controls = JSON.parse(bytes(control.stdout, 2 * 1024 * 1024).toString().trim()); } catch { fail(); }
-  if (control.command !== command || control.tested_source_head !== p.head || control.node_version !== CANONICAL_NODE_VERSION ||
+  if (control.command !== command || control.tested_source_head !== p.head || control.node_version !== HISTORICAL_REVISION_NODE_VERSION ||
       control.runtime_inputs_sha256 !== p.inputs.identity_sha256 || !natural(control.result) ||
       !equal(control.source, capture.after.source) || controls.runtime !== p.inputs.identity_sha256 || controls.process_umask !== capture.process_umask ||
       controls.prior_head !== prior.head || !equal(controls.cases, ["matching_registered_preparation_before_consumer",

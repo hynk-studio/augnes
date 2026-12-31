@@ -3,7 +3,7 @@ import { parseBrowserUseLine } from "./local-canonical-browser-identity.mjs";
 import { digest } from "./local-canonical-inputs.mjs";
 import { inspectClassifiedEvidence } from "./local-canonical-receipt.mjs";
 import { PROJECT_EXPERIENCE_SERIAL, PROJECT_EXPERIENCE_COMMITMENT, PROJECT_EXPERIENCE_ENVELOPE_MS, projectExperienceElapsed } from "./project-experience-serial-budget.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { revisionWitnessNodeVersion } from "./local-canonical-environment.mjs";
 import { settledIsolatedResources } from "./local-canonical-browser-revision.mjs";
 
 export const SERIAL_AGGREGATE_ROUTE = "serial-aggregate-budget-v1";
@@ -105,7 +105,7 @@ export function verifySerialAggregateRemedy(p, prior, focused, {parse,bytes,git}
   if (!control || control.driver?.path!==driver || control.driver.sha256!==digest(git(["show",`${p.head}:${driver}`])) ||
       !equal(control.owners,owners.map(name=>({path:name,sha256:digest(git(["show",`${p.head}:${name}`]))})))) refuse("serial_control_source_invalid");
   const witness=parse(control.record), output=JSON.parse(bytes(control.stdout).toString());
-  if (witness.command!=="node "+driver || witness.tested_source_head!==p.head || witness.node_version!==CANONICAL_NODE_VERSION ||
+  if (witness.command!=="node "+driver || witness.tested_source_head!==p.head || witness.node_version!==revisionWitnessNodeVersion(git, p.head) ||
       witness.runtime_inputs_sha256!==p.inputs.identity_sha256 || witness.driver_sha256!==control.driver.sha256 ||
       !equal(witness.owners,control.owners) || !focused.commands.some(c=>equal(c.record,control.record) && equal(c.stdout,control.stdout)) ||
       output.contract!=="serial-aggregate-budget-controls.v1" || output.synthetic_only!==true || output.cleanup_complete!==true ||

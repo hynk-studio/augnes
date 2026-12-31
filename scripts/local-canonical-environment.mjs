@@ -35,9 +35,23 @@ export const AUTHORIZED_REPOSITORY_ROOT = process.platform === "win32"
   : CANONICAL_DARWIN_REPOSITORY_ROOT;
 export const AUTHORIZED_REPOSITORY_ID = CANONICAL_REPOSITORY_ID;
 export const AUTHORIZED_ORIGIN_URL = CANONICAL_ORIGIN_URL;
+// Closed reviewed-revision and incident formats bind the Node used for
+// their original observations. Never use this pin to admit a new run.
+export const HISTORICAL_REVISION_NODE_VERSION = "24.22.1";
 export const CANONICAL_NODE_VERSION = readFileSync(new URL("../.node-version", import.meta.url), "utf8").replace(/\r?\n$/u, "");
 if (!isSupportedNodeVersion(CANONICAL_NODE_VERSION, { major: 24 })) {
   throw new Error(".node-version must select a supported Node 24 release");
+}
+// These readers also exercise live child processes in isolated repositories.
+// Only an exact historical Git marker permits the retired version.
+export function revisionWitnessNodeVersion(git, head) {
+  const marker = git(["ls-tree", "-z", head, "--", ".node-version"]).toString();
+  if (!marker) return CANONICAL_NODE_VERSION;
+  if (!marker.startsWith("100644 blob ")) throw new Error("invalid revision Node marker");
+  const version = git(["show", head + ":.node-version"]).toString().replace(/\r?\n$/u, "");
+  if (version !== HISTORICAL_REVISION_NODE_VERSION && version !== CANONICAL_NODE_VERSION)
+    throw new Error("unsupported revision Node marker");
+  return version;
 }
 export const CANONICAL_NPM_VERSION = "11.21.3";
 export const CANONICAL_NODE_COMPATIBILITY = SUPPORTED_NODE_RANGE;

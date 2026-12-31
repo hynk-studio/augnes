@@ -19,7 +19,7 @@ assert.equal(nextConfig.experimental.agentUpgrade, false,
 const securityFloors = new Map([
   ["next", "16.5.2"], ["sharp", "0.35.5"], ["undici", "7.30.1"],
   ["smol-toml", "1.9.0"], ["@modelcontextprotocol/sdk", "1.32.0"],
-  ["zod", "4.6.6"], ["vite", "8.3.7"],
+  ["zod", "4.6.6"], ["vite", "8.3.7"], ["ws", "8.23.4"],
 ]);
 const inventory = [];
 const seenNative = new Set();

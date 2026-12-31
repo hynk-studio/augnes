@@ -24,7 +24,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { assertInputContractBinding, digest, validNodeHeaders, classifyInputChange, nonFaultInputChange, inputEventIdentity, comparePreparedDependencyInputs, preparedDependencyIdentity, observePreparedDependencyInputs, PREPARED_DEPENDENCY_CONTRACT } from "./local-canonical-inputs.mjs";
 import { assertCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { CANONICAL_NODE_VERSION, HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 
 import { BROWSER_RUNTIME_INPUTS, validCanonicalRuntimeInputs } from "./local-canonical-inputs.mjs";
@@ -3035,7 +3035,7 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
     for (const [witness, head, code] of [[red,prior.head,1],[green,p.head,0]]) {
       if (witness.head !== head || witness.tested_source_head !== head || !revisionEqual(witness.modules, modules.map(name => ({path:name,sha256:digest(git(["show", `${head}:${name}`]))}))) ||
           witness.fixture_sha256 !== fixtureHash || !sha(witness.environment) || witness.environment !== red.environment ||
-          witness.node_version !== CANONICAL_NODE_VERSION || witness.command !== green.command ||
+          witness.node_version !== HISTORICAL_REVISION_NODE_VERSION || witness.command !== green.command ||
           witness.result.exit_code !== code || witness.result.timed_out !== false || witness.result.cancelled !== false ||
           witness.result.cleanup_completed !== true || witness.result.remaining_owned_processes !== 0 || witness.result.termination_reason !== "natural_exit" ||
           witness.result.exit_observed !== true || witness.result.streams_closed !== true || !revisionTime(witness.finished_at))

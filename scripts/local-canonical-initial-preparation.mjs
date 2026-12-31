@@ -2,9 +2,7 @@ import path from "node:path";
 import { digest, INPUT_CONTRACT, inputEventIdentity, classifyInputChange, validCanonicalRuntimeInputs } from "./local-canonical-inputs.mjs";
 import { validPhaseBrowserUse } from "./local-canonical-browser-identity.mjs";
 import { gitRevisionInventory } from "./local-canonical-git-observation.mjs";
-// The original v7 receipt, launcher and support checks all used this exact binary.
-// Changing current admission must not reinterpret those retained observations.
-const ORIGINAL_NODE_VERSION = "24.22.1";
+import { HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 // A preparation discriminator, not a product repair, recovery invocation or
 // retrospective exception to the ordinary receipt/stock readers.
@@ -156,7 +154,7 @@ function verifyOriginal(p, r, prior, completion, stock, phases) {
     equal(r.final.reason_codes, ["companion_service_not_restored", "phase_failed", "selected_phases_incomplete"]) &&
     r.outcome?.disposition === "safety_violation" && r.outcome.safety === "blocked" &&
     r.outcome.execution === "incomplete_or_failed" && r.outcome.validity === "invalid_or_unknown" &&
-    r.environment?.node?.actual_version === ORIGINAL_NODE_VERSION && r.environment.npm_version === "11.16.0" &&
+    r.environment?.node?.actual_version === HISTORICAL_REVISION_NODE_VERSION && r.environment.npm_version === "11.16.0" &&
     completion?.contract === prior.contract && completion.attempt_id === prior.attempt_id && completion.receipt_fingerprint === p.prior_receipt_fingerprint &&
     completion.cleanup_complete === false && completion.infrastructure_code === null && completion.disposition === "safety_violation" &&
     time(r.run.started_at) && time(r.run.finished_at) && Date.parse(r.run.finished_at) > Date.parse(r.run.started_at) &&
@@ -327,7 +325,7 @@ function verifyRuntime(p, focused, original, inputs, inventory, parse, bytes) {
   const l = launch.observed;
   requireThat(launch.exit_code === 0 && launch.npm_version === original.environment.npm_version && launch.offline === true && launch.network_or_registry_request === false &&
     launch.deciding === false && launch.stderr === "" && after(launch.at, copy.recorded_at) &&
-    l?.executable === targetNode && l.version === "v" + ORIGINAL_NODE_VERSION && l.npm_node_execpath === targetNode &&
+    l?.executable === targetNode && l.version === "v" + HISTORICAL_REVISION_NODE_VERSION && l.npm_node_execpath === targetNode &&
     l.npm_execpath === targetNpm && l.child?.executable === targetNode &&
     l.child.version === l.version && l.headers_exist === true && typeof launch.stdout === "string" &&
     launch.stdout.split("\n").some(line => { try { return equal(JSON.parse(line), l); } catch { return false; } }), "launcher_invalid");
@@ -343,7 +341,7 @@ function verifyNativeSetup(focused, original, prior, parse, bytes, git) {
   const node = original.inputs.resources.find(v => v.id === "node-executable").before;
   requireThat(plan.deciding === false && plan.source_changed === false && plan.production_lifecycle_mutation === false && plan.native_owner_timeout_ms === 240000 &&
     Array.isArray(plan.nodes) && plan.nodes.length === 2 && plan.nodes.every(v => absolute(v.path) && v.realpath === v.path &&
-      v.sha256 === node.sha256 && v.bytes === Number(node.metadata.bytes) && v.version === "v" + ORIGINAL_NODE_VERSION) &&
+      v.sha256 === node.sha256 && v.bytes === Number(node.metadata.bytes) && v.version === "v" + HISTORICAL_REVISION_NODE_VERSION) &&
     plan.nodes[0].path === focused.native_failure.node_executable && !plan.nodes[1].path.split(path.sep).includes("Documents") &&
     after(plan.observed_at, original.run.finished_at) && before.node === plan.nodes[1].path && before.node_version === plan.nodes[1].version &&
     before.head === prior.head && before.branch === prior.branch && before.origin === original.repository.origin && before.status === "" &&
@@ -376,7 +374,7 @@ function verifySupportChecks(p, focused, completion, inputs, parse, bytes) {
     requireThat(keys(row, "record stdout"), "support_checks_invalid");
     const record = jsonRef(row.record, parse, bytes), out = readRef(row.stdout, bytes);
     requireThat(record.schema === "augnes.local-canonical-ordinary-initial-support-check.v1" && record.tested_source_head === p.head &&
-      record.node_version === ORIGINAL_NODE_VERSION && record.node_sha256 === inputs.node.observation.sha256 &&
+      record.node_version === HISTORICAL_REVISION_NODE_VERSION && record.node_sha256 === inputs.node.observation.sha256 &&
       typeof record.command === "string" && record.command.length > 0 && record.command.length <= 2000 && natural(record.result, 0) && out.length > 0 &&
       after(record.started_at, completion.finished_at) && after(record.finished_at, record.started_at) &&
       Date.parse(record.finished_at) <= Date.parse(focused.finished_at), "support_checks_invalid");
