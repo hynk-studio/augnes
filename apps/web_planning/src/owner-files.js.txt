@@ -1,0 +1,181 @@
+// Local selection and single-work evidence in the private editor only.
+// The dialog is outside the form. Neither reading nor cancelling edits it.
+function ownerFileDialog(id,title,back){
+  const dialog=recordElement('dialog',null,'lifecycle-dialog'), header=recordElement('h2',title);
+  dialog.id=id;
+  header.id=id+'-heading';
+  dialog.setAttribute('aria-labelledby',header.id);
+  const close=recordElement('button',back);
+  close.type='button';
+  close.autofocus=true;
+  close.onclick=()=>dialog.close();
+  dialog.append(header,close);
+  dialog.onclose=()=>dialog.remove();
+  $('private-view').append(dialog);
+  dialog.showModal();
+  return dialog;
+}
+
+let ownerFileEpoch=0;
+function clearOwnerFileDialogs(){
+  ownerFileEpoch++;
+  for(const id of ['file-name-review','basis-files']){
+    const dialog=$(id);
+    if(dialog){dialog.close();dialog.remove();}
+  }
+}
+
+async function reviewFileSelection(picker){
+  const incoming=[...picker.files], version=fileSelectionVersion, base=saved, id=work, epoch=ownerFileEpoch;
+  picker.value='';
+  const current=()=>!accessLost && epoch===ownerFileEpoch && version===fileSelectionVersion && base===saved && id===work &&
+    !readOnlyWork() && !pending && !relationPending && !sceneReviewPending && !exchangePending;
+  if(!incoming.length||!current())return;
+  if(incoming.length+selectedFiles.length>8){status(messages.file_count_exceeded+' Existing draft files are retained.');return;}
+  if(incoming.some(f=>f.size>262144)){status(messages.file_bytes_exceeded+' Existing draft files are retained.');return;}
+  const names=proposedFileNames(selectedFiles.map(f=>f.name),incoming.map(f=>f.name));
+  const collision=names.some((name,i)=>name!==incoming[i].name);
+  if(collision && incoming.some(f=>[sceneFile,storyFile].includes(f.name))){
+    status('Select a scene notebook or story marker separately. Your selection is unchanged.');return;
+  }
+  const additions=[], previews=[];
+  for(const [i,file] of incoming.entries()){
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(!current())return;
+    additions.push({name:names[i],role:'other',data:encodedBytes(bytes)});
+    if(!collision)continue;
+    let line='';
+    if(textFile(file.name)||/\.(json|csv|log)$/iu.test(file.name)){
+      try{
+        const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+        if(readableWriting(text))line=Array.from(text.trim().split(/[\r\n]/,1)[0]).slice(0,120).join('');
+      }catch{} // Binary files are identified by their bytes, never rendered as markup.
+    }
+    previews.push({line,digest:await exchangeDigest(bytes)});
+  }
+  function append(){
+    if(!current()){status('The selection changed. Choose the files again to review their names.');return;}
+    selectedFiles.push(...additions);
+    fileSelectionVersion++;
+    renderFiles();
+    changed();
+  }
+  if(!current())return;
+  if(!collision)return append();
+  if([...selectedFiles,...additions].reduce((n,f)=>n+fileSize(f),0)>524288){
+    status(messages.file_selection_bytes_exceeded);return;
+  }
+  const dialog=ownerFileDialog('file-name-review','Keep the separate copies?','Cancel');
+  dialog.append(recordElement('p','Only the new copies get different names in this work. Nothing on your device changes. Save the work to keep your selection.'));
+  for(const file of selectedFiles.filter(f=>incoming.some(item=>item.name===f.name))){
+    dialog.append(recordElement('p','Already selected'),recordElement('code',file.name+' · '+fileSize(file)+' B'));
+  }
+  for(const [i,file] of incoming.entries()){
+    const preview=previews[i], block=recordElement('section');
+    const title=names[i]===file.name?file.name:file.name+' → '+names[i];
+    block.append(recordElement('h3','New file '+(i+1)),recordElement('code',title));
+    if(preview.line)block.append(recordElement('pre',preview.line));
+    const identity=recordElement('details');
+    identity.append(recordElement('summary',file.size+' B · '+preview.digest.slice(7,19)),recordElement('code',preview.digest));
+    block.append(identity);
+    dialog.append(block);
+  }
+  const approve=recordElement('button','Add files with these names');
+  approve.type='button';
+  approve.onclick=()=>{
+    if(!dialog.open||!dialog.isConnected||busy)return;
+    dialog.close();
+    append();
+  };
+  dialog.append(approve);
+}
+
+// A declared pin describes a revision, not a grant. Resolve it solely in the
+// editor's authorized work. A file or note scope must match that exact save.
+function addBasisFiles(container,head,pin,label){
+  const button=recordElement('button',label);
+  button.type='button';
+  button.className='open-basis-files';
+  container.append(button);
+  button.onclick=async()=>{
+    if(accessLost||!button.isConnected||saved!==head||busy||$('basis-files'))return;
+    const dialog=ownerFileDialog('basis-files','Files from the cited revision','Back to work');
+    const message=recordElement('p','Checking the exact revision…');
+    message.setAttribute('role','status');
+    dialog.append(message);
+    const current=()=>!accessLost&&saved===head&&dialog.isConnected&&dialog.open;
+    try{
+      const {revisions}=await api('/api/work/'+head.work_id+'/history');
+      if(!current())return;
+      let row;
+      if(pin.declared){
+        const {chronicleModel,chronicleEdge}=await import('/work-chronicle.mjs');
+        if(!current())return;
+        const {events}=chronicleModel(revisions.at(-1),revisions);
+        const from=events.find(event=>event.id===pin.pin);
+        const to=events.find(event=>event.statements.some(s=>s.source_ref===pin.declared));
+        const link=to?.links.find(l=>l.declared===pin.declared && l.ref.fingerprint===pin.pin &&
+          l.note===pin.note && l.slot===pin.file && l.basisRole===pin.role);
+        row=chronicleEdge(from,to,link)?.from.r;
+      }else{
+        row=revisions.find(r=>r.fingerprint===pin.pin && r.revision===pin.revision);
+      }
+      if(!row||row.work_id!==head.work_id||row.workspace_id!==scope.workspace_id||row.project_id!==scope.project_id){
+        message.textContent='This reference did not match a file or revision in this work. No other work was opened.';return;
+      }
+      const files=row.files??[];
+      message.textContent='Revision '+row.revision+' · '+(files.length?'Reading here keeps your draft unchanged.':'No work files were selected at this revision.');
+      if(pin.declared && pin.file===undefined && files.length)
+        dialog.append(recordElement('p','This citation does not specify an attachment. These files were selected at that revision.'));
+      const identity=recordElement('details');
+      identity.append(recordElement('summary','Revision fingerprint'),recordElement('code',row.fingerprint));
+      dialog.append(identity);
+      if(revisions.at(-1).fingerprint!==head.fingerprint)
+        dialog.append(recordElement('p','This work has advanced. The editor still holds your previous version.'));
+      let requestId=0;
+      const output=recordElement('section');
+      output.tabIndex=-1;
+      for(const [i,item] of files.entries()){
+        if(pin.file!==undefined&&pin.file!==i)continue;
+        const file=recordingFile(row,i);
+        const entry=recordElement('section'), details=recordElement('details');
+        entry.dataset.fileIndex=i;
+        const same=head.files?.some(f=>sameFile(f,item));
+        entry.append(recordElement('h3','File '+(i+1)+' · '+item.role),recordElement('code',item.name));
+        if(row.fingerprint!==head.fingerprint)entry.append(recordElement('p',same?'Also selected in the editor’s saved revision.':'Outside the editor’s saved selection. The earlier file is preserved.'));
+        details.append(recordElement('summary',item.bytes+' B · File fingerprint'),recordElement('code',item.digest));
+        entry.append(details);
+        function action(label,download){
+          const open=recordElement('button',label);
+          open.type='button';
+          open.onclick=async()=>{
+            if(!current())return;
+            const key=++requestId;
+            output.textContent='Reading the selected file…';
+            try{
+              const bytes=await readExchangeBytes(file);
+              if(!current()||key!==requestId)return;
+              if(!bytes)throw Error('file_content_integrity');
+              if(download){
+                downloadBytes(new Blob([bytes],{type:'application/octet-stream'}),item.name);
+                output.textContent='Download requested for the verified file.';
+              }else{
+                const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+                if(!readableWriting(text))throw Error('unreadable');
+                output.replaceChildren(recordElement('code',item.name),recordElement('pre',text));
+                output.focus();
+              }
+            }catch{
+              if(current()&&key===requestId)output.textContent='This file could not be read or verified. No substitute was opened.';
+            }
+          };
+          entry.append(open);
+        }
+        if(textFile(item.name)||/\.(json|csv|log|jsonl|ndjson|patch|mjs)$/iu.test(item.name))action('Read text',false);
+        action('Download original',true);
+        dialog.append(entry);
+      }
+      dialog.append(output);
+    }catch{if(current())message.textContent='This revision could not be checked. Close and try again.';}
+  };
+}

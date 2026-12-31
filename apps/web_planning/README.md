@@ -253,6 +253,17 @@ A note with no pin can be searched as text within the selection. Text alone
 cannot establish an exact connection. An inaccessible or unconfirmed source
 stays unresolved. The user’s own attribution and quotation remain on the note.
 
+In the private editor, **Files from the cited revision** lists files from
+that save in the same work. A revision pin alone cannot identify which file
+informed a decision. A specific file reference limits the list to that file.
+Choose one to read or download. The editor checks its size and digest and
+keeps the current draft in place. **Back to work** closes the preview.
+
+If newly selected files have matching names, review the suggested names,
+sizes and digests before adding them. Existing selections keep their names.
+Cancel to leave the draft untouched. Save to persist the reviewed names and
+bytes. The original names are not stored as separate aliases.
+
 Read the pinned version, its conditions and direct responses in a temporary
 preview, even with all six rows occupied. Nearby saves are shown separately.
 A later save may require review. It does not invalidate downstream decisions.

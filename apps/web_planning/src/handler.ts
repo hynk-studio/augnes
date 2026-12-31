@@ -96,6 +96,8 @@ import planningNotes from "../../augnes_apps/scripts/planning-notes.mjs?raw" wit
 import evidenceReviewContract from "./evidence-review-contract.mjs?raw" with { type: "text" };
 import palmerReviewBasis from "./palmer-review-basis.mjs?raw" with { type: "text" };
 import client from "./client.js.txt?raw";
+import fileNames from "./file-name-proposals.cjs?raw" with {type:'text'};
+import ownerFiles from "./owner-files.js.txt?raw";
 import historyTools from "./history-client.js.txt?raw";
 import { chronicleRead } from "./chronicle-reader";
 import chronicleSession from "./chronicle-session.js.txt?raw";
@@ -581,7 +583,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
         return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf),
           "Content-Security-Policy":headers["Content-Security-Policy"]+"; media-src blob:"});
       }
-      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+recordingClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
+      if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+fileNames+"\n"+ownerFiles+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+recordingClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/return-views.mjs" && !url.search) return new Response(returnViews,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/exchange-text.mjs" && !url.search) return new Response(exchangeTextModule,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});
       if(path==="/planning-notes.mjs" && !url.search) return new Response(planningNotes,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});

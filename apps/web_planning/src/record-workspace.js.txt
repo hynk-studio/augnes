@@ -195,6 +195,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
   if(historical){
     const loaded=revision.revision>head.revision?'The editor is based on revision ':'Current work is revision ';
     box.append(recordElement('p','Cited revision '+revision.revision+' · '+loaded+head.revision+'.'));
+    options.basisFiles?.(box,{pin:revision.fingerprint,revision:revision.revision},'Files at revision '+revision.revision);
     if(workingSource)box.append(recordElement('p','The editor below uses revision '+head.revision+'. Reading this citation leaves it unchanged.'));
   }
   const sources=revision.sources, materials=revision.relations?.materials??[], review=revision.relations?.review;
@@ -254,6 +255,10 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       details.append(recordPair('Currentness',(!note.currentness?.status||note.currentness.status==='unknown')?'Unknown':note.currentness.status));
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
+      if(statement&&options.basisFiles&&(!material||material.kind==='authored')){
+        if(statement.pin)options.basisFiles(aside,{pin:statement.pin,declared:note.source_ref},'Files from the cited revision');
+        for(const link of statement.basis??[])options.basisFiles(aside,{...link,declared:note.source_ref},'Check files · '+link.role);
+      }
       if(statement?.basis){
         const authored=!material||material.kind==='authored';
         const heading=chronicleOutlookStatement(statement)?[statement.kind,statement.outcome].filter(Boolean).join(' · '):
