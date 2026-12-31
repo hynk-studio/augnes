@@ -643,7 +643,7 @@ function queueReason(
   if (status === "project_updated") return "The reviewed change is already reflected in saved project state.";
   if (status === "ready_to_complete") return "Your saved decision is ready for the separate project-change steps.";
   if (status === "accepted_proposal_only") return "The judgment is recorded; no project change, Transition, or activation is pending.";
-  if (status === "deferred") return "This review is waiting for the saved revisit condition.";
+  if (status === "deferred") return "This suggestion was set aside for later review.";
   if (status === "rejected") return "The suggested change was rejected and did not change the project.";
   if (status === "needs_more_information") return "The current change cannot be completed from the verified material.";
   return "Open the review to see the exact current decision and project-change status.";

@@ -1833,13 +1833,49 @@ try {
     "deferred_until_condition",
   );
   assert.equal(deferredTimeline.current_position.primary_action_owner, "none");
-  assert.equal(
-    timelineFor({
+  const deferredAt = (
+    revisit: ReviewDecisionV01["revisit"],
+    observedAt: string,
+  ) => {
+    const decision = { ...deferredDecision, revisit };
+    return timelineFor({
       ...deferredRead,
-      projection_observed_at: "2026-07-21T03:12:00.000Z",
-    }).current_position.primary_action_owner,
-    "decision",
+      projection_observed_at: observedAt,
+      decisions: [decision],
+      decision_history: [historyFor(decision, false)],
+    }).current_position;
+  };
+  const { revisit_at, expires_at, condition_summary } = deferredDecision.revisit;
+  for (const [schedule, reason] of [
+    [{ revisit_at, expires_at: null, condition_summary: null }, /review time/i],
+    [{ revisit_at: null, expires_at: revisit_at, condition_summary: null }, /expired/i],
+  ] as const) {
+    const before = deferredAt(schedule, "2026-07-21T03:11:59.999Z");
+    assert.equal(before.primary_action_owner, "none");
+    assert.doesNotMatch(before.summary, /condition|expired|arrived/i);
+    const due = deferredAt(schedule, revisit_at);
+    assert.equal(due.primary_action_owner, "decision");
+    assert.match(due.summary, reason);
+    assert.doesNotMatch(due.summary, /condition/i);
+  }
+  const dueReview = deferredAt(deferredDecision.revisit, revisit_at);
+  assert.equal(dueReview.primary_action_owner, "decision");
+  assert.match(dueReview.summary, /review time/i);
+  assert.match(dueReview.summary, /condition to check/i);
+  assert.ok(dueReview.summary.includes(condition_summary));
+  const expired = deferredAt(deferredDecision.revisit, expires_at);
+  assert.match(expired.summary, /expired/i);
+  assert.match(expired.summary, /condition to check/i);
+  const conditionOnly = deferredAt(
+    { revisit_at: null, expires_at: null, condition_summary },
+    expires_at,
   );
+  assert.equal(conditionOnly.primary_action_owner, "none");
+  assert.match(conditionOnly.summary, /condition to check/i);
+  assert.doesNotMatch(conditionOnly.summary, /expired|arrived/i);
+  const unscheduled = deferredAt(null, expires_at);
+  assert.equal(unscheduled.primary_action_owner, "decision");
+  assert.doesNotMatch(unscheduled.summary, /condition|expired|arrived/i);
 
   const candidateLocalRejectedDecision = {
     ...structuredClone(rejectedDecision),
@@ -2420,10 +2456,7 @@ try {
     invalidObservedDeferTimeline.current_position.primary_action_owner,
     "none",
   );
-  assert.match(
-    invalidObservedDeferTimeline.current_position.title,
-    /Deferred until/u,
-  );
+  assert.equal(invalidObservedDeferTimeline.current_position.title, "Review deferred");
   const invalidRevisitDecision = {
     ...structuredClone(deferredDecision),
     revisit: {
@@ -2442,10 +2475,7 @@ try {
     invalidRevisitTimeline.current_position.primary_action_owner,
     "none",
   );
-  assert.match(
-    invalidRevisitTimeline.current_position.title,
-    /Deferred until/u,
-  );
+  assert.equal(invalidRevisitTimeline.current_position.title, "Review deferred");
   assert.equal(
     timelineFor({
       ...deferredRead,
