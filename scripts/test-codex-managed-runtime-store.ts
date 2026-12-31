@@ -25,6 +25,7 @@ import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedForTestV01,
   codexManagedRuntimeArtifactDirectoryForTestV01,
+  codexManagedRuntimeRetentionKeysV01,
   enforceCodexManagedRuntimeRetentionForTestV01,
   ensurePinnedCodexManagedRuntimeForTestV01,
   ensurePinnedCodexManagedRuntimeV01,
@@ -36,10 +37,13 @@ import {
 import {
   CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
   codexRuntimeCompatibilityProfileFingerprintV01,
+  codexRuntimeCandidateSourceSchemaReviewFingerprintV01,
   selectPinnedCodexQualifiedRuntimeV01,
   type CodexQualifiedRuntimeArtifactV01,
   type CodexQualifiedRuntimeRegistryV01,
 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
+
+import { HISTORICAL_CODEX_REGISTRY } from "./fixtures/codex-runtime-expectations";
 
 process.env.AUGNES_CODEX_PRODUCTION_RUNTIME_TEST_MODE = "1";
 
@@ -63,6 +67,7 @@ async function main(): Promise<void> {
   await testVersionProbeOutcomes();
   await testLocalArchiveCannotBypassReviewedIdentity();
   await testSelectionPoliciesAndLanes();
+  await compatibleSuccessor();
   await testConcurrencyAndRecovery();
   await testRetentionAndImmediateRevalidation();
   assert.deepEqual(calls, { provider: 0, repository_task: 0, strict_bootstrap: 0 });
@@ -79,6 +84,7 @@ async function main(): Promise<void> {
     version_probe_diagnostics: "passed",
     archive_safety: "passed",
     pinned_exact: "passed",
+    synthetic_successor: "review_bound_bootstrap_reselection_and_rollback_views",
     latest_qualified_numeric: "passed",
     strict_hold: "refused_before_external_action",
     concurrency_and_recovery: "passed",
@@ -569,7 +575,7 @@ async function testExactStagingAndSafety(): Promise<void> {
 async function testVersionProbeOutcomes(): Promise<void> {
   const fixture = fixtureArtifact("0.153.4", 904);
   const registry = registryWith([fixture.artifact]);
-  const success = { status: 0, signal: null, stdout: "codex-cli 0.153.4\n", stderr: "private diagnostic" };
+  const success = { status: 0, signal: null, stdout: `codex-cli ${fixture.artifact.version}\n`, stderr: "private diagnostic" };
   const timeout = Object.assign(new Error("private failure"), { code: "ETIMEDOUT" });
   const probe = (run: Parameters<typeof probeCodexCliVersionV01>[1]) => ({
     ...dependencies(registry),
@@ -996,10 +1002,81 @@ async function testRetentionBounds(
   assert.equal(existsSync(oversizedDirectory), false);
 }
 
+async function compatibleSuccessor(): Promise<void> {
+  const fixture = fixtureArtifact("9.8.7", 987);
+  const { artifact, archive } = fixture;
+  const previous = HISTORICAL_CODEX_REGISTRY.artifacts[2]!;
+  // Bind the synthetic release to its actual predecessor for retention.
+  const qualification = artifact.qualification_evidence;
+  assert.equal(qualification.kind, "reviewed_exact_ordinary_qualified_v0_1");
+  const { fingerprint: _old, ...source } = qualification.source_schema_review;
+  source.baseline = { release_tag: previous.release_tag, tagged_source_commit: previous.tagged_source_commit,
+    source_tree: "8".repeat(40) };
+  artifact.qualification_evidence = { ...qualification, source_schema_review: {
+    ...source, fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(source) } };
+  const original = registryWith([...HISTORICAL_CODEX_REGISTRY.artifacts, artifact], previous.entry_id);
+  assert.equal(selectPinnedCodexQualifiedRuntimeV01({ registry: original }).artifact.entry_id, previous.entry_id);
+  const updated = registryWith([...original.artifacts], artifact.entry_id);
+  const root = rootFor("compatible-successor");
+  let downloads = 0;
+  const ensure = (registry: CodexQualifiedRuntimeRegistryV01) => ensurePinnedCodexManagedRuntimeForTestV01({
+    root, dependencies: dependencies(registry),
+    download_reviewed_archive: async candidate => { downloads++; assert.deepEqual(candidate, artifact); return archive; },
+  });
+  await assert.rejects(ensure(unsupportedProfileRegistry(artifact)), /ineligible/);
+  const mismatched = structuredClone(artifact);
+  mismatched.lanes = { ...mismatched.lanes, ordinary_chatgpt_auth: {
+    ...mismatched.lanes.ordinary_chatgpt_auth, evidence_refs: previous.lanes.ordinary_chatgpt_auth.evidence_refs,
+  } };
+  await assert.rejects(ensure(registryWith([mismatched])), /qualification_evidence_conflict/);
+  const held = structuredClone(previous);
+  held.lanes = { ...held.lanes, ordinary_chatgpt_auth: { ...held.lanes.ordinary_chatgpt_auth, status: "hold", qualified_at: null } };
+  const borrowed = structuredClone(artifact);
+  borrowed.qualification_evidence = held.qualification_evidence;
+  await assert.rejects(ensure(registryWith([held, borrowed], borrowed.entry_id)), /qualification_evidence_conflict/);
+  assert.equal(downloads, 0);
+  assert(!existsSync(root));
+  for (const mutation of ["legacy", "borrowed", "different-source", "hold", "needs-profile", "incompatible"]) {
+    const invalid = structuredClone(artifact);
+    const evidence = invalid.qualification_evidence;
+    assert.equal(evidence.kind, "reviewed_exact_ordinary_qualified_v0_1");
+    const { fingerprint: _, ...review } = evidence.source_schema_review;
+    if (mutation === "different-source") review.candidate = { ...review.candidate, tagged_source_commit: "f".repeat(40) };
+    if (mutation === "hold") review.compatibility_profile_decision = "hold_unresolved";
+    if (mutation === "needs-profile") review.compatibility_profile_decision = "new_profile_required";
+    if (mutation === "incompatible") review.deltas = [{ ...review.deltas[0]!, classification: "incompatible_or_unresolved" }];
+    invalid.qualification_evidence = mutation === "legacy" ? original.artifacts[0]!.qualification_evidence :
+      mutation === "borrowed" ? previous.qualification_evidence :
+      { ...evidence, source_schema_review: { ...review, fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(review) } };
+    await assert.rejects(ensure(registryWith([...HISTORICAL_CODEX_REGISTRY.artifacts, invalid], invalid.entry_id)),
+      /source_review_conflict|qualification_evidence_conflict/, mutation);
+  }
+  assert.equal(downloads, 0);
+  const installed = await ensure(updated);
+  assert.deepEqual(installed.qualified_runtime_selection.artifact, artifact);
+  assert.equal((await ensure(updated)).store_manifest_fingerprint, installed.store_manifest_fingerprint);
+  assert.equal(downloads, 1);
+  assert.deepEqual(readFileSync(installed.canonical_native_executable), fixture.native);
+  const noReceipt = enforceCodexManagedRuntimeRetentionForTestV01({ root, active: installed, dependencies: dependencies(updated) });
+  assert.deepEqual(new Set(noReceipt.protected_entry_ids), new Set([artifact.entry_id, previous.entry_id]));
+  assert(!existsSync(path.join(root, "state", "last-known-good.json")));
+  // An older success must not displace the reviewed predecessor on a pin change.
+  const older = fixtureArtifact("0.151.9", 1519);
+  const withHistory = registryWith([older.artifact, ...updated.artifacts], artifact.entry_id);
+  const good = await stage(root, older, withHistory);
+  recordCodexManagedRuntimeLastKnownGoodV01({ root, selection: good });
+  const retained = enforceCodexManagedRuntimeRetentionForTestV01({ root, active: installed, dependencies: dependencies(withHistory) });
+  assert.deepEqual(new Set(retained.protected_entry_ids), new Set([artifact.entry_id, previous.entry_id, older.artifact.entry_id]));
+  const keys = [...codexManagedRuntimeRetentionKeysV01(artifact, previous)];
+  assert.equal(keys.length, 3);
+  assert.equal(keys.filter(key => key.startsWith(previous.entry_id)).length, 2);
+  assert.equal(keys.filter(key => key.includes("--code-mode-")).length, 1);
+}
+
 function fixtureArtifact(version: string, index: number): FixtureArtifact {
   const native = Buffer.from(`fixture-native:${version}:${index}\n`);
   const archive = archiveFrom([tarMember("codex-aarch64-apple-darwin", native)]);
-  const artifact = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts[0]!) as CodexQualifiedRuntimeArtifactV01;
+  const artifact = structuredClone(HISTORICAL_CODEX_REGISTRY.artifacts[0]!) as CodexQualifiedRuntimeArtifactV01;
   artifact.entry_id = `codex-rust-v${version}-darwin-arm64-${index}`;
   artifact.version = version;
   artifact.release_tag = `rust-v${version}`;
@@ -1012,8 +1089,24 @@ function fixtureArtifact(version: string, index: number): FixtureArtifact {
     digest: sha256(archive),
   };
   artifact.native_executable_sha256 = sha256(native);
-  (artifact.lanes.ordinary_chatgpt_auth as any).qualified_at =
-    "2026-09-03T01:17:35.000Z";
+  // Synthetic builds need independent evidence. Copying a historical
+  // qualification to a different release must not make that release eligible.
+  const seed = HISTORICAL_CODEX_REGISTRY.artifacts[2]!.qualification_evidence;
+  assert.equal(seed.kind, "reviewed_exact_ordinary_qualified_v0_1");
+  const { fingerprint: _, ...review } = seed.source_schema_review;
+  review.candidate = { ...review.candidate, release_tag: artifact.release_tag,
+    tagged_source_commit: artifact.tagged_source_commit, source_tree: sha256(native).slice(7, 47),
+    extracted_native_size_bytes: native.length };
+  review.deltas = [{ area: "synthetic_contract", classification: "unchanged_exact", evidence: "fixture only" }];
+  const receipt = sha256(Buffer.from(`synthetic-receipt:${artifact.entry_id}`));
+  artifact.qualification_evidence = {
+    kind: seed.kind, ordinary_deciding_receipt_fingerprint: receipt.slice(7),
+    source_schema_review: { ...review, fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(review) },
+  };
+  artifact.lanes = { ...artifact.lanes, ordinary_chatgpt_auth: {
+    ...artifact.lanes.ordinary_chatgpt_auth, qualified_at: "2026-09-03T01:17:35.000Z",
+    evidence_refs: [`rolling_candidate_receipt_fingerprint:${receipt}`], review_refs: ["fixture:synthetic"],
+  } };
   return { artifact, archive, native };
 }
 
@@ -1039,7 +1132,7 @@ function registryWith(
   artifacts: CodexQualifiedRuntimeArtifactV01[],
   pinnedEntryId = artifacts[0]!.entry_id,
 ): CodexQualifiedRuntimeRegistryV01 {
-  const registry = structuredClone(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01) as CodexQualifiedRuntimeRegistryV01;
+  const registry = structuredClone(HISTORICAL_CODEX_REGISTRY) as CodexQualifiedRuntimeRegistryV01;
   registry.artifacts = artifacts;
   (registry.production_selection as any).entry_id = pinnedEntryId;
   return registry;

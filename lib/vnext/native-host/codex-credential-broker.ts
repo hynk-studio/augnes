@@ -23,7 +23,9 @@ import {
 } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01 } from "./codex-ordinary-runtime-candidate";
+import { parse as parseToml } from "smol-toml";
+import { readBoundedLocalSourceBytes } from "./bounded-source-read";
+import { codexPrivateCanaryArgsV01, type ROLLING_PROBE_PROFILE_V01 } from "./codex-ordinary-runtime-candidate";
 import { claimCodexCandidateOrdinaryBrokerContextV01, type CodexCandidateCanaryBindingV01 } from "./codex-rolling-stable-candidate";
 
 import {
@@ -57,15 +59,39 @@ const CREDENTIAL_EXPIRY_SAFETY_MARGIN_SECONDS_V01 = 60;
 
 /** A distinct ordinary profile; the existing isolated Agent Identity profile
  * and its private launch/attestation owners remain unchanged. No argv input. */
-export function codexCandidateOrdinaryBrokerProfileFingerprintV01(): string {
+export function codexCandidateOrdinaryBrokerProfileFingerprintV01(profile?: typeof ROLLING_PROBE_PROFILE_V01): string {
   return createProtocolSha256V01(canonicalizeProtocolValueV01({
-    profile: "brokered_private_home_ordinary_canary.v0.1",
+    profile: profile ? "brokered_private_home_ordinary_canary.v0.2" : "brokered_private_home_ordinary_canary.v0.1",
     auth_storage: "AuthDotJson.Chatgpt.TokenData",
     projection: "tokens_and_optional_last_refresh_only",
     source_writeback: false,
     child_state: "private_history_empty",
-    args: [...CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, "app-server", "--stdio"],
+    args: codexPrivateCanaryArgsV01(profile),
   }));
+}
+
+// An isolated file canary must not borrow a stale auth.json from a keyring
+// home. Check the explicit source before reservation and again before access.
+// Native execution delegates storage selection to Codex and never calls this.
+export function privateCodexCanarySourceV01(): string {
+  try {
+    const home = process.env.CODEX_HOME;
+    if (!home || !path.isAbsolute(home) || realpathSync(home) !== home ||
+        home === path.join(os.homedir(), ".codex")) throw new Error();
+    const configFile = path.join(home, "config.toml");
+    const configId = candidateProtectedFileMetadataV01(configFile);
+    const config = parseToml(readBoundedLocalSourceBytes(configFile).toString("utf8"));
+    // This dedicated test home cannot delegate workspace or login restrictions.
+    if (config.cli_auth_credentials_store !== "file" || Object.keys(config).length !== 1 ||
+        configId !== candidateProtectedFileMetadataV01(configFile)) throw new Error();
+    const auth = path.join(home, "auth.json");
+    exactCodexAuthFileIdentityV01(auth, codexAuthFilePlatformPolicyV01(process.platform === "win32" ? "non_unix" : "unix"));
+    return createProtocolSha256V01(canonicalizeProtocolValueV01([
+      home, candidateProtectedFileMetadataV01(home), configId, candidateProtectedFileMetadataV01(auth),
+    ]));
+  } catch {
+    throw new Error("codex_candidate_isolated_file_source_required");
+  }
 }
 
 /** Credential values never leave this broker. Only an already-consumed exact
@@ -81,10 +107,12 @@ export function provisionCodexCandidateOrdinaryAuthV01(binding: CodexCandidateCa
     if (sourceHome === context.root || sourceHome.startsWith(`${context.root}${path.sep}`) ||
         context.root.startsWith(`${sourceHome}${path.sep}`)) throw new Error("source_overlap");
     const policy = codexAuthFilePlatformPolicyV01(process.platform === "win32" ? "non_unix" : "unix");
-    const source = exactCodexAuthFileIdentityV01(path.join(sourceHome, "auth.json"), policy);
     const configPath = path.join(sourceHome, "config.toml");
     const configMetadata = candidateProtectedFileMetadataV01(configPath);
     const sourceDirectory = lstatSync(sourceHome, { bigint: true });
+    const source = exactCodexAuthFileIdentityV01(path.join(sourceHome, "auth.json"), policy);
+    if (!context.isolated_source || privateCodexCanarySourceV01() !== context.isolated_source)
+      throw new Error("source_changed");
     const assertSource = () => {
       let fd = -1;
       try {
@@ -98,7 +126,7 @@ export function provisionCodexCandidateOrdinaryAuthV01(binding: CodexCandidateCa
       } catch { throw new CodexCredentialBrokerErrorV01("codex_candidate_auth_source_integrity_failed"); }
       finally { if (fd >= 0) closeSync(fd); }
     };
-    const material = JSON.parse(readExactCodexAuthFileV01(sourceHome, policy, null)) as unknown;
+    const material = JSON.parse(readExactCodexAuthFileV01(sourceHome, policy, null, source)) as unknown;
     const serialized = ordinaryCandidateAuthDotJsonV01(material);
     assertSource();
     const snapshot = writePrivateAuthSnapshotV01({ codex_home: destination, serialized_auth_dot_json: serialized });
@@ -3482,15 +3510,13 @@ function readExactCodexAuthFileV01(
   sourceCodexHome: string,
   platformPolicy: CodexAuthFilePlatformPolicyV01,
   afterReadBeforeIdentityRecheck: (() => void) | null,
+  expected?: ExactCodexAuthFileIdentityV01,
 ): string {
   const authFilePath = path.join(sourceCodexHome, "auth.json");
   let descriptor = -1;
   let material: Buffer | null = null;
   try {
-    const identity = exactCodexAuthFileIdentityV01(
-      authFilePath,
-      platformPolicy,
-    );
+    const identity = expected ?? exactCodexAuthFileIdentityV01(authFilePath, platformPolicy);
     descriptor = openSync(
       identity.path,
       codexAuthFileOpenFlagsV01(platformPolicy),

@@ -25,8 +25,12 @@ import {
 import { canonicalizeProtocolValueV01 } from "@/lib/vnext/protocol-primitives";
 import { CODEX_ISOLATED_AUTH_PINNED_PRODUCTION_SEMANTIC_PROFILE_FINGERPRINT_V01 } from "@/types/vnext/codex-isolated-auth-projection";
 
+import { EXPECTED_ORDINARY_PIN, HISTORICAL_CODEX_REGISTRY } from "./fixtures/codex-runtime-expectations";
+
 const registry = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01;
-const selected = selectPinnedCodexQualifiedRuntimeV01({
+const selected = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
+const historical = selectPinnedCodexQualifiedRuntimeV01({
+  registry: HISTORICAL_CODEX_REGISTRY,
   lane: "ordinary_chatgpt_auth",
   observed_at: "2026-09-03T01:17:35.000Z",
 });
@@ -70,14 +74,15 @@ function exactSeedIdentityV01(): void {
     qualification_receipts: "evidence_only",
     production_promotion: "checked_in_reviewed_manifest_change_required",
   });
-  assert.equal(registry.compatibility_profiles.length, 1);
-  assert.equal(registry.artifacts.length, 3);
   assert.deepEqual(registry.production_selection, {
     mode: "pinned_exact",
     lane: "ordinary_chatgpt_auth",
-    entry_id: "codex-rust-v0.153.4-darwin-arm64",
+    entry_id: EXPECTED_ORDINARY_PIN.entry_id,
   });
-  const artifact = registry.artifacts[0]!;
+  assert.deepEqual(selected.artifact, EXPECTED_ORDINARY_PIN);
+  assert.equal(selected.compatibility_profile.profile_id, EXPECTED_ORDINARY_PIN.compatibility_profile_id);
+  assert.equal(selected.compatibility_profile.fingerprint, EXPECTED_ORDINARY_PIN.compatibility_profile_fingerprint);
+  const artifact = HISTORICAL_CODEX_REGISTRY.artifacts[0]!;
   assert.equal(artifact.version, "0.152.1");
   assert.equal(artifact.release_tag, "rust-v0.152.1");
   assert.equal(
@@ -144,7 +149,7 @@ function exactSeedIdentityV01(): void {
 }
 
 function profileSemanticsAreReusableAndDeterministicV01(): void {
-  const profile = selected.compatibility_profile;
+  const profile = historical.compatibility_profile;
   assert.equal(profile.profile_id, "codex_app_server_augnes_operator.v0.1");
   assert.equal(
     profile.fingerprint,
@@ -207,6 +212,16 @@ function profileSemanticsAreReusableAndDeterministicV01(): void {
 }
 
 function invalidRegistryMutationsFailClosedV01(): void {
+  for (const change of [{ official_release_id: 7 }, { executable_sha256: "wrong" }, { archive_bytes: 0 },
+    { relative_path: "bin/other" }]) expectRegistryFailureV01(value => {
+      Object.assign(value.artifacts[2]!.scoped_code_mode_host, change);
+    }, "codex_qualified_runtime_registry_scoped_host_invalid");
+  expectRegistryFailureV01(value => {
+    value.artifacts[2]!.scoped_code_mode_host.asset_id = value.artifacts[0]!.qualified_provenance_asset.asset_id;
+  }, "codex_qualified_runtime_registry_ambiguous_asset_identity");
+  expectRegistryFailureV01(value => {
+    value.artifacts[2]!.lanes.ordinary_chatgpt_auth.evidence_refs.push(`ordinary_canary_terminal_fingerprint:sha256:${"a".repeat(64)}`);
+  }, "codex_qualified_runtime_registry_qualification_evidence_conflict");
   expectRegistryFailureV01((value) => {
     value.artifacts.push(structuredClone(value.artifacts[0]!));
   }, "codex_qualified_runtime_registry_duplicate_entry_id");
@@ -277,7 +292,7 @@ function invalidRegistryMutationsFailClosedV01(): void {
 }
 
 function laneSelectionIsIndependentV01(): void {
-  assert.equal(selected.artifact.version, "0.153.4");
+  assert.equal(selected.artifact.version, EXPECTED_ORDINARY_PIN.version);
   assert.equal(selected.artifact.lanes.ordinary_chatgpt_auth.status, "qualified");
   assert.equal(selected.artifact.lanes.strict_agent_identity.status, "hold");
   expectSelectionFailureV01(
@@ -295,7 +310,7 @@ function laneSelectionIsIndependentV01(): void {
   assert.equal(
     CODEX_ISOLATED_AUTH_PRODUCTION_SELECTION_V01
       .selected_compatibility_profile_fingerprint,
-    selected.compatibility_profile.fingerprint,
+    historical.compatibility_profile.fingerprint,
   );
   assert.equal(
     CODEX_ISOLATED_AUTH_PRODUCTION_SELECTION_V01
@@ -469,7 +484,7 @@ function manifestIsReviewControlledAndRuntimeImmutableV01(): void {
   const qualificationOutput = mutableRegistryV01();
   qualificationOutput.artifacts[0]!.version = "0.153.0";
   assert.equal(canonicalizeProtocolValueV01(registry), before);
-  assert.equal(selected.artifact.version, "0.153.4");
+  assert.equal(selected.artifact.version, EXPECTED_ORDINARY_PIN.version);
   const ownerSource = readFileSync(
     path.join(
       process.cwd(),
@@ -499,7 +514,7 @@ function mutableRegistryV01(): {
   artifacts: Array<Record<string, any>>;
   production_selection: Record<string, any>;
 } {
-  return JSON.parse(JSON.stringify(registry));
+  return JSON.parse(JSON.stringify(HISTORICAL_CODEX_REGISTRY));
 }
 
 function expectRegistryFailureV01(
@@ -541,7 +556,8 @@ function restoreEnvironmentV01(key: string, value: string | undefined): void {
 }
 
 function reviewedAdoptionAndRollbackIdentityV01(): void {
-  const artifact = selected.artifact;
+  const artifact = historical.artifact;
+  assert.equal(artifact.version, "0.153.4");
   assert.equal(artifact.entry_id, "codex-rust-v0.153.4-darwin-arm64");
   assert.equal(artifact.tagged_source_commit, "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a");
   assert.equal(artifact.official_release.release_id, 383061770);

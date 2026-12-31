@@ -767,9 +767,10 @@ function assertExactCandidateInputV01(
     throw new Error("codex_candidate_acquisition_accounting_invalid");
 }
 
-// The 0.180.0 probe owns an empty, disposable home. Its evidence is never
+// Rolling probes own an empty, disposable home. Their evidence is never
 // interchangeable with a historical broker or native credential canary.
-export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
+export const ROLLING_PROBE_PROFILE_V01 = "isolated_strict_config.v0.2" as const;
+export const ROLLING_PROBE_ARGS_V01 = Object.freeze([
   "--strict-config",
   ...COMMON_CANDIDATE_OVERRIDES_V01.map(arg =>
     arg === "orchestrator.skills.enabled=false" ? "cloud.skills.enabled=false" :
@@ -788,39 +789,43 @@ export const CODEX_0180_PROBE_ARGS_V01 = Object.freeze([
 
 // 0.180.0 deprecates passing this setting with -c. The dedicated option
 // belongs after the subcommand and still needs a matching config/read.
-const CODEX_0180_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+const ROLLING_SERVER_ARGS_V01 = ["app-server", "--stdio", "--forced-login-method", "chatgpt"] as const;
+
+export function codexPrivateCanaryArgsV01(profile?: typeof ROLLING_PROBE_PROFILE_V01): string[] {
+  if (profile === undefined) return [...CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, "app-server", "--stdio"];
+  if (profile !== ROLLING_PROBE_PROFILE_V01) throw new Error("codex_candidate_probe_profile_unknown");
+  return [...ROLLING_PROBE_ARGS_V01, ...ROLLING_SERVER_ARGS_V01];
+}
 
 export function codexCredentialFreeServerArgsV01(input: {
   executable_identity_class: string;
-  expected_cli_version: string;
   config_override_args: readonly string[];
 }): string[] {
   const args = input.config_override_args;
-  if (input.executable_identity_class !== "qualification_candidate_rolling_stable" ||
-      input.expected_cli_version !== "0.180.0")
+  if (input.executable_identity_class !== "qualification_candidate_rolling_stable")
     return [...args, "app-server", "--stdio"];
-  if (args.length !== CODEX_0180_PROBE_ARGS_V01.length ||
-      !CODEX_0180_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
-    throw new Error("codex_candidate_0180_probe_args_mismatch");
-  return [...CODEX_0180_PROBE_ARGS_V01, ...CODEX_0180_SERVER_ARGS_V01];
+  if (args.length !== ROLLING_PROBE_ARGS_V01.length ||
+      !ROLLING_PROBE_ARGS_V01.every((arg, index) => arg === args[index]))
+    throw new Error("codex_candidate_rolling_probe_args_mismatch");
+  return codexPrivateCanaryArgsV01(ROLLING_PROBE_PROFILE_V01);
 }
 
 export function observeCandidateConfigPolicyV01(value: Record<string, unknown>): string {
   return observeConfigPolicy(value, false);
 }
 
-export function observeCodex0180ProbePolicyV01(value: Record<string, unknown>): string {
+export function observeRollingProbePolicyV01(value: Record<string, unknown>): string {
   return observeConfigPolicy(value, true);
 }
 
-function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean): string {
+function observeConfigPolicy(value: Record<string, unknown>, rolling: boolean): string {
   const config = recordV01(value.config);
   const features = recordV01(config?.features);
   const shell = recordV01(config?.shell_environment_policy);
   const orchestrator = recordV01(config?.orchestrator);
   const otel = recordV01(config?.otel);
   const skills = recordV01(config?.skills);
-  if (probe0180 && (
+  if (rolling && (
       recordV01(recordV01(config?.cloud)?.skills)?.enabled !== false ||
       recordV01(skills?.bundled)?.enabled !== false || skills?.include_instructions !== false ||
       hasActiveLeafV01(skills?.config) || recordV01(config?.agents)?.enabled !== false ||
@@ -830,7 +835,7 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
       config?.approval_policy !== "on-request" || config.approvals_reviewer !== "user" ||
       config.sandbox_mode !== "read-only" || config.default_permissions != null ||
       config.openai_base_url != null || (config.model_providers != null && !emptyRecordV01(config.model_providers))
-  )) throw new Error("codex_candidate_0180_config_policy_mismatch");
+  )) throw new Error("codex_candidate_rolling_config_policy_mismatch");
   if (
     !config ||
     !features ||
@@ -850,9 +855,9 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     shell.ignore_default_excludes !== false ||
     !emptyRecordV01(config.mcp_servers) ||
     !emptyRecordV01(config.plugins) ||
-    (!probe0180 && !emptyRecordV01(config.skills)) ||
+    (!rolling && !emptyRecordV01(config.skills)) ||
     hasActiveLeafV01(config.apps) ||
-    (!probe0180 && recordV01(orchestrator.skills)?.enabled !== false) ||
+    (!rolling && recordV01(orchestrator.skills)?.enabled !== false) ||
     recordV01(orchestrator.mcp)?.enabled !== false ||
     otel.exporter !== "none" ||
     otel.trace_exporter !== "none" ||
@@ -862,9 +867,10 @@ function observeConfigPolicy(value: Record<string, unknown>, probe0180: boolean)
     throw new Error("codex_candidate_config_policy_mismatch");
   return createProtocolSha256V01(
     canonicalizeProtocolValueV01({
-      policy_version: probe0180 ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",
-      config_override_args: probe0180 ? CODEX_0180_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
-      ...(probe0180 ? { app_server_args: CODEX_0180_SERVER_ARGS_V01 } : {}),
+      // Preserve the original policy identifier in existing fingerprints.
+      policy_version: rolling ? "codex_0_180_0_candidate_credential_free.v0.2" : "codex_0_153_2_candidate_credential_free.v0.1",
+      config_override_args: rolling ? ROLLING_PROBE_ARGS_V01 : CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+      ...(rolling ? { app_server_args: ROLLING_SERVER_ARGS_V01 } : {}),
       required_disabled_features: REQUIRED_DISABLED_FEATURES_V01,
       observed: {
         forced_login_method: config.forced_login_method,

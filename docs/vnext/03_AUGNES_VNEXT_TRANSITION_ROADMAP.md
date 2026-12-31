@@ -8066,22 +8066,25 @@ semantic acceptance.
 ### Managed Codex updates
 
 The [reviewed registry](../../lib/vnext/native-host/codex-qualified-runtime-registry.v1.json)
-pins ordinary ChatGPT-auth execution to 0.153.4 on macOS arm64. This records
-the repository selection. Each installation still needs its own verification.
-The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
-can rank eligible builds. The default adapter still requires the exact pin.
+selects the exact ordinary ChatGPT-auth default on macOS arm64. Each installation
+still needs verification. The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
+can rank eligible builds. The default adapter requires the approved pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-has a credential-free probe for 0.180.0 and refuses its unreviewed authenticated
-profile. The earlier CDX3 decisions below retain their historical scope.
+uses one isolated probe across releases. The registry binds the ordinary
+default and its optional scoped helper to reviewed release bytes. Separate
+ordinary evidence resolved the earlier probe hold for 0.180.0. The original
+probe outcome and the CDX3 decisions below retain their historical scope.
+Strict identity remains on hold. Source selection alone does not show which
+build is installed on a device.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
 Apply the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy)
-to separate reusable login and compatibility checks from per-build evidence.
-Then provide a resumable executor for each approved build. Use 0.180.0 as
-the initial comparison. Review existing attempts before any separately
-authorized device or account checks. Prove selective assignment, withdrawal
-and same-build recovery before considering a default change. Automatic
-promotion and cross-build migration remain outside this work.
+and review existing attempts before any separately authorized device or
+account checks. For one default, use the
+[drained update procedure](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#update-one-ordinary-default).
+A concurrent offer of multiple builds additionally needs selective assignment,
+withdrawal and same-build recovery. Automatic promotion and cross-build
+migration remain outside this work.
 
 ### Earlier CDX3 qualification and selection
 

@@ -53,28 +53,32 @@ export const CODEX_MANAGED_RUNTIME_RETENTION_V01 = Object.freeze({
 
 const STORE_NATIVE_RELATIVE_PATH_V01 = "bin/codex";
 const STORE_MANIFEST_NAME_V01 = "store.json";
-// Separate prospective scoped extension. This does not modify the qualified
-// native artifact, its historical manifest, or the ordinary production pin.
-export const CODEX_SCOPED_CODE_MODE_HOST_V01 = Object.freeze({
-  version: "0.153.4",
-  tagged_source_commit: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-  native_executable_sha256: "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3",
-  official_release_id: 383061770,
-  asset_id: 545043539,
-  asset_name: "codex-code-mode-host-aarch64-apple-darwin.tar.gz",
-  archive_bytes: 22569619,
-  archive_sha256: "sha256:45a9b0fdf53b98b85a6bb91e175dd90e961328a7a14fb50a40902205199df1df",
-  member_name: "codex-code-mode-host-aarch64-apple-darwin",
-  executable_bytes: 62767552,
-  executable_sha256: "sha256:d8a2222e017342718d16a5dbe092921c628961f812f62f42036b8d960e1ffe56",
-  relative_path: "bin/codex-code-mode-host",
-});
-export const CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 = createProtocolSha256V01(canonicalizeProtocolValueV01({
-  contract: "codex_scoped_code_mode.v0.2", artifact: CODEX_SCOPED_CODE_MODE_HOST_V01,
-  backend: "process_owned_stdio", host: { enabled: true, disable_in_process_fallback: true },
-  prewarm: false, agents_enabled: false, task_permissions: "exact_named_snapshot_read_scope",
-  input_profile: "trusted_local_read_snapshot.v0.1",
-}));
+const HELPER_PATH = "bin/codex-code-mode-host";
+type ScopedIdentity = Pick<CodexQualifiedRuntimeArtifactV01,
+  "version" | "tagged_source_commit" | "native_executable_sha256" | "compatibility_profile_fingerprint">;
+
+/** Resolve only reviewed pairings. Ordinary registration conveys no helper
+ * authority. Keep the on-disk identity of already installed pairs unchanged. */
+export function codexScopedCodeModeBindingV01(runtime: ScopedIdentity) {
+  const reviewed = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a =>
+    a.version === runtime.version && a.tagged_source_commit === runtime.tagged_source_commit &&
+    a.native_executable_sha256 === runtime.native_executable_sha256 &&
+    a.compatibility_profile_fingerprint === runtime.compatibility_profile_fingerprint && a.scoped_code_mode_host);
+  if (!reviewed?.scoped_code_mode_host) return null;
+  const artifact = Object.freeze({
+    version: reviewed.version, tagged_source_commit: reviewed.tagged_source_commit,
+    native_executable_sha256: reviewed.native_executable_sha256, ...reviewed.scoped_code_mode_host,
+    asset_name: "codex-code-mode-host-aarch64-apple-darwin.tar.gz",
+    member_name: "codex-code-mode-host-aarch64-apple-darwin", relative_path: HELPER_PATH,
+  });
+  const profile_fingerprint = createProtocolSha256V01(canonicalizeProtocolValueV01({
+    contract: "codex_scoped_code_mode.v0.2", artifact,
+    backend: "process_owned_stdio", host: { enabled: true, disable_in_process_fallback: true },
+    prewarm: false, agents_enabled: false, task_permissions: "exact_named_snapshot_read_scope",
+    input_profile: "trusted_local_read_snapshot.v0.1",
+  }));
+  return Object.freeze({ artifact, profile_fingerprint });
+}
 const SCOPED_STORE_SCHEMA_V01 = "codex_managed_scoped_runtime_store.v0.1" as const;
 const LOCK_STALE_AFTER_MS_V01 = 30_000;
 const LOCK_WAIT_MS_V01 = 10_000;
@@ -104,7 +108,7 @@ interface StoreManifestPayloadV01 {
   artifact_identity: StoreArtifactIdentityV01;
   native_relative_path: string;
   native_size_bytes: number;
-  scoped_code_mode?: Readonly<{ artifact: typeof CODEX_SCOPED_CODE_MODE_HOST_V01; profile_fingerprint: string }>;
+  scoped_code_mode?: NonNullable<ReturnType<typeof codexScopedCodeModeBindingV01>>;
 }
 
 interface StoreManifestV01 extends StoreManifestPayloadV01 {
@@ -159,18 +163,17 @@ export class CodexManagedRuntimeVersionErrorV01 extends CodexManagedRuntimeStore
   }
 }
 
-function supportsScopedCodeModeV01(artifact: CodexQualifiedRuntimeArtifactV01): boolean {
-  return artifact.entry_id === "codex-rust-v0.153.4-darwin-arm64" && artifact.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version &&
-    artifact.tagged_source_commit === CODEX_SCOPED_CODE_MODE_HOST_V01.tagged_source_commit &&
-    artifact.native_executable_sha256 === CODEX_SCOPED_CODE_MODE_HOST_V01.native_executable_sha256 &&
-    artifact.platform === "darwin" && artifact.architecture === "arm64" && artifact.upstream_target_triple === "aarch64-apple-darwin";
-}
-function scopedManifestBindingV01(): NonNullable<StoreManifestPayloadV01["scoped_code_mode"]> {
-  return { artifact: CODEX_SCOPED_CODE_MODE_HOST_V01, profile_fingerprint: CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 };
+function scopedManifestBindingV01(artifact: CodexQualifiedRuntimeArtifactV01) {
+  const reviewed = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a => a.entry_id === artifact.entry_id);
+  const binding = reviewed && codexScopedCodeModeBindingV01(reviewed);
+  if (!reviewed?.scoped_code_mode_host || !binding ||
+      canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)) !== canonicalizeProtocolValueV01(storeArtifactIdentityV01(reviewed)) ||
+      canonicalizeProtocolValueV01(artifact.scoped_code_mode_host ?? null) !== canonicalizeProtocolValueV01(reviewed.scoped_code_mode_host))
+    throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_runtime_mismatch");
+  return binding;
 }
 function extractCodeModeHostBytesV01(archive: Buffer, artifact: CodexQualifiedRuntimeArtifactV01): Buffer {
-  const h = CODEX_SCOPED_CODE_MODE_HOST_V01;
-  if (!supportsScopedCodeModeV01(artifact)) throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_runtime_mismatch");
+  const h = scopedManifestBindingV01(artifact).artifact;
   if (archive.length !== h.archive_bytes || sha256BufferV01(archive) !== h.archive_sha256)
     throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_archive_identity_mismatch");
   const bytes = extractReviewedArchiveV01(archive, artifact, h.member_name).bytes;
@@ -187,7 +190,7 @@ export async function ensurePinnedCodexScopedManagedRuntimeV01(input: {
 }): Promise<CodexManagedRuntimeSelectionV01> {
   const selection = selectCodexQualifiedRuntimeEntryV01({ registry: CODEX_QUALIFIED_RUNTIME_REGISTRY_V01,
     entry_id: CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.production_selection.entry_id, lane: "ordinary_chatgpt_auth", selection_mode: "pinned_exact" });
-  if (!supportsScopedCodeModeV01(selection.artifact)) throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_runtime_mismatch");
+  scopedManifestBindingV01(selection.artifact);
   const dependencies = productionValidationDependenciesV01(input.environment ?? process.env);
   await stageSelectionV01({ root: input.root, selection, archive_bytes: input.reviewed_archive_bytes,
     helper_archive_bytes: input.reviewed_helper_archive_bytes, dependencies });
@@ -391,7 +394,8 @@ async function ensurePinnedFromRegistryV01(input: {
     lane: "ordinary_chatgpt_auth",
     selection_mode: "pinned_exact",
   });
-  assertManagedDirectNativeAdmittedV01(selection);
+  if (!supportsManagedRuntimeTargetV01(selection, input.dependencies.platform, input.dependencies.architecture))
+    throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
   try {
     const selected = selectFromStoreV01({
       root: input.root,
@@ -680,6 +684,40 @@ export function enforceCodexManagedRuntimeRetentionV01(input: {
   });
 }
 
+function installedViewKeysV01(artifact: CodexQualifiedRuntimeArtifactV01): string[] {
+  const native = artifactKeyV01(artifact);
+  return artifact.scoped_code_mode_host && codexScopedCodeModeBindingV01(artifact) ? [native, artifactKeyV01(artifact, true)] : [native];
+}
+
+// Pure directory planning. Eligibility still comes from a single exact
+// manifest. Retaining its sibling grants neither a receipt nor launch authority.
+export function codexManagedRuntimeRetentionKeysV01(
+  active: CodexQualifiedRuntimeArtifactV01,
+  eligibleRollback: CodexQualifiedRuntimeArtifactV01 | null,
+  predecessor: CodexQualifiedRuntimeArtifactV01 | null = null,
+): ReadonlySet<string> {
+  return new Set([active, eligibleRollback, predecessor].flatMap(a => a ? installedViewKeysV01(a) : []));
+}
+
+// The last successful start may predate the pin being replaced. Protect
+// the reviewed predecessor independently. Retention grants no launch and
+// does not add a second last-known-good record.
+function reviewedPredecessorV01(active: CodexQualifiedRuntimeArtifactV01,
+  registry: CodexQualifiedRuntimeRegistryV01, observed_at: string) {
+  const evidence = active.qualification_evidence;
+  if (evidence.kind !== "reviewed_exact_ordinary_qualified_v0_1" ||
+      active.entry_id !== registry.production_selection.entry_id) return null;
+  const prior = evidence.source_schema_review.baseline;
+  const matches = registry.artifacts.filter(a => a.release_tag === prior.release_tag &&
+    a.tagged_source_commit === prior.tagged_source_commit && a.platform === active.platform &&
+    a.architecture === active.architecture && a.entry_id !== active.entry_id);
+  if (matches.length !== 1) return null;
+  try {
+    return selectCodexQualifiedRuntimeEntryV01({ registry, entry_id: matches[0]!.entry_id,
+      lane: "ordinary_chatgpt_auth", observed_at }).artifact;
+  } catch { return null; } // Revocation, expiry and policy floors still apply.
+}
+
 function enforceRetentionV01(input: {
   root: string;
   active: CodexManagedRuntimeSelectionV01;
@@ -697,12 +735,7 @@ function enforceRetentionV01(input: {
   if (!artifactsDirectory) {
     return Object.freeze({ removed_entry_ids: [], protected_entry_ids: [] });
   }
-  const protectedIds = new Set<string>([
-    input.active.qualified_runtime_selection.artifact.entry_id,
-  ]);
-  const protectedDirectories = new Set<string>([
-    path.dirname(path.dirname(input.active.canonical_native_executable)),
-  ]);
+  const activeArtifact = input.active.qualified_runtime_selection.artifact;
   const rollback = readEligibleLastKnownGoodV01({
     root: input.root,
     active: input.active,
@@ -710,28 +743,18 @@ function enforceRetentionV01(input: {
     observed_at: input.observed_at,
     dependencies: input.dependencies,
   });
-  if (rollback) {
-    protectedIds.add(rollback.qualified_runtime_selection.artifact.entry_id);
-    protectedDirectories.add(
-      path.dirname(path.dirname(rollback.canonical_native_executable)),
-    );
-  }
+  const rollbackArtifact = rollback?.qualified_runtime_selection.artifact ?? null;
+  const predecessor = reviewedPredecessorV01(activeArtifact, input.registry, input.observed_at);
+  const protectedIds = new Set([activeArtifact.entry_id]);
+  if (rollbackArtifact) protectedIds.add(rollbackArtifact.entry_id);
+  if (predecessor) protectedIds.add(predecessor.entry_id);
+  const protectedKeys = codexManagedRuntimeRetentionKeysV01(activeArtifact, rollbackArtifact, predecessor);
   if (assertArtifactsRootV01(input.root) !== artifactsDirectory) {
     throw new CodexManagedRuntimeStoreErrorV01(
       "codex_managed_runtime_store_root_invalid",
     );
   }
-  const registeredDirectories = new Set(
-    input.registry.artifacts.flatMap((artifact) => [artifactKeyV01(artifact), ...(supportsScopedCodeModeV01(artifact) ? [artifactKeyV01(artifact, true)] : [])]),
-  );
-  // Both installed views of the current exact native remain usable. This is
-  // retention protection, not a last-known-good receipt or a selection change.
-  if (supportsScopedCodeModeV01(input.active.qualified_runtime_selection.artifact)) {
-    for (const scoped of [false, true]) {
-      const counterpart = path.join(artifactsDirectory, artifactKeyV01(input.active.qualified_runtime_selection.artifact, scoped));
-      if (existsSync(counterpart)) protectedDirectories.add(counterpart);
-    }
-  }
+  const registeredDirectories = new Set(input.registry.artifacts.flatMap(installedViewKeysV01));
   const entries = readdirSync(artifactsDirectory)
     .map((name) => {
       const directory = path.join(artifactsDirectory, name);
@@ -747,7 +770,7 @@ function enforceRetentionV01(input: {
           "codex_managed_runtime_corrupt",
         );
       }
-      const protected_entry = protectedDirectories.has(directory);
+      const protected_entry = protectedKeys.has(name);
       return {
         name,
         directory,
@@ -908,13 +931,14 @@ function validateStoredArtifactV01(
   dependencies: StoreValidationDependenciesV01,
   scopedCodeMode = false,
 ): CodexManagedRuntimeSelectionV01 {
-  if (scopedCodeMode && (selection.lane !== "ordinary_chatgpt_auth" || !supportsScopedCodeModeV01(selection.artifact)))
+  if (scopedCodeMode && selection.lane !== "ordinary_chatgpt_auth")
     throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_runtime_mismatch");
   assertManagedDirectNativeAdmittedV01(selection);
   const artifactsDirectory = assertArtifactsRootV01(root);
   if (!artifactsDirectory) {
     throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_absent");
   }
+  const scoped = scopedCodeMode ? scopedManifestBindingV01(selection.artifact) : null;
   const directory = path.join(artifactsDirectory, artifactKeyV01(selection.artifact, scopedCodeMode));
   const directoryStat = lstatIfExistsV01(directory);
   if (!directoryStat) throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_absent");
@@ -972,7 +996,7 @@ function validateStoredArtifactV01(
     const expectedIdentity = storeArtifactIdentityV01(selection.artifact);
     if (
       manifest.store_schema_version !== (scopedCodeMode ? SCOPED_STORE_SCHEMA_V01 : CODEX_MANAGED_RUNTIME_STORE_SCHEMA_VERSION_V01) ||
-      canonicalizeProtocolValueV01(manifest.scoped_code_mode ?? null) !== canonicalizeProtocolValueV01(scopedCodeMode ? scopedManifestBindingV01() : null) ||
+      canonicalizeProtocolValueV01(manifest.scoped_code_mode ?? null) !== canonicalizeProtocolValueV01(scoped) ||
       canonicalizeProtocolValueV01(manifest.artifact_identity) !== canonicalizeProtocolValueV01(expectedIdentity) ||
       manifest.native_relative_path !== STORE_NATIVE_RELATIVE_PATH_V01 ||
       manifest.native_size_bytes !== nativeStat.size ||
@@ -989,8 +1013,8 @@ function validateStoredArtifactV01(
       canonical_native_executable: canonicalNativeExecutable,
       store_manifest_fingerprint: manifest.manifest_fingerprint,
       qualified_runtime_selection: selection,
-      ...(scopedCodeMode ? { scoped_code_mode: Object.freeze({ canonical_helper_executable: path.join(directory, CODEX_SCOPED_CODE_MODE_HOST_V01.relative_path),
-        profile_fingerprint: CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01, helper_sha256: CODEX_SCOPED_CODE_MODE_HOST_V01.executable_sha256 }) } : {}),
+      ...(scoped ? { scoped_code_mode: Object.freeze({ canonical_helper_executable: path.join(directory, HELPER_PATH),
+        profile_fingerprint: scoped.profile_fingerprint, helper_sha256: scoped.artifact.executable_sha256 }) } : {}),
     });
   } catch (error) {
     if (error instanceof CodexManagedRuntimeVersionErrorV01) throw error;
@@ -1007,15 +1031,9 @@ async function stageSelectionV01(input: {
 }): Promise<void> {
   const scopedCodeMode = input.helper_archive_bytes !== undefined;
   const helperBytes = scopedCodeMode ? extractCodeModeHostBytesV01(input.helper_archive_bytes!, input.selection.artifact) : null;
-  assertManagedDirectNativeAdmittedV01(input.selection);
-  assertStoreRootV01(input.root, true);
-  if (
-    input.selection.artifact.platform !== input.dependencies.platform ||
-    input.selection.artifact.architecture !== input.dependencies.architecture ||
-    !codexRuntimeSelectionHasImplementedCompatibilityV01(input.selection)
-  ) {
+  if (!supportsManagedRuntimeTargetV01(input.selection, input.dependencies.platform, input.dependencies.architecture))
     throw new CodexManagedRuntimeStoreErrorV01("codex_managed_runtime_ineligible");
-  }
+  assertStoreRootV01(input.root, true);
   verifyArchiveIdentityV01(input.archive_bytes, input.selection.artifact);
   const owner = await acquireStageLockV01({
     root: input.root,
@@ -1053,7 +1071,7 @@ async function stageSelectionV01(input: {
       ...STORE_NATIVE_RELATIVE_PATH_V01.split("/"),
     );
     writeFileSync(nativePath, extracted.bytes, { flag: "wx", mode: 0o700 });
-    if (helperBytes) writeFileSync(path.join(stageDirectory, CODEX_SCOPED_CODE_MODE_HOST_V01.relative_path), helperBytes, { flag: "wx", mode: 0o700 });
+    if (helperBytes) writeFileSync(path.join(stageDirectory, HELPER_PATH), helperBytes, { flag: "wx", mode: 0o700 });
     if (
       sha256FileV01(nativePath) !== input.selection.artifact.native_executable_sha256 ||
       !input.dependencies.inspect_native(nativePath, input.selection.artifact) ||
@@ -1066,7 +1084,7 @@ async function stageSelectionV01(input: {
       artifact_identity: storeArtifactIdentityV01(input.selection.artifact),
       native_relative_path: STORE_NATIVE_RELATIVE_PATH_V01,
       native_size_bytes: extracted.bytes.length,
-      ...(scopedCodeMode ? { scoped_code_mode: scopedManifestBindingV01() } : {}),
+      ...(scopedCodeMode ? { scoped_code_mode: scopedManifestBindingV01(input.selection.artifact) } : {}),
     };
     const manifest: StoreManifestV01 = {
       ...payload,
@@ -1092,7 +1110,7 @@ async function stageSelectionV01(input: {
       artifactKeyV01(input.selection.artifact, scopedCodeMode),
     );
     chmodSync(nativePath, 0o555);
-    if (scopedCodeMode) chmodSync(path.join(stageDirectory, CODEX_SCOPED_CODE_MODE_HOST_V01.relative_path), 0o555);
+    if (scopedCodeMode) chmodSync(path.join(stageDirectory, HELPER_PATH), 0o555);
     chmodSync(path.join(stageDirectory, STORE_MANIFEST_NAME_V01), 0o444);
     chmodSync(path.join(stageDirectory, "bin"), 0o555);
     const stageIdentity = directoryIdentityV01(lstatSync(stageDirectory));
@@ -1180,7 +1198,7 @@ function validateStagingDirectoryV01(
     readFileSync(path.join(directory, STORE_MANIFEST_NAME_V01), "utf8"),
   );
   if (
-    canonicalizeProtocolValueV01(manifest.scoped_code_mode ?? null) !== canonicalizeProtocolValueV01(scopedCodeMode ? scopedManifestBindingV01() : null) ||
+    canonicalizeProtocolValueV01(manifest.scoped_code_mode ?? null) !== canonicalizeProtocolValueV01(scopedCodeMode ? scopedManifestBindingV01(selection.artifact) : null) ||
     canonicalizeProtocolValueV01(manifest.artifact_identity) !== canonicalizeProtocolValueV01(storeArtifactIdentityV01(selection.artifact)) ||
     sha256FileV01(nativePath) !== selection.artifact.native_executable_sha256 ||
     !dependencies.inspect_native(nativePath, selection.artifact) ||
@@ -1190,12 +1208,13 @@ function validateStagingDirectoryV01(
 }
 
 function assertStoredCodeModeHostV01(directory: string, artifact: CodexQualifiedRuntimeArtifactV01, mode: number): void {
-  const filename = path.join(directory, CODEX_SCOPED_CODE_MODE_HOST_V01.relative_path);
+  const helper = scopedManifestBindingV01(artifact).artifact;
+  const filename = path.join(directory, HELPER_PATH);
   const stat = lstatSync(filename);
-  if (!supportsScopedCodeModeV01(artifact) || !stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 ||
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1 ||
       (stat.mode & 0o7777) !== mode || realpathSync.native(filename) !== filename ||
-      stat.size !== CODEX_SCOPED_CODE_MODE_HOST_V01.executable_bytes || !inspectNativeV01(filename, artifact) ||
-      sha256FileV01(filename) !== CODEX_SCOPED_CODE_MODE_HOST_V01.executable_sha256)
+      stat.size !== helper.executable_bytes || !inspectNativeV01(filename, artifact) ||
+      sha256FileV01(filename) !== helper.executable_sha256)
     throw new CodexManagedRuntimeStoreErrorV01("codex_scoped_helper_native_identity_mismatch");
 }
 
@@ -1419,7 +1438,9 @@ function parseStoreManifestV01(raw: string): StoreManifestV01 {
     !/^sha256:[a-f0-9]{64}$/u.test(fingerprint) ||
     createProtocolSha256V01(canonicalizeProtocolValueV01(payload)) !== fingerprint ||
     record.store_schema_version !== (scoped ? SCOPED_STORE_SCHEMA_V01 : CODEX_MANAGED_RUNTIME_STORE_SCHEMA_VERSION_V01) ||
-    (scoped && canonicalizeProtocolValueV01(record.scoped_code_mode) !== canonicalizeProtocolValueV01(scopedManifestBindingV01())) ||
+    (scoped && !CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.some(a =>
+      a.scoped_code_mode_host && canonicalizeProtocolValueV01(record.artifact_identity) === canonicalizeProtocolValueV01(storeArtifactIdentityV01(a)) &&
+      canonicalizeProtocolValueV01(record.scoped_code_mode) === canonicalizeProtocolValueV01(scopedManifestBindingV01(a)))) ||
     record.native_relative_path !== STORE_NATIVE_RELATIVE_PATH_V01 ||
     !Number.isSafeInteger(record.native_size_bytes) ||
     Number(record.native_size_bytes) <= 0
@@ -1454,7 +1475,7 @@ function artifactKeyV01(artifact: CodexQualifiedRuntimeArtifactV01, scopedCodeMo
   const tupleFingerprint = createProtocolSha256V01(
     canonicalizeProtocolValueV01(storeArtifactIdentityV01(artifact)),
   ).slice("sha256:".length);
-  return `${artifact.entry_id}--${tupleFingerprint}${scopedCodeMode ? `--code-mode-${CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01.slice(7)}` : ""}`;
+  return `${artifact.entry_id}--${tupleFingerprint}${scopedCodeMode ? `--code-mode-${scopedManifestBindingV01(artifact).profile_fingerprint.slice(7)}` : ""}`;
 }
 
 /** Same target and launch requirements as store selection. No disk or network access. */

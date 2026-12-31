@@ -10,7 +10,10 @@ import {
   isNewerCodexRollingStableV01, runCodexRollingCheapGateV01, runCodexRollingCandidateGatesV01, runCodexRollingStableCandidateV01, runCodexReviewedCandidateReentryV01,
 } from "../lib/vnext/native-host/codex-rolling-stable-candidate";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "../lib/vnext/native-host/codex-managed-runtime-store";
-import { codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
+import { codexRuntimeSelectionHasImplementedCompatibilityV01 } from "../lib/vnext/native-host/codex-runtime-implementation-binding";
+import { EXPECTED_ORDINARY_PIN } from "./fixtures/codex-runtime-expectations";
+import { readCodexRollingHistoryV01 } from "../lib/vnext/native-host/codex-rolling-history";
+import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, observeCandidateConfigPolicyV01, codexCredentialFreeServerArgsV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import { CODEX_QUALIFIED_RUNTIME_REGISTRY_V01, selectPinnedCodexQualifiedRuntimeV01 } from "../lib/vnext/native-host/codex-qualified-runtime-registry";
 import { testCodexCandidateCanaryBindingV01, testCodexNativeCandidateCanaryV01 } from "./test-codex-candidate-canary-binding";
 
@@ -50,39 +53,50 @@ const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: 
   observed_notifications: [], executable_fingerprint: `sha256:${"2".repeat(64)}`, private_environment_observed: true,
   account_disposition: "unauthenticated_empty_state" as const, process_settled: true, streams_closed: true, cleanup_completed: true, observed_at: "2026-09-05T00:00:00Z" });
 const fail = () => ({ ...pass(), state: "unavailable" as const, runtime_exercised_methods: ["initialize"] });
-function check0180Probe() {
-  const native = "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c";
-  const release = metadata("0.180.0");
-  release.tag.object.sha = release.commit.sha = "cc8ab2ea5654c15673ca3095fee461c88429a0c3";
-  release.release.assets[0]!.digest = release.latest.assets[0]!.digest =
-    "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a";
-  const exact = freezeCodexRollingIdentityV01(release);
+function checkRollingProbe() {
+  const selected = selectPinnedCodexQualifiedRuntimeV01();
+  const pin = selected.artifact, native = pin.native_executable_sha256;
+  const exact = { ...freezeCodexRollingIdentityV01(metadata(pin.version)),
+    tagged_source_commit: pin.tagged_source_commit, release_id: pin.official_release.release_id,
+    qualified_provenance_asset: { ...pin.qualified_provenance_asset, acquisition_route: "standalone_release_tarball" as const,
+      asset_name: "codex-aarch64-apple-darwin.tar.gz" as const, digest_mechanism: "official_github_release_asset_digest_sha256" as const } };
   for (const wrong of [{ ...exact, tagged_source_commit: "0".repeat(40) },
     { ...exact, qualified_provenance_asset: { ...exact.qualified_provenance_asset, digest: hash(tar()) } }])
     assert.throws(() => codexRollingProbeProfileV01(wrong, native), /identity_mismatch/);
   assert.throws(() => codexRollingProbeProfileV01(exact, hash(tar())), /identity_mismatch/);
+  // Compare the implemented semantics only. The fabricated selection is
+  // never registered and must not carry production or canary authority.
+  const successor = freezeCodexRollingIdentityV01(metadata());
+  const hypothetical = { ...selected, artifact: { ...pin, version: successor.version,
+    release_tag: successor.release_tag, tagged_source_commit: successor.tagged_source_commit, native_executable_sha256: hash(tar()) } };
+  assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01(hypothetical), true);
+  assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01({ ...hypothetical, artifact: {
+    ...hypothetical.artifact, compatibility_profile_fingerprint: hash(tar()),
+  } }), false);
   const profile = codexRollingProbeProfileV01(exact, native);
-  const older = codexRollingProbeProfileV01(freezeCodexRollingIdentityV01(metadata()), hash(tar()));
+  const next = codexRollingProbeProfileV01(successor, hash(tar()));
+  assert.deepEqual(next.args, profile.args);
+  assert.throws(() => codexRollingProbeProfileV01({ ...successor, release_tag: exact.release_tag }, native), /identity_mismatch/);
   assert.equal(profile.args[0], "--strict-config");
   assert(!profile.args.some(arg => arg.startsWith("orchestrator.skills.")));
   const probe = { executable_identity_class: "qualification_candidate_rolling_stable",
-    expected_cli_version: exact.version, config_override_args: profile.args };
+    config_override_args: profile.args };
   const args = codexCredentialFreeServerArgsV01(probe);
   assert.deepEqual(args, [...profile.args, "app-server", "--stdio", "--forced-login-method", "chatgpt"]);
   assert.equal(args.filter(arg => arg === "--forced-login-method").length, 1);
   assert(!profile.args.some(arg => arg.includes("forced_login_method")));
-  for (const override of [older.args, [...profile.args, "-c", 'forced_login_method="api"'],
+  for (const override of [CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, [...profile.args, "-c", 'forced_login_method="api"'],
     profile.args.map(arg => arg === 'approval_policy="on-request"' ? 'approval_policy="never"' : arg)])
     assert.throws(() => codexCredentialFreeServerArgsV01({ ...probe, config_override_args: override }), /probe_args_mismatch/);
   assert.deepEqual(codexCredentialFreeServerArgsV01({
-    ...probe, expected_cli_version: "0.153.4", config_override_args: older.args,
-  }), [...older.args, "app-server", "--stdio"]);
-  assert(older.args.includes('forced_login_method="chatgpt"'));
+    executable_identity_class: "qualification_candidate_codex_0_153_2", config_override_args: CANDIDATE_CONFIG_OVERRIDE_ARGS_V01,
+  }), [...CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, "app-server", "--stdio"]);
   const config = parseToml(profile.args.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
   assert.throws(() => profile.observe({ config }), /config_policy_mismatch/);
   const response = { ...config, forced_login_method: args.at(-1), features: config.features as Record<string, unknown> };
   assert.match(profile.observe({ config: response }), /^sha256:[a-f0-9]{64}$/);
-  assert.throws(() => older.observe({ config: response }), /config_policy_mismatch/);
+  assert.equal(next.observe({ config: { ...response, unused: "additive" } }), profile.observe({ config: response }));
+  assert.throws(() => observeCandidateConfigPolicyV01({ config: response }), /config_policy_mismatch/);
   for (const change of [
     { cloud: undefined, orchestrator: { mcp: { enabled: false }, skills: { enabled: false } } },
     { cloud: { skills: { enabled: true } } }, { skills: {} }, { agents: { enabled: true } },
@@ -90,11 +104,12 @@ function check0180Probe() {
     { sandbox_mode: "workspace-write" }, { default_permissions: "other" }, { model_providers: { openai: {} } },
     { features: { ...response.features, shell_tool: true } }, { features: { ...response.features, hooks: true } },
     { mcp_servers: { unexpected: {} } }, { analytics: { enabled: true } },
-  ]) assert.throws(() => profile.observe({ config: { ...response, ...change } }), /config_policy_mismatch/);
+    { cli_auth_credentials_store: "keyring" }, // This probe owns an empty disposable home.
+  ]) assert.throws(() => next.observe({ config: { ...response, ...change } }), /config_policy_mismatch/);
 }
 async function main(): Promise<void> {
   try {
-    check0180Probe();
+    checkRollingProbe();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "9.8.7");
     assert.equal(Object.isFrozen(frozen), true);
@@ -118,15 +133,14 @@ async function main(): Promise<void> {
     ]) { const m = metadata(); mutate(m); assert.throws(() => freezeCodexRollingIdentityV01(m)); }
 
     for (const [sequence, expected] of [
-      [[pass()], "PASS"], [[fail(), fail()], "HOLD_PROVIDER_FREE_CONTRACT"],
-      [[fail(), pass()], "HOLD_NONDETERMINISTIC_GATE"],
+      [[pass()], "PASS"], [[fail()], "HOLD_PROVIDER_FREE_CONTRACT"],
       [[{ ...fail(), process_settled: false }], "HOLD_CLEANUP"],
       [[{ ...pass(), streams_closed: false }], "HOLD_CLEANUP"],
-      [[fail(), { ...pass(), cleanup_completed: false }], "HOLD_CLEANUP"],
+      [[{ ...fail(), cleanup_completed: false }], "HOLD_CLEANUP"],
     ] as const) {
       let calls = 0;
       const result = await runCodexRollingCheapGateV01(async () => {
-        assert.ok(calls < sequence.length, "no third or unnecessary attempt");
+        assert.ok(calls < sequence.length, "no automatic confirmation");
         return structuredClone(sequence[calls++]!);
       });
       assert.equal(result.disposition, expected); assert.equal(calls, sequence.length);
@@ -143,15 +157,16 @@ async function main(): Promise<void> {
     assert.equal(classify([...baseEntries, { path: "unknown-launcher.js", type: "blob", mode: "100644", sha: "6".repeat(40) }]).classification, "incompatible_or_unclear");
     assert.throws(() => classifyCodexRollingDeltaV01({ baseline_source_commit: "1".repeat(40), candidate_source_commit: "2".repeat(40), baseline_tree: before, candidate_tree: { ...before, truncated: true } }));
     assert.throws(() => classify([]));
-    for (const sequence of [[pass()], [fail(), fail()], [fail(), pass()]]) {
+    for (const sequence of [[pass()], [fail()]]) {
       let probes = 0, comparisons = 0;
       const result = await runCodexRollingCandidateGatesV01({
         probe: async () => sequence[probes++]!,
         compare: async () => { comparisons++; return classify(); },
       });
-      assert.equal(comparisons, sequence.length === 1 ? 1 : 0);
-      assert.equal(result.disposition, sequence.length === 1 ? "AUTHENTICATED_CANARY_REQUIRED" :
-        sequence[1]!.state === "compatible_exact" ? "HOLD_NONDETERMINISTIC_GATE" : "HOLD_PROVIDER_FREE_CONTRACT");
+      assert.equal(probes, 1);
+      const passed = sequence[0]!.state === "compatible_exact";
+      assert.equal(comparisons, passed ? 1 : 0);
+      assert.equal(result.disposition, passed ? "AUTHENTICATED_CANARY_REQUIRED" : "HOLD_PROVIDER_FREE_CONTRACT");
     }
 
 
@@ -169,13 +184,13 @@ async function main(): Promise<void> {
     }
     assert.equal(JSON.stringify(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01), originalRegistry);
     const production = selectPinnedCodexQualifiedRuntimeV01();
-    assert.equal(production.artifact.version, "0.153.4");
+    assert.equal(production.artifact.version, EXPECTED_ORDINARY_PIN.version);
     assert.equal(production.artifact.lanes.strict_agent_identity.status, "hold");
     assert.equal(CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find((entry) => entry.version === "0.153.2")!.lanes.ordinary_chatgpt_auth.status, "candidate");
   } finally { globalThis.fetch = originalFetch; rmSync(root, { recursive: true, force: false }); }
   assert.equal(existsSync(root), false);
   console.log(JSON.stringify({ status: "passed", contract: "codex_rolling_stable_candidate.v0.1", synthetic_only: true, live_candidate_attempts: 0,
-    provider_model_calls: 0, external_network_calls: 0, owned_process_residue: 0, disposable_state_removed: true, production: "0.153.4 pinned_exact" }));
+    provider_model_calls: 0, external_network_calls: 0, owned_process_residue: 0, disposable_state_removed: true, production: `${EXPECTED_ORDINARY_PIN.version} pinned_exact`, compatible_probe: "9.8.7", failed_probe_attempts: 1 }));
 }
 async function fullFailureAndReplay(): Promise<void> {
   const archive = tar(); // Deliberately non-runnable synthetic Mach-O; never an upstream release.
@@ -218,7 +233,7 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.equal(latestVersion, "9.8.8");
   assert.equal(reads.filter((url) => url.endsWith("/releases/latest")).length, 1);
   assert.equal(first.receipt.disposition, "HOLD_PROVIDER_FREE_CONTRACT");
-  assert.equal(first.receipt.attempts.length, 2);
+  assert.equal(first.receipt.attempts.length, 1);
   assert.equal(first.receipt.delta, null); assert.equal(first.receipt.authenticated_canary, "not_reached");
   assert.deepEqual(first.receipt.cleanup, { disposable_staging_removed: true, process_settled: true, streams_closed: true });
   assert.equal(reads.filter((url) => url.includes("/releases/download/")).length, 1);
@@ -227,9 +242,7 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.equal(receipt_fingerprint, codexRollingFingerprintV01(material));
   assert.equal(JSON.parse(readFileSync(first.receipt_path, "utf8")).receipt_fingerprint, receipt_fingerprint);
   await testCodexCandidateCanaryBindingV01(root, first.receipt, archive);
-  selectedVersion = "0.153.4";
-  await testCodexNativeCandidateCanaryV01(root, { ...first.receipt, candidate: freezeCodexRollingIdentityV01(metadata(selectedVersion, archive)) }, archive);
-  selectedVersion = "9.8.7";
+  await testCodexNativeCandidateCanaryV01(root, first.receipt, archive);
   // Distinct explicit review after a consumed terminal canary. Synthetic
   // evidence only; the deliberately non-runnable native makes the new cheap
   // gate HOLD. No historical file, claim, or follow_stable policy is changed.
@@ -246,12 +259,22 @@ async function fullFailureAndReplay(): Promise<void> {
     [`${history}.ordinary-canary-claimed`, `${prior.receipt_fingerprint}\n`],
     [`${history}.ordinary-canary-result.json`, JSON.stringify(result)]]);
   for (const [file, value] of historicalFiles) writeFileSync(file, value, { mode: 0o600 });
+  const inventory = () => readCodexRollingHistoryV01(historyRoot, prior.receipt_version);
+  assert.deepEqual(inventory(), ["9.8.7"]);
+  writeFileSync(`${history}.ordinary-canary-result.json`, JSON.stringify({ ...result, fingerprint: "wrong" }));
+  assert.throws(inventory, /existing_evidence_invalid/);
+  latestVersion = selectedVersion; reads = [];
+  await assert.rejects(runCodexRollingStableCandidateV01({ ...input, evidence_directory: historyRoot }),
+    /existing_evidence_invalid/);
+  assert.equal(reads.some(url => url.includes("/releases/download/")), false);
+  writeFileSync(`${history}.ordinary-canary-result.json`, JSON.stringify(result));
   const reentry = { augnes_source: input.augnes_source, historical_receipt_path: history,
     authorization_ref: "https://github.com/hynk-studio/augnes/issues/1234#issuecomment-123",
     prior_receipt_fingerprint: prior.receipt_fingerprint, prior_canary_result_fingerprint: result.fingerprint, archive_bytes: archive };
   for (const changed of [{ authorization_ref: "worker-supplied" }, { prior_receipt_fingerprint: "wrong" }, { prior_canary_result_fingerprint: "wrong" }])
     await assert.rejects(runCodexReviewedCandidateReentryV01({ ...reentry, ...changed }));
   writeFileSync(`${history}.ordinary-canary-claimed`, "unconsumed\n");
+  assert.throws(inventory, /existing_evidence_invalid/);
   await assert.rejects(runCodexReviewedCandidateReentryV01(reentry), /history_invalid/);
   writeFileSync(`${history}.ordinary-canary-claimed`, historicalFiles.get(`${history}.ordinary-canary-claimed`)!);
   reads = []; releaseReads = commitReads = 0;
@@ -264,6 +287,7 @@ async function fullFailureAndReplay(): Promise<void> {
   const count = reads.length;
   await assert.rejects(runCodexReviewedCandidateReentryV01(reentry), /EEXIST/);
   assert.equal(reads.length, count);
+  assert.deepEqual(inventory(), ["9.8.7"]);
   for (const [file, value] of historicalFiles) assert.equal(readFileSync(file, "utf8"), value);
   reads = []; latestVersion = selectedVersion; releaseReads = commitReads = 0;
   const replay = await runCodexRollingStableCandidateV01(input);

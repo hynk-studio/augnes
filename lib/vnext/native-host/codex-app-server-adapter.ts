@@ -6,7 +6,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import {
   assertCodexScopedTaskCurrentV01, assertCodexScopedSnapshotCurrentV01, consumeScopedCodexTaskV01, prepareScopedCodexLaunchV01,
-  projectScopedCodexLaunchV01,
+  assertCodexScopedRuntimeArtifactV01, projectScopedCodexLaunchV01,
   readCodexScopedRequestBindingV01, readCodexScopedSnapshotV01, settleCodexScopedTaskV01,
   SCOPED_CODEX_CONTRACT_V01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01,
   type CodexScopedTaskV01, type ScopedCodexLaunchV01,
@@ -32,14 +32,14 @@ import {
   consumeCodexCandidateCanaryV01, isCodexNativeCandidateCanaryV01,
   type CodexCandidateCanaryBindingV01,
 } from "./codex-rolling-stable-candidate";
-import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01 } from "./codex-ordinary-runtime-candidate";
+import { codexCredentialFreeServerArgsV01, observeCandidateConfigPolicyV01, observeRollingProbePolicyV01 } from "./codex-ordinary-runtime-candidate";
 import {
   CodexManagedRuntimeStoreErrorV01,
   assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01,
   managedRootFromEnvironmentV01,
   supportsManagedRuntimeTargetV01,
-  recordCodexManagedRuntimeLastKnownGoodV01,
+  codexScopedCodeModeBindingV01, recordCodexManagedRuntimeLastKnownGoodV01,
   type CodexManagedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
 import {
@@ -1819,6 +1819,7 @@ class CodexAppServerInvocationV01 {
   private sessionRef: ExternalRefV01 | null = null;
   private turnRef: ExternalRefV01 | null = null;
   private cliVersion = "unknown";
+  private workspaceRoutingReady = false;
   private threadStartSent = false;
   private turnStartSent = false;
   private packetDeliveryInitiated = false;
@@ -2103,9 +2104,13 @@ class CodexAppServerInvocationV01 {
           environment: process.env,
         });
       }
+      // Ordinary approval alone never grants the scoped extension. Refuse
+      // before inspecting a helper installation or consuming this task.
+      const scoped = this.options.scoped_task ? selectPinnedCodexQualifiedRuntimeV01().artifact : null;
+      if (scoped) assertCodexScopedRuntimeArtifactV01(scoped);
       const launch =
         this.options.launch ?? resolveDefaultCodexAppServerLaunchV01(process.env, undefined,
-          !!this.options.scoped_task && selectPinnedCodexQualifiedRuntimeV01().artifact.version === "0.153.4");
+          Boolean(scoped && codexScopedCodeModeBindingV01(scoped)));
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
@@ -2235,6 +2240,18 @@ class CodexAppServerInvocationV01 {
         await this.transport!.settleNotifications();
         if (this.transport!.failure) throw this.transport!.failure;
       }
+      if (this.candidateCanary && !this.candidateCanary.native_auth) {
+        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
+        // Check the effective private configuration before either account RPC.
+        // This profile has no authority to choose a workspace or a custom route.
+        const effective = objectV01(config.config, "codex_candidate_config_invalid");
+        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
+            effective.sqlite_home != null || effective.forced_chatgpt_workspace_id != null)
+          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
+        const observe = this.candidateCanary.probe_profile ? observeRollingProbePolicyV01 : observeCandidateConfigPolicyV01;
+        if (observe(config) !== this.candidateCanary.policy_fingerprint)
+          throw new Error("codex_candidate_canary_config_policy_changed");
+      }
       const account = objectV01(
         await this.transport!.request(
           CURRENT_REQUIRED_APP_SERVER_METHODS_V01.account_read,
@@ -2264,18 +2281,6 @@ class CodexAppServerInvocationV01 {
       if (status.authMethod !== "chatgpt" || status.requiresOpenaiAuth !== true ||
           status.authToken !== null)
         throw new CodexCapabilityErrorV01("codex_ordinary_chatgpt_auth_required");
-      if (this.candidateCanary && !this.candidateCanary.native_auth) {
-        const config = objectV01(await this.transport!.request("config/read", { includeLayers: true }), "codex_candidate_config_invalid");
-        // Ordinary AuthManager's home may contain ambient configuration. Apply
-        // the existing built-in-provider/no-custom-route boundary as well as
-        // the candidate policy; private SQLite must not be redirected by it.
-        const effective = objectV01(config.config, "codex_candidate_config_invalid");
-        if ((effective.model_providers != null && (!isObjectV01(effective.model_providers) || Object.keys(effective.model_providers).length !== 0)) ||
-            effective.sqlite_home != null)
-          throw new CodexProtocolErrorV01("codex_candidate_canary_config_policy_changed");
-        if (observeCandidateConfigPolicyV01(config) !== this.candidateCanary.policy_fingerprint)
-          throw new Error("codex_candidate_canary_config_policy_changed");
-      }
       await this.transport!.settleNotifications();
       if (this.transport!.failure) throw this.transport!.failure;
       if (this.managedRuntimeSelection && this.managedRuntimeRoot && !this.scopedLaunch) {
@@ -2807,6 +2812,18 @@ class CodexAppServerInvocationV01 {
   }
 
   private async onNotification(method: string, params: unknown): Promise<void> {
+    // The server resolves routing asynchronously for the same owner. The
+    // notification may race thread startup. It cannot satisfy account checks.
+    if (!this.options.isolated_authenticated_execution && method === "account/updated" &&
+        isObjectV01(params) && params.authMode === "chatgpt" && params.reason === "workspaceRoutingReady" &&
+        !this.workspaceRoutingReady &&
+        params.threadId == null && params.turnId == null) {
+      this.workspaceRoutingReady = true;
+      return;
+    }
+    if ((this.scopedLaunch || this.candidateCanary) && method === "remoteControl/status/changed" &&
+        (!isObjectV01(params) || params.status !== "disabled"))
+      throw new CodexProtocolErrorV01("codex_remote_control_not_disabled");
     if (this.scopedLaunch) {
       if (["account/updated", "configWarning", "mcpServer/startupStatus/updated", "model/rerouted", "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted"].includes(method) ||
           /^(?:hook\/|item\/(?:fileChange|mcpToolCall|dynamicToolCall|webSearch|imageGeneration|collabAgentToolCall|autoApprovalReview)\/)/u.test(method))
@@ -2840,7 +2857,7 @@ class CodexAppServerInvocationV01 {
       );
     }
     const value = objectV01(params, "codex_notification_params_invalid");
-    if (method === "account/updated" && value.authMode !== "chatgpt")
+    if (method === "account/updated")
       throw new CodexProtocolErrorV01("codex_ordinary_auth_mode_changed");
     if (this.scopedLaunch) {
       const items = method === "item/started" || method === "item/completed" ? [value.item] :

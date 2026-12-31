@@ -21,6 +21,14 @@ import { parse as parseToml } from "smol-toml";
 
 import { waitForBoundedFileSignal } from "../bounded-file-signal.mjs";
 
+// Resolve relative to the fixture, never the disposable task directory.
+const registry = JSON.parse(readFileSync(
+  new URL("../../lib/vnext/native-host/codex-qualified-runtime-registry.v1.json", import.meta.url), "utf8",
+));
+const ordinaryVersion = registry.artifacts.find(
+  artifact => artifact.entry_id === registry.production_selection.entry_id,
+).version;
+
 const root = process.cwd();
 let scriptedWorkResult = null;
 const canonicalTestRoot = process.env.AUGNES_CANONICAL_TEMP_ROOT ?? null;
@@ -93,7 +101,9 @@ if (candidateCanaryScenario && process.argv.at(-1) === "--version") {
   process.exit(0);
 }
 
-if (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio") {
+const strictLogin = candidateCanaryScenario && !nativeCandidateScenario &&
+  process.argv.slice(-4).join(" ") === "app-server --stdio --forced-login-method chatgpt";
+if (!strictLogin && (process.argv.at(-2) !== "app-server" || process.argv.at(-1) !== "--stdio")) {
   process.exit(2);
 }
 
@@ -343,6 +353,12 @@ async function handle(message) {
     }
     if (message.method === "account/read") {
       if (message.params?.refreshToken !== false) throw new Error("fixture_refresh_refused");
+      if (["scoped_success", "read_completed", "scoped_routing_repeat", "scoped_routing_other"].includes(scenario)) {
+        const route = { authMode: "chatgpt", reason: "workspaceRoutingReady", planType: null };
+        notify("account/updated", scenario === "scoped_routing_other" ? { ...route, reason: "unknown" } : route);
+        if (scenario === "scoped_routing_repeat") notify("account/updated", route);
+      }
+      if (scenario === "scoped_remote_enabled") notify("remoteControl/status/changed", { status: "connected" });
       if (scenario === "ordinary_api_key") {
         respond(message.id, { account: { type: "apiKey" }, requiresOpenaiAuth: true });
         return;
@@ -452,10 +468,9 @@ async function handle(message) {
         return;
       }
       if (candidate01532Scenario || candidateCanaryScenario) {
-        const entries = isolatedAuthRuntimeOverrideEntriesV01(
-          process.argv.slice(2, -2),
-        );
-        const config = isolatedAuthRuntimeOverrideProjectionV01(entries);
+        const config = strictLogin
+          ? { ...parseToml(process.argv.slice(3, -4).filter((_, i) => i % 2 === 1).join("\n")), forced_login_method: "chatgpt" }
+          : isolatedAuthRuntimeOverrideProjectionV01(isolatedAuthRuntimeOverrideEntriesV01(process.argv.slice(2, -2)));
         config.features = {
           background_paginated_rollout_migration: false,
           remote_control: false,
@@ -463,6 +478,7 @@ async function handle(message) {
         };
         if (scenario === "candidate_canary_config_mismatch") config.features.shell_snapshot_v2 = true;
         if (scenario === "candidate_canary_provider_mismatch") config.model_providers = { openai: { base_url: "https://example.invalid/v1" } };
+        if (scenario === "candidate_canary_workspace_mismatch") config.forced_chatgpt_workspace_id = "synthetic";
         if (scenario === "candidate_canary_sqlite_mismatch") config.sqlite_home = "/not-the-private-state";
         if (scenario === "candidate_canary_prethread_request") requestUnknownApproval();
         respond(message.id, {
@@ -635,6 +651,10 @@ async function handle(message) {
           status: "ready",
         });
       }
+      if (scenario === "scoped_external")
+        notify("account/updated", { authMode: "chatgpt", reason: "workspaceRoutingReady", planType: null });
+      if (scenario === "ordinary_unknown_account_change")
+        notify("account/updated", { authMode: "chatgpt", planType: null });
       if (scenario === "ordinary_mode_change")
         notify("account/updated", { authMode: "apikey", planType: null });
       respond(message.id, threadResponse({ sandbox: message.params?.sandbox }));
@@ -889,6 +909,10 @@ async function handle(message) {
             scenario === "callback_human" ? "humanCommand" : scenario === "callback_unknown" ? "newKind" : "command";
           requestCommandApprovalWithParams(approvalRequestId, {
             ...params, kind, approvalId: scenario === "callback_subcommand" ? "callback-private-first" : null,
+            ...(scenario === "callback_null_permissions" ? { additionalPermissions: null } :
+              scenario === "callback_extra_permissions" ? { additionalPermissions: {
+                network: null, fileSystem: { read: ["/tmp/callback-private-read"], write: null },
+              } } : {}),
           });
         } else if (
           scenario === "command_approval" ||
@@ -1153,7 +1177,7 @@ function fakeCodexUserAgentV01(value, clientInfo) {
     return `${name}/${cliVersion} (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
   }
   if (!value.startsWith("isolated_auth_"))
-    return `${name}/0.153.4 (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
+    return `${name}/${ordinaryVersion} (Mac OS 15.7.1; arm64) fake-terminal/1.0 (${name}; ${version})`;
   const qualification01521 = value.startsWith(
     "isolated_auth_qualification_0_152_1",
   );
@@ -2108,7 +2132,7 @@ function thread(options = {}) {
     status: turnActive ? { type: "active", activeFlags: [] } : { type: "idle" },
     path: null,
     cwd: root,
-    cliVersion: candidateCanaryScenario ? candidateCanaryVersion : isolatedAuthScenario ? "0.152.1" : scopedScenario ? "0.153.4" : "0.147.0",
+    cliVersion: candidateCanaryScenario ? candidateCanaryVersion : isolatedAuthScenario ? "0.152.1" : scopedScenario ? ordinaryVersion : "0.147.0",
     source: "appServer",
     threadSource: null,
     agentNickname: null,
