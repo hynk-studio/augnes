@@ -271,8 +271,8 @@ function explain(k,q,p){
     '각 분기에 발표된 수록 모델 중 가중치 다운로드가 명시된 비중입니다. 제한적·비상업적 이용도 포함하고 공개 여부가 불분명한 모델도 분모에 남겼습니다.');
   const a=at(group('api')[q.slug+'-sample'],p.period),b=at(group('api')[q.slug+'-topics'],p.period);
   return basis('sample')+' '+delta(a.change_pp)+' · '+basis('topics',b)+' '+delta(b.change_pp)+'. '+
-    (a.change_pp*b.change_pp<0?t('The direction reverses with the denominator.','분모에 따라 증감 방향이 바뀝니다.'):
-    t('Shares do not establish the number of requests.','비중만으로 요청 건수의 증감을 알 수 없습니다.'));
+    (a.change_pp*b.change_pp<0?t('The direction reverses with the denominator. ','분모에 따라 증감 방향이 바뀝니다. '):'')+
+    t('Shares do not establish the number of requests.','비중만으로 요청 건수의 증감을 알 수 없습니다.');
 }
 function facts(k,p){
   const c=p.counts;
