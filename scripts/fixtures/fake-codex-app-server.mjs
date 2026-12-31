@@ -353,6 +353,12 @@ async function handle(message) {
     }
     if (message.method === "account/read") {
       if (message.params?.refreshToken !== false) throw new Error("fixture_refresh_refused");
+      if (["ordinary_skills_changed", "scoped_skills_changed", "read_completed"].includes(scenario))
+        notify("skills/changed", {});
+      if (scenario === "ordinary_skills_payload")
+        notify("skills/changed", { threadId });
+      if (scenario === "ordinary_skills_unknown")
+        notify("skills/unknown", {});
       if (["scoped_success", "read_completed", "scoped_routing_repeat", "scoped_routing_other"].includes(scenario)) {
         const route = { authMode: "chatgpt", reason: "workspaceRoutingReady", planType: null };
         notify("account/updated", scenario === "scoped_routing_other" ? { ...route, reason: "unknown" } : route);
@@ -845,6 +851,7 @@ async function handle(message) {
         } else if (
           scenario === "success" || scenario === "project_retry_inspection" || scenario === "pi_file_successor" || scenario === "scoped_success" || scenario === "scoped_result_effect" || scenario === "candidate_canary_success" || scenario === "candidate_canary_result_mismatch" || scenario === "candidate_canary_descendant_cleanup" ||
           isolatedAuthScenario ||
+          scenario === "ordinary_skills_changed" ||
           scenario === "thread_bound_notification_before_response" ||
           scenario === "status_only_notifications"
         )

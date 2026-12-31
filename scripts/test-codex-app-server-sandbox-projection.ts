@@ -525,6 +525,9 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["ordinary_api_method", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_unexpected_token", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_unexpected_token", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_skills_changed", false, "turn/start", "completed"],
+    ["ordinary_skills_payload", false, "account/read", "codex_notification_method_unsupported"],
+    ["ordinary_skills_unknown", false, "account/read", "codex_notification_method_unsupported"],
     ["ordinary_unknown_account_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
     ["ordinary_mode_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
     ["ordinary_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
@@ -616,7 +619,7 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
       const methods = record.trim().split("\n").map(line => JSON.parse(line))
         .filter(entry => entry.kind === "received").map(entry => entry.value.method);
       const sequence = ["initialize", "initialized", "account/read", "getAuthStatus",
-        ...(resume ? ["thread/read", "thread/resume"] : ["thread/start"])];
+        ...(resume ? ["thread/read", "thread/resume"] : ["thread/start", "turn/start"])];
       assert.deepEqual(methods, sequence.slice(0, sequence.indexOf(last) + 1), scenario);
       if (expected === "completed") assert("outcome" in outcome && outcome.outcome === "completed");
       else assert.equal("code" in outcome ? outcome.code : outcome.public_stop_reason, expected, scenario);
@@ -1110,7 +1113,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   assert.equal(incidentRecorder!.readIncidentCaptureStatus().hook_status, "not_observed");
   const pin = selectPinnedCodexQualifiedRuntimeV01().artifact;
   const scopedPin = pin.entry_id === pairedArtifact.entry_id || pin.entry_id === rollbackArtifact.entry_id;
-  const scenarios = scopedPin ? ["scoped_success", "scoped_external", "scoped_routing_repeat", "scoped_routing_other", "scoped_remote_enabled", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"] : ["scoped_success"];
+  const scenarios = scopedPin ? ["scoped_success", "scoped_skills_changed", "scoped_external", "scoped_routing_repeat", "scoped_routing_other", "scoped_remote_enabled", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"] : ["scoped_success"];
   for (const scenario of scenarios) {
     const scope = await scopeFor();
     const tracePath = path.join(testRoot, `${scenario}.jsonl`);
@@ -1181,6 +1184,8 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     } else if (!['scoped_approval', 'scoped_effect', 'scoped_settings_drift', 'scoped_result_effect', 'scoped_cancel'].includes(scenario)) {
       assert.equal(received.filter(v => v.method === "turn/start").length, 0, scenario);
     }
+    if (scenario === "scoped_skills_changed")
+      assert.equal(result?.public_stop_reason, "codex_notification_method_unsupported");
     if (scenario === "scoped_external") {
       assert.equal(result?.public_stop_reason, "codex_ordinary_chatgpt_auth_required");
       assert.equal(received.filter(v => v.method === "getAuthStatus").length, 1);
