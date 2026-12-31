@@ -50,6 +50,22 @@ Here is a sample reply after reading a published study.
 > I read the published fits. I haven't recalculated them or checked individual
 > years. Next, repeat the comparison by survey year.
 
+## When a claim changes
+
+Within the assigned goal, permissions and remaining budget, choose the
+question and method that could change the answer. Keep the original request
+visible. For example, a single group with a negative slope in one year
+would challenge “every year” while leaving the pooled result intact.
+Reuse a check that still applies. If a distinction matters, look for a
+counterexample or the smallest observation that separates the alternatives.
+If the evidence runs out, say which part remains open.
+
+When handing off a disputed claim, keep each position with its source and
+scope. In **Chronicle → Handoff**, follow the numbered examples to the
+original statements. Check **Review changes** for other reasons behind the
+same outcome. Neither the order of the examples nor their number settles
+the question.
+
 ## Try a Lounge activity
 
 Read `lounge_activities` in the [public index](https://augnes.com/public-entry.json)

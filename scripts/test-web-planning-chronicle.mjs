@@ -741,6 +741,42 @@ function changeScope(){
   assert.equal(repeated.reviews.length,4);
   assert(repeated.reviews.some(r=>r.outcome==='Withdraw'));
   assert.notEqual(keep.bounded_summary,again.bounded_summary);
+  // The link from this specific change must identify the reason on the
+  // same row, even if a separate section cites another review.
+  function examples(v){
+    const brief=chronicleBrief(v),text=chronicleBriefText(brief);
+    const row=brief.sections.find(s=>s.id==='changes').rows.find(r=>r.state==='conflicting_reviews');
+    assert(row.open);
+    return Array.from(row.refs.filter(r=>r.role==='Review'),({index})=>{
+      const source=brief.sources[index-1];
+      const note=alternate[1].sources.find(s=>s.source_ref===source.source_ref);
+      assert.equal(source.ref.fingerprint,alternate[1].fingerprint);
+      const record=JSON.parse(note.bounded_summary);
+      const detail='Review ['+index+'] · '+record.outcome+' · '+record.text;
+      assert(row.detail.includes(detail)&&text.includes(detail));
+      return source.source_ref;
+    });
+  }
+  const reject=write(670,'Recheck','Review',pins,'No load was present.',{outcome:'Withdraw'});
+  const accept=write(671,'Log','Review',pins,'The load is in the log.',{outcome:'Keep'});
+  function* orders(notes){
+    if(!notes.length)yield [];
+    for(const note of notes)for(const rest of orders(notes.filter(n=>n!==note)))yield [note,...rest];
+  }
+  const snapshot=()=>project([alternate,source],null,alternate[1]);
+  for(const notes of orders([reject,keep,alsoKeep,again])){
+    set(alternate[1],20,...notes);
+    assert.deepEqual(examples(snapshot()),[keep.source_ref,reject.source_ref]);
+  }
+  const wait=outcome(672,'Defer');
+  set(alternate[1],20,reject,accept,wait);
+  assert.deepEqual(examples(snapshot()),[wait.source_ref,accept.source_ref,reject.source_ref]);
+  const past=chronicleBrief(project([alternate,source],19,alternate[0]));
+  assert(!past.sources.some(s=>s.ref.fingerprint===alternate[1].fingerprint));
+  set(alternate[1],20,keep,alsoKeep);
+  assert(!chronicleBrief(snapshot()).sections.find(s=>s.id==='changes').rows.some(r=>r.state==='conflicting_reviews'));
+  const conflict=chronicleBrief(read(21)).sections.find(s=>s.id==='changes').rows.find(r=>r.state==='conflicting_reviews');
+  assert(!conflict.detail.some(t=>t.includes('Keep')));
   const second=structuredClone(map.slice(0,4));
   set(second[1],18,keep);
   set(second[2],19,outcome(665,'Defer'));
@@ -837,7 +873,7 @@ changeScope();
 checkTrials({chain,at,note,seal,track,declaration,chronicleDeclaration,chronicleCollection,chronicleAgent,previewFor,
   chronicleBrief,chronicleBriefText});
 checkBrief({chain,at,note,seal,track,chronicleDeclaration,chronicleCollection,chronicleOutlookValue,chronicleOutlook,chronicleBrief,chronicleBriefText});
-checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact});
+checkDecisionContinuity({chain,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleRegister,chronicleImpact,chronicleBrief});
 checkForecastContinuity({chain,seal,at,note,track,chronicleDeclaration,chronicleCollection,chronicleAgent,chronicleImpact,
   chronicleOutlook,chronicleOutlookValue,chronicleRegister,chroniclePreview,chronicleEdge,chronicleProvenance});
 const start=performance.now(),long=Array.from({length:6},(_,i)=>track(chain(i+10,1024)));
