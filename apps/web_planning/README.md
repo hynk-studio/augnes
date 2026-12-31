@@ -276,6 +276,27 @@ claim about any particular statement. From a retained decision, **Uses
 of this statement** takes you back to its original save. In Agent view
 each statement's `pinned_use_indices` point into `uses` in this view.
 
+**Links by file** groups the direct links in this selection by the saved
+file position. Regular files, request attachments and returned files have
+separate lists. A retained copy records receipt. A return records delivery.
+The owner's decision records what was accepted, adapted or set aside.
+Expanding the list or opening a preview does not record a use.
+
+At **Latest**, choose **Add to draft** and **Citation** or **Reuse**.
+Select a source file or keep the whole revision. For reuse you can also
+identify an output already saved in the destination work. Save that output
+first if it is still in a draft. Review the note and save in the editor.
+This records the author's account. It cannot prove execution or transfer
+access. Matching titles, identical bytes and neighboring files add no links.
+A carried declaration keeps its original occurrence.
+
+In Agent view, each `file_links` row has a `kind`, a zero-based `index` and
+`use_indices` into the current `uses`. Read each link's role and decision
+before interpreting it. A return decision and the material it incorporated
+share one entry in this list. A reuse claim can include a
+`declared_destination` with its own revision, index and file metadata.
+No selection-wide count represents all readers or all uses.
+
 **Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
 view** previews the same selection locally. It sends nothing to a model.
 The local projection identifies saved links that need a check, distinguishes
@@ -352,6 +373,20 @@ of the exact version, up to six direct responses from the source work and
 nearby context. A second check covers access and head changes before
 display. The preview stays out of URLs, bookmarks, persistent storage,
 search indexes, public pages, CLI and MCP permissions.
+
+For reverse lookup at Latest, **Find file links in other work** adds a
+zero-based `file_index` to the existing `other_uses` request. The index
+must exist in the selected revision's regular file list and cannot accompany
+`statement_index`. Filtering precedes ranking and preview limits. Each
+page rechecks current access. A missing result leaves usage unknown.
+
+An ordinary v1 Citation or Reuse can append `|file:<index>` to its pinned
+source. Reuse alone can then append `|to:<revision>:<index>:<64 hex digits>`
+for an already saved file in the declaring work. Both precede any `|detail`
+suffix and fit within the existing 256-character attribution field. The
+revision seal binds file order. An invalid selection cannot resolve to a
+different file or broaden to the whole revision. Older readers retain
+unrecognized declarations as ordinary notes.
 
 #### Decisions and review
 

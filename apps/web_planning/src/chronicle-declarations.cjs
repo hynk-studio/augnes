@@ -373,11 +373,27 @@ function chronicleDeclaration(note){
   if(chronicleStructured(value))return chronicleDecision(note);
   if(!value?.startsWith(chroniclePrefix)||note.trust_class!=='user_declaration')return null;
   const parts=value.split('|');
-  const [,kind,day,pin,source,context]=parts;
-  if(!(parts.length===5||parts.length===6&&context==='detail')||!chronicleKinds.includes(kind)||!source.trim()||
+  const [,kind,day,pin,source]=parts;
+  const detail=parts.length>5&&parts.at(-1)==='detail';
+  if(detail)parts.pop();
+  // Optional file pins extend only Citation and Reuse. Older readers
+  // reject these suffixes rather than broadening them to the whole save.
+  let file,destination;
+  if(parts.length>5){
+    const slot=/^file:([0-7])$/.exec(parts[5]);
+    if(!slot||!['Citation','Reuse'].includes(kind)||pin==='-'||parts.length>7||value.length>256)return null;
+    file=Number(slot[1]);
+    if(parts.length===7){
+      const into=/^to:([1-9][0-9]{0,8}):([0-7]):([0-9a-f]{64})$/.exec(parts[6]);
+      if(!into||kind!=='Reuse')return null;
+      destination={revision:Number(into[1]),index:Number(into[2]),fingerprint:'sha256:'+into[3]};
+      if(destination.fingerprint===pin&&destination.index===file)return null;
+    }
+  }
+  if(parts.length<5||!chronicleKinds.includes(kind)||!source.trim()||
       day!=='-'&&(kind!=='Observation'||!chronicleDay(day))||
       pin!=='-'&&!/^sha256:[0-9a-f]{64}$/.test(pin))return null;
-  return {kind,source,detail:!!context,occurred_on:day==='-'?null:day,observed_at:note.external_ref?.observed_at??null,
+  return {kind,source,detail,...(file===undefined?{}:{file,destination}),occurred_on:day==='-'?null:day,observed_at:note.external_ref?.observed_at??null,
     pin:pin==='-'?null:pin,text:note.bounded_summary,source_ref:note.source_ref};
 }
 function chronicleProvenance(note){

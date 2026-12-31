@@ -617,6 +617,93 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await fixture.clock(17);
   const expired=await query(fixture.owner,pointer(records.R09),{other_uses:[],after:{section:'shared',page:'',project:'',work:''}});
   assert.deepEqual(expired.data,{next:null});
+  const source=await checkFileReferences(await projectSession(local,'A',projects.route.project),query);
+  const fileUrl=local.origin+'/?project='+source.project_id+'#work='+source.work_id;
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,fileUrl);await savedAt(1);await settled(c);
+  await open();await agent();
+  await click('.ch-file-links > summary');
+  await click('.ch-find-file[data-file-index="0"]');
+  for(let i=0;i<6;i++){
+    await wait(()=>c.eval("!!document.querySelector('.ch-preview,.ch-check .ch-next-use')"),'file lookup');
+    if((await snapshot()).other_uses.preview)break;
+    await click('.ch-next-use');
+  }
+  const result=(await snapshot()).other_uses;
+  assert.equal(result.file_index,0);
+  assert.equal(result.preview.reference.material.file.name,'first.txt');
+  assert.equal(result.preview.other_uses.length,0);
+  await click('.ch-close-proof');
+  assert(await c.eval(one('.ch-find-file[data-file-index="0"]')+'===document.activeElement'));
+  await agent();await byText('.ch-rail button','Add to draft');
+  await change('.ch-compose select','Reuse');
+  await change('.ch-source-file','0');
+  assert(await c.eval(one('.ch-output-file')+'.options[1].disabled'));
+  await change('.ch-output-file','1');
+  await change('.ch-compose input[required]','Desk');
+  await change('.ch-compose textarea','The second copy was made from the first.');
+  await click('.ch-compose button[type=submit]');
+  await wait(()=>c.eval("!$('work-chronicle').open&&dirty"),'staged use');
+  assert.equal(await c.eval('saved.revision'),1);
+  await c.eval("$('save').click()");await savedAt(2);await settled(c);
+  c=await page(local.env.LOCAL_SESSION);
+  await navigate(c,fileUrl);await savedAt(2);await settled(c);
+  await open();await agent();
+  const restored=(await snapshot()).references.find(edge=>edge.role==='Reuse');
+  assert.equal(restored.ref.fingerprint,source.fingerprint);
+  assert.equal(restored.material.index,0);
+  assert.equal(restored.declared_destination.index,1);
+  assert.equal(restored.declared_destination.ref.fingerprint,source.fingerprint);
+  await byText('.ch-views button','Lineage');
+  await byText('.ch-article .ch-go','Declared output');
+  assert.equal((await snapshot()).selected.fingerprint,source.fingerprint);
+  assert(await c.eval(one('.ch-trial-files')+'.children[2].open'));
+  assert.deepEqual((await snapshot()).file_links.map(row=>row.use_indices.length),[1,0]);
+  await click('[data-tick="1"]');
+  assert.deepEqual((await snapshot()).file_links.map(row=>row.use_indices.length),[0,0]);
+  await click('#chronicle-close');
   console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:4,authored_citation:true,
-    cold_reader:true,other_uses:true,duplicate_grants:true,expiry:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));
+    cold_reader:true,exact_file_links:true,other_uses:true,duplicate_grants:true,expiry:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));
+}
+
+// Run after the festival checks so these two works do not alter the
+// chooser, page sizes or time cutoffs in the original journeys.
+async function checkFileReferences(owner,query){
+  const save=async(files,notes)=>{
+    const draft={definition:{goal:'Review the programme',success_criteria:['Check attribution'],non_goals:[]},notes,files};
+    const {ticket,work_id}=await projectOk(owner,'/api/drafts',draft);
+    return (await projectOk(owner,'/api/work/'+work_id+'/save',{...draft,ticket})).saved;
+  };
+  // Byte equality does not make the unpinned sibling a source.
+  const source=await save(['first.txt','second.txt'].map(name=>({name,role:'source',data:Buffer.from('Programme').toString('base64')})),[]);
+  const notes=['|file:0',''].map((suffix,i)=>({label:'Unclassified / needs review',provenance:'user_declaration',
+    observed_at:null,text:i?'Cite this revision.':'Use only the first copy.',
+    source:'augnes.chronicle.v1|'+(i?'Citation':'Reuse')+'|-|'+source.fingerprint+'|Desk'+suffix}));
+  const cited=await save([],notes);
+  async function lookup(row,options){
+    let after=null;
+    for(let page=0;page<6;page++){
+      const result=await query(owner,pointer(row),{...options,after});
+      assert.equal(result.status,200);
+      if(result.data.preview||!result.data.next)return result.data.preview;
+      after=result.data.next;
+    }
+    assert.fail('Unexpected additional festival search pages');
+  }
+  const reverse=file_index=>lookup(source,{other_uses:[],file_index});
+  const match=await reverse(0);
+  assert.equal(match.original.ref.fingerprint,cited.fingerprint);
+  assert.equal(match.reference.role,'Reuse');
+  assert.deepEqual(match.reference.material,{kind:'file',index:0,file:source.files[0]});
+  assert.equal(match.other_uses.length,0);
+  assert.equal(await reverse(1),undefined);
+  const forward=await lookup(cited,{index:match.link_index});
+  assert.equal(forward.original.ref.fingerprint,source.fingerprint);
+  assert.deepEqual(forward.reference.material,match.reference.material);
+  const broad=await lookup(source,{other_uses:[]});
+  assert.equal(broad.other_uses.length,1);
+  for(const extra of [{file_index:2},{file_index:'0'},{file_index:0,statement_index:0}]){
+    assert.equal((await query(owner,pointer(source),{other_uses:[],after:null,...extra})).status,422);
+  }
+  return source;
 }

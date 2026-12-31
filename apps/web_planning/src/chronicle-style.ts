@@ -161,8 +161,8 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #work-chronicle .ch-unchecked[aria-pressed=true] { background: var(--chosen); color: var(--selected); }
 .ch-selection-label { grid-column: 1 / -1; margin-top: .6rem; color: var(--selected); }
 #ch-uses-target { margin-top: .55rem; }
-.ch-pin-uses { display:grid; gap:.4rem; padding:.7rem 0; border-top:1px solid var(--line); }
-.ch-pin-uses:focus-within { border-color:var(--trace); }
+.ch-pin-uses, .ch-file-uses { display:grid; min-width:0; overflow-wrap:anywhere; gap:.4rem; padding:.7rem 0; border-top:1px solid var(--line); }
+.ch-pin-uses:focus-within, .ch-file-uses:focus-within { border-color:var(--trace); }
 .ch-pin-uses .ch-value { font:inherit; }
 .ch-statement-jump { margin-top:.5rem; }
 .ch-find-pins,.ch-statement-jump { white-space:normal; max-width:100%; }

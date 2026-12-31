@@ -161,8 +161,11 @@ export async function findChronicleSource(request:Request,origin:Access,principa
   try{value=JSON.parse(raw);}catch{fail('invalid_selection');}
   const fields=typeof value==='object'&&value!==null?value:{};
   const reverse='other_uses' in fields;
-  const narrow=reverse&&'statement_index' in fields;
-  const keys=narrow?'via,other_uses,statement_index,at,after':'via,other_uses,at,after';
+  const byStatement=reverse&&'statement_index' in fields;
+  const byFile=reverse&&'file_index' in fields;
+  if(byStatement&&byFile)fail('invalid_selection');
+  const keys=byStatement?'via,other_uses,statement_index,at,after':
+    byFile?'via,other_uses,file_index,at,after':'via,other_uses,at,after';
   exact(value,reverse?keys:'via,index,at,after');
   exact(value.via,'project_id,grant_id,ref');
   const {project_id,grant_id}=value.via,ref=workRef(value.via.ref);
@@ -186,11 +189,16 @@ export async function findChronicleSource(request:Request,origin:Access,principa
   // The optional index is local to the already verified occurrence.
   // It can only narrow direct responses, never select a work to read.
   let statement:string|undefined;
-  if(narrow){
+  let fileIndex:number|undefined;
+  if(byStatement){
     const i=value.statement_index;
     if(!Number.isSafeInteger(i)||i<0||i>=selected.r.sources.length)fail('invalid_selection');
     statement=selected.r.sources[i].source_ref;
     if(!selected.statements.some((s:{source_ref:string})=>s.source_ref===statement))fail('invalid_selection');
+  }else if(byFile){
+    const i=value.file_index;
+    if(!Number.isSafeInteger(i)||i<0||!selected.r.files?.[i])fail('invalid_selection');
+    fileIndex=i;
   }
   const link=reverse?undefined:selected.links[value.index];
   if(!reverse&&!link)fail('invalid_selection');
@@ -208,7 +216,7 @@ export async function findChronicleSource(request:Request,origin:Access,principa
     next=hit.next;
     target=await read(select,found);
     chain=target.chain;
-    preview=chronicleUsePreview(selected,events(chain),chronicleDeclaration,chronicleProvenance,chronicleSummary,statement);
+    preview=chronicleUsePreview(selected,events(chain),chronicleDeclaration,chronicleProvenance,chronicleSummary,statement,fileIndex);
     if(!preview)return none(next);
   }else{
     // Native references already specify a work and revision. Intersect

@@ -12,7 +12,7 @@ function chronicleFinder(host,tracks,project,redraw){
   function hide(item,state){
     if(!active(item))return;
     clear();
-    lookup={via:item.via,index:item.index,statement:item.statement,state,abort:new AbortController()};
+    lookup={via:item.via,index:item.index,statement:item.statement,fileIndex:item.fileIndex,state,abort:new AbortController()};
     if(item.index===null){
       // Retry from the preceding page, without retaining the lost work,
       // grant, title or the continuation that identified this result.
@@ -43,33 +43,53 @@ function chronicleFinder(host,tracks,project,redraw){
   async function find(entry,after=null){
     const view=project();
     if(view.snapshot)return;
-    const {via,index,statement}=entry;
+    const {via,index,statement,fileIndex}=entry;
     const reverse=index===null;
     if(reverse?(!view.latest||view.event!==via):!view.evidence.some(e=>e.via===via&&e.index===index&&!e.edge))return;
+    const selected=fileIndex===undefined?null:via.r.files?.[fileIndex];
+    if(fileIndex!==undefined&&(!reverse||statement||!Number.isSafeInteger(fileIndex)||!selected))return;
     const skip=tracks().map(t=>t.model.key).filter(key=>key!==via.work);
     const track=tracks().find(t=>t.model.key===via.work);
     const at=view.latest?null:view.cutoff;
     clear();
-    const item=lookup={via,index,statement,at,state:'checking',abort:new AbortController()};
+    const item=lookup={via,index,statement,fileIndex,at,state:'checking',abort:new AbortController()};
     redraw('start');
     try{
       // Stop after three account pages. Continuation takes another explicit
       // action. Page positions grant nothing and are never part of Agent view.
       for(let page=0;page<3;page++){
         if(reverse)item.resume=after;
-        const found=await host.reader.find(track,via,index,at,after,item.abort.signal,skip,statement);
+        const found=await host.reader.find(track,via,index,at,after,item.abort.signal,skip,statement,fileIndex);
         if(!active(item))return;
         if(found.preview){
-          const {preview,choice}=found,{ref}=preview.original;
+          const {preview,choice}=found,{ref}=preview.original,{reference,through}=preview;
+          const sameWork=r=>r.workspace_id===ref.workspace_id&&chronicleWork(r)===chronicleWork(ref);
+          const sameFile=(a,b)=>['name','role','bytes','digest'].every(k=>a[k]===b[k]);
+          const sameDestination=(a,b)=>a===undefined?b===undefined:
+            b&&a.index===b.index&&chronicleSame(a.ref,b.ref)&&a.ref.workspace_id===b.ref.workspace_id&&
+              a.ref.project_id===b.ref.project_id&&sameFile(a.file,b.file);
+          const matches=use=>{
+            if(statement)return use.basis==='declared_pin'&&use.note===statement;
+            if(!selected)return true;
+            const m=use.material;
+            return m?.kind==='file'&&m.index===fileIndex&&sameWork(use.ref)&&use.ref.revision<=through.ref.revision&&
+              (use.basis==='saved_reference'||use.basis==='declared_pin'&&use.pin_scope==='file')&&sameFile(m.file,selected);
+          };
           const bound=reverse?preview.direction==='response'&&chronicleSame(preview.based_on,via.r)&&
-            (!statement||[preview.reference,...preview.other_uses].every(r=>r.basis==='declared_pin'&&r.note===statement)):
+            preview.based_on.project_id===via.r.project_id&&preview.based_on.workspace_id===via.r.workspace_id&&
+            [reference,...preview.other_uses].every(matches):
             !preview.direction&&ref.fingerprint===entry.link.ref.fingerprint&&
-              (entry.link.role!=='Trial'||preview.reference.declaration===entry.link.declared&&
-                preview.reference.evidence_role===entry.link.basisRole&&preview.reference.note===entry.link.note&&
-                preview.reference.material?.index===entry.link.slot);
-          if(!bound||preview.reference.ref.fingerprint!==ref.fingerprint||
+              (entry.link.role!=='Trial'&&entry.link.slot===undefined||
+                reference.declaration===entry.link.declared&&reference.role===entry.link.role&&
+                reference.evidence_role===entry.link.basisRole&&reference.note===entry.link.note&&
+                reference.material?.index===entry.link.slot&&
+                (entry.link.slot===undefined||reference.pin_scope==='file'&&reference.material.kind==='file'&&
+                  sameDestination(entry.link.destination,reference.declared_destination)&&
+                  reference.material.file.name===preview.original.summary&&/^sha256:[a-f0-9]{64}$/.test(reference.material.file.digest)));
+          if(!bound||!chronicleSame(reference.ref,ref)||!sameWork(reference.ref)||!sameWork(through.ref)||
              preview.at!==at||ref.workspace_id!==via.r.workspace_id||choice.project_id!==ref.project_id||
-             !chronicleSame(choice.ref,preview.through.ref)||choice.ref.work_id!==ref.work_id||
+             !chronicleSame(choice.ref,through.ref)||through.ref.revision<ref.revision||
+             through.ref.revision===ref.revision&&through.ref.fingerprint!==ref.fingerprint||
              tracks().some(t=>t.model.key===chronicleWork(ref)))throw Error('refresh_required');
           // Re-read permissions after the response. A successful reply
           // could have spent time in transit or in a suspended browser.
@@ -97,7 +117,7 @@ function chronicleFinder(host,tracks,project,redraw){
       }
     }
   }
-  return {find,clear,active,uses:(after,statement)=>find({via:project().event,index:null,statement},after),get lookup(){return lookup;},
+  return {find,clear,active,uses:(after,statement,fileIndex)=>find({via:project().event,index:null,statement,fileIndex},after),get lookup(){return lookup;},
     interrupt(){if(lookup?.state==='checking')hide(lookup,'interrupted');}};
 }
 
@@ -108,14 +128,18 @@ function chronicleEvidencePanel(view,finder,ui,actions){
   const box=el('section','ch-evidence');
   box.setAttribute('aria-label','Source checks');
   const reverse=lookup?.index===null;
+  const exactFile=reverse&&lookup.fileIndex!==undefined;
+  const fileLabel=exactFile?'File '+(lookup.fileIndex+1)+' · '+lookup.via.r.files[lookup.fileIndex].name:null;
+  const continueUses=cursor=>finder.uses(cursor,lookup.statement,lookup.fileIndex);
   if(reverse&&!lookup.preview){
     const text={checking:'Checking other readable work…',interrupted:'Check interrupted.',
       more:'More work remains to check.',unavailable:'No further direct uses confirmed with current access.'};
     const row=el('div','ch-check'),copy=hint(actions.target+' · '+text[lookup.state]);
     copy.setAttribute('role','status');row.append(copy);
     if(lookup.statement)copy.append(' Only exact pins on this statement in other work. Use Find other uses for the whole revision.');
-    if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>finder.uses(lookup.after,lookup.statement)));
-    if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>finder.uses(lookup.resume,lookup.statement)));
+    if(exactFile)copy.append(' Only direct references to '+fileLabel+' on this revision.');
+    if(lookup.state==='more')row.append(button('Continue search','ch-next-use',()=>continueUses(lookup.after)));
+    if(lookup.state==='interrupted')row.append(button('Resume check','ch-next-use',()=>continueUses(lookup.resume)));
     const close=ui.closeButton(lookup.state==='checking'?'Cancel':'Close check','ch-close-proof',actions.close);
     close.dataset.check='-1';row.append(close);
     box.append(row);return box;
@@ -129,7 +153,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     const close=ui.closeButton('Close preview','ch-close-proof',actions.close);
     top.append(title,close);
     const via=lookup.via;
-    if(reverse)top.append(hint((lookup.statement?'Pinned statement only · ':'Checked revision · ')+actions.target));
+    if(reverse)top.append(hint((exactFile?fileLabel+' only · ':lookup.statement?'Pinned statement only · ':'Checked revision · ')+actions.target));
     else if(view.evidence.length>1){
       const item=view.evidence.find(e=>e.via===via&&e.index===lookup.index);
       top.append(hint([item.link.role,item.declaration?.source,'Rev '+via.n,item.declaration?.text&&short(item.declaration.text)].filter(Boolean).join(' · ')));
@@ -145,7 +169,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     origin.append(hint(timing.filter(Boolean).join(' · ')));
     function pinLabel(use){
       if(use.source_statement)return [use.source_statement.source,short(use.source_statement.text)].join(' · ');
-      if(use.pin_scope==='file')return 'File · '+use.material.file.name;
+      if(use.material?.kind==='file')return 'File '+(use.material.index+1)+' · '+use.material.file.name;
       if(use.pin_scope==='whole_revision')return 'Whole revision';
       return 'Saved reference';
     }
@@ -173,6 +197,12 @@ function chronicleEvidencePanel(view,finder,ui,actions){
     field(origin,'Reported check',o.conditions.reported_check);
     const full=disclosure('Exact record and fingerprint');
     field(full,'Revision fingerprint',o.ref.fingerprint);
+    if(reference.declared_destination){
+      const {ref,index,file}=reference.declared_destination;
+      field(origin,'Declared output','Rev '+ref.revision+' · File '+(index+1)+' · '+file.name);
+      field(full,'Declared output revision',ref.fingerprint);
+      field(full,'Declared output file',file.digest);
+    }
     if(reference.pin_scope==='statement'){
       if(reverse){
         field(full,'Response statement',reference.declaration);
@@ -183,7 +213,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
         field(full,'Recorded role',reference.evidence_role);
         field(full,'Applies to',reference.application);
       }
-    }else if(reference.pin_scope==='file'){
+    }else if(reference.pin_scope==='file'||exactFile){
       const {file,index}=reference.material;
       field(full,'File '+(index+1),file.name+' · '+file.digest);
       field(full,'Recorded role',reference.evidence_role);
@@ -274,7 +304,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const others=disclosure('Other uses of the selection in this work');
       // Exact-statement replies in one save may be different decisions.
       // Keep siblings visible without requiring the reader to know a name.
-      if(lookup.statement){
+      if(lookup.statement||exactFile){
         others.open=true;
         const labels=lookup.preview.other_uses.map(r=>r.source||'Rev '+r.ref.revision);
         top.append(button('Also here · '+short(labels.join(', '))+' ↓','ch-jump-replies',()=>{
@@ -319,7 +349,7 @@ function chronicleEvidencePanel(view,finder,ui,actions){
       const b=button('Cite this revision…','ch-copy',()=>actions.draft(b,o));
       bar.append(b);
     }
-    if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>finder.uses(lookup.after,lookup.statement)));
+    if(reverse&&lookup.after)bar.append(button('Check next work','ch-next-use',()=>continueUses(lookup.after)));
     const note=hint([view.latest?'Checked through '+through.available_at.slice(0,10):'Through '+lookup.at,
       reference.pin_scope==='statement'?'Exact statement pinned':reference.pin_scope==='file'?'Exact file pinned':
         reference.basis==='declared_pin'?'Whole revision pinned by the author':'Saved reference',
