@@ -353,6 +353,12 @@ async function handle(message) {
     }
     if (message.method === "account/read") {
       if (message.params?.refreshToken !== false) throw new Error("fixture_refresh_refused");
+      if (["scoped_success", "read_completed", "scoped_routing_repeat", "scoped_routing_other"].includes(scenario)) {
+        const route = { authMode: "chatgpt", reason: "workspaceRoutingReady", planType: null };
+        notify("account/updated", scenario === "scoped_routing_other" ? { ...route, reason: "unknown" } : route);
+        if (scenario === "scoped_routing_repeat") notify("account/updated", route);
+      }
+      if (scenario === "scoped_remote_enabled") notify("remoteControl/status/changed", { status: "connected" });
       if (scenario === "ordinary_api_key") {
         respond(message.id, { account: { type: "apiKey" }, requiresOpenaiAuth: true });
         return;
@@ -645,6 +651,10 @@ async function handle(message) {
           status: "ready",
         });
       }
+      if (scenario === "scoped_external")
+        notify("account/updated", { authMode: "chatgpt", reason: "workspaceRoutingReady", planType: null });
+      if (scenario === "ordinary_unknown_account_change")
+        notify("account/updated", { authMode: "chatgpt", planType: null });
       if (scenario === "ordinary_mode_change")
         notify("account/updated", { authMode: "apikey", planType: null });
       respond(message.id, threadResponse({ sandbox: message.params?.sandbox }));

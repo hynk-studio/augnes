@@ -114,6 +114,15 @@ export interface CodexQualifiedRuntimeArtifactV01 {
     digest_mechanism: string;
   }>;
   native_executable_sha256: string;
+  /** Separate approval of the matching stand-alone process helper. */
+  scoped_code_mode_host?: Readonly<{
+    official_release_id: number;
+    asset_id: number;
+    archive_bytes: number;
+    archive_sha256: string;
+    executable_bytes: number;
+    executable_sha256: string;
+  }>;
   provenance_method: Readonly<{
     method: string;
     post_extraction_native_sha256_required: true;
@@ -380,6 +389,11 @@ export function validateCodexQualifiedRuntimeRegistryV01(
     if (releaseAssets.has(assetIdentity))
       failV01("codex_qualified_runtime_registry_ambiguous_asset_identity");
     releaseAssets.add(assetIdentity);
+    if (artifact.scoped_code_mode_host) {
+      const helper = `${artifact.official_release.repository}:${artifact.scoped_code_mode_host.asset_id}`;
+      if (releaseAssets.has(helper)) failV01("codex_qualified_runtime_registry_ambiguous_asset_identity");
+      releaseAssets.add(helper);
+    }
     const profile = profiles.find(
       (candidate) => candidate.profile_id === artifact.compatibility_profile_id,
     );
@@ -405,9 +419,9 @@ export function validateCodexQualifiedRuntimeRegistryV01(
         failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
       continue;
     }
-    const rollingRef = "rolling_candidate_receipt_fingerprint:";
+    const decidingRefs = ["rolling_candidate_receipt_fingerprint:", "ordinary_canary_terminal_fingerprint:"];
     if (artifact.lanes.ordinary_chatgpt_auth.evidence_refs.some(ref =>
-      ref.startsWith(rollingRef) && ref !== `${rollingRef}sha256:${receipt}`))
+      decidingRefs.some(prefix => ref.startsWith(prefix) && ref !== `${prefix}sha256:${receipt}`)))
       failV01("codex_qualified_runtime_registry_qualification_evidence_conflict");
     const review = evidence.source_schema_review;
     if (review.candidate.release_tag !== artifact.release_tag ||
@@ -1011,6 +1025,8 @@ function validateArtifactV01(value: unknown): CodexQualifiedRuntimeArtifactV01 {
       "official_release",
       "qualified_provenance_asset",
       "native_executable_sha256",
+      ...(Object.hasOwn(recordV01(value, "codex_qualified_runtime_registry_artifact_invalid"), "scoped_code_mode_host")
+        ? ["scoped_code_mode_host"] : []),
       "provenance_method",
       "admitted_discovery_launch_shapes",
       "unsupported_acquisition_routes",
@@ -1077,6 +1093,19 @@ function validateArtifactV01(value: unknown): CodexQualifiedRuntimeArtifactV01 {
     failV01("codex_qualified_runtime_registry_asset_invalid");
   sha256V01(artifact.native_executable_sha256, "codex_qualified_runtime_registry_artifact_invalid");
   validateProvenanceV01(artifact.provenance_method);
+  if (artifact.scoped_code_mode_host !== undefined) {
+    const code = "codex_qualified_runtime_registry_scoped_host_invalid";
+    const host = exactRecordV01(artifact.scoped_code_mode_host, [
+      "official_release_id", "asset_id", "archive_bytes", "archive_sha256", "executable_bytes", "executable_sha256",
+    ], code);
+    if (host.official_release_id !== release.release_id || triple !== "aarch64-apple-darwin" ||
+        entryId !== `codex-rust-v${version}-darwin-arm64` ||
+        host.archive_sha256 === asset.digest || host.executable_sha256 === artifact.native_executable_sha256)
+      failV01(code);
+    for (const key of ["asset_id", "archive_bytes", "executable_bytes"]) positiveSafeIntegerV01(host[key], code);
+    sha256V01(host.archive_sha256, code);
+    sha256V01(host.executable_sha256, code);
+  }
   validateLaunchShapesV01(artifact.admitted_discovery_launch_shapes);
   validateUnsupportedAcquisitionRoutesV01(artifact.unsupported_acquisition_routes);
   idV01(artifact.compatibility_profile_id, "codex_qualified_runtime_registry_profile_reference_invalid");

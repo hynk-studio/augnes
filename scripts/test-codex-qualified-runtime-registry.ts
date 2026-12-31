@@ -212,6 +212,16 @@ function profileSemanticsAreReusableAndDeterministicV01(): void {
 }
 
 function invalidRegistryMutationsFailClosedV01(): void {
+  for (const change of [{ official_release_id: 7 }, { executable_sha256: "wrong" }, { archive_bytes: 0 },
+    { relative_path: "bin/other" }]) expectRegistryFailureV01(value => {
+      Object.assign(value.artifacts[2]!.scoped_code_mode_host, change);
+    }, "codex_qualified_runtime_registry_scoped_host_invalid");
+  expectRegistryFailureV01(value => {
+    value.artifacts[2]!.scoped_code_mode_host.asset_id = value.artifacts[0]!.qualified_provenance_asset.asset_id;
+  }, "codex_qualified_runtime_registry_ambiguous_asset_identity");
+  expectRegistryFailureV01(value => {
+    value.artifacts[2]!.lanes.ordinary_chatgpt_auth.evidence_refs.push(`ordinary_canary_terminal_fingerprint:sha256:${"a".repeat(64)}`);
+  }, "codex_qualified_runtime_registry_qualification_evidence_conflict");
   expectRegistryFailureV01((value) => {
     value.artifacts.push(structuredClone(value.artifacts[0]!));
   }, "codex_qualified_runtime_registry_duplicate_entry_id");

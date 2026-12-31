@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 
 import { readCodexRollingHistoryV01 } from "./codex-rolling-history";
 import { CODEX_APP_SERVER_ADAPTER_VERSION_V01, probeCodexCredentialFreeExactProfileV01, boundedCodexChildEnvironmentV01 } from "./codex-app-server-adapter";
-import { prepareCodexNativeCanaryLaunchV01, assertCodexScopedRuntimeArtifactV01, type ScopedCodexLaunchV01 } from "./codex-scoped-task";
+import { prepareCodexNativeCanaryLaunchV01, SCOPED_CODEX_MODEL_V01, SCOPED_CODEX_EFFORT_V01, type CodexNativeAuthStorageV01, type ScopedCodexLaunchV01 } from "./codex-scoped-task";
 import { observeReviewedCandidateCodexAppServerUserAgentV01 } from "./codex-app-server-user-agent";
 import { extractDiscoveredCodexCandidateArchiveV01 } from "./codex-managed-runtime-store";
 import { codexPrivateCanaryArgsV01, ROLLING_PROBE_PROFILE_V01, ROLLING_PROBE_ARGS_V01, observeRollingProbePolicyV01 } from "./codex-ordinary-runtime-candidate";
@@ -258,15 +258,6 @@ export async function reverifyCodexRollingIdentityV01(candidate: CodexRollingIde
     throw new Error("codex_rolling_frozen_identity_changed");
 }
 
-// This identity binds the existing isolated probe and its separate auth hold.
-// It says nothing about the implemented command approval contract.
-const REVIEWED_PROBE_0180 = Object.freeze({
-  version: "0.180.0",
-  source: "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
-  archive: "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a",
-  native: "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c",
-});
-
 /** Probe the same restricted interface on every new stable. The archived
  * identity check guards against substitution, never selects capabilities. */
 export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, nativeSha256: string) {
@@ -276,10 +267,13 @@ export function codexRollingProbeProfileV01(candidate: CodexRollingIdentityV01, 
       !/^sha256:[a-f0-9]{64}$/u.test(candidate.qualified_provenance_asset.digest) ||
       !/^sha256:[a-f0-9]{64}$/u.test(nativeSha256))
     throw new Error("codex_candidate_identity_mismatch");
-  const known = REVIEWED_PROBE_0180;
-  if (candidate.version === known.version && (candidate.tagged_source_commit !== known.source ||
-      candidate.qualified_provenance_asset.digest !== known.archive || nativeSha256 !== known.native))
-    throw new Error("codex_candidate_0180_identity_mismatch");
+  const known = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.find(a =>
+    a.version === candidate.version && a.platform === candidate.platform && a.architecture === candidate.architecture);
+  if (known && (candidate.tagged_source_commit !== known.tagged_source_commit ||
+      candidate.release_id !== known.official_release.release_id ||
+      codexRollingFingerprintV01(candidate.qualified_provenance_asset) !== codexRollingFingerprintV01(known.qualified_provenance_asset) ||
+      nativeSha256 !== known.native_executable_sha256))
+    throw new Error("codex_candidate_identity_mismatch");
   return { args: ROLLING_PROBE_ARGS_V01, observe: observeRollingProbePolicyV01 };
 }
 
@@ -363,13 +357,19 @@ async function runCodexCandidateCycleV01(input: {
     if (!lstatSync(receiptPath).isFile() || lstatSync(receiptPath).isSymbolicLink() || lstatSync(receiptPath).size > 16 * 1024 * 1024) throw new Error("codex_rolling_receipt_invalid");
     const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as CodexRollingReceiptV01;
     const { receipt_fingerprint, ...material } = receipt;
+    // Adoption changes the registry hash. A specifically cited prior probe can
+    // still be displayed as history. Canary admission requires a current receipt.
+    const cited = CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.some(a =>
+      a.version === candidate.version && a.tagged_source_commit === candidate.tagged_source_commit &&
+      a.native_executable_sha256 === receipt.native?.native_executable_sha256 &&
+      a.lanes.ordinary_chatgpt_auth.evidence_refs.includes(`prior_rolling_probe:${receipt_fingerprint}`));
     if (receipt.receipt_version !== CODEX_ROLLING_CANDIDATE_VERSION_V01 ||
         codexRollingFingerprintV01(receipt.authority) !== codexRollingFingerprintV01({ candidate_evidence_only: true, qualified: false, production_adoption: false, provider_turn_authorized: false }) ||
         !Array.isArray(receipt.attempts) || receipt.attempts.length > 2 ||
         receipt.compatibility_profile_fingerprint !== production.compatibility_profile.fingerprint ||
         receipt_fingerprint !== codexRollingFingerprintV01(material) ||
         codexRollingFingerprintV01(receipt.candidate) !== codexRollingFingerprintV01(candidate) ||
-        receipt.registry_fingerprint !== CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01)
+        (!cited && receipt.registry_fingerprint !== CODEX_QUALIFIED_RUNTIME_REGISTRY_FINGERPRINT_V01))
       throw new Error("codex_rolling_existing_evidence_mismatch_no_retry");
     // Even an interrupted/pending record is terminal for automatic invocation.
     if (receipt.disposition === "CANDIDATE_STAGED_GATE_PENDING")
@@ -515,28 +515,30 @@ function sha(value: unknown): value is string { return typeof value === "string"
  * receipts remain unchanged. This describes native host effects, not Strict
  * identity or a promise that the ordinary home stays byte-identical. */
 const NATIVE_CANARY_PROFILE_V01 = Object.freeze({
-  profile: "native_ordinary_context_canary.v0.1",
-  version: "0.153.4", source: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-  native_sha256: "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3",
+  profile: "native_ordinary_context_canary.v0.2",
   authentication: "official_AuthManager_same_as_production", credential_extraction: false,
   state: "existing_coherent_CODEX_HOME_and_SQLite", native_refresh_and_cache_writes: true,
   task: "fresh_ephemeral_fixed_non_tool", instructions: "exact_approved_sources",
   controls: "named_permissions_ambient_off_closed_command_environment",
-  model: "gpt-6-astra", effort: "max", timeout_ms: 60_000,
+  model: SCOPED_CODEX_MODEL_V01, effort: SCOPED_CODEX_EFFORT_V01, timeout_ms: 60_000,
 });
-export function codexCandidateNativeAuthProfileFingerprintV01(): string {
-  return codexRollingFingerprintV01(NATIVE_CANARY_PROFILE_V01);
+export function codexCandidateNativeAuthProfileFingerprintV01(
+  receipt: Pick<CodexRollingReceiptV01, "candidate" | "native">, storage: CodexNativeAuthStorageV01,
+): string {
+  if (!receipt.native || !storage) throw new Error("codex_candidate_native_profile_not_applicable");
+  return codexRollingFingerprintV01({ ...NATIVE_CANARY_PROFILE_V01, storage, candidate: receipt.candidate, native: receipt.native });
 }
 interface NativeCanaryContextV01 {
+  storage: CodexNativeAuthStorageV01;
   environment: NodeJS.ProcessEnv;
   launch: ScopedCodexLaunchV01;
   fingerprint: string;
   assert_current(): void;
 }
 function prepareNativeCanaryContextV01(root: string, approved: readonly Readonly<{ path: string; sha256: string }>[],
-  receipt: CodexRollingReceiptV01): NativeCanaryContextV01 {
+  receipt: CodexRollingReceiptV01, storage: CodexNativeAuthStorageV01): NativeCanaryContextV01 {
   try {
-    if (receipt.candidate.version !== NATIVE_CANARY_PROFILE_V01.version || !receipt.reviewed_reentry)
+    if (!receipt.native || receipt.probe_profile !== ROLLING_PROBE_PROFILE_V01)
       throw new Error("codex_candidate_native_profile_not_applicable");
     const environment = Object.freeze(boundedCodexChildEnvironmentV01(process.env, false));
     const home = path.resolve(environment.CODEX_HOME ?? path.join(environment.HOME ?? os.homedir(), ".codex"));
@@ -552,15 +554,15 @@ function prepareNativeCanaryContextV01(root: string, approved: readonly Readonly
       return { path: file, dev: stat.dev, ino: stat.ino };
     };
     const context = [identity(home, true), identity(path.join(home, "state_5.sqlite"), false)];
-    const contextFingerprint = codexRollingFingerprintV01({ profile: codexCandidateNativeAuthProfileFingerprintV01(),
+    const contextFingerprint = codexRollingFingerprintV01({ profile: codexCandidateNativeAuthProfileFingerprintV01(receipt, storage),
       context, environment, approved_instruction_files: approved });
-    const launch = prepareCodexNativeCanaryLaunchV01({ root, fingerprint: contextFingerprint,
+    const launch = prepareCodexNativeCanaryLaunchV01({ root, storage, fingerprint: contextFingerprint,
       approved_instruction_files: approved }, environment, {
-      version: NATIVE_CANARY_PROFILE_V01.version, native_executable_sha256: NATIVE_CANARY_PROFILE_V01.native_sha256,
-      tagged_source_commit: NATIVE_CANARY_PROFILE_V01.source,
+      version: receipt.candidate.version, native_executable_sha256: receipt.native.native_executable_sha256,
+      tagged_source_commit: receipt.candidate.tagged_source_commit,
       compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint,
     });
-    return { environment, launch, fingerprint: contextFingerprint, assert_current() {
+    return { environment, launch, storage, fingerprint: contextFingerprint, assert_current() {
       try {
       if (codexRollingFingerprintV01(boundedCodexChildEnvironmentV01(process.env, false)) !== codexRollingFingerprintV01(environment) ||
           codexRollingFingerprintV01([identity(home, true), identity(path.join(home, "state_5.sqlite"), false)]) !== codexRollingFingerprintV01(context))
@@ -621,7 +623,7 @@ export async function prepareCodexCandidateCanaryV01(input: {
   receipt_path: string;
   review: CodexCandidateCanaryReviewV01;
   archive_bytes: Buffer;
-  native_auth?: { approved_instruction_files: readonly Readonly<{ path: string; sha256: string }>[] };
+  native_auth?: { storage: CodexNativeAuthStorageV01; approved_instruction_files: readonly Readonly<{ path: string; sha256: string }>[] };
 }): Promise<CodexCandidateCanaryBindingV01> {
   const receiptPath = input.receipt_path;
   if (!/^rust-v[0-9]+\.[0-9]+\.[0-9]+-darwin-arm64\.json$/u.test(path.basename(receiptPath)))
@@ -633,14 +635,13 @@ export async function prepareCodexCandidateCanaryV01(input: {
   const receipt = JSON.parse(readFileSync(receiptPath, "utf8")) as CodexRollingReceiptV01;
   const { receipt_fingerprint, ...material } = receipt;
   const selected = selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
-  // No authenticated 0.180.0 profile has been qualified. Refuse before
-  // reserving a claim or provisioning the historical credential broker.
-  const restricted = REVIEWED_PROBE_0180;
-  if (receipt.candidate?.version === restricted.version || receipt.candidate?.tagged_source_commit === restricted.source ||
-      receipt.native?.native_executable_sha256 === restricted.native)
-    throw new Error("codex_candidate_0180_authenticated_profile_unreviewed");
-  // Historical native review cannot be transferred to the private probe.
-  if (receipt.probe_profile !== undefined && (input.native_auth || receipt.probe_profile !== ROLLING_PROBE_PROFILE_V01))
+  // Neither a known build nor its repackaged bytes are a new candidate.
+  if (CODEX_QUALIFIED_RUNTIME_REGISTRY_V01.artifacts.some(a =>
+    a.version === receipt.candidate?.version || a.native_executable_sha256 === receipt.native?.native_executable_sha256 ||
+    a.tagged_source_commit === receipt.candidate?.tagged_source_commit))
+    throw new Error("codex_candidate_already_registered");
+  // An archived probe cannot be repurposed for a native-home attempt.
+  if ((input.native_auth || receipt.probe_profile !== undefined) && receipt.probe_profile !== ROLLING_PROBE_PROFILE_V01)
     throw new Error("codex_candidate_authenticated_profile_unreviewed");
   const probe = receipt.attempts?.[0];
   if (receipt.reviewed_reentry && (receipt.reviewed_reentry.requested_model !== "gpt-6-astra" ||
@@ -669,8 +670,9 @@ export async function prepareCodexCandidateCanaryV01(input: {
         decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED", receipt_fingerprint,
         compatibility_profile_fingerprint: selected.compatibility_profile.fingerprint,
         config_policy_fingerprint: probe.observed_policy_fingerprint,
-        credential_profile_fingerprint: input.native_auth ? codexCandidateNativeAuthProfileFingerprintV01() : codexCandidateOrdinaryBrokerProfileFingerprintV01(receipt.probe_profile) }))
+        credential_profile_fingerprint: input.native_auth ? codexCandidateNativeAuthProfileFingerprintV01(receipt, input.native_auth.storage) : codexCandidateOrdinaryBrokerProfileFingerprintV01(receipt.probe_profile) }))
     throw new Error("codex_candidate_canary_evidence_or_review_invalid");
+  codexRollingProbeProfileV01(receipt.candidate, receipt.native.native_executable_sha256);
   const claim = `${receiptPath}.ordinary-canary-claimed`;
   const resultPath = `${receiptPath}.ordinary-canary-result.json`;
   // A partial restore must not renew an attempt. Neither marker authorizes
@@ -697,7 +699,7 @@ export async function prepareCodexCandidateCanaryV01(input: {
         native.archive_member_name !== receipt.native!.archive_member_name)
       throw new Error("codex_candidate_canary_native_identity_mismatch");
     const nativeAuth = input.native_auth ? prepareNativeCanaryContextV01(path.join(root, "execution"),
-      structuredClone(input.native_auth.approved_instruction_files), receipt) : undefined;
+      structuredClone(input.native_auth.approved_instruction_files), receipt, structuredClone(input.native_auth.storage)) : undefined;
     const binding: CodexCandidateCanaryBindingV01 = Object.freeze({
       kind: "ordinary_candidate_canary.v0.1", execution_root: path.join(root, "execution"), receipt_fingerprint,
       ...(nativeAuth ? { native_auth: Object.freeze({ profile_fingerprint: input.review.credential_profile_fingerprint,
@@ -773,7 +775,7 @@ export function consumeCodexCandidateCanaryV01(binding: CodexCandidateCanaryBind
       throw new Error("codex_candidate_canary_already_consumed");
     writeFileSync(state.claim, `${binding.receipt_fingerprint}\n`, { flag: "wx", mode: 0o600 });
     assertCanaryDirectoriesV01(state);
-    if (state.credential_profile_fingerprint !== (state.native_auth ? codexCandidateNativeAuthProfileFingerprintV01() : codexCandidateOrdinaryBrokerProfileFingerprintV01(state.receipt.probe_profile)))
+    if (state.credential_profile_fingerprint !== (state.native_auth ? codexCandidateNativeAuthProfileFingerprintV01(state.receipt, state.native_auth.storage) : codexCandidateOrdinaryBrokerProfileFingerprintV01(state.receipt.probe_profile)))
       throw new Error("codex_candidate_canary_credential_profile_changed");
     if (readdirSync(binding.execution_root).length !== 0 ||
         canaryHashV01(state.command) !== state.executable_hash || lstatSync(state.command).isSymbolicLink() ||
@@ -798,11 +800,6 @@ export function consumeCodexCandidateCanaryV01(binding: CodexCandidateCanaryBind
       environment.FAKE_CODEX_NETWORK_COUNT_PATH = `${state.claim}.synthetic-network`;
       environment.FAKE_CODEX_CLEANUP_MARKER_PATH = `${state.claim}.synthetic-cleanup`;
     }
-    if (state.native_auth && !state.fixture) assertCodexScopedRuntimeArtifactV01({
-      version: state.receipt.candidate.version, native_executable_sha256: state.executable_hash,
-      tagged_source_commit: state.receipt.candidate.tagged_source_commit,
-      compatibility_profile_fingerprint: state.receipt.compatibility_profile_fingerprint,
-    });
     const auth = state.native_auth ? { assert_before_launch: state.native_auth.assert_current,
       assert_source_integrity: state.native_auth.assert_current } : provisionCodexCandidateOrdinaryAuthV01(binding);
     state.assert_source_integrity = auth.assert_source_integrity;
@@ -823,8 +820,8 @@ export function consumeCodexCandidateCanaryV01(binding: CodexCandidateCanaryBind
       probe_profile: state.receipt.probe_profile,
       native_auth: state.native_auth?.launch,
       version: state.receipt.candidate.version,
-      requested_model: state.receipt.reviewed_reentry?.requested_model ?? null,
-      requested_effort: state.receipt.reviewed_reentry?.requested_effort ?? null,
+      requested_model: state.native_auth ? NATIVE_CANARY_PROFILE_V01.model : state.receipt.reviewed_reentry?.requested_model ?? null,
+      requested_effort: state.native_auth ? NATIVE_CANARY_PROFILE_V01.effort : state.receipt.reviewed_reentry?.requested_effort ?? null,
       profile_fingerprint: state.receipt.compatibility_profile_fingerprint, synthetic: Boolean(state.fixture),
       policy_fingerprint: state.receipt.attempts[0]!.observed_policy_fingerprint,
       cleanup: () => removeCanaryStateV01(state),

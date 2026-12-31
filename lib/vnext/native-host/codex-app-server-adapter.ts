@@ -39,7 +39,7 @@ import {
   ensurePinnedCodexManagedRuntimeV01,
   managedRootFromEnvironmentV01,
   supportsManagedRuntimeTargetV01,
-  CODEX_SCOPED_CODE_MODE_HOST_V01, recordCodexManagedRuntimeLastKnownGoodV01,
+  codexScopedCodeModeBindingV01, recordCodexManagedRuntimeLastKnownGoodV01,
   type CodexManagedRuntimeSelectionV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
 import {
@@ -1819,6 +1819,7 @@ class CodexAppServerInvocationV01 {
   private sessionRef: ExternalRefV01 | null = null;
   private turnRef: ExternalRefV01 | null = null;
   private cliVersion = "unknown";
+  private workspaceRoutingReady = false;
   private threadStartSent = false;
   private turnStartSent = false;
   private packetDeliveryInitiated = false;
@@ -2109,7 +2110,7 @@ class CodexAppServerInvocationV01 {
       if (scoped) assertCodexScopedRuntimeArtifactV01(scoped);
       const launch =
         this.options.launch ?? resolveDefaultCodexAppServerLaunchV01(process.env, undefined,
-          scoped?.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version);
+          Boolean(scoped && codexScopedCodeModeBindingV01(scoped)));
       const selectedRuntime = launch.qualified_runtime_selection ??
         selectPinnedCodexQualifiedRuntimeV01({ lane: "ordinary_chatgpt_auth" });
       assertCurrentCodexQualifiedRuntimeSelectionV01(selectedRuntime);
@@ -2811,6 +2812,18 @@ class CodexAppServerInvocationV01 {
   }
 
   private async onNotification(method: string, params: unknown): Promise<void> {
+    // The server resolves routing asynchronously for the same owner. The
+    // notification may race thread startup. It cannot satisfy account checks.
+    if (!this.options.isolated_authenticated_execution && method === "account/updated" &&
+        isObjectV01(params) && params.authMode === "chatgpt" && params.reason === "workspaceRoutingReady" &&
+        !this.workspaceRoutingReady &&
+        params.threadId == null && params.turnId == null) {
+      this.workspaceRoutingReady = true;
+      return;
+    }
+    if ((this.scopedLaunch || this.candidateCanary) && method === "remoteControl/status/changed" &&
+        (!isObjectV01(params) || params.status !== "disabled"))
+      throw new CodexProtocolErrorV01("codex_remote_control_not_disabled");
     if (this.scopedLaunch) {
       if (["account/updated", "configWarning", "mcpServer/startupStatus/updated", "model/rerouted", "modelProvider/authRecoveryStarted", "modelProvider/authRecoveryCompleted"].includes(method) ||
           /^(?:hook\/|item\/(?:fileChange|mcpToolCall|dynamicToolCall|webSearch|imageGeneration|collabAgentToolCall|autoApprovalReview)\/)/u.test(method))
@@ -2844,7 +2857,7 @@ class CodexAppServerInvocationV01 {
       );
     }
     const value = objectV01(params, "codex_notification_params_invalid");
-    if (method === "account/updated" && value.authMode !== "chatgpt")
+    if (method === "account/updated")
       throw new CodexProtocolErrorV01("codex_ordinary_auth_mode_changed");
     if (this.scopedLaunch) {
       const items = method === "item/started" || method === "item/completed" ? [value.item] :

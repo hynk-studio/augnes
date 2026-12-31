@@ -8070,9 +8070,12 @@ selects the exact ordinary ChatGPT-auth default on macOS arm64. Each installatio
 still needs verification. The [managed store](../../lib/vnext/native-host/codex-managed-runtime-store.ts)
 can rank eligible builds. The default adapter requires the approved pin.
 The [candidate pipeline](../../lib/vnext/native-host/codex-rolling-stable-candidate.ts)
-uses one isolated probe across releases. The 0.180.0 candidate remains on
-hold for authenticated use and has no production qualification. The earlier
-CDX3 decisions below retain their historical scope.
+uses one isolated probe across releases. The registry binds the ordinary
+default and its optional scoped helper to reviewed release bytes. Separate
+ordinary evidence resolved the earlier probe hold for 0.180.0. The original
+probe outcome and the CDX3 decisions below retain their historical scope.
+Strict identity remains on hold. Source selection alone does not show which
+build is installed on a device.
 
 **Next candidate under [#1199](https://github.com/hynk-studio/augnes/issues/1199).**
 Apply the [release decision policy](../verification/CODEX_ROLLING_STABLE_CANDIDATES_V0_1.md#release-decision-policy)

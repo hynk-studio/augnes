@@ -693,7 +693,7 @@ qualification records, pin, default selection and rollback evidence retain
 their meaning. There is no fallback download or last-known-good invocation
 fabrication. Production must not point at a disposable test store.
 
-The native remains the reviewed 0.153.4 executable, SHA-256
+The original pair used the reviewed 0.153.4 executable, SHA-256
 `b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3`.
 The official helper asset is `545043539`,
 `codex-code-mode-host-aarch64-apple-darwin.tar.gz` (22,569,619 bytes), archive
@@ -706,11 +706,15 @@ The verified upstream layout is `bin/codex` plus sibling
 These are release-digest, byte and source observations, not signed build
 attestations.
 
-Only a genuine scoped 0.153.4 task selects this paired view. The launch sets
+The [registry](../../lib/vnext/native-host/codex-qualified-runtime-registry.v1.json)
+binds each supported pair to its release, archive and executable digests.
+Only a scoped task on that exact build selects its paired view. The launch sets
 `features.code_mode_host={enabled=true,disable_in_process_fallback=true}` while
 retaining code-mode feature selection, prewarm and ambient suppression. Model
 metadata still owns CodeMode/CodeModeOnly routing. The typed host readback must
-match exactly. `agents.enabled=false` is also necessary: the pinned consumer
+match exactly. Explicitly clear both tool namespace lists in the disabled
+code-mode configuration. An inherited list may survive a scalar override.
+`agents.enabled=false` is also necessary because the upstream consumer
 otherwise lets bundled model metadata select v2 despite disabled feature flags.
 The non-tool native canary and historical 0.152.1 projection stay separate.
 Managed artifact integrity is revalidated before thread and turn boundaries.
@@ -738,7 +742,10 @@ rejected imports, interruption and parent/helper/command settlement. The helper
 itself is not spawned inside the task's OS sandbox: V8/import restrictions and
 the permissions applied to nested commands are distinct boundaries. Native
 input-request tools remain exposed and unexpected server requests still refuse;
-collaboration and MCP tools must be absent. The outer 180,000 ms execution and
+collaboration tools and configured MCP services must be absent. Some bundled
+routers expose resource lookup functions even without servers. In that case
+require empty resource and template inventories and a refused read.
+The outer 180,000 ms execution and
 10,000 ms RPC/settlement ceilings and reserve are unchanged. Fixture limits are
 smaller; helper defaults do not extend an outer invocation.
 
@@ -981,7 +988,7 @@ boundaries. The paired `codex_scoped_code_mode.v0.2` configuration fingerprint
 now names this input profile; the managed owner selects a distinct paired
 manifest/directory, without rewriting old native or paired manifests.
 
-For the paired 0.153.4 macOS profile, keep the source, approved instructions,
+For the paired macOS profile, keep the source, approved instructions,
 execution snapshot, child home and runtime state outside shared temporary
 directories and `/Applications`. Use the per-user Darwin temporary directory
 for the real fixture. Before launch, the adapter resolves physical paths,
@@ -1023,8 +1030,8 @@ corruption detection and cleanup-root refusal tested separately. It is not
 reassigned from worker-induced access or ordinary original-source drift.
 
 Typed `features.code_mode` namespace/yield overrides and forced non-Only flags
-must not survive the scoped scalar-false projection. Model metadata remains
-native-owned: bundled CodeModeOnly is exercised by the real fixture; pure
+must not survive the scoped projection. The real fixture uses bundled
+CodeModeOnly metadata from the native model catalog. Pure
 projection tests cover unsupported forced routing and missing/contradictory
 process backend refusal. They do not claim a cached/remote model catalog or
 actual model-selected dispatch was observed. In the pinned consumer both

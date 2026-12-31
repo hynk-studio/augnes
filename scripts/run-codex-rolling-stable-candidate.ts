@@ -15,15 +15,21 @@ async function main(): Promise<void> {
     throw new Error("usage: --follow-stable --base <exact-main-commit>");
   if (process.versions.node !== CANONICAL_NODE_VERSION || process.platform !== "darwin" || process.arch !== "arm64")
     throw new Error("codex_rolling_pinned_node_platform_required");
+  const registered = "/Users/hynk/code/augnes";
   const root = realpathSync.native(process.cwd());
   const base = args[2]!;
-  if (root !== "/Users/hynk/code/augnes" || git("rev-parse", "--show-toplevel") !== root ||
+  // A clean linked task checkout avoids changing the installed branch. Check
+  // membership as well as origin and share the one release/attempt inventory.
+  if (realpathSync.native(registered) !== registered || git("rev-parse", "--show-toplevel") !== root ||
+      git("rev-parse", "--path-format=absolute", "--git-common-dir") !== path.join(registered, ".git") ||
+      !git("worktree", "list", "--porcelain", "-z").split("\0").includes(`worktree ${root}`) ||
       git("remote", "get-url", "origin") !== "https://github.com/hynk-studio/augnes.git" ||
-      !/^[a-f0-9]{40}$/u.test(base) || git("rev-parse", "main") !== base || git("merge-base", base, "HEAD") !== base ||
-      git("status", "--porcelain") !== "" || git("branch", "--show-current") === "main")
+      !/^[a-f0-9]{40}$/u.test(base) || git("rev-parse", "refs/remotes/origin/main") !== base ||
+      git("merge-base", base, "HEAD") !== base ||
+      git("status", "--porcelain") !== "" || ["", "main"].includes(git("branch", "--show-current")))
     throw new Error("codex_rolling_exact_clean_source_required");
   const source = { base_commit: base, head_commit: git("rev-parse", "HEAD"), head_tree: git("rev-parse", "HEAD^{tree}") };
-  let evidence = root;
+  let evidence = registered;
   for (const name of [".augnes-local-verification", "codex-rolling-candidates"]) {
     evidence = path.join(evidence, name);
     if (!existsSync(evidence)) mkdirSync(evidence, { mode: 0o700 });

@@ -8,7 +8,7 @@ import { createCodexAppServerAdapterV01 } from "../lib/vnext/native-host/codex-a
 import { parse as parseToml } from "smol-toml";
 import { CANDIDATE_CONFIG_OVERRIDE_ARGS_V01, ROLLING_PROBE_ARGS_V01, observeRollingProbePolicyV01, observeCandidateConfigPolicyV01 } from "../lib/vnext/native-host/codex-ordinary-runtime-candidate";
 import {
-  isNewerCodexRollingStableV01, codexRollingFingerprintV01, prepareCodexCandidateCanaryV01, disposeCodexCandidateCanaryV01,
+  codexRollingFingerprintV01, prepareCodexCandidateCanaryV01, disposeCodexCandidateCanaryV01,
   emulateCodexCandidateCanaryForTestV01, type CodexRollingReceiptV01,
   consumeCodexCandidateCanaryV01, codexCandidateNativeAuthProfileFingerprintV01, claimCodexCandidateOrdinaryBrokerContextV01,
   codexCandidateCanaryLaunchContainsSecretForTestV01,
@@ -69,11 +69,11 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
   };
   try {
     const invalidPath = path.join(root, `${receipt.candidate.release_tag}-darwin-arm64.json`);
-    const unreviewed = path.join(root, "rust-v0.180.0-darwin-arm64.json");
-    writeFileSync(unreviewed, JSON.stringify({ ...receipt, candidate: { ...receipt.candidate, version: "0.180.0" } }),
+    const unreviewed = path.join(root, `${selected.artifact.release_tag}-darwin-arm64.json`);
+    writeFileSync(unreviewed, JSON.stringify({ ...receipt, candidate: { ...receipt.candidate, version: selected.artifact.version } }),
       { mode: 0o600 });
     await assert.rejects(prepareCodexCandidateCanaryV01({ receipt_path: unreviewed, review, archive_bytes: archive }),
-      /0180_authenticated_profile_unreviewed/);
+      /already_registered/);
     assert.equal(existsSync(unreviewed + ".ordinary-canary-claimed"), false);
     // The successor uses the current probe and separately reviewed private
     // canary arguments, without inheriting the legacy credential decision.
@@ -91,8 +91,9 @@ export async function testCodexCandidateCanaryBindingV01(root: string, initial: 
     const strictInput = { receipt_path: strictPath, review: strictReview, archive_bytes: archive };
     await assert.rejects(prepareCodexCandidateCanaryV01({ ...strictInput, review: { ...strictReview,
       credential_profile_fingerprint: review.credential_profile_fingerprint } }), /evidence_or_review_invalid/);
-    await assert.rejects(prepareCodexCandidateCanaryV01({ ...strictInput, native_auth: { approved_instruction_files: [] } }),
-      /authenticated_profile_unreviewed/);
+    await assert.rejects(prepareCodexCandidateCanaryV01({ ...strictInput, native_auth: {
+      storage: { cli_auth_credentials_store: "file", secret_auth_storage: null }, approved_instruction_files: [] } }),
+      /evidence_or_review_invalid/); // A private review cannot authorize a native home.
     const configFile = path.join(sourceHome, "config.toml");
     const originalConfig = readFileSync(configFile);
     writeFileSync(configFile, 'cli_auth_credentials_store="keyring"\n[features]\nsecret_auth_storage=true\n');
@@ -372,30 +373,30 @@ export async function testCodexNativeCandidateCanaryV01(root: string, initial: C
   process.env.CODEX_HOME = home; delete process.env.CODEX_SQLITE_HOME;
   process.env.AUGNES_CODEX_ORDINARY_CANDIDATE_TEST_MODE = "1";
   const receipt = structuredClone(initial);
-  // Reconstruct the historical broker fixture only, never relabel live evidence.
-  delete receipt.probe_profile;
-  receipt.attempts = [{ ...receipt.attempts[0]!, state: "compatible_exact", observed_cli_version: "0.153.4", cli_reported_version: "0.153.4",
-    observed_policy_fingerprint: policyFingerprint(), runtime_exercised_methods: ["initialize", "initialized", "account/read", "config/read"],
+  const configArgs = parseToml(ROLLING_PROBE_ARGS_V01.filter((_, i) => i > 0 && i % 2 === 0).join("\n"));
+  const policy = observeRollingProbePolicyV01({ config: { ...configArgs, forced_login_method: "chatgpt" } });
+  receipt.attempts = [{ ...receipt.attempts[0]!, state: "compatible_exact", observed_cli_version: receipt.candidate.version,
+    cli_reported_version: receipt.candidate.version, observed_policy_fingerprint: policy,
+    runtime_exercised_methods: ["initialize", "initialized", "account/read", "config/read"],
     private_environment_observed: true, account_disposition: "unauthenticated_empty_state", executable_fingerprint: receipt.native!.native_executable_sha256 }];
   receipt.failure_reason = null; receipt.disposition = "HOLD_INCOMPATIBLE_OR_UNCLEAR_DELTA";
   const selected = selectPinnedCodexQualifiedRuntimeV01();
   receipt.delta = { classification: "incompatible_or_unclear", baseline_source_commit: selected.artifact.tagged_source_commit,
     candidate_source_commit: receipt.candidate.tagged_source_commit, baseline_tree: "4".repeat(40), candidate_tree: receipt.candidate.source_tree,
     changed_paths: [], reason: "synthetic_native_profile_review" };
-  receipt.reviewed_reentry = { authorization_ref: "https://github.com/hynk-studio/augnes/issues/1234#issuecomment-123",
-    reason: "new_host_reported_client_version_rejection", prior_receipt_fingerprint: initial.receipt_fingerprint,
-    prior_canary_result_fingerprint: codexRollingFingerprintV01("synthetic-prior-result"), requested_model: "gpt-6-astra", requested_effort: "max" };
   const { receipt_fingerprint: ignored, ...material } = receipt; void ignored;
   receipt.receipt_fingerprint = codexRollingFingerprintV01(material);
   let count = 0;
-  const prepare = async (instructions = approved) => {
+  const keyring = { cli_auth_credentials_store: "keyring", secret_auth_storage: true } as const;
+  const fileStorage = { cli_auth_credentials_store: "file", secret_auth_storage: null } as const;
+  const prepare = async (instructions = approved, storage: Parameters<typeof codexCandidateNativeAuthProfileFingerprintV01>[1] = keyring) => {
     const directory = path.join(root, `native-canary-${count++}`); mkdirSync(directory, { mode: 0o700 });
-    const file = path.join(directory, "rust-v0.153.4-darwin-arm64.json"); writeFileSync(file, JSON.stringify(receipt), { mode: 0o600 });
+    const file = path.join(directory, `${receipt.candidate.release_tag}-darwin-arm64.json`); writeFileSync(file, JSON.stringify(receipt), { mode: 0o600 });
     return { directory, file, binding: await prepareCodexCandidateCanaryV01({ receipt_path: file, archive_bytes: archive,
-      native_auth: { approved_instruction_files: instructions }, review: {
+      native_auth: { storage, approved_instruction_files: instructions }, review: {
         decision: "COMPATIBLE_PROFILE_REUSE_SUPPORTED", receipt_fingerprint: receipt.receipt_fingerprint,
-        compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint, config_policy_fingerprint: policyFingerprint(),
-        credential_profile_fingerprint: codexCandidateNativeAuthProfileFingerprintV01(),
+        compatibility_profile_fingerprint: receipt.compatibility_profile_fingerprint, config_policy_fingerprint: policy,
+        credential_profile_fingerprint: codexCandidateNativeAuthProfileFingerprintV01(receipt, storage),
       } }) };
   };
   const configure = (backend: string) => writeFileSync(config, `cli_auth_credentials_store="${backend}"
@@ -403,6 +404,7 @@ forced_chatgpt_workspace_id="synthetic-workspace"
 [shell_environment_policy.set]
 SYNTHETIC_SECRET="never-echo-config-value"
 [features]
+${backend === "keyring" ? "secret_auth_storage=true" : ""}
 memories=true
 [mcp_servers.synthetic]
 command="never-start"
@@ -411,18 +413,13 @@ enabled=true
   try {
     configure("keyring");
     const before = [metadata(auth), metadata(database)];
-    // This exact native-auth profile is historical after 0.153.4 adoption.
-    // Preserve the single-use/newer-candidate gate: current qualification is
-    // not authority to replay its former candidate canary.
-    if (!isNewerCodexRollingStableV01(receipt.candidate.version, selected.artifact.version)) {
-      await assert.rejects(prepare(), /codex_candidate_canary_evidence_or_review_invalid/);
-      assert.deepEqual([metadata(auth), metadata(database)], before);
-      const directory = path.join(root, "native-canary-0");
-      assert.deepEqual(readdirSync(directory), ["rust-v0.153.4-darwin-arm64.json"]);
-      console.log(JSON.stringify({ native_canary: "non_newer_candidate_refused_before_claim_or_launch",
-        historical_native_auth_positive_cases: "retained_at_accepted_1239_head", provider_model_calls: 0 }));
-      return;
+    const reviewed = codexCandidateNativeAuthProfileFingerprintV01(receipt, keyring);
+    for (const storage of [fileStorage, { ...keyring, secret_auth_storage: false }]) {
+      assert.notEqual(reviewed, codexCandidateNativeAuthProfileFingerprintV01(receipt, storage));
+      await assert.rejects(prepare(approved, storage), /native_auth_source_unreviewed/);
     }
+    assert.notEqual(reviewed,
+      codexCandidateNativeAuthProfileFingerprintV01({ ...receipt, native: { ...receipt.native!, native_executable_sha256: "sha256:" + "0".repeat(64) } }, keyring));
     await assert.rejects(prepare([]), /unapproved_instructions/);
     process.env.CODEX_SQLITE_HOME = path.join(root, "fresh-private-sqlite");
     await assert.rejects(prepare(), /state_context_mismatch/); delete process.env.CODEX_SQLITE_HOME;
@@ -432,7 +429,7 @@ enabled=true
     assert.equal(existsSync(drift.binding.execution_root), false);
     for (const [backend, scenario] of [["file", "success"], ["keyring", "success"], ["keyring", "unauthenticated"],
       ["keyring", "config_mismatch"], ["keyring", "auth_mismatch"], ["keyring", "model_mismatch"], ["keyring", "failed"], ["keyring", "result_mismatch"]] as const) {
-      configure(backend); const prepared = await prepare();
+      configure(backend); const prepared = await prepare(approved, backend === "file" ? fileStorage : keyring);
       assert.notEqual(prepared.binding.native_auth!.profile_fingerprint, codexCandidateOrdinaryBrokerProfileFingerprintV01());
       assert.throws(() => provisionCodexCandidateOrdinaryAuthV01(prepared.binding), /broker_admission_refused/);
       emulateCodexCandidateCanaryForTestV01(prepared.binding, scenario);

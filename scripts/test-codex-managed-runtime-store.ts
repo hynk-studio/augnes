@@ -1006,6 +1006,14 @@ async function compatibleSuccessor(): Promise<void> {
   const fixture = fixtureArtifact("9.8.7", 987);
   const { artifact, archive } = fixture;
   const previous = HISTORICAL_CODEX_REGISTRY.artifacts[2]!;
+  // Bind the synthetic release to its actual predecessor for retention.
+  const qualification = artifact.qualification_evidence;
+  assert.equal(qualification.kind, "reviewed_exact_ordinary_qualified_v0_1");
+  const { fingerprint: _old, ...source } = qualification.source_schema_review;
+  source.baseline = { release_tag: previous.release_tag, tagged_source_commit: previous.tagged_source_commit,
+    source_tree: "8".repeat(40) };
+  artifact.qualification_evidence = { ...qualification, source_schema_review: {
+    ...source, fingerprint: codexRuntimeCandidateSourceSchemaReviewFingerprintV01(source) } };
   const original = registryWith([...HISTORICAL_CODEX_REGISTRY.artifacts, artifact], previous.entry_id);
   assert.equal(selectPinnedCodexQualifiedRuntimeV01({ registry: original }).artifact.entry_id, previous.entry_id);
   const updated = registryWith([...original.artifacts], artifact.entry_id);
@@ -1049,6 +1057,9 @@ async function compatibleSuccessor(): Promise<void> {
   assert.equal((await ensure(updated)).store_manifest_fingerprint, installed.store_manifest_fingerprint);
   assert.equal(downloads, 1);
   assert.deepEqual(readFileSync(installed.canonical_native_executable), fixture.native);
+  const noReceipt = enforceCodexManagedRuntimeRetentionForTestV01({ root, active: installed, dependencies: dependencies(updated) });
+  assert.deepEqual(new Set(noReceipt.protected_entry_ids), new Set([artifact.entry_id, previous.entry_id]));
+  assert(!existsSync(path.join(root, "state", "last-known-good.json")));
   const keys = [...codexManagedRuntimeRetentionKeysV01(artifact, previous)];
   assert.equal(keys.length, 3);
   assert.equal(keys.filter(key => key.startsWith(previous.entry_id)).length, 2);

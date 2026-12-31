@@ -9,7 +9,7 @@ import { parse } from "smol-toml";
 import { canonicalizeProtocolValueV01, createProtocolSha256V01 } from "@/lib/vnext/protocol-primitives";
 import { inspectNativeHostPhysicalRootIdentityV01 } from "@/lib/vnext/native-host/project-root-identity";
 import { selectPinnedCodexQualifiedRuntimeV01 } from "./codex-qualified-runtime-registry";
-import { CODEX_SCOPED_CODE_MODE_HOST_V01, CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 } from "./codex-managed-runtime-store";
+import { codexScopedCodeModeBindingV01 } from "./codex-managed-runtime-store";
 import type { NativeHostPhysicalRootIdentityV01, NativeHostRequestV01, NativeHostRootScopeV01 } from "@/types/vnext/native-host-adapter";
 import type { NativeHostTimeoutSchedulerV01 } from "@/lib/vnext/runtime/direct-native-host-round-trip";
 import type Database from "better-sqlite3";
@@ -63,14 +63,12 @@ export interface CodexScopedRuntimeArtifactV01 {
   compatibility_profile_fingerprint: string;
 }
 export function assertCodexScopedRuntimeArtifactV01(artifact: CodexScopedRuntimeArtifactV01): void {
-  const paired = CODEX_SCOPED_CODE_MODE_HOST_V01;
-  const tuples = [
-    ["0.152.1", "sha256:8194ea3181f330e63023b234b0b231855e5874e0331c5ef7cbc490591497a7bf", "5adb68a49933ae446bf11935662c83dba55a0804"],
-    [paired.version, paired.native_executable_sha256, paired.tagged_source_commit],
-  ];
+  // Only the original single-binary extension predates paired hosts.
+  const legacy = artifact.version === "0.152.1" &&
+    artifact.native_executable_sha256 === "sha256:8194ea3181f330e63023b234b0b231855e5874e0331c5ef7cbc490591497a7bf" &&
+    artifact.tagged_source_commit === "5adb68a49933ae446bf11935662c83dba55a0804";
   if (artifact.compatibility_profile_fingerprint !== "sha256:a4cfb0e38fd6a2af0d29a467c2c5db2579cdc784e93a820f3482fa2c8a1d663a" ||
-      !tuples.some(([version, hash, source]) => artifact.version === version &&
-        artifact.native_executable_sha256 === hash && artifact.tagged_source_commit === source))
+      (!legacy && !codexScopedCodeModeBindingV01(artifact)))
     refuse("runtime_extension_unqualified");
 }
 
@@ -361,10 +359,10 @@ function permissionProjection(value: unknown): Record<string, unknown> {
   // Pinned PermissionProfileToml serializes these Option fields as null.
   // Normalize only those known absent defaults; every non-null addition,
   // inherited root, network rule, or unknown field still fails equality.
-  for (const key of ["description", "extends", "workspace_roots"]) if (p[key] === null) delete p[key];
+  for (const key of ["description", "extends", "workspace_roots", "credentials"]) if (p[key] === null) delete p[key];
   const fs = record(p.filesystem), net = record(p.network);
   if (fs.glob_scan_max_depth === null) delete fs.glob_scan_max_depth;
-  for (const key of ["proxy_url", "enable_socks5", "socks_url", "enable_socks5_udp", "allow_upstream_proxy",
+  for (const key of ["proxy_url", "transparent_tcp", "enable_socks5", "socks_url", "enable_socks5_udp", "allow_upstream_proxy",
     "dangerously_allow_non_loopback_proxy", "dangerously_allow_all_unix_sockets", "mode", "domains", "unix_sockets", "allow_local_binding", "mitm"])
     if (net[key] === null) delete net[key];
   return p;
@@ -403,7 +401,7 @@ function assertPrivatePlacement(location: string) {
 export function prepareScopedCodexLaunchV01(scope: CodexScopedTaskV01, environment: NodeJS.ProcessEnv,
   runtime: CodexScopedRuntimeArtifactV01 = selectPinnedCodexQualifiedRuntimeV01().artifact): ScopedCodexLaunchV01 {
   const m = material(scope);
-  if (runtime.version === CODEX_SCOPED_CODE_MODE_HOST_V01.version && process.platform === "darwin") {
+  if (codexScopedCodeModeBindingV01(runtime) && process.platform === "darwin") {
     const home = environment.HOME ?? os.homedir();
     const codexHome = environment.CODEX_HOME ?? path.join(home, ".codex");
     for (const location of [m.root, m.snapshot.root, ...m.approved_instruction_files.map(file => file.path),
@@ -423,34 +421,49 @@ export function projectScopedCodexLaunchV01(scope: CodexScopedTaskV01, environme
   return prepareRestrictedCodexLaunchV01({ ...m, source_root: m.root, root: m.snapshot.root }, scope.fingerprint, environment, runtime, false);
 }
 
+export type CodexNativeAuthStorageV01 = Readonly<{
+  cli_auth_credentials_store: "file" | "keyring";
+  secret_auth_storage: boolean | null; // null reviews an unspecified source flag.
+}>;
+
 /** Candidate-only narrowing projection. This is configuration, not an execution
  * grant or a fabricated TaskContextPacket scope. Only the existing candidate
  * owner may bind it to an exact artifact and its single-use canary. */
 export function prepareCodexNativeCanaryLaunchV01(input: {
+  storage: CodexNativeAuthStorageV01;
   root: string; fingerprint: string;
   approved_instruction_files: readonly Readonly<{ path: string; sha256: string }>[];
 }, environment: NodeJS.ProcessEnv, runtime: CodexScopedRuntimeArtifactV01): ScopedCodexLaunchV01 {
-  if (runtime.version !== CODEX_SCOPED_CODE_MODE_HOST_V01.version || !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
+  // A non-tool candidate uses no helper. Its actual provenance, probe and
+  // single-use grant are bound by the rolling owner before this projection.
+  if (!input.storage || runtime.compatibility_profile_fingerprint !== selectPinnedCodexQualifiedRuntimeV01().compatibility_profile.fingerprint ||
+      !/^sha256:[a-f0-9]{64}$/u.test(runtime.native_executable_sha256) || !/^[a-f0-9]{40}$/u.test(runtime.tagged_source_commit) ||
+      !/^sha256:[a-f0-9]{64}$/u.test(input.fingerprint) ||
       input.approved_instruction_files.length > 4 || input.approved_instruction_files.some(f =>
         !path.isAbsolute(f.path) || !/^[a-f0-9]{64}$/u.test(f.sha256) || digest(fileBytes(f.path)) !== f.sha256))
     refuse("native_canary_inputs_invalid");
-  return prepareRestrictedCodexLaunchV01({ ...structuredClone(input), files: [] }, input.fingerprint, environment, runtime, true);
+  return prepareRestrictedCodexLaunchV01({ ...structuredClone(input), files: [] }, input.fingerprint, environment, runtime, input.storage);
 }
 
 function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files" | "approved_instruction_files"> & { source_root?: string },
   fingerprint: string, environment: NodeJS.ProcessEnv, runtime: CodexScopedRuntimeArtifactV01,
-  nativeCanary: boolean): ScopedCodexLaunchV01 {
-  assertCodexScopedRuntimeArtifactV01(runtime);
+  reviewedStorage: CodexNativeAuthStorageV01 | false): ScopedCodexLaunchV01 {
+  const nativeCanary = reviewedStorage !== false;
+  if (!nativeCanary) assertCodexScopedRuntimeArtifactV01(runtime);
   const runtimeVersion = runtime.version; // Detached; no mutable caller binding retained.
   // Model metadata still owns tool-mode routing. Only the exact task extension
   // selects the process provider; it neither forces code mode nor changes the
   // catalog. Scalar false on the other routes replaces inherited host tables.
-  const paired = runtimeVersion === CODEX_SCOPED_CODE_MODE_HOST_V01.version;
-  const processCodeMode = paired && !nativeCanary;
+  const paired = codexScopedCodeModeBindingV01(runtime);
+  const processCodeMode = paired !== null && !nativeCanary;
+  // A scalar false can disable the feature but leave inherited routing in
+  // place. Set the native defaults explicitly and verify the complete table.
+  const routing = processCodeMode ? { enabled: false, default_exec_yield_time_ms: 30_000,
+    excluded_tool_namespaces: [], direct_only_tool_namespaces: [] } : false;
   const codeModeHost = processCodeMode ? { enabled: true, disable_in_process_fallback: true } : false;
   const disabledFeatures = [
     ...DISABLED_FEATURES,
-    ...(paired ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
+    ...(paired || nativeCanary ? ["context_management", "mcp_oauth_refresh_coordination"] : []),
     ...(nativeCanary ? ["shell_tool", "unified_exec"] : []),
   ];
   const codexHome = path.resolve(environment.CODEX_HOME ?? path.join(environment.HOME ?? os.homedir(), ".codex"));
@@ -491,6 +504,12 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     assertShellEnvironmentPolicy(c.shell_environment_policy);
     Object.keys(optionalRecord(c.mcp_servers)).forEach(name => servers.add(name));
   }
+  if (reviewedStorage && (
+      !["file", "keyring"].includes(reviewedStorage.cli_auth_credentials_store) ||
+      nativeAuthInputs.get("cli_auth_credentials_store") !== reviewedStorage.cli_auth_credentials_store ||
+      (reviewedStorage.secret_auth_storage !== null && typeof reviewedStorage.secret_auth_storage !== "boolean") ||
+      (nativeAuthInputs.get("secret_auth_storage") ?? null) !== reviewedStorage.secret_auth_storage))
+    refuse("native_auth_source_unreviewed");
   if (servers.size > 32) refuse("configuration_bound_exceeded");
   for (const name of ["AGENTS.md", "AGENTS.override.md"]) {
     const p = path.join(codexHome, name);
@@ -514,8 +533,8 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     approval_policy: "never", approvals_reviewer: "user",
     // Metadata can select multi-agent v2 despite both feature flags being off.
     // This pinned Config consumer overrides that selection without a catalog edit.
-    ...(processCodeMode ? { agents: { enabled: false } } : {}),
-    features: { ...Object.fromEntries(disabledFeatures.map(f => [f, false])), code_mode_host: codeModeHost, skip_host_skill_discovery: true },
+    ...(processCodeMode || nativeCanary ? { agents: { enabled: false } } : {}),
+    features: { ...Object.fromEntries(disabledFeatures.map(f => [f, false])), code_mode: routing, code_mode_host: codeModeHost, skip_host_skill_discovery: true },
     memories: { use_memories: false, generate_memories: false },
     mcp_servers: Object.fromEntries([...servers].sort().map(name => [name, { enabled: false }])),
     skills: { bundled: { enabled: false }, include_instructions: false },
@@ -544,11 +563,8 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
     // This typed host setting chooses a different executable. Checking only
     // enabled (or accepting scalar true) would not establish the backend.
     if (!equal(features.code_mode_host, codeModeHost)) refuse("code_mode_backend_mismatch");
-    // A disabled typed CodeMode table can still change nested/direct-only
-    // namespaces and yield behavior. Our scalar override must replace it, not
-    // merely turn off its feature bit. Metadata remains the routing owner.
-    if (features.code_mode !== false || features.code_mode_only !== false) refuse("code_mode_routing_override");
-    if (processCodeMode && optionalRecord(c.agents).enabled !== false) refuse("agents_enabled");
+    if (!equal(features.code_mode, routing) || features.code_mode_only !== false) refuse("code_mode_routing_override");
+    if ((processCodeMode || nativeCanary) && optionalRecord(c.agents).enabled !== false) refuse("agents_enabled");
     if (processCodeMode && features.shell_tool != null && features.shell_tool !== true)
       refuse("nested_command_tool_disabled");
     if (nativeCanary) for (const [key, expected] of nativeAuthInputs) {
@@ -607,7 +623,7 @@ function prepareRestrictedCodexLaunchV01(m: Pick<StageMaterial, "root" | "files"
         refuse("command_environment_mismatch");
     },
     configuration_fingerprint: createProtocolSha256V01(canonicalizeProtocolValueV01({ settings, source_hashes: [...sourceHashes] })),
-    code_mode_profile_fingerprint: processCodeMode ? CODEX_SCOPED_CODE_MODE_PROFILE_FINGERPRINT_V01 : null,
+    code_mode_profile_fingerprint: processCodeMode ? paired.profile_fingerprint : null,
     assert_sources_current: assertSources, assert_configuration: assertConfiguration, assert_thread: assertThread,
     assert_mcp_catalog(response: unknown) {
       const r = record(response);

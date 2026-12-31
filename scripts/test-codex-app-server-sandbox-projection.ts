@@ -36,7 +36,9 @@ import { scopedCodeModeNativeV01 } from "./test-codex-scoped-code-mode";
 
 // Ordinary approval alone does not qualify the scoped extension. Keep testing
 // the reviewed projections even when the current pin cannot start scoped work.
-const pairedArtifact = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
+const currentPin = selectPinnedCodexQualifiedRuntimeV01().artifact;
+const originalPair = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.153.4-darwin-arm64" }).artifact;
+const pairedArtifact = currentPin.scoped_code_mode_host ? currentPin : originalPair;
 const rollbackArtifact = getCodexReviewedRuntimeArtifactV01({ entry_id: "codex-rust-v0.152.1-darwin-arm64" }).artifact;
 const ownedScopes: Awaited<ReturnType<typeof createOwnedScopeV01>>[] = [];
 async function createCodexScopedTaskV01(input: Parameters<typeof createOwnedScopeV01>[0]) {
@@ -523,6 +525,7 @@ async function ordinaryAuthAdmissionV01(testRoot: string): Promise<void> {
     ["ordinary_api_method", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_unexpected_token", false, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
     ["ordinary_unexpected_token", true, "getAuthStatus", "codex_ordinary_chatgpt_auth_required"],
+    ["ordinary_unknown_account_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
     ["ordinary_mode_change", false, "thread/start", "codex_ordinary_auth_mode_changed"],
     ["ordinary_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
     ["ordinary_thread_provider_mismatch", false, "thread/start", "codex_ordinary_provider_mismatch"],
@@ -1107,7 +1110,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   assert.equal(incidentRecorder!.readIncidentCaptureStatus().hook_status, "not_observed");
   const pin = selectPinnedCodexQualifiedRuntimeV01().artifact;
   const scopedPin = pin.entry_id === pairedArtifact.entry_id || pin.entry_id === rollbackArtifact.entry_id;
-  const scenarios = scopedPin ? ["scoped_success", "scoped_external", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"] : ["scoped_success"];
+  const scenarios = scopedPin ? ["scoped_success", "scoped_external", "scoped_routing_repeat", "scoped_routing_other", "scoped_remote_enabled", "scoped_unsupported_capability", "scoped_ignored_memory", "scoped_ignored_mcp", "scoped_ignored_permissions", "scoped_ignored_environment_filter", "scoped_ignored_code_mode_host", "scoped_ignored_agents", "scoped_command_environment_mismatch", "scoped_mcp_tool", "scoped_profile_mismatch", "scoped_model_mismatch", "scoped_effort_mismatch", "scoped_approval", "scoped_effect", "scoped_settings_drift", "scoped_result_effect", "scoped_cancel"] : ["scoped_success"];
   for (const scenario of scenarios) {
     const scope = await scopeFor();
     const tracePath = path.join(testRoot, `${scenario}.jsonl`);
@@ -1211,6 +1214,13 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
     { enabled: true, disable_in_process_fallback: true });
   const response = { config: structuredClone(candidateLaunch.settings), layers: [{ name: { type: "sessionFlags" } }] };
   candidateLaunch.assert_configuration(response);
+  // Optional permissions may be serialized as null. Neither a credential
+  // policy nor an active proxy may be silently discarded.
+  for (const addition of [{ credentials: {} }, { network: { enabled: false, transparent_tcp: true } }]) {
+    const withPolicy = structuredClone(response);
+    Object.assign((withPolicy.config.permissions as Profiles)[candidateLaunch.profile_name]!, addition);
+    assert.throws(() => candidateLaunch.assert_configuration(withPolicy), /effective_permissions_mismatch/);
+  }
   for (const field of ["code_mode", "code_mode_only"]) for (const mode of [true, { enabled: false },
     { enabled: false, excluded_tool_namespaces: ["functions"] }, { enabled: false, direct_only_tool_namespaces: ["functions"] }])
     assert.throws(() => candidateLaunch.assert_configuration({ ...response, config: { ...response.config,
@@ -1237,6 +1247,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   // requirement on native AuthManager, which must preserve the effective route.
   writeFileSync(configFile, 'cli_auth_credentials_store="keyring"\n[features]\nsecret_auth_storage=true\n');
   const canaryLaunch = prepareCodexNativeCanaryLaunchV01({ root: stage, fingerprint: scope.fingerprint,
+    storage: { cli_auth_credentials_store: "keyring", secret_auth_storage: true },
     approved_instruction_files: [] }, environment, candidate);
   assert.equal((canaryLaunch.settings.features as Record<string, unknown>).code_mode_host, false);
   assert.equal((canaryLaunch.settings.features as Record<string, unknown>).shell_tool, false);
@@ -1272,7 +1283,7 @@ async function scopedProjectionV01(testRoot: string): Promise<void> {
   await assert.rejects(assertCodexScopedTaskCurrentV01(scope), /file_unavailable_or_changed/);
   rmSync(path.join(stage, "TASK.txt")); writeFileSync(path.join(stage, "TASK.txt"), original);
   await clockBoundaryV01(scopeFor, request);
-  if (process.argv.includes("--pinned-host-sandbox") || process.argv.includes("--candidate-01534-archive"))
+  if (process.argv.some(arg => ["--pinned-host-sandbox", "--reviewed-archive", "--candidate-01534-archive"].includes(arg)))
     await pinnedSandboxV01(testRoot, stage, held, environment, await scopeFor());
   const coverage = scopedPin ? `${scenarios.length} fake-host scenarios` : "unsupported pin refused before spawn, fake-host scenarios not run";
   console.log(`codex scoped projection: ${coverage}; source/ambient/clock refusals passed; study calls=0`);
@@ -1368,29 +1379,23 @@ async function clockBoundaryV01(scopeFor: (stage?: 1 | 2, packet?: NativeHostReq
 
 async function pinnedSandboxV01(testRoot: string, stage: string, held: string, environment: NodeJS.ProcessEnv, scope: Awaited<ReturnType<typeof createCodexScopedTaskV01>>): Promise<void> {
   assert.equal(process.platform, "darwin", "This explicit check requires the pinned macOS host");
-  // An explicit offline check of ONE exact candidate archive, not PATH or a
-  // forged qualified selection. The production/default check stays unchanged.
-  const archiveIndex = process.argv.indexOf("--candidate-01534-archive");
-  const runtime = archiveIndex < 0 ? selectPinnedCodexQualifiedRuntimeV01().artifact : {
-    version: "0.153.4", tagged_source_commit: "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-    native_executable_sha256: "sha256:b973d440acac501fd2594a43e7ca9ce41e0a65b9dfb28d0d7a7837c99e1261e3",
-    compatibility_profile_fingerprint: "sha256:a4cfb0e38fd6a2af0d29a467c2c5db2579cdc784e93a820f3482fa2c8a1d663a",
-  };
+  // The historical flag still resolves only the original pair. Use the
+  // reviewed manifest for both offline and installed checks.
+  const legacy = process.argv.includes("--candidate-01534-archive");
+  const archiveIndex = process.argv.indexOf(legacy ? "--candidate-01534-archive" : "--reviewed-archive");
+  const runtime = legacy ? originalPair : currentPin;
   let executable: string;
   if (archiveIndex < 0) executable = resolveCodexProductionRuntimeV01().canonical_native_executable;
   else {
     assert.equal(process.argv.includes("--pinned-host-sandbox"), false);
     assert.ok(process.argv[archiveIndex + 1]);
     const destination = path.join(testRoot, "candidate-artifact"); mkdirSync(destination, { mode: 0o700 });
-    const native = extractDiscoveredCodexCandidateArchiveV01({ artifact: {
-      version: runtime.version, platform: "darwin", architecture: "arm64", upstream_target_triple: "aarch64-apple-darwin",
-      qualified_provenance_asset: { acquisition_route: "standalone_release_tarball", asset_id: 545043537,
-        asset_name: "codex-aarch64-apple-darwin.tar.gz", size_bytes: 87323149,
-        digest: "sha256:8cf911ea676523bfb2121ec561848d2aba564890ad536db4d8a3353f2b9850b1",
-        digest_mechanism: "official_github_release_asset_digest_sha256" },
-    }, archive_bytes: readFileSync(process.argv[archiveIndex + 1]!), destination });
+    const evidence = runtime.qualification_evidence;
+    assert.equal(evidence.kind, "reviewed_exact_ordinary_qualified_v0_1");
+    const native = extractDiscoveredCodexCandidateArchiveV01({ artifact: runtime,
+      archive_bytes: readFileSync(process.argv[archiveIndex + 1]!), destination });
     assert.equal(native.native_executable_sha256, runtime.native_executable_sha256);
-    assert.equal(native.extracted_native_size_bytes, 220584000);
+    assert.equal(native.extracted_native_size_bytes, evidence.source_schema_review.candidate.extracted_native_size_bytes);
     executable = native.native_executable;
   }
   const startupMarker = path.join(testRoot, "unapproved-mcp-started");
@@ -1409,6 +1414,7 @@ async function pinnedSandboxV01(testRoot: string, stage: string, held: string, e
     const nativeConfigBefore = readFileSync(configFile);
     writeFileSync(configFile, 'cli_auth_credentials_store="file"\nforced_login_method="chatgpt"\nforced_chatgpt_workspace_id="00000000-0000-4000-8000-000000000001"\n' + nativeConfigBefore.toString("utf8"));
     const nativeLaunch = prepareCodexNativeCanaryLaunchV01({ root: stage,
+      storage: { cli_auth_credentials_store: "file", secret_auth_storage: null },
       fingerprint: createProtocolSha256V01("synthetic-native-canary-only"), approved_instruction_files: [] }, environment, runtime);
     await pinnedConfigurationV01(executable, nativeLaunch, environment, stage, testRoot, runtime.version);
     assert.equal(nativeLaunch.settings.features && (nativeLaunch.settings.features as Record<string, unknown>).shell_tool, false);

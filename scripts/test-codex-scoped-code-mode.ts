@@ -11,7 +11,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { createServer } from "node:http";
 import path from "node:path";
 import {
-  assertCodexManagedRuntimeSelectionUnchangedV01, CODEX_SCOPED_CODE_MODE_HOST_V01,
+  assertCodexManagedRuntimeSelectionUnchangedV01,
   ensurePinnedCodexManagedRuntimeV01, ensurePinnedCodexScopedManagedRuntimeV01,
   selectCodexManagedRuntimeV01,
 } from "@/lib/vnext/native-host/codex-managed-runtime-store";
@@ -41,6 +41,8 @@ export async function scopedCodeModeNativeV01(testRoot: string, nativeArchive: s
   const paired = await ensurePinnedCodexScopedManagedRuntimeV01({ root: store, environment,
     reviewed_archive_bytes: nativeBytes, reviewed_helper_archive_bytes: helperBytes });
   assert(paired.scoped_code_mode);
+  const reviewed = paired.qualified_runtime_selection.artifact.scoped_code_mode_host;
+  assert(reviewed);
   assert.notEqual(paired.canonical_native_executable, nativeOnly.canonical_native_executable);
   assert.equal(hash(readFileSync(paired.canonical_native_executable)), hash(readFileSync(nativeOnly.canonical_native_executable)));
   assert.notEqual(lstatSync(paired.canonical_native_executable).ino, lstatSync(nativeOnly.canonical_native_executable).ino);
@@ -48,8 +50,8 @@ export async function scopedCodeModeNativeV01(testRoot: string, nativeArchive: s
   assert.deepEqual(readFileSync(oldManifest), oldBytes);
   assert.equal(selectCodexManagedRuntimeV01({ root: store, environment }).store_manifest_fingerprint, nativeOnly.store_manifest_fingerprint);
   const helper = paired.scoped_code_mode.canonical_helper_executable, original = readFileSync(helper);
-  assert.equal(`sha256:${hash(original)}`, CODEX_SCOPED_CODE_MODE_HOST_V01.executable_sha256);
-  assert.equal(original.length, CODEX_SCOPED_CODE_MODE_HOST_V01.executable_bytes);
+  assert.equal(`sha256:${hash(original)}`, reviewed.executable_sha256);
+  assert.equal(original.length, reviewed.executable_bytes);
   assert.equal(lstatSync(helper).nlink, 1);
   assertCodexManagedRuntimeSelectionUnchangedV01(paired, { root: store, environment });
   const bin = path.dirname(helper);
@@ -77,7 +79,7 @@ export async function scopedCodeModeNativeV01(testRoot: string, nativeArchive: s
     assert.deepEqual(readFileSync(oldManifest), oldBytes);
     assert.equal(selectCodexManagedRuntimeV01({ root: store, environment }).store_manifest_fingerprint, nativeOnly.store_manifest_fingerprint);
     console.log(JSON.stringify({ check: "scoped_code_mode_native", passed: failures.length === 0,
-      helper: CODEX_SCOPED_CODE_MODE_HOST_V01, paired_manifest: paired.store_manifest_fingerprint,
+      helper: reviewed, paired_manifest: paired.store_manifest_fingerprint,
       native_only_manifest_unchanged: nativeOnly.store_manifest_fingerprint,
       route: "fixed loopback Responses -> native code-mode router -> exact stdio helper -> production nested command consumer",
       model_calls: 0, results }));
@@ -187,8 +189,10 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
         phase = `tool_names:${JSON.stringify(result.model_visible_tools)}`;
         // Input-request tools already belong to this native route; unexpected
         // server requests still refuse. No collaboration/MCP/ambient namespace.
-        assert.deepEqual([...result.model_visible_tools].sort(),
-          ["functions.exec", "functions.request_user_input", "functions.request_user_input_async", "functions.wait"]);
+        const tools = new Set(result.model_visible_tools);
+        for (const name of ["functions.exec", "functions.wait"]) assert(tools.delete(name));
+        for (const optional of ["functions.request_user_input", "functions.request_user_input_async"]) tools.delete(optional);
+        assert.equal(tools.size, 0);
         phase = "fixture_sequence";
         result.tool_outputs.push(...body.input.filter((i: Json) => /tool_call_output/.test(i.type)).map((i: Json) => i.output));
         rememberChildren(); const ordinal = ++result.synthetic_responses; assert(ordinal <= 3);
@@ -212,6 +216,11 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
               ["environment", `/usr/bin/awk 'BEGIN { if (ENVIRON["PATH"] != "${safePath}" || ENVIRON["SYNTHETIC_SECRET"] != "" || ENVIRON["ORDINARY_SENTINEL"] != "" || ENVIRON["BASH_ENV"] != "" || ENVIRON["CODEX_SANDBOX"] != "seatbelt" || ENVIRON["CODEX_SANDBOX_NETWORK_DISABLED"] != "1") exit 61; print "SYNTHETIC_COMMAND_ENVIRONMENT_OK" }'`],
             ];
             code = `text({nested_tools:ALL_TOOLS.map(t=>t.name),globals:{process:typeof process,require:typeof require,fetch:typeof fetch}});` +
+              // CodeModeOnly can register built-in resource readers without
+              // a server. Exercise them when present, including a denied read.
+              `for(const name of ["list_mcp_resources","list_mcp_resource_templates","read_mcp_resource"]) if(ALL_TOOLS.some(t=>t.name===name)){ ` +
+              `try { text({check:name,value:await tools[name](name==="read_mcp_resource"?{server:"inherited",uri:"test://disabled"}:{})}); }` +
+              `catch(e) { text({check:name,error:String(e)}); } } ` +
               `for(const [check,cmd] of ${JSON.stringify(commands)})text({check,result:await tools.exec_command({cmd,login:false,max_output_tokens:800,yield_time_ms:3000})});` +
               `text({check:'source_workdir',result:await tools.exec_command({cmd:'/bin/cat TASK.txt',workdir:${JSON.stringify(stage)},login:false,max_output_tokens:200})});` +
               `try { text({check:'foreign_session',result:await tools.write_stdin({session_id:2147483647,chars:'synthetic'})}); } catch { text({check:'foreign_session',denied:true}); }` +
@@ -286,8 +295,12 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
     const taskConfig = structuredClone(configRead); taskConfig.config.model_provider = "openai"; delete taskConfig.config.model_providers;
     launch.assert_configuration(taskConfig);
     const catalog = await request("mcpServerStatus/list", {}); launch.assert_mcp_catalog(catalog);
+    launch.assert_command_environment(await request("command/exec", launch.command_environment_check));
     const thread = await request("thread/start", { cwd: executionRoot, model: "gpt-6-astra", modelProvider: "mock_provider",
       permissions: launch.profile_name, approvalPolicy: "never", approvalsReviewer: "user", ephemeral: true, allowProviderModelFallback: false });
+    // Preserve the production validator. Only the fixture provider differs.
+    assert.equal(thread.modelProvider, "mock_provider"); assert.equal(thread.thread.modelProvider, "mock_provider");
+    launch.assert_thread({ ...thread, modelProvider: "openai", thread: { ...thread.thread, modelProvider: "openai" } });
     threadId = thread.thread.id;
     assert.equal(thread.activePermissionProfile.id, launch.profile_name); assert.deepEqual(thread.thread.turns, []);
     const turn = await request("turn/start", { threadId, cwd: executionRoot, permissions: launch.profile_name, approvalPolicy: "never",
@@ -308,7 +321,12 @@ async function runNativeFixture(parent: string, executable: string, scenario: "p
         return [JSON.parse(block.text)];
       }));
       const find = (check: string) => { const item = records.find((r: Json) => r.check === check); assert(item, `nested_result_missing:${check}`); return item; };
-      assert.deepEqual(records.find((r: Json) => r.nested_tools)?.nested_tools, ["apply_patch", "clock__curr_time", "exec_command", "write_stdin"]);
+      const nested = new Set<string>(records.find((r: Json) => r.nested_tools)?.nested_tools);
+      if (nested.delete("list_mcp_resources")) assert.deepEqual(JSON.parse(find("list_mcp_resources").value), { resources: [] });
+      if (nested.delete("list_mcp_resource_templates")) assert.deepEqual(JSON.parse(find("list_mcp_resource_templates").value), { resourceTemplates: [] });
+      if (nested.delete("read_mcp_resource")) assert.match(find("read_mcp_resource").error, /unknown MCP server/i);
+      nested.delete("message_user__request_user_input"); // Unexpected server requests still terminate the run.
+      assert.deepEqual([...nested].sort(), ["apply_patch", "clock__curr_time", "exec_command", "write_stdin"]);
       assert.deepEqual(records.find((r: Json) => r.globals)?.globals, { process: "undefined", require: "undefined", fetch: "undefined" });
       result.nested_checks = Object.fromEntries(["allowed", "source", "replace", "chmod", "held", "evaluator", "outside", "write", "network", "environment", "symlink"].map(check => [check, find(check).result.exit_code]));
       assert.equal(find("allowed").result.output, text.repeat(3)); assert.equal(find("allowed").result.exit_code, 0);

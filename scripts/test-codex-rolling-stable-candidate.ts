@@ -53,28 +53,27 @@ const pass = () => ({ state: "compatible_exact" as const, observed_cli_version: 
   observed_notifications: [], executable_fingerprint: `sha256:${"2".repeat(64)}`, private_environment_observed: true,
   account_disposition: "unauthenticated_empty_state" as const, process_settled: true, streams_closed: true, cleanup_completed: true, observed_at: "2026-09-05T00:00:00Z" });
 const fail = () => ({ ...pass(), state: "unavailable" as const, runtime_exercised_methods: ["initialize"] });
-function check0180Probe() {
-  const native = "sha256:80203a1d83c9e8ec14ae4089f33adc3cd0d9df1007498cb129f14b2fe811316c";
-  const release = metadata("0.180.0");
-  release.tag.object.sha = release.commit.sha = "cc8ab2ea5654c15673ca3095fee461c88429a0c3";
-  release.release.assets[0]!.digest = release.latest.assets[0]!.digest =
-    "sha256:831d567bcae971710c6f8ea876dc25c386d25b1f4c9149fad421e506ab5ade8a";
-  const exact = freezeCodexRollingIdentityV01(release);
+function checkRollingProbe() {
+  const selected = selectPinnedCodexQualifiedRuntimeV01();
+  const pin = selected.artifact, native = pin.native_executable_sha256;
+  const exact = { ...freezeCodexRollingIdentityV01(metadata(pin.version)),
+    tagged_source_commit: pin.tagged_source_commit, release_id: pin.official_release.release_id,
+    qualified_provenance_asset: { ...pin.qualified_provenance_asset, acquisition_route: "standalone_release_tarball" as const,
+      asset_name: "codex-aarch64-apple-darwin.tar.gz" as const, digest_mechanism: "official_github_release_asset_digest_sha256" as const } };
   for (const wrong of [{ ...exact, tagged_source_commit: "0".repeat(40) },
     { ...exact, qualified_provenance_asset: { ...exact.qualified_provenance_asset, digest: hash(tar()) } }])
     assert.throws(() => codexRollingProbeProfileV01(wrong, native), /identity_mismatch/);
   assert.throws(() => codexRollingProbeProfileV01(exact, hash(tar())), /identity_mismatch/);
   // Compare the implemented semantics only. The fabricated selection is
   // never registered and must not carry production or canary authority.
-  const selected = selectPinnedCodexQualifiedRuntimeV01();
-  const hypothetical = { ...selected, artifact: { ...selected.artifact, version: exact.version,
-    release_tag: exact.release_tag, tagged_source_commit: exact.tagged_source_commit, native_executable_sha256: native } };
+  const successor = freezeCodexRollingIdentityV01(metadata());
+  const hypothetical = { ...selected, artifact: { ...pin, version: successor.version,
+    release_tag: successor.release_tag, tagged_source_commit: successor.tagged_source_commit, native_executable_sha256: hash(tar()) } };
   assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01(hypothetical), true);
   assert.equal(codexRuntimeSelectionHasImplementedCompatibilityV01({ ...hypothetical, artifact: {
     ...hypothetical.artifact, compatibility_profile_fingerprint: hash(tar()),
   } }), false);
   const profile = codexRollingProbeProfileV01(exact, native);
-  const successor = freezeCodexRollingIdentityV01(metadata());
   const next = codexRollingProbeProfileV01(successor, hash(tar()));
   assert.deepEqual(next.args, profile.args);
   assert.throws(() => codexRollingProbeProfileV01({ ...successor, release_tag: exact.release_tag }, native), /identity_mismatch/);
@@ -110,7 +109,7 @@ function check0180Probe() {
 }
 async function main(): Promise<void> {
   try {
-    check0180Probe();
+    checkRollingProbe();
     const frozen = freezeCodexRollingIdentityV01(metadata());
     assert.equal(frozen.version, "9.8.7");
     assert.equal(Object.isFrozen(frozen), true);
@@ -243,9 +242,7 @@ async function fullFailureAndReplay(): Promise<void> {
   assert.equal(receipt_fingerprint, codexRollingFingerprintV01(material));
   assert.equal(JSON.parse(readFileSync(first.receipt_path, "utf8")).receipt_fingerprint, receipt_fingerprint);
   await testCodexCandidateCanaryBindingV01(root, first.receipt, archive);
-  selectedVersion = "0.153.4";
-  await testCodexNativeCandidateCanaryV01(root, { ...first.receipt, candidate: freezeCodexRollingIdentityV01(metadata(selectedVersion, archive)) }, archive);
-  selectedVersion = "9.8.7";
+  await testCodexNativeCandidateCanaryV01(root, first.receipt, archive);
   // Distinct explicit review after a consumed terminal canary. Synthetic
   // evidence only; the deliberately non-runnable native makes the new cheap
   // gate HOLD. No historical file, claim, or follow_stable policy is changed.

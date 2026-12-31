@@ -7,8 +7,11 @@ checked-in qualified-runtime registry and production selection.
 
 ## Run boundary
 
-Use the canonical clean checkout on a task branch, with local `main` equal to
-the authorized exact base, on macOS arm64 with repository-pinned Node 24.22.1:
+Use a clean task branch in the registered checkout or its linked worktree on
+macOS arm64 with repository-pinned Node 24.22.1. Fetch `origin/main` and use
+that exact ancestor as the base. All worktrees share the registered checkout's
+release history and consumed claims. Keep the installed checkout on its working
+revision while investigating a new build.
 
 ```sh
 node --import tsx scripts/run-codex-rolling-stable-candidate.ts \
@@ -30,7 +33,9 @@ The skip policy uses the highest version already present for this platform in
 the reviewed registry or local rolling evidence, regardless of lane outcome.
 It does not retry a registry candidate, older release, or locally attempted
 release. The existing record for the same version returns its original evidence
-without another archive acquisition or runtime attempt. Unreadable or conflicting
+without another archive acquisition or runtime attempt. After adoption the registry
+hash changes. The exact `prior_rolling_probe` cited for the same artifact remains
+readable as history only, with its original disposition. Unreadable or conflicting
 records fail closed. Inventory is bounded at 1,000 previous local records;
 reaching that bound needs separate evidence-retention review, not deletion to
 reset an attempt budget.
@@ -313,9 +318,19 @@ its source review, independent deciding evidence and lane status. Reuse the
 implemented profile only after checking the fields and effects Augnes consumes.
 Keep prior entries for recovery. A candidate entry alone leaves the default
 unchanged. Change `production_selection.entry_id` only with explicit approval.
-The manifest supplies current test expectations. Historical fixtures continue
-to check their original identities. An incompatible interface needs adapter work
-only for the affected behavior.
+When scoped tasks are supported, bind the official companion asset in the
+same entry with `scoped_code_mode_host`. Check both archives and the actual
+command and sandbox effects. A missing pair blocks scoped work. Ordinary
+qualification grants neither that extension nor Strict identity. The manifest
+supplies current test expectations. Keep fixed historical cases as regression
+evidence. Change the adapter only for a difference in an interface it uses.
+
+For a compatible update, use the existing registry, managed-store, production,
+candidate and sandbox tests. Run the sandbox test with `--reviewed-archive` and
+the official CLI archive for an offline check of the proposed pin. Use
+`--scoped-code-mode-native` with both archives to check the real helper. Reuse
+applicable evidence for unchanged interfaces. Recheck only unproven effects
+such as a changed storage backend, permission boundary or persistence format.
 
 The ordinary adapter initializes with null capabilities. Both
 [0.153.4](https://github.com/openai/codex/blob/3d2ee51ca2d5db578f328aa75e20aa22c0197c9a/codex-rs/app-server/src/transport_tests.rs#L275-L414)
@@ -334,7 +349,9 @@ prove the original executable on recovery. If anything remains or the inventory
 is uncertain, retain the original build and defer the switch. Never discard
 work to drain a host. Verify the approved installation, its eligible rollback
 bytes and a recovery path for affected authentication and state. Protect both
-installed views of an eligible paired rollback. A binary rollback does not
+installed views of an eligible paired rollback. If no eligible previous
+last-known-good record exists, the store preserves the eligible reviewed
+baseline of the pin. Retention alone cannot grant a launch. A binary rollback does not
 undo credential rotation or database migrations. Reopen starts only after
 checking the authorized target. Apply the same conditions to rollback.
 
@@ -409,15 +426,23 @@ Changes to Canonical registration itself still select full Canonical under the
 [existing policy](../../.github/LOCAL_CANONICAL_VERIFICATION.md).
 
 
-## Prospective native ordinary-context profile (#1239)
+## Native ordinary-context profile
 
-Explicit `native_auth` preparation selects a new `native_ordinary_context_canary.v0.1`
-profile, not an exemption to the historical private-home profile. It uses official
-Codex AuthManager with the normal adapter's bounded environment and the existing
-coherent native home/SQLite context; no Augnes credential reader or snapshot runs.
-The exact 0.153.4 artifact and reviewed re-entry are required. Account availability
-is checked natively during the single counted startup, never as an authenticated
-rehearsal. Missing native login, policy drift or settlement failure remains HOLD.
+With separate authorization, `native_auth` selects
+`native_ordinary_context_canary.v0.2`. Bind the reviewed candidate, native
+bytes, explicit file or keyring backend and the source `secret_auth_storage`
+setting in the review fingerprint. Check source settings before launch and
+explicit settings again in effective configuration. The official AuthManager
+uses the normal bounded environment and coherent native home and SQLite state.
+Augnes never reads credentials on this path. The private file probe and the
+historical #1239 review remain separate. This non-tool canary needs no paired
+helper. It requires a new, unregistered candidate and the same exclusive claim.
+
+For ordinary ChatGPT authentication, the server can report
+[`workspaceRoutingReady`](https://github.com/openai/codex/blob/cc8ab2ea5654c15673ca3095fee461c88429a0c3/codex-rs/app-server/src/request_processors/account_processor/workspace_routing.rs#L239-L265)
+asynchronously for the current owner. Accept this unscoped notice at most
+once. It cannot satisfy either account check. An unexpected account change,
+missing native login, policy drift or settlement failure remains a refusal.
 
 Shared restriction projection suppresses ambient sources before launch and validates
 named permissions, source-bound instructions, auth-policy readback and the closed
