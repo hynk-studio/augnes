@@ -13,7 +13,7 @@ const projectRoutes = new Set([
 // its own owner route. Deployment recovery and work succession stay separate.
 const workRoutes = new Set([
   '', 'ticket', 'save', 'resolve', 'erase', 'archive', 'context', 'history', 'export', 'reading-export',
-  'capacity', 'news-watch-recheck', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review',
+  'capacity', 'news-watch-recheck', 'news-watch-evidence', 'files', 'exchange-files', 'exchanges', 'participation', 'inspect-return', 'host-review',
   'inspect-use', 'reassessment-preview', 'reassessment-save', 'reassessment-resolve',
   'release-wait-note', 'release-waits', 'return-timing', 'publication-delegate', 'publication-resume', 'publication-revoke',
   'branch-preview', 'compare', 'direction-export', 'incorporation-preview', 'relation-save',

@@ -1,7 +1,8 @@
 import { editorIdentity, type Access } from './access';
 import { canonical, fail, FINGERPRINT, reference, type Revision } from './contract';
 import { downloadFile, headsCurrent, readWork } from './store';
-import { reviewApiSample } from './news-watch-api-sample';
+import { apiSamplePair } from './news-watch-api-sample';
+import { reviewNewsWatchEditions } from './news-watch-sentence-review';
 
 export type Reuse = {
   state:'current'|'corrected'|'hold'|'withdrawn'|'unknown'|'unavailable'|'expired'|'unlinked'|'scope_changed'|'counts_unknown';
@@ -20,16 +21,18 @@ export function paused(state:Reuse['state']): ShareChecks {
 function invalid(): never { return fail('invalid_news_watch_review',422); }
 
 // A report file is user-controlled even if its content digest is valid.
-// Compare each selected statement and both rows to the fixed catalog. The
-// same source records support two denominators but supply neither count.
-function readReport(bytes:Uint8Array, chain:Revision[]) {
+// Verify every selected statement against the catalog for this operation.
+// Never project the editor's wording or uploaded evidence into a request.
+function readReport(bytes:Uint8Array, chain:Revision[], kind:'support'|'payroll') {
   const head = chain.at(-1)!;
-  const fixed = reviewApiSample();
   try {
     const report = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     const {comparison,article,decisions} = report;
+    const id = comparison.id;
+    if (kind === 'support' ? id !== apiSamplePair.id : id !== 'bls-correction' && id !== 'bls-routine') invalid();
+    const fixed = reviewNewsWatchEditions(id);
     if (report.format !== 'augnes_news_watch_sentence_review.v1' ||
-        comparison.id !== fixed.id || comparison.label !== fixed.label || comparison.provenance !== fixed.provenance ||
+        comparison.label !== fixed.label || comparison.provenance !== fixed.provenance ||
         article.name !== 'article.md' || !FINGERPRINT.test(article.before_sha256) || !FINGERPRINT.test(article.after_sha256) ||
         !Array.isArray(decisions) || !decisions.length || decisions.length > fixed.claims.length) invalid();
     if (article.base_revision === 0) {
@@ -45,15 +48,15 @@ function readReport(bytes:Uint8Array, chain:Revision[]) {
           !Number.isSafeInteger(row.line) || row.line < 1 || typeof row.original !== 'string' || !row.original.trim() ||
           (row.match === 'exact' ? row.original !== claim.before : row.match !== 'editor_linked')) invalid();
       seen.add(claim.id);
-      return {id:claim.id,line:Number(row.line)};
+      return {claim,line:Number(row.line)};
     });
     const current = head.files?.find(f => f.name === article.name && f.role === 'report');
-    return {selected, article_matches:current?.digest === article.after_sha256};
+    return {comparison_id:fixed.id,selected,article_matches:current?.digest === article.after_sha256};
   } catch { return invalid(); }
 }
 
-export async function recheckSavedReview(access:Access, work:string, revision:number, fingerprint:string,
-                                         index:number, check?:CheckShares) {
+async function savedReview(access:Access, work:string, revision:number, fingerprint:string,
+                           index:number, kind:'support'|'payroll') {
   editorIdentity(access);
   const chain = await readWork(access,work);
   const head = chain.at(-1);
@@ -61,14 +64,41 @@ export async function recheckSavedReview(access:Access, work:string, revision:nu
   const file = head.files?.[index];
   if (!file || file.role !== 'report' || file.name !== 'news-watch-review-'+file.digest.slice(7)+'.json') invalid();
   const {bytes} = await downloadFile(access,head,index);
-  const {selected,article_matches} = readReport(bytes,chain);
-  const results = check && selected.some(c => c.id !== 'support-volume') ? await check(access) : null;
-  const ref = reference(head);
+  return {ref:reference(head),report_digest:file.digest,...readReport(bytes,chain,kind)};
+}
+
+export async function recheckSavedReview(access:Access, work:string, revision:number, fingerprint:string,
+                                         index:number, check?:CheckShares) {
+  const {ref,report_digest,selected,article_matches} = await savedReview(access,work,revision,fingerprint,index,'support');
+  const results = check && selected.some(c => c.claim.id !== 'support-volume') ? await check(access) : null;
   if (!await headsCurrent(access,ref,ref)) fail('refresh_required',409);
   const shares = results?.() ?? paused('unlinked');
   const counts:Reuse = {state:'counts_unknown',action:'keep_open',later:false};
-  const claims = selected.map(({id,line}) => ({id,line,...(
+  const claims = selected.map(({claim:{id},line}) => ({id,line,...(
     id === 'support-headline' ? shares.sample : id === 'support-topics' ? shares.topics : counts
   )}));
-  return {revision,fingerprint,report_digest:file.digest,article_matches,claims};
+  return {revision,fingerprint,report_digest,article_matches,claims};
+}
+
+// The surrounding reference belongs to the owner. Only the packet is
+// intended for a file request. It contains no project or decision data.
+export async function previewPayrollEvidence(access:Access, work:string, revision:number, fingerprint:string,
+                                             index:number, claimId:string) {
+  const {ref,report_digest,comparison_id,selected,article_matches} =
+    await savedReview(access,work,revision,fingerprint,index,'payroll');
+  const claim = selected.find(row => row.claim.id === claimId)?.claim;
+  if (!claim) invalid();
+  const historical = claim.id === 'historical';
+  const packet = {
+    format:'augnes_news_watch_evidence.v1',comparison_id,claim_id:claim.id,
+    question: historical
+      ? 'Does the cited first release support this historical attribution?'
+      : 'Does the later BLS table support the earlier statement at its stated precision and scope?',
+    next_action: historical
+      ? 'Check the two cited levels in the original printing. Return the calculation and the table location.'
+      : 'Check the cited levels within each edition. Return your calculation and wording, or identify any missing evidence.',
+    statement:claim.before,evidence:claim.evidence,
+  };
+  if (!await headsCurrent(access,ref,ref)) fail('refresh_required',409);
+  return {revision,fingerprint,report_digest,article_matches,packet};
 }

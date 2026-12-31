@@ -515,6 +515,9 @@ async function checkSample(page) {
   const intro = await readText(page, '#news-sample');
   assert.match(intro, /7\.49%/);
   assert.doesNotMatch(await page.eval('document.querySelector("#news-sample").outerHTML'), /7\.38%|988047|7\.896%/);
+  // Finish the preceding article's queued capacity check before recording
+  // every request made while the exercise reveals the second month.
+  await ready(page, '!capacityInFlight && !capacityQueued && $("draft-capacity").dataset.state !== "unchecked"', 'previous article capacity settled');
   const reads = [];
   const observe = ({method,params}) => {
     if (method === 'Network.requestWillBeSent') reads.push(params.request);
@@ -525,7 +528,7 @@ async function checkSample(page) {
     await ready(page, 'document.querySelector("#news-sample-use")?.checkVisibility()', 'see both denominators');
     const source = await readText(page, '#news-sample-source');
     assert.match(source, /7\.49%.*7\.38%.*97\.52%.*93\.46%.*7\.680%.*7\.896%.*879234.*988047/s);
-    assert(reads.every(request => request.method === 'GET'));
+    assert(reads.every(request => request.method === 'GET'), JSON.stringify(reads.map(r => [r.method,new URL(r.url).pathname])));
     assert.deepEqual(reads.map(r => new URL(r.url).search).filter(s => s.includes('comparison')),
       ['?comparison=aei-support-2026-10']);
     await fill(page, {'#news-watch-title':'My headline'});

@@ -15,6 +15,9 @@ function clearExchange() {
   $('exchange-form')?.reset();
   $('exchange-list')?.replaceChildren();
 }
+function staleEvidenceRequest() {
+  return exchangeDraft?.fromEvidence && exchangeDraft.expected.fingerprint !== exchangeState?.head.fingerprint;
+}
 function exchangeControls() {
   $('exchange-form').hidden = !exchangeDraft;
   $('request-sharing').hidden = !!exchangeDraft?.basis;
@@ -29,7 +32,7 @@ function exchangeControls() {
   $('exchange-text-fields').disabled = !edit;
   $('exchange-edit-name').textContent = edit ? edit.file.name + ' · version ' + exchangeDraft.basis.revision : '';
   $('exchange-fields').disabled = !!exchangePending;
-  $('exchange-submit').disabled = !!exchangeDraft?.answered;
+  $('exchange-submit').disabled = !!exchangeDraft?.answered || !!staleEvidenceRequest();
   $('exchange-new').hidden = !!exchangeDraft;
   $('exchange-uncertain').hidden = !exchangePending;
   $('exchange-retry').hidden = true;
@@ -254,7 +257,7 @@ function openExchanges(revision, view) {
         forgetExchange(revision.work_id);
         confirmedExchange = {head:revision.fingerprint, fingerprint:observed.ref.fingerprint};
       } else {
-        exchangeDraft = { basis:marker.basis, expected:marker.expected };
+        exchangeDraft = { basis:marker.basis, expected:marker.expected, fromEvidence:marker.fromEvidence === true };
         const advanced = view.head.fingerprint !== marker.expected.fingerprint;
         exchangePending = advanced ? null : { id:revision.work_id, marker };
         $('edit-fields').disabled = true;
@@ -354,6 +357,13 @@ $('exchange-cancel').onclick = () => { if (busy) return; forgetExchange(work); $
 $('exchange-refresh').onclick = () => run(async () => {
   if(!await readExchanges())return;
   if (exchangeDraft) {
+    // An evidence preview was checked against one saved article. Keep the
+    // draft available to copy, but never silently move it to another head.
+    if (staleEvidenceRequest()) {
+      exchangeControls();
+      status('The saved work changed. Cancel this draft, reopen the work and preview the evidence again.');
+      return;
+    }
     exchangeDraft.expected = exchangeState.head;
     exchangeDraft.answered = !!exchangeDraft.basis && exchangeState.items.some(r => r.basis?.fingerprint === exchangeDraft.basis.fingerprint);
     exchangeControls();
@@ -366,7 +376,7 @@ $('exchange-refresh').onclick = () => run(async () => {
 $('exchange-form').onsubmit = event => {
   event.preventDefault();
   runWorkChange(async () => {
-    if (!exchangeDraft || exchangeDraft.answered || exchangePending || !$('exchange-refresh').hidden) return;
+    if (!exchangeDraft || exchangeDraft.answered || staleEvidenceRequest() || exchangePending || !$('exchange-refresh').hidden) return;
     const originalDraft = exchangeDraft, originalWork = work, edits = inputEpoch;
     let selected;
     const edit = exchangeDraft.textEdit;
@@ -405,6 +415,7 @@ $('exchange-form').onsubmit = event => {
     const request_key = recover?.request_key ?? crypto.randomUUID();
     const body = { basis, expected, kind:basis ? 'return' : 'request', request_key, message, next_action, files };
     const marker = {...body,files:files.map(({data,...identity})=>identity)};
+    if (exchangeDraft.fromEvidence) marker.fromEvidence = true;
     if (recover && JSON.stringify(recover)!==JSON.stringify(marker)) {
       status('The selected files or message differ from the pending request. Restore the original selection or cancel after reviewing this task.'); return;
     }

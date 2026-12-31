@@ -22,7 +22,7 @@ const row = id => '#news-sentence-claims [data-claim-id="' + id + '"]';
 
 async function compare(page) {
   await click(page, '#news-sentence-compare');
-  await ready(page, 'document.querySelector(' + JSON.stringify(row('change')) + ')?.checkVisibility() && !busy', 'June employment comparison');
+  await ready(page, 'document.querySelector(' + JSON.stringify(row('change')) + ')?.checkVisibility() && !busy', 'employment comparison');
 }
 
 async function checkUploadedPair(page, root) {
@@ -89,6 +89,80 @@ async function checkStagedReviewRecovery(page) {
   await click(page, '#news-sentence-apply');
   await ready(page, 'document.querySelector("#news-sentence-status").textContent.startsWith("Staged 1 sentence decision")', 'editor can review the independent edit after removing the stale report');
   assert(await page.eval(articleText(independentEdit)));
+}
+
+async function checkCorrectionRequest(page) {
+  const amount = 'U.S. nonfarm payrolls fell by 20,500,000 jobs in April 2020.';
+  const historical = 'The first printing of the May 8, 2020 BLS release put the April 2020 U.S. nonfarm payroll decline at 20,500,000 jobs.';
+  const original = ['# Payroll correction',amount,'U.S. nonfarm payrolls fell in April 2020.',
+    'U.S. nonfarm payrolls fell by about 20.5 million jobs in April 2020.',historical,'Private desk note.'].join('\n\n');
+  const revised = original.replace(amount,amount.replace('500','537'));
+  await click(page, '#project-templates-open', 'Use a template');
+  await click(page, '#choose-news-watch', 'News Watch');
+  await fill(page, {'#news-watch-title':'April payroll correction'});
+  await click(page, '#news-watch-story button[type=submit]', 'Create article');
+  await ready(page, articleText(''), 'new payroll article');
+  await fill(page, {'#authored-text': original});
+  await click(page, '#news-watch-context button', 'Save article');
+  await ready(page, 'saved?.revision === 1 && !busy', 'first printing article saved');
+  await click(page, '#news-sentence-open');
+  await ready(page, 'Boolean(document.querySelector(\'#news-sentence-comparison option[value="bls-correction"]\'))', 'correction available');
+  await fill(page, {'#news-sentence-comparison':'bls-correction'});
+  await compare(page);
+  for (const id of ['change','direction','rounded','historical']) await click(page, row(id)+' input[type=checkbox]');
+  await click(page, '#news-sentence-apply');
+  await ready(page, articleText(revised), 'only the exact figure changes');
+  await click(page, '#news-watch-context button', 'Save article');
+  await ready(page, 'saved?.revision === 2 && !busy', 'correction decisions saved');
+  const scope = '#news-sentence-history [data-claim-id="change"] ';
+  const reopenPreview = async () => {
+    const before = await page.eval('performance.timeOrigin');
+    await page.send('Page.reload', {ignoreCache:true});
+    await ready(page, 'performance.timeOrigin !== '+before+' && '+articleText(revised), 'reopen correction and original attribution');
+    await click(page, '#news-sentence-open');
+    await click(page, '#news-sentence-history button');
+    await click(page, scope+'.news-evidence-preview');
+    const file = JSON.stringify(scope+'.news-evidence-result pre');
+    await ready(page, 'document.querySelector('+file+')?.checkVisibility()', 'one selected public claim');
+    return page.eval('document.querySelector('+file+').textContent');
+  };
+  const text = await reopenPreview();
+  const packet = JSON.parse(text);
+  assert.deepEqual([packet.comparison_id, packet.claim_id, packet.statement], ['bls-correction','change',amount]);
+  assert.deepEqual(packet.evidence.map(c => c.value), ['131072','151572','131045','151582']);
+  assert(!text.includes(historical) && !text.includes('Private desk note') && !text.includes('article.md'));
+  assert(await page.eval('!exchangeDraft && saved.revision === 2 && !dirty'));
+  await click(page, scope+'.news-evidence-stage');
+  await ready(page, '$("exchange-upload").files.length === 1', 'stage one file');
+  assert.deepEqual(await page.eval(`(async () => {
+    const file = document.querySelector('#exchange-upload').files[0];
+    return [file.name,await file.text(),document.querySelector('#exchange-message').value,document.querySelector('#exchange-next').value];
+  })()`), ['bls-correction-change.txt',text,packet.question,packet.next_action]);
+  // A rejected save leaves a retained draft. Simulate a newer head at the
+  // subsequent read. The preview cannot silently follow it onto another article.
+  await page.eval(`window.originalApi = api; api = async (path,...args) => {
+    if (path.endsWith('/exchanges/save')) throw Object.assign(Error('invalid_request'), {status:422});
+    const data = await window.originalApi(path,...args);
+    if (path.endsWith('/exchanges')) data.head = {...data.head,revision:3,fingerprint:'sha256:'+'a'.repeat(64)};
+    return data;
+  }; true`);
+  await click(page, '#exchange-submit');
+  await click(page, '#exchange-refresh');
+  await ready(page, '!busy && document.querySelector("#exchange-submit").disabled', 'stale evidence request blocked');
+  assert(await page.eval('exchangeDraft.expected.fingerprint === saved.fingerprint && exchangeState.head.revision === 3'));
+  await page.eval('api = window.originalApi; delete window.originalApi');
+  await click(page, '#exchange-cancel');
+  assert(await page.eval('!exchangeDraft && saved.revision === 2 && !dirty && !document.querySelector("#exchange-upload").files.length'));
+  assert(await page.eval(articleText(revised)));
+  assert.equal(await reopenPreview(),text);
+  await click(page, scope+'.news-evidence-stage');
+  await click(page, '#exchange-submit');
+  await ready(page, 'saved?.revision === 3 && !exchangeDraft && !busy', 'explicit private request save');
+  const item = await page.eval('exchangeState.items[0]');
+  assert.equal(item.kind,'request');
+  assert.equal(item.files.length,1);
+  assert.equal(item.files[0].digest,'sha256:'+createHash('sha256').update(text).digest('hex'));
+  return item.files[0].digest;
 }
 
 export async function checkSentenceReview({page, secondSession, browser, root}) {
@@ -186,6 +260,10 @@ export async function checkSentenceReview({page, secondSession, browser, root}) 
   await click(page, '#news-sentence-history button');
   await ready(page, 'document.querySelector(\'#news-sentence-history [data-claim-id="level"]\')?.checkVisibility()', 'earlier review reopened');
   assert.match(await readText(page, '#news-sentence-history'), /Reviewed from saved revision 1\. The article in saved revision 3 differs from the staged text\./);
-  return {saved_revisions: [1,2,3], selected_claims: chosen, unselected_claim: 'threshold', readable_editions: articles.length,
+  await click(page, '#news-sentence-history [data-claim-id="change"] .news-evidence-preview');
+  await ready(page, 'Boolean(document.querySelector(".news-evidence-result pre"))', 'older evidence available for inspection');
+  assert(await page.eval('!document.querySelector(".news-evidence-stage") && !exchangeDraft'));
+  const correctionRequest = await checkCorrectionRequest(page);
+  return {correction_request_digest: correctionRequest, saved_revisions: [1,2,3], selected_claims: chosen, unselected_claim: 'threshold', readable_editions: articles.length,
     custom_missing_cell: 'hold', unassessed_sentences: 2, stale_report_recovery: true};
 }

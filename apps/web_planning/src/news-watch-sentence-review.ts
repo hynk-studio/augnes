@@ -279,14 +279,21 @@ function payrollClaims(pair: Pair, period: string, selected: boolean) {
       return 'U.S. nonfarm payrolls ' + movement(delta) + ' by about ' + (tenths / 10).toFixed(1) + ' million jobs' + during;
     }, (a, b) => explain(a, b) + ' The sentence rounds each change to the nearest 0.1 million jobs.'));
   } else {
+    claims.push(readClaim(pair, 'threshold', cells, values => 'The monthly change in U.S. nonfarm payrolls ' +
+      (difference(values) > 200 ? 'exceeded' : 'was at most') + ' 200,000 jobs' + during,
+    (a, b) => explain(a, b) + ' The threshold is strictly greater than 200,000 jobs.'));
+  }
+  // The correction and first printing share a release date. Only the
+  // archived pair establishes which printing the attribution refers to.
+  if (!correction || previous.sourceKind === 'curated') {
     claims.push(
-      readClaim(pair, 'threshold', cells, values => 'The monthly change in U.S. nonfarm payrolls ' +
-        (difference(values) > 200 ? 'exceeded' : 'was at most') + ' 200,000 jobs' + during,
-      (a, b) => explain(a, b) + ' The threshold is strictly greater than 200,000 jobs.'),
       readClaim(pair, 'direction', cells, values => 'U.S. nonfarm payrolls ' + movement(difference(values)) + during,
         (a, b) => explain(a, b) + ' The sentence depends on the sign of the change.'),
-      readClaim(pair, 'historical', cells, values => 'In its ' + displayDate(previous.publicationDate) +
-        ' edition, BLS reported that ' + payrollChange(values, period), explain, true),
+      readClaim(pair, 'historical', cells, values => correction
+        ? 'The first printing of the ' + displayDate(previous.publicationDate) + ' BLS release put the ' +
+          displayMonth(period) + ' U.S. nonfarm payroll decline at ' + jobs(difference(values)) + ' jobs.'
+        : 'In its ' + displayDate(previous.publicationDate) + ' edition, BLS reported that ' + payrollChange(values, period),
+      explain, true),
     );
   }
   const older = earlierMonth(period, 2);
