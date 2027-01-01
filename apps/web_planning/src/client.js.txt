@@ -33,6 +33,7 @@ function deny(){
   document.title='Workspace · Augnes';
   // Late responses still reject, but the first denial owns the cleared view.
   if(accessLost)return;
+  clearOwnerFileDialogs();
   closeChronicle();
   $('work-chronicle')?.remove();
   openedResume=null;
@@ -347,6 +348,7 @@ async function showOwnerRecord(head,citation=null){
   // An unavailable citation can open the editor record later. Look up its
   // Resume data then, since a decision may have retired the old selection.
   const options={workingSource:showWorkingSource,openFile:openResumeFile,
+    basisFiles:(box,pin,label)=>addBasisFiles(box,head,pin,label),
     findSource:note=>{if(head===saved)openWorkChronicle(note.source_ref);},
     get resume(){
       return head && openedResume?.head.work_id===head.work_id && openedResume.head.fingerprint===head.fingerprint ? openedResume : null;
@@ -400,6 +402,7 @@ async function showOwnerRecord(head,citation=null){
   panel.replaceChildren(recordWorkspace(head,revision,citation.source_ref,options));
 }
 async function show(r=null,exchanges=null,releaseWaitCount,citation=null,resume=null){openedResume=resume;const generation=++showEpoch,edits=inputEpoch;const current=()=>!accessLost&&generation===showEpoch&&edits===inputEpoch&&saved===r;newsOriginal=null;clearAuthored();sceneLoadEpoch++;sceneBook=null;$('scene-tools').hidden=true;invalidateSceneContext();invalidateSceneReview();selectedFiles=(r?.files??[]).map(f=>({...f}));fileSelectionVersion++;renderFiles();$('work-files').value='';saved=r;pending=null;reviewed=null;dirty=false;saveTicket=null;
+  clearOwnerFileDialogs();
   closeChronicle();
   newsSentenceReview.reset();
   stagedResearchReviews.clear();clearResearchReview(r);resetRecordingReview(r);
@@ -923,7 +926,7 @@ async function dispatch(retrying=false){
     queueCapacity();return;}
   await acknowledged(data.saved,true);
 }
-$('work-form').addEventListener('input',changed);
+$('work-form').addEventListener('input',event=>{if(event.target.id!=='work-files')changed(event);});
 $('criteria').addEventListener('invalid',()=>criteriaError('Add at least one nonblank success criterion.'));
 messages.first_work_success_criteria_invalid='Check Success criteria. '+capacityReason({code:'first_work_success_criteria_invalid'});
 $('work-form').onsubmit=e=>{e.preventDefault();
@@ -1157,7 +1160,7 @@ window.addEventListener('beforeunload',e=>{
     e.preventDefault();e.returnValue='';
   }
 });
-window.addEventListener('pagehide',()=>{$('context-view')?.replaceChildren();$('work-record')?.replaceChildren();});
+window.addEventListener('pagehide',()=>{clearOwnerFileDialogs();$('context-view')?.replaceChildren();$('work-record')?.replaceChildren();});
 window.addEventListener('pageshow',e=>{if(e.persisted)location.reload();});
 window.addEventListener('focus',function checkProjectAccessOnFocus(){if($('draft-capacity'))queueCapacity();if($('work-list'))api('/api/project').catch(e=>{if(e.message!=='access_denied')status('Access/currentness could not be checked. Use a fresh server read before reuse.');});});
 function resetDirections(){directionRequest=null;relationPending=null;relationUnknown=false;directionDirty=false;comparison=null;comparisonCurrent=false;branchCursor=null;
@@ -1467,16 +1470,7 @@ function encodedBytes(bytes){
 async function pickedFile(file,role='other'){
   return {name:file.name,role,data:encodedBytes(new Uint8Array(await file.arrayBuffer()))};
 }
-$('work-files').onchange=()=>run(async()=>{
-  const picked=[...$('work-files').files],version=fileSelectionVersion;
-  if(picked.length+selectedFiles.length>8){status(messages.file_count_exceeded+' Existing draft files are retained.');return;}
-  if(picked.some(f=>f.size>262144)){status(messages.file_bytes_exceeded+' Existing draft files are retained.');return;}
-  if(new Set([...selectedFiles,...picked].map(f=>f.name)).size!==selectedFiles.length+picked.length){status('File names must be unique. Remove the prior selection explicitly before replacing it; earlier revisions keep its bytes.');return;}
-  const added=[];
-  for(const file of picked)added.push(await pickedFile(file));
-  if(accessLost||version!==fileSelectionVersion)return;
-  selectedFiles.push(...added);fileSelectionVersion++;$('work-files').value='';renderFiles();changed();
-});
+$('work-files').onchange=()=>run(()=>reviewFileSelection($('work-files')));
 function savedOriginalDescriptor(button) {
   const { fileName: name, fileBytes, fileDigest: digest, fileUrl: download } = button.dataset;
   return { name, bytes: Number(fileBytes), digest, download };

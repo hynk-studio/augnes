@@ -96,6 +96,32 @@ in disposable directories, run `node scripts/project-study/test.mjs`.
   Archive the environment record separately with the protocol, original
   inputs and export. Keep scoring material away from participants.
 
+## Review file names and revisit a cited revision
+
+Run `node scripts/project-study/selection.mjs preview < plan.json` before
+`create` or use an update file before `append`. Review each proposed name,
+selection index, size and digest. Only new copies receive suggestions.
+Retained descriptors and the reviewed head stay fixed.
+
+To accept the names, copy the returned `preview_sha256` into `token` and
+run `node scripts/project-study/selection.mjs rename "$token" < plan.json`.
+This writes the **complete private JSON with file bodies** to stdout.
+Use a new private file or pipe it to the usual `create NEW_DIR -` or
+`append DIR -` command when ready to save. A changed input or proposal
+requires a fresh preview. The writer checks the saved head, retained files
+and remaining limits. Keep the preview privately if the original names matter.
+
+For a decision in revision 3, run
+`node scripts/project-study/selection.mjs basis DIR 3`. Each earlier
+revision cited by a Chronicle note lists the citing notes and the files
+selected then. A citation covers a revision. It does not identify which
+attachment someone used. To read only the file at index 1 from a listed revision 2,
+copy **that revision’s** fingerprint into `fingerprint` and run
+`node scripts/project-study/selection.mjs read DIR 2 1 "$fingerprint"`.
+This checks the pinned revision and the file digest before emitting its
+bytes. Both commands use read-only access in the study's recorded environment.
+Run `node scripts/project-study/test-selection.mjs` for a disposable example.
+
 ## Choosing and recovering a version
 
 Start a new study on the latest verified commit of `main`. For a feature study

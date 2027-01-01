@@ -235,6 +235,13 @@ export async function checkSentenceReview({page, secondSession, browser, root}) 
   assert.match(savedBasis, /Source revision fingerprint · sha256:[a-f0-9]{64}/);
   for (const text of [firstEdition,secondEdition]) assert(savedBasis.includes('sha256:' + createHash('sha256').update(text).digest('hex')));
 
+  await click(secondSession, '#news-sentence-history .open-basis-files');
+  await ready(secondSession, '!!document.querySelector("#basis-files [data-file-index]")', 'original article files');
+  await click(secondSession, '#basis-files [data-file-index] button', 'Read text');
+  await ready(secondSession, '!!document.querySelector("#basis-files pre")', 'original article read');
+  assert.equal(await secondSession.eval('document.querySelector("#basis-files pre").textContent'),firstEdition);
+  await click(secondSession, '#basis-files > button');
+  assert.equal(await secondSession.eval('document.querySelector("#authored-text").value'),secondEdition);
   await click(secondSession, '#history-tools > summary');
   const filename = 'authored-work.html';
   const {targetInfo} = await secondSession.send('Target.getTargetInfo');

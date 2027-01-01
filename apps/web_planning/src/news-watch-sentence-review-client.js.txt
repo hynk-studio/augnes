@@ -139,6 +139,8 @@ const newsSentenceReview = (() => {
     for (const [stage,digest] of [['before',source.before_sha256],['after',source.after_sha256]]) {
       basis.append(recordElement('p','Article '+stage+' staging · '+(hasDigest(digest) ? digest : 'Unavailable')));
     }
+    if(Number.isSafeInteger(source.base_revision)&&source.base_revision>0&&source.work_id===head.work_id&&hasDigest(source.base_fingerprint))
+      addBasisFiles(basis,head,{pin:source.base_fingerprint,revision:source.base_revision},'Files at revision '+source.base_revision);
     content.append(recordElement('p',origin+' '+comparison),basis);
   }
 

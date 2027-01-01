@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkControlBoundaryContrast } from './browser-control-contrast.mjs';
 
@@ -14,6 +15,74 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
   let accept=true;
   const dialogs=m=>{if(m.method==='Page.javascriptDialogOpening')void c.send('Page.handleJavaScriptDialog',{accept});};c.handlers.push(dialogs);
   async function editing(){
+    await check('Review colliding names before adding, then open an earlier decision file without changing the draft',async()=>{
+      await create();
+      const paths=[], bodies=['First reply\r\n','<b>Second reply</b>\n'];
+      for(const [i,body] of bodies.entries()){
+        const dir=await mkdtemp(path.join(root,'reply-'));
+        const file=path.join(dir,'reply.md');
+        await writeFile(file,body);
+        paths.push(file);
+      }
+      async function select(){
+        const {root:doc}=await c.send('DOM.getDocument');
+        const {nodeId}=await c.send('DOM.querySelector',{nodeId:doc.nodeId,selector:'#work-files'});
+        await c.send('DOM.setFileInputFiles',{nodeId,files:paths});
+        await wait(()=>c.eval("$('file-name-review')?.open&&!busy"),'review both copies');
+      }
+      const start=requests.length;
+      await select();
+      assert.deepEqual(await c.eval("Array.from(document.querySelectorAll('#file-name-review pre'),e=>e.textContent)"),bodies.map(text=>text.trim()));
+      assert(await c.eval("!$('file-name-review').querySelector('b')&&!dirty&&!selectedFiles.length"));
+      await c.eval("$('file-name-review').querySelector('button').click()");
+      await wait(()=>c.eval("!$('file-name-review')"),'close review');
+      assert(await c.eval("!dirty&&!selectedFiles.length"));
+      await select();
+      await c.eval("$('file-name-review').querySelector('button:last-child').click()");
+      assert.deepEqual(await c.eval('selectedFiles.map(f=>f.name)'),['1-reply.md','2-reply.md']);
+      assert(!requests.slice(start).some(r=>r.method==='POST'&&/\/(drafts|ticket|save)$/.test(r.path)));
+      await click(c,'save');await saved(c,2);
+      const original=await c.eval('saved');
+      assert.deepEqual(original.files.map(f=>f.digest),bodies.map(b=>'sha256:'+createHash('sha256').update(b).digest('hex')));
+      await c.eval(`(()=>{
+        $('file-selection').lastElementChild.querySelector('button').click();
+        noteRow({label:'Unclassified / needs review',provenance:'user_declaration',text:'Read both replies.',
+          source:chroniclePrefix+'Decision|-|'+saved.fingerprint+'|Editor',observed_at:null});
+        changed();
+      })()`);
+      await click(c,'save');await saved(c,3);
+      // Exercise the record-to-reader boundary even on clients whose parser
+      // only emits whole-revision pins. Render detached records synchronously.
+      const scopes=await c.eval(`(()=>{
+        const parse=chronicleDeclaration;
+        const note=saved.sources.find(n=>parse(n)?.pin===saved.predecessor);
+        const pins=[];
+        try{
+          for(const file of [0,1,undefined]){
+            chronicleDeclaration=n=>n===note?{...parse(n),kind:'Citation',file}:parse(n);
+            recordWorkspace(saved,saved,note.source_ref,{basisFiles:(_,ref)=>{
+              pins.push([ref.pin===saved.predecessor,ref.declared===note.source_ref,ref.file??null]);
+            }});
+          }
+        }finally{chronicleDeclaration=parse;}
+        return pins;
+      })()`);
+      assert.deepEqual(scopes,[[true,true,0],[true,true,1],[true,true,null]]);
+      await set(c,'goal','Unsaved title');
+      const before=await c.eval('JSON.stringify([saved,selectedFiles,draft(),dirty,location.href])');
+      const offset=requests.length;
+      await c.eval("document.querySelector('#work-record .open-basis-files').click()");
+      await wait(()=>c.eval("document.querySelectorAll('#basis-files [data-file-index]').length===2"),'pinned files');
+      assert(!requests.slice(offset).some(r=>r.path.includes('/files/')));
+      await c.eval("document.querySelectorAll('#basis-files [data-file-index]')[1].querySelector('button').click()");
+      await wait(()=>c.eval("!!$('basis-files').querySelector('pre')"),'read second original');
+      assert.equal(await c.eval("$('basis-files').querySelector('pre').textContent"),bodies[1]);
+      assert.deepEqual(requests.slice(offset).filter(r=>r.path.includes('/files/')).map(r=>r.path),
+        ['/api/work/'+original.work_id+'/files/2/'+original.fingerprint.slice(7)+'/1']);
+      await c.eval("$('basis-files').querySelector('button').click()");
+      assert.equal(await c.eval('JSON.stringify([saved,selectedFiles,draft(),dirty,location.href])'),before);
+      assert(!requests.slice(offset).some(r=>r.method==='POST'&&/\/(ticket|save)$/.test(r.path)));
+    });
     await check('Editing during a new or existing work ticket requires a fresh explicit Save',async()=>{
       await click(c,'new-work');await settled(c);await set(c,'criteria','Retain my edits');
       for(const [route,revision] of [['/api/drafts',1],['/ticket',2]]){
