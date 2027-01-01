@@ -213,3 +213,33 @@ test('rejects ambiguous, unidentified, misordered, invalid, and falsely precise 
   delete corrected.correction_date;
   rejects(() => reviewNewsWatchEditions('custom', {previous: sources['bls-original'], current: corrected}), /after/);
 });
+
+test('the private retrospective separates the prompt, denominators, original records and unknown counts', () => {
+  const {exercise, comparisons} = newsWatchReviewCatalog();
+  assert(comparisons.some(pair => pair.id === exercise.id));
+  assert.deepEqual(exercise.baseline, {period:'2026-09', percent:'7.49'});
+  assert.doesNotMatch(JSON.stringify({exercise, comparisons}), /7\.38|7\.896|93\.46|988047|claims|draft/);
+  const review = reviewNewsWatchEditions(exercise.id);
+  const share = claim(review, 'support-headline'), topics = claim(review, 'support-topics');
+  assert.equal(share.disposition, 'revise');
+  assert.match(share.after, /sample excluding Claude Code.*7\.49%.*7\.38%/);
+  assert.equal(topics.disposition, 'keep');
+  assert.equal(topics.before, topics.after);
+  assert.match(topics.after, /7\.680%.*7\.896%/);
+  assert.match(topics.reason, /97\.52%.*93\.46%/);
+  held(claim(review, 'support-volume'), /counts are unknown/);
+  assert.deepEqual(share.evidence.map(e => [e.period,e.row,e.value]),
+    [['2026-09',879234,'7.49'],['2026-10',988047,'7.38']]);
+  assert.deepEqual(Object.keys(review.draft), ['question','source','trigger']);
+  for (const item of share.evidence) {
+    assert.equal(item.sha256, '2896100089f7f78dd4f2f4ffc98fac3c3e8b4ea988aa30b4c559af4a1aa18ba8');
+    for (const value of [item.url, item.sha256, item.row]) assert(review.draft.source.includes(value));
+  }
+  assert(review.draft.source.includes(exercise.question));
+  assert(review.draft.source.includes(exercise.id));
+  assert.notEqual(review.draft.question, exercise.question);
+  assert.match(review.draft.trigger, /comparable counts/);
+  assert.equal(review.markdown, '# News Watch · Edition 1\n\n## Reporting question\n\n'+review.draft.question+
+    '\n\n## First source\n\n'+review.draft.source+'\n\n## Next check\n\n'+review.draft.trigger+'\n');
+  rejects(() => reviewNewsWatchEditions(exercise.id, {current:{}}), /listed edition pair/);
+});

@@ -1,3 +1,4 @@
+import { apiSampleQuestion as exercise } from './news-watch-api-sample';
 import { newsWatchFields, newsWatchHeading } from './news-watch-format';
 import { droughtComparisonPath, droughtDates, droughtQuestion } from './news-watch-drought';
 import { newsWatchSentenceReviewPath } from './news-watch-sentence-review';
@@ -68,6 +69,23 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
       <p id="news-watch-saved-rules" class="note-text"></p>
       <button type="button" id="news-watch-edit">Edit editorial rules</button>
     </div>
+    <details id="news-sample" data-id="${exercise.id}">
+      <summary>Try a headline · Customer support</summary>
+      <p>Fixed retrospective · ${escape(exercise.edition)}. Your choice stays in this dialog.</p>
+      <p>${escape(exercise.scope)}. September 2026 · ${exercise.baseline.percent}%.</p>
+      <p>${escape(exercise.question)}</p>
+      <div id="news-sample-choices">
+        <button type="button" value="rise">Rose</button>
+        <button type="button" value="fall">Fell</button>
+        <button type="button" value="observe">Just show me</button>
+      </div>
+      <p role="status" id="news-sample-status"></p>
+      <div id="news-sample-review" hidden>
+        <p class="note-text" id="news-sample-source" translate="no"></p>
+        <p id="news-sample-follow" translate="no"></p>
+        <button type="button" id="news-sample-use">Preview follow-up draft</button>
+      </div>
+    </details>
     <form id="news-watch-story" aria-labelledby="news-watch-new">
     <h3 id="news-watch-new">New article in ${escape(projectName)}</h3>
     <label for="news-watch-draft-file">Use a draft file</label><input id="news-watch-draft-file" type="file" accept=".md,.markdown" aria-describedby="news-watch-file-help">
@@ -78,7 +96,7 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
       <details><summary>Read original Markdown</summary><pre id="news-watch-draft-original"></pre></details>
       <label for="news-watch-draft-source">First source</label><textarea rows="2" id="news-watch-draft-source" placeholder="Source, date and passage or link"></textarea>
       <label for="news-watch-draft-judgment">Current judgment (optional)</label><textarea rows="2" id="news-watch-draft-judgment" aria-describedby="news-watch-judgment-help"></textarea>
-      <p class="hint" id="news-watch-judgment-help">Leave blank to keep the reporting question open.</p>
+      <p class="hint" id="news-watch-judgment-help">A reporting question of up to 2,000 characters stays open alongside your judgment. Longer questions stay in the original file.</p>
       <label for="news-watch-draft-quote"><input type="checkbox" id="news-watch-draft-quote">Quote this judgment from the original draft</label>
       <label for="news-watch-draft-trigger">Next check</label><textarea rows="2" id="news-watch-draft-trigger" placeholder="What would make you revisit this article?"></textarea>
     </fieldset>

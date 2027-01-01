@@ -510,6 +510,37 @@ async function checkFirstFileRoles(page, story, originalText) {
   await ready(page, '!document.querySelector("#authored-text").readOnly && !busy', 'the working article is editable');
 }
 
+async function checkSample(page) {
+  await click(page, '#news-sample > summary');
+  const intro = await readText(page, '#news-sample');
+  assert.match(intro, /7\.49%/);
+  assert.doesNotMatch(await page.eval('document.querySelector("#news-sample").outerHTML'), /7\.38%|988047|7\.896%/);
+  const reads = [];
+  const observe = ({method,params}) => {
+    if (method === 'Network.requestWillBeSent') reads.push(params.request);
+  };
+  page.handlers.push(observe);
+  try {
+    await click(page, '#news-sample-choices button[value=rise]');
+    await ready(page, 'document.querySelector("#news-sample-use")?.checkVisibility()', 'see both denominators');
+    const source = await readText(page, '#news-sample-source');
+    assert.match(source, /7\.49%.*7\.38%.*97\.52%.*93\.46%.*7\.680%.*7\.896%.*879234.*988047/s);
+    assert(reads.every(request => request.method === 'GET'));
+    assert.deepEqual(reads.map(r => new URL(r.url).search).filter(s => s.includes('comparison')),
+      ['?comparison=aei-support-2026-10']);
+    await fill(page, {'#news-watch-title':'My headline'});
+    await click(page, '#news-sample-use');
+    await ready(page, 'document.querySelector("#news-watch-draft-source").value === '+JSON.stringify(source), 'preview exact comparison');
+    assert.equal(await page.eval('document.querySelector("#news-watch-title").value'), 'My headline');
+    assert.equal(await page.eval('document.querySelector("#news-watch-draft-judgment").value'), '');
+    await click(page, '#news-sample-use');
+    assert.match(await readText(page, '#news-sample-status'), /still selected/);
+    assert.equal(await page.eval('document.querySelector("#news-watch-draft-source").value'), source);
+  } finally {
+    page.handlers.splice(page.handlers.indexOf(observe), 1);
+  }
+}
+
 async function checkReattribution(page, story, originalText, projectAuthor) {
   await openNewsWatch(page);
   // Keep the original basename even on hosts where article.md already
@@ -718,12 +749,16 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   const next = articleRecord.sources.find(note => note.why_included === 'Next check');
   assert.equal(next?.bounded_summary, story.trigger);
   assert.equal(next.trust_class, 'imported_unverified');
+  const question = articleRecord.sources.find(note => note.why_included === 'Open question');
+  assert.equal(question?.bounded_summary, story.question);
+  assert.equal(question.trust_class, 'imported_unverified');
+  const required = note => articleRecord.relations.materials.find(m => m.source_ref === note.source_ref).dependencies;
+  assert.deepEqual(required(question), [source.source_ref]);
+  assert.deepEqual(required(next), [question.source_ref]);
   if (story.judgment) {
     const judgment = articleRecord.sources.find(note => note.bounded_summary === story.judgment);
     assert.equal(judgment?.trust_class, 'derived_interpretation');
-    assert(articleRecord.relations.materials.find(m => m.source_ref === judgment.source_ref).dependencies.includes(source.source_ref));
-  } else {
-    assert(articleRecord.sources.some(note => note.why_included === 'Open question' && note.bounded_summary === title));
+    assert.deepEqual(new Set(required(judgment)), new Set([source.source_ref, question.source_ref]));
   }
   if (!fresh) assert(history.some(v => v.revision === 1 && v.definition.goal === 'Preserve the station opening record.'));
   const projectURL = new URL(articleURL);
@@ -737,7 +772,8 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   assert.equal(await resumed.eval(workId), articleId);
   assert.equal(await resumed.eval('document.querySelector("#news-watch-context a").href'), rulesURL);
   const excerpts = await resumed.eval('Array.from(document.querySelectorAll("#work-record .record-passages .note-text"), el => el.textContent)');
-  assert(excerpts.includes(story.source) && excerpts.includes(story.judgment ?? story.question), 'fresh record retains the evidence and judgment or open question');
+  assert(excerpts.includes(story.source) && excerpts.includes(story.question), 'fresh record retains the source and question');
+  if (story.judgment) assert(excerpts.includes(story.judgment));
   const nextChecks = await resumed.eval(`Array.from(document.querySelectorAll('#work-record .record-resume h3'))
     .filter(heading => heading.textContent === 'Next check · revision 1').map(heading => heading.nextElementSibling.textContent)`);
   assert(nextChecks.includes(story.trigger), 'the reopened first edition offers its original next check');
@@ -751,6 +787,11 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
     await ready(page, 'Boolean(document.querySelector("#projects a"))', 'returned to the project chooser');
     assert.equal(await page.eval("Array.from(document.querySelectorAll('#projects a')).some(a => a.hash === '#template=news-watch')"), false, 'the draft choice is offered once');
     await checkReattribution(resumed, story, originalText, articleRecord.author_ref);
+    await openNewsWatch(resumed);
+    await checkSample(resumed);
+    await fill(resumed, {'#news-watch-title':''});
+    await click(resumed, '#news-watch-draft-clear');
+    await click(resumed, '#news-watch-close');
   } else {
     // The same owner's next ordinary article can still start with an empty editor.
     await openNewsWatch(page);

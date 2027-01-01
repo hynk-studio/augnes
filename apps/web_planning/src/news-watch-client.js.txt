@@ -98,6 +98,62 @@ async function openNewsWatchTemplate(selected = false) {
   $('choose-news-watch').focus();
 }
 
+// The project supplies only September at entry. Reveal makes a read-only
+// comparison request without the choice, title, local file or editor notes.
+let sampleReview = null;
+newsDialog.addEventListener('close', () => {
+  sampleReview = null;
+  if (accessLost) return;
+  $('news-sample').open = false;
+  $('news-sample-status').textContent = $('news-sample-source').textContent = $('news-sample-follow').textContent = '';
+  $('news-sample-review').hidden = true;
+  $('news-sample-choices').hidden = false;
+});
+
+$('news-sample-choices').onclick = async event => {
+  const choice = event.target.value;
+  if (!['rise','fall','observe'].includes(choice) || !newsDesk || !newsDialog.open || sampleReview || accessLost) return;
+  const token = sampleReview = {}, desk = newsDesk, status = $('news-sample-status');
+  const id = $('news-sample').dataset.id;
+  const current = () => token === sampleReview && !accessLost && newsDialog.open && desk === newsDesk;
+  status.textContent = 'Reading the fixed comparison…';
+  try {
+    const result = await api($('news-sentence-review').dataset.route+'?comparison='+encodeURIComponent(id));
+    if (!current()) return;
+    if (result.id !== id || !result.draft?.source || !result.markdown) throw Error();
+    token.markdown = result.markdown;
+    $('news-sample-choices').hidden = true;
+    $('news-sample-source').textContent = result.draft.source;
+    $('news-sample-follow').textContent = result.draft.question+' '+result.draft.trigger;
+    $('news-sample-review').hidden = false;
+    status.textContent = (choice === 'observe' ? 'Watching. ' : choice === 'fall' ? 'You chose fall. ' : 'You chose rise. ')+
+      'The full-sample share fell. It rose among the published topics. Neither measure gives the number of requests.';
+  } catch {
+    if (!current()) return;
+    sampleReview = null;
+    status.textContent = 'Could not read this edition. Try again.';
+  }
+};
+
+$('news-sample-use').onclick = () => {
+  if (!sampleReview?.markdown || accessLost || !newsDialog.open || !newsDesk || busy ||
+      $('news-watch-desk').hidden || $('news-watch-story').hidden) return;
+  const picker = $('news-watch-draft-file'), status = $('news-sample-status');
+  if (newsDraft || picker.files.length) {
+    status.textContent = 'Your current draft is still selected. Remove it before previewing a different file.';
+    return;
+  }
+  if (typeof DataTransfer !== 'function') {
+    status.textContent = 'This browser cannot insert the draft. Copy the source and follow-up above.';
+    return;
+  }
+  const transfer = new DataTransfer();
+  transfer.items.add(new File([sampleReview.markdown], 'support-follow-up.md', {type:'text/markdown'}));
+  picker.files = transfer.files;
+  picker.dispatchEvent(new Event('change', {bubbles:true}));
+  picker.focus();
+};
+
 function configuredNewsRules() {
   // Persist the original rule headings even when the visible labels change.
   const headings = [
@@ -279,7 +335,14 @@ function newsArticleOrigins(revision) {
 }
 
 function showNewsWatchContext(revision, citation) {
-  if (!revision || (citation && citation.fingerprint !== revision.fingerprint)) return;
+  if (!revision) return;
+  if (citation && citation.fingerprint !== revision.fingerprint) {
+    // The reader owns the historical selection. The editor still opens the
+    // current article, not whichever source attachment happened to come first.
+    // Keep the current desk and sentence actions out of the historical view.
+    editingNewsArticle = !isNewsDesk(revision.work_id) && newsArticleOrigins(revision).length > 0;
+    return;
+  }
   const context = $('news-watch-context');
   if (isNewsDesk(revision.work_id)) {
     const field = newsRulesField(revision);
@@ -485,11 +548,13 @@ function newsDraftNotes(file, title, author) {
       error = 'Choose an exact passage from the original or clear the quotation option to record your interpretation.';
     input.setCustomValidity(error);
     if (error) { input.reportValidity(); return null; }
-    if (key === 'judgment' && !value) {
+    if (key === 'judgment') {
       const question = file.sections?.question;
-      const text = question && [...question].length <= 2000 ? question : title;
-      add(text,'Open question',text === question ? excerptLocation(text,'question') : null);
-    } else if (value) {
+      if (question && [...question].length <= 2000)
+        add(question,'Open question',excerptLocation(question,'question'));
+      else if (!value) add(title,'Open question',null);
+    }
+    if (value) {
       const location = key === 'judgment' && !field('quote').checked ? null : excerptLocation(value,key);
       add(value,{source:'Unclassified / needs review',judgment:'New candidate',trigger:'Next check'}[key],location);
     }
@@ -527,7 +592,6 @@ async function startNewsArticle() {
   if (!picker.validity.valid || picker.files[0] !== file?.files[0]) return;
   const notes = file ? newsDraftNotes(file,title,desk.author_ref) : [];
   if (!notes) return;
-  const hasDraftSource = file && !!$('news-watch-draft-source').value.trim();
   // The destination has no work ID until its first normal Save. Use the same
   // selection routine as the history picker, including any required notes.
   const destination = {...scope,author_ref:desk.author_ref,work_id:null};
@@ -562,7 +626,15 @@ async function startNewsArticle() {
       }
       return row;
     });
-    if (hasDraftSource) rows[1]._depIds = [rows[0].id];
+    // A shared question or check must never require the editor's private judgment.
+    // The optional filename disclosure has the same label as the source note.
+    const source = rows[notes.findIndex(n => n.label === 'Unclassified / needs review' && !n.originalFilename)];
+    const question = rows[notes.findIndex(n => n.label === 'Open question')];
+    for (const [i,note] of notes.entries()) {
+      if (note.label === 'Open question' && source) rows[i]._depIds = [source.id];
+      if (note.label === 'New candidate') rows[i]._depIds = [source,question].filter(Boolean).map(row => row.id);
+      if (note.label === 'Next check' && question?._newsQuote) rows[i]._depIds = [question.id];
+    }
     syncDependencies();
     newsOriginal = file.source;
     selectedFiles.push({...newsOriginal});

@@ -230,6 +230,57 @@ POST the catalog's `previous` and `current` objects with an optional
 The request body limit is 65,536 bytes. Both routes return a preview. The
 ordinary work save records the editor's selection.
 
+### A fixed customer support story
+
+After saving the project rules, open **Try a headline · Customer support**.
+Choose a direction for the full sample or **Just show me**. The exercise
+shows September first. Both months were published together in December.
+The choice stays in this dialog. A reader can request the comparison
+directly, so this exercise cannot establish a blind prediction.
+
+The private catalog's `exercise` supplies the opening question. The same
+project route with `?comparison=aei-support-2026-10` supplies three claims,
+the follow-up `draft` fields and their Edition 1 `markdown`. No article is
+saved by these reads. **Preview follow-up draft** uses the ordinary local
+file picker and leaves an existing selection or a typed title intact.
+
+The [Anthropic Economic Index](https://huggingface.co/datasets/Anthropic/EconomicIndex/tree/031142af9fc9bc0bf3178a4e39fe02beaf93ff78/v1.0)
+release-2026-10 v1.0 data are attributed to Anthropic under CC BY.
+The [release documentation](https://huggingface.co/datasets/Anthropic/EconomicIndex/blob/031142af9fc9bc0bf3178a4e39fe02beaf93ff78/v1.0/README.md)
+does not specify a license version. The fixed extract selects the
+same 20 major request topics in each month of `1p_api.csv`. Record numbers
+start at one after the header. Customer support is at 879234 and 988047.
+The global sample covers first-party API exchanges excluding Claude Code.
+Fixed hourly sampling gives extra weight to quieter hours.
+
+| Share | September 2026 | October 2026 |
+| --- | ---: | ---: |
+| Customer support in the full sample | 7.49% | 7.38% |
+| Sum of the 20 reported topic shares | 97.52% | 93.46% |
+| Customer support within those topics | 7.680% | 7.896% |
+
+For the last row, divide 749 by 9752 and 738 by 9346 and convert to
+percent. The inputs are already rounded. Neither comparison identifies
+monthly request counts. The open reporting question concerns those counts.
+The source preserves the original share question and both calculations.
+
+To review a headline, write “Customer support requests fell from September
+to October 2026.” as a sentence in ordinary article prose. Choose
+**Review statistical sentences** and the customer support comparison.
+You can narrow the sentence to a sample share and edit the article title
+separately. A held statement stays in the draft. Check the text before use.
+Stage your choices, then save. To return, open the question or source
+under **Exact source record (JSON)** and use **Reopen this exact note**.
+The reader shows the cited revision. The editor uses the current article.
+Reopen the current work from the shelf to review saved decisions.
+
+This fixed exercise does not poll a publisher or a private register.
+A new month cannot establish earlier volumes. A correction needs a new
+edition and review of the affected sentences. Do not cite withdrawn or
+inaccessible evidence as current. For a second project, select exactly the
+material to disclose in an invitation. The recipient decides what to retain
+and return. An imported brief does not create a personal follow-up.
+
 ## Bring a local draft into a project
 
 1. Keep your completed Markdown file. From the public draft page choose
@@ -243,7 +294,12 @@ ordinary work save records the editor's selection.
    to save them once. Their revision refers only to the rules.
    Choose **Use a draft file** and select the completed Markdown from your
    device. Check the destination, article title, dated source and next check.
-   You can record your current judgment or leave the question open.
+   A reporting question of up to 2,000 characters remains an open note
+   even when you enter a judgment. The judgment is separate. The next
+   check requires the imported question, which requires the selected source
+   when one is present. Neither requires your personal judgment. For longer
+   questions the full text stays in the original file. Without a usable
+   question or a judgment the title is the fallback open note.
    Project import accepts an original of up to 256 KiB. Keep the full
    download if you need to prepare a smaller file. Choose excerpts of up to
    2,000 characters for each note. An excerpt leaves the selected original
