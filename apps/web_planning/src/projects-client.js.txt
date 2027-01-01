@@ -70,23 +70,36 @@ function planQuestionLinks(description,project,saved,step){
 }
 
 function savedPlanPreview(project){
+  return savedWorkPreview(project);
+}
+
+function savedWorkPreview(project,item){
   const details=document.createElement('details'),summary=document.createElement('summary');
   const content=document.createElement('div');
-  summary.textContent='Preview saved plan';
-  summary.setAttribute('aria-label','Preview saved plan for '+project.name);
+  if(item){
+    details.className='project-work-item';
+    summary.textContent=[item.retained_request?'Retained request':'Saved work',
+      project.archived||item.archived?'Archived':null,item.goal,'Revision '+item.revision].filter(Boolean).join(' · ');
+    summary.translate=false;
+  }else{
+    summary.textContent='Preview saved plan';
+    summary.setAttribute('aria-label','Preview saved plan for '+project.name);
+  }
   details.append(summary,content);
   details.ontoggle=async()=>{
     content.replaceChildren();
     if(!details.open)return;
     const status=document.createElement('p');
     status.setAttribute('role','status');
-    status.textContent='Reading the saved plan…';
+    status.textContent=item?'Reading the saved work…':'Reading the saved plan…';
     content.append(status);
     try{
-      const {saved,resume}=await projectRequest('/api/project/continuation',undefined,project.project_id);
+      const work=item?.work_id??project.continuation_work_id;
+      const {saved,resume}=await projectRequest(item?'/api/work/'+work:'/api/project/continuation',undefined,project.project_id);
       if(denied || !status.isConnected || !details.open)return;
       if(saved?.workspace_id!==project.workspace_id || saved.project_id!==project.project_id ||
-        saved.author_ref!==project.author_ref || saved.work_id!==project.continuation_work_id ||
+        saved.author_ref!==project.author_ref || saved.work_id!==work ||
+        item&&(saved.revision!==item.revision || saved.fingerprint!==item.fingerprint || resume?.permission?.role!=='owner') ||
         !Number.isSafeInteger(saved.revision) || saved.revision<1 || !/^sha256:[0-9a-f]{64}$/.test(saved.fingerprint) ||
         !Array.isArray(saved.sources) || resume?.head?.work_id!==saved.work_id || resume.head.revision!==saved.revision ||
         resume.head.fingerprint!==saved.fingerprint || !Array.isArray(resume.next_steps))throw Error('project_plan_mismatch');
@@ -123,6 +136,13 @@ function savedPlanPreview(project){
           !Number.isSafeInteger(basis.revision) || basis.revision<1 || basis.revision>saved.revision ||
           !/^sha256:[0-9a-f]{64}$/.test(basis.fingerprint) ||
           (basis.revision===saved.revision && basis.fingerprint!==saved.fingerprint))throw Error('project_plan_mismatch');
+        // A standalone reader may predate the continuing plan's question links.
+        // Keep each pair next to its own question, even when text is identical.
+        if(item && step.kind==='follow_up' && typeof planQuestionLinks!=='function'){
+          const row=addField(labels.follow_up+' · revision '+basis.revision,step.text);
+          workQuestionLinks(row,project,saved,step);
+          continue;
+        }
         const note=step.source_ref && saved.sources.find(n=>n.source_ref===step.source_ref);
         const field=addField(labels[step.kind]+' · revision '+basis.revision,step.text,note?.compatibility_source_ref?.external_id);
         if(step.kind==='follow_up')planQuestionLinks(field,project,saved,step);
@@ -132,12 +152,91 @@ function savedPlanPreview(project){
       label.textContent='Exact saved record';
       ref.textContent=saved.work_id+' · revision '+saved.revision+' · '+saved.fingerprint+' · Project author '+saved.author_ref;
       record.append(label,ref);
-      status.textContent='Saved project plan · revision '+saved.revision;
+      status.textContent=(item?'Saved work':'Saved project plan')+' · revision '+saved.revision;
+      if(item){
+        const open=document.createElement('a');
+        open.href='/?project='+project.project_id+'#work='+work;
+        open.textContent='Open work';open.className='open-work';
+        open.target='_blank';open.rel='noopener noreferrer';
+        content.append(open);
+      }
       content.append(fields,record);
     }catch{
       if(!denied && status.isConnected && details.open)
-        status.textContent='This saved plan could not be read. Reopen the preview to try again, or open the project.';
+        status.textContent=item?'Cannot confirm this revision. Reopen the work list to refresh.':
+          'This saved plan could not be read. Reopen the preview to try again, or open the project.';
     }
+  };
+  return details;
+}
+
+function workQuestionLinks(description,project,saved,step){
+  const q=step.follow_up;
+  if(q?.question!==step.text || q.ref?.work_id!==saved.work_id || q.ref.revision!==step.basis.revision ||
+    q.ref.fingerprint!==step.basis.fingerprint || !saved.sources.some(n=>n.source_ref===q.ref.source_ref) ||
+    q.basis?.work_id!==saved.work_id || !Number.isSafeInteger(q.basis.revision) ||
+    q.basis.revision<1 || q.basis.revision>=q.ref.revision)throw Error('question_mismatch');
+  function add(label,basis,note){
+    if(![basis.fingerprint,note].every(x=>typeof x==='string' && /^sha256:[0-9a-f]{64}$/.test(x)))throw Error('question_mismatch');
+    const row=document.createElement('div'),link=document.createElement('a');
+    link.className='project-resume';link.textContent=label+' · revision '+basis.revision;
+    link.href='/?project='+project.project_id+'#work='+saved.work_id+'&revision='+basis.revision+
+      '&fingerprint='+basis.fingerprint+'&note='+note;
+    link.target='_blank';link.rel='noopener noreferrer';
+    row.append(link);description.append(row);
+  }
+  add('Follow-up question',q.ref,q.ref.source_ref);
+  if(q.source_ref!==null)add('Recorded source',q.basis,q.source_ref);
+}
+
+// One owner-selected project and one page per action. Never prefetch
+// work histories or infer where to resume from a name or a timestamp.
+function otherSavedWork(project){
+  const details=document.createElement('details'),summary=document.createElement('summary'),body=document.createElement('div');
+  details.className='project-work';
+  summary.textContent='Other saved work';
+  summary.setAttribute('aria-label','Other saved work in '+project.name);
+  details.append(summary,body);
+  details.ontoggle=()=>{
+    body.replaceChildren();
+    if(!details.open)return;
+    const status=document.createElement('p'),rows=document.createElement('div'),more=document.createElement('button');
+    status.setAttribute('role','status');
+    more.type='button';more.textContent='More saved work';more.hidden=true;
+    body.append(status,rows,more);
+    let cursor='';
+    async function read(){
+      if(denied || !details.open || !status.isConnected || more.disabled)return;
+      more.disabled=true;
+      status.textContent='Reading saved work…';
+      try{
+        const data=await projectRequest('/api/works'+(cursor?'?cursor='+cursor:''),undefined,project.project_id);
+        if(denied || !details.open || !status.isConnected)return;
+        if(!Array.isArray(data.items) || data.items.length>10 ||
+           data.next!==null && (!data.items.length || data.next!==data.items.at(-1).work_id) ||
+           data.continuation_work_id!==undefined && data.continuation_work_id!==project.continuation_work_id)
+          throw Error('work_list_changed');
+        const found=[];
+        for(const item of data.items){
+          if(!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(item.work_id) ||
+             item.work_id<=cursor || !Number.isSafeInteger(item.revision) || item.revision<1 ||
+             !/^sha256:[0-9a-f]{64}$/.test(item.fingerprint) || typeof item.goal!=='string' || !item.goal)
+            throw Error('work_list_incomplete');
+          cursor=item.work_id;
+          if(item.work_id!==project.continuation_work_id)found.push(savedWorkPreview(project,item));
+        }
+        rows.append(...found);
+        status.textContent=rows.children.length?'Opening work keeps your continuing plan.':
+          data.next?'More work remains to check.':'No other saved work found.';
+        more.hidden=!data.next;more.disabled=false;
+      }catch{
+        if(denied || !details.open || !status.isConnected)return;
+        rows.replaceChildren();more.hidden=true;
+        status.textContent='Cannot confirm this work list. Refresh projects to try again.';
+      }
+    }
+    more.onclick=read;
+    return read();
   };
   return details;
 }
@@ -245,6 +344,7 @@ async function projects(more=false){
       resume.setAttribute('aria-label','Open continuing plan for '+project.name);
       li.append(resume,savedPlanPreview(project));
     }
+    li.append(otherSavedWork(project));
     if(filter&&Number.isSafeInteger(project.lifecycle_version)){
       const button=document.createElement('button');
       button.className='archive-project';button.type='button';

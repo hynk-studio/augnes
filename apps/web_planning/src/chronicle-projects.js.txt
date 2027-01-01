@@ -142,28 +142,46 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
   ref.append(pin,'Pin the selected revision · Rev '+event.n+' · '+event.title.slice(0,100));
   form.append(ref,hint('Readers of your work see your note, attribution and any saved reference. Pinning a file includes its position, without its contents or access rights.'));
   label('Record as',kind);
-  const files=event.r?.files??[],outputs=origin.head.files??[];
+  const files=event.r?.files??[];
   const file=el('select','ch-source-file'),output=el('select','ch-output-file');
+  const revision=el('select','ch-output-revision'),receipt=el('small','ch-output-proof');
   function options(select,items,blank){
-    select.append(new Option(blank,''));
+    select.replaceChildren(new Option(blank,''));
     items.forEach((f,index)=>select.append(new Option((index+1)+' · '+f.name+' · '+f.digest.slice(7,15),String(index))));
   }
   options(file,files,'Whole revision');
-  options(output,outputs,'No specific output claimed');
   const from=label('Source on revision '+event.n,file);
-  const into=label('Derived file in your saved work · revision '+origin.head.revision,output);
+  // Only regular files in the admitted destination history can be named
+  // by this note format. Exchange attachment indices have a different scope.
+  const available=origin.events.filter(e=>e.r.files?.length&&(event.work!==origin.key||e.n>=event.n));
+  for(const e of available.reverse()){
+    revision.append(new Option('Rev '+e.n+' · '+e.r.recorded_at.slice(0,10)+' · '+e.id.slice(7,15),String(e.n)));
+  }
+  const edition=label('Saved output revision in your work',revision);
+  const into=label('Derived work file',output);
   const scope=hint('A file selection records your account of its use. Readers still need access to the source.');
-  form.append(scope);
+  form.append(receipt,scope);
+  const selectedOutput=()=>available.find(e=>String(e.n)===revision.value);
   function selection(){
     from.hidden=!files.length||!['Citation','Reuse'].includes(kind.value);
     if(from.hidden||!pin.checked)file.value='';
-    into.hidden=kind.value!=='Reuse'||file.value===''||!outputs.length;
+    const target=selectedOutput();
+    edition.hidden=into.hidden=kind.value!=='Reuse'||file.value===''||!target;
     scope.hidden=file.value==='';
-    if(into.hidden||event.id===origin.head.fingerprint&&output.value===file.value)output.value='';
+    if(into.hidden||event.id===target.id&&output.value===file.value)output.value='';
     for(const option of output.options)
-      option.disabled=!!option.value&&event.id===origin.head.fingerprint&&option.value===file.value;
+      option.disabled=!!option.value&&event.id===target?.id&&option.value===file.value;
+    const chosen=output.value!==''&&target?.r.files[Number(output.value)];
+    receipt.hidden=!chosen;
+    receipt.textContent=chosen?'Rev '+target.n+' · '+target.id+' · File '+(Number(output.value)+1)+
+      ' · '+chosen.name+' · '+chosen.bytes+' B · '+chosen.digest:'';
   }
-  pin.onchange=selection;
+  revision.onchange=()=>{
+    options(output,selectedOutput()?.r.files??[],'No specific output claimed');
+    selection();
+  };
+  revision.onchange();
+  output.onchange=pin.onchange=selection;
   file.onchange=()=>{if(file.value!=='')pin.checked=true;selection();};
   const supporting=el('input');
   supporting.type='checkbox';
@@ -199,8 +217,13 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
       problem.textContent='Use a time with seconds and a zone, such as 2026-10-09T14:00:00Z, or leave it blank.';return;
     }
     const index=file.value===''?undefined:Number(file.value);
-    const destination=output.value===''?undefined:{revision:origin.head.revision,
-      fingerprint:origin.head.fingerprint,index:Number(output.value)};
+    const target=selectedOutput();
+    const slot=output.value===''?undefined:Number(output.value);
+    if(index!==undefined&&(!files[index]||!pin.checked||from.hidden)||
+        slot!==undefined&&(!target?.r.files[slot]||into.hidden||event.id===target.id&&slot===index)){
+      problem.textContent='Check the selected source and output files.';return;
+    }
+    const destination=slot===undefined?undefined:{revision:target.n,fingerprint:target.id,index:slot};
     const note=chronicleNote(kind.value,date.hidden?'':day.value,pin.checked?event.id:null,source.value.trim(),
       text.value,when||null,supporting.checked,index,destination);
     if(note.source.length>256){problem.textContent='Shorten the attribution by '+(note.source.length-256)+' characters.';return;}
