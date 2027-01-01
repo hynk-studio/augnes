@@ -140,8 +140,31 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
   pin.type='checkbox';pin.checked=cite;
   const ref=el('label','ch-pin');
   ref.append(pin,'Pin the selected revision · Rev '+event.n+' · '+event.title.slice(0,100));
-  form.append(ref,hint('Only its fingerprint is included. A saved note and its attribution are visible to readers of your work. No access is granted.'));
+  form.append(ref,hint('Readers of your work see your note, attribution and any saved reference. Pinning a file includes its position, without its contents or access rights.'));
   label('Record as',kind);
+  const files=event.r?.files??[],outputs=origin.head.files??[];
+  const file=el('select','ch-source-file'),output=el('select','ch-output-file');
+  function options(select,items,blank){
+    select.append(new Option(blank,''));
+    items.forEach((f,index)=>select.append(new Option((index+1)+' · '+f.name+' · '+f.digest.slice(7,15),String(index))));
+  }
+  options(file,files,'Whole revision');
+  options(output,outputs,'No specific output claimed');
+  const from=label('Source on revision '+event.n,file);
+  const into=label('Derived file in your saved work · revision '+origin.head.revision,output);
+  const scope=hint('A file selection records your account of its use. Readers still need access to the source.');
+  form.append(scope);
+  function selection(){
+    from.hidden=!files.length||!['Citation','Reuse'].includes(kind.value);
+    if(from.hidden||!pin.checked)file.value='';
+    into.hidden=kind.value!=='Reuse'||file.value===''||!outputs.length;
+    scope.hidden=file.value==='';
+    if(into.hidden||event.id===origin.head.fingerprint&&output.value===file.value)output.value='';
+    for(const option of output.options)
+      option.disabled=!!option.value&&event.id===origin.head.fingerprint&&option.value===file.value;
+  }
+  pin.onchange=selection;
+  file.onchange=()=>{if(file.value!=='')pin.checked=true;selection();};
   const supporting=el('input');
   supporting.type='checkbox';
   const additional=el('label','ch-pin');
@@ -154,7 +177,7 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
   const date=label('Occurred on · if reported',day);
   observed.placeholder='ISO time with time zone, if known';
   label('Observed at',observed);
-  kind.onchange=()=>{date.hidden=kind.value!=='Observation';};
+  kind.onchange=()=>{date.hidden=kind.value!=='Observation';selection();};
   kind.onchange();
   text.rows=4;text.maxLength=2000;text.required=true;
   label('Evidence, interpretation and limits',text);
@@ -175,8 +198,12 @@ function chronicleComposer(box,event,origin,ui,apply,cancel){
         when.slice(11,13)>'23'||!Number.isFinite(Date.parse(when)))){
       problem.textContent='Use a time with seconds and a zone, such as 2026-10-09T14:00:00Z, or leave it blank.';return;
     }
-    const note=chronicleNote(kind.value,date.hidden?'':day.value,pin.checked?event.id:null,source.value.trim(),text.value,when||null,supporting.checked);
-    if(note.source.length>256){problem.textContent='Shorten the attribution.';return;}
+    const index=file.value===''?undefined:Number(file.value);
+    const destination=output.value===''?undefined:{revision:origin.head.revision,
+      fingerprint:origin.head.fingerprint,index:Number(output.value)};
+    const note=chronicleNote(kind.value,date.hidden?'':day.value,pin.checked?event.id:null,source.value.trim(),
+      text.value,when||null,supporting.checked,index,destination);
+    if(note.source.length>256){problem.textContent='Shorten the attribution by '+(note.source.length-256)+' characters.';return;}
     apply(note,problem,pin.checked);
   };
   box.replaceChildren(form);

@@ -146,7 +146,10 @@ function noteRow(note={text:'',source:'',observed_at:null,provenance:'user_decla
       const value=source.querySelector('[data-field=source]').value;
       const statement=chronicleDeclaration({trust_class:row.querySelector('[data-field=provenance]')?.value||note.provenance,
         compatibility_source_ref:{external_id:value}});
-      caption.textContent=statement?[statement.kind,statement.source,statement.occurred_on,'Source details'].filter(Boolean).join(' · '):
+      caption.textContent=statement?[statement.kind,statement.source,statement.occurred_on,
+        statement.file!==undefined?'Source file '+(statement.file+1):null,
+        statement.destination?'Derived file '+(statement.destination.index+1)+' on revision '+statement.destination.revision:null,
+        'Source details'].filter(Boolean).join(' · '):
         'Source details · no Chronicle declaration';
     }
     describe();

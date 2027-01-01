@@ -409,15 +409,18 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(!links.length)continue;
       box.append(el('h3','',family+' links'));
       for(const edge of links){
-        const label=edge.declared?(edge.from.statements.length>1?'Whole revision':edge.from.label)+
+        const label=edge.declared?(edge.link.slot!==undefined?'File '+(edge.link.slot+1):
+          edge.from.statements.length>1?'Whole revision':edge.from.label)+
           ' · Used as '+edge.role.toLowerCase():edge.role+' · Saved reference';
-        box.append(go(edge.from,label,view));
+        box.append(go(edge.from,label,view,undefined,edge.link.slot));
         const item=view.evidence.find(item=>item.edge===edge);
         sourceDetails(box,item,view);
         if(edge.selection){
           field(box,edge.selection.kind+' · File '+(edge.selection.index+1),edge.selection.file.name);
           manifest(box,[edge.selection.file]);
           if(edge.output)field(box,'Recorded as',edge.output.name);
+          const saved=edge.link.destination;
+          if(saved)box.append(go(view.byId.get(saved.ref.fingerprint),'Declared output',view,undefined,saved.index));
         }
         const statement=e.statements.find(s=>s.source_ref===edge.declared);
         if(statement&&statement.text!==e.title)field(box,statement.source,statement.text);
@@ -612,7 +615,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       if(!item.statement||item.statement!==returnPosition?.statement||returnPosition?.event!==item.via.id){
         returnCheck=projection().evidence.findIndex(e=>e.via===item.via&&e.index===item.index);
         returnPosition={scroll:dialog.scrollTop,detail:section.scrollTop,lens:state.lens,
-          statement:item.statement,event:item.via.id,responses:shownResponses()};
+          statement:item.statement,fileIndex:item.fileIndex,event:item.via.id,responses:shownResponses()};
       }
     }
     const keepFocus=mode==='start'||mode==='close'||reading.contains(document.activeElement);
@@ -626,7 +629,9 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     if(returnPosition?.fromCase&&finder.lookup?.index===null&&trail.length)return back();
     finder.clear();reviewPage=0;
     drawReading(projection(),returnPosition?.responses);
-    const pin=returnPosition?.statement&&statementButton(returnPosition.statement);
+    const pin=returnPosition?.fileIndex!==undefined?
+      reading.querySelector('.ch-find-file[data-file-index="'+returnPosition.fileIndex+'"]'):
+      returnPosition?.statement&&statementButton(returnPosition.statement);
     const target=pin||reading.querySelector('[data-check="'+returnCheck+'"]')||heading;
     if(pin)pin.closest('details').open=true;
     if(returnPosition?.lens===state.lens){
@@ -647,7 +652,8 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const original=track.model.events[item.preview.original.ref.revision-1];
       const edge=item.index===null?chronicleEdge(item.via,original,original.links[item.preview.link_index]):
         chronicleEdge(original,item.via,item.via.links[item.index]);
-      if(!edge)throw Error('refresh_required');
+      if(!edge||item.fileIndex!==undefined&&(edge.selection?.kind!=='file'||edge.selection.index!==item.fileIndex))
+        throw Error('refresh_required');
       if(!await host.verify(next,()=>finder.active(item))||!finder.active(item))return;
       tracks=next;model=chronicleCollection(tracks);
       // Adding a row keeps earlier selections. Their old screen positions
@@ -667,7 +673,7 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     const s=statement&&event.statements.find(item=>item.source_ref===statement);
     const scope=s?[s.source,short(s.text),s.source_ref.slice(7,15)].join(' · '):event.statements.length>1?
       'Whole revision · '+event.statements.length+' statements':event.statements[0]?.source;
-    return [short(active.caption),scope,'Rev '+event.n].filter(Boolean).join(' · ');
+    return [short(active.caption),finder.lookup?.fileIndex!==undefined?null:scope,'Rev '+event.n].filter(Boolean).join(' · ');
   }
   function sourceChecks(view){
     const {lookup}=finder;
@@ -1472,6 +1478,38 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       target.id='ch-uses-target';
       more.setAttribute('aria-describedby',target.id);
       rail.append(target,more);
+    }
+    const files=chronicleFileUses(view);
+    if(files.length&&!finder.lookup?.preview&&finder.lookup?.index!==null){
+      const panel=disclosure('Links by file · '+files.length);
+      panel.classList.add('ch-file-links');
+      panel.append(hint('Only links to this file in the selected histories. Reading, receiving and using a file are separate. Whole revisions are excluded.'));
+      for(const {kind,index,use_indices} of files){
+        const file=kind==='file'?e.r.files[index]:e.r.exchange.artifacts[index].file;
+        const item=el('div','ch-file-uses');
+        const name=(kind==='file'?'File':kind==='request'?'Request':'Return')+' '+(index+1)+' · '+file.name;
+        item.append(mono(name));
+        if(use_indices.length){
+          const rows=el('div','ch-uses');
+          pageOf(rows,use_indices,i=>{
+            const edge=view.uses[i],target=responseLink(edge,view,false);
+            const saved=edge.link.destination;
+            const decision=edge.role==='Returned work'?edge.to.r.return_use?.decision:null;
+            if(saved)target.append(el('small','','Declared output · '+saved.file.name+' · Rev '+saved.ref.revision+' · File '+(saved.index+1)));
+            if(decision)target.append(el('small','','Decision · '+decision));
+            return target;
+          },'',3);
+          item.append(rows);
+        }else item.append(hint('No exact links in this view.'));
+        if(kind==='file'&&chronicleCanFindUses(view,finder.lookup)){
+          const check=button('Find file links in other work','ch-find-file',()=>finder.uses(null,undefined,index),
+            'Find file links in other work · '+name);
+          check.dataset.fileIndex=String(index);
+          item.append(check);
+        }
+        panel.append(item);
+      }
+      rail.append(panel);
     }
     if(e.statements.length&&!finder.lookup?.preview&&finder.lookup?.index!==null){
       const pins=disclosure('Uses by statement · '+e.statements.length);

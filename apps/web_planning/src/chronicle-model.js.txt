@@ -1,6 +1,8 @@
-function chronicleNote(kind,day,pin,source,text,observed_at=null,detail=false){
+function chronicleNote(kind,day,pin,source,text,observed_at=null,detail=false,file,destination){
+  const slot=file===undefined?'':'|file:'+file;
+  const into=destination?'|to:'+destination.revision+':'+destination.index+':'+destination.fingerprint.slice(7):'';
   return {label:kind==='Correction'?'Changed assumption / user correction':kind==='Objection'?'Rejection reason':'Unclassified / needs review',
-    provenance:'user_declaration',text,observed_at,source:chroniclePrefix+[kind,day||'-',pin||'-',source].join('|')+(detail?'|detail':'')};
+    provenance:'user_declaration',text,observed_at,source:chroniclePrefix+[kind,day||'-',pin||'-',source].join('|')+slot+into+(detail?'|detail':'')};
 }
 function chronicleModel(head,chain,questionOccurrences=[]){
   if(!Array.isArray(chain)||!chronicleSame(head,chain.at(-1))||!chain.every((r,i)=>
@@ -187,7 +189,7 @@ function chronicleCollection(tracks){
       const declaration=via.statements.find(s=>s.source_ref===link.declared);
       const row=edge&&rows.find(row=>row.key===edge.from.work);
       const reviews=edge?(outputs.get(edge.from.id)??[]).filter(reply=>
-        reply.role!=='Review'&&reply.link!==link&&chronicleRelatedPin(link.note,link.slot,reply.link)&&
+        reply.role!=='Review'&&reply.link!==link&&chronicleRelatedPin(link.note,edge.selection,reply)&&
         (chronicleReview(reply.role,reply.link.basisRole)||reply.link.basisRole==='Change target'||reply.role==='Decision')&&
         (reply.to.work===edge.from.work||searchable.has(reply.to))).reverse():[];
       evidence.push({via,link,index,edge,declaration,row,reviews});
@@ -236,15 +238,16 @@ function chroniclePreviewSource(original){
 }
 function chronicleOtherResponses(view,lookup,allRows=false){
   const {original,reference}=lookup.preview,from=chroniclePreviewSource(original);
-  const slot=reference.pin_scope==='file'?reference.material.index:undefined;
+  const slot=reference.material?.kind==='file'?reference.material.index:undefined;
   if(slot!==undefined)from.r.files={[slot]:reference.material.file};
   return (allRows?[...view.byId.values()]:view.search).flatMap(event=>{
     const hits=[];
     for(const link of event.links){
       if(event===lookup.via&&link===event.links[lookup.index])continue;
-      if(!link.declared||!chronicleRelatedPin(reference.note,slot,link))continue;
+      if(!link.declared)continue;
       const edge=chronicleEdge(from,event,link);
-      if(edge)hits.push({event,edge,role:edge.role,reference:chronicleResponse(edge)});
+      if(edge&&chronicleRelatedPin(reference.note,reference.material,edge))
+        hits.push({event,edge,role:edge.role,reference:chronicleResponse(edge)});
     }
     return hits;
   }).reverse().sort((a,b)=>Number(chronicleReview(b.role,b.edge.link.basisRole))-Number(chronicleReview(a.role,a.edge.link.basisRole)));
@@ -361,6 +364,23 @@ function chronicleReports(view,lens){
 function chronicleStatementUses(view,statement){
   return view.uses.flatMap((edge,i)=>edge.declared&&edge.note===statement?[i]:[]);
 }
+// Index direct links on this exact save. Reading a file does not write
+// an event. A request, return and ordinary file can all occupy slot zero.
+function chronicleFileUses(view){
+  const r=view.event.r;
+  const row=(kind,index)=>({kind,index,use_indices:[]});
+  const files=(r.files??[]).map((_,i)=>row('file',i));
+  const exchanged=(r.exchange?.artifacts??[]).map((_,i)=>row(r.exchange.kind,i));
+  view.uses.forEach((edge,i)=>{
+    if(!edge.selection)return;
+    const {kind,index}=edge.selection;
+    // A return decision can also create a file material. It is one act.
+    if(kind==='return'&&edge.role==='File incorporated'&&edge.to.r.return_use)return;
+    const selected=kind==='file'?files[index]:exchanged[index];
+    if(selected?.kind===kind)selected.use_indices.push(i);
+  });
+  return [...files,...exchanged];
+}
 function chronicleCanFindUses(view,lookup){
   return view.latest&&lookup?.index!==null&&!lookup?.preview&&lookup?.state!=='checking';
 }
@@ -455,6 +475,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   if(chronicleCanFindUses(view,lookup)){
     result.allowed_actions.push('find_other_uses');
     if(e.statements.length)result.allowed_actions.push('find_statement_uses');
+    if(r.files?.length)result.allowed_actions.push('find_file_uses');
   }
   if(preview&&view.latest&&preview.through.available_at>position.at){
     position.timeline_through=position.at;
@@ -469,7 +490,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
   return {...result,reference_state:!evidence.length?'none_recorded':
       evidence.every(item=>item.reference)?'exact_revisions':'needs_check',
     evidence,unpinned_citations:unpinned.map(({source_ref,source})=>({source_ref,source,action:'search_selection'})),
-    other_uses:reverse?{status:lookup.state,statement:lookup.statement,preview,can_continue:more,
+    other_uses:reverse?{status:lookup.state,statement:lookup.statement,file_index:lookup.fileIndex,preview,can_continue:more,
       impact:preview?'inspect_in_timeline':undefined}:undefined,
     source_preview:!reverse&&preview?{...preview,also_in_selection:chronicleOtherResponses(view,lookup)
       .map(item=>item.reference)}:undefined,through:chronicleRef(active.last.r),selected:chronicleRef(r),selected_role:active.role,
@@ -483,7 +504,7 @@ function chronicleAgent(view,perspective,baseline,offline=false,lookup=null,canD
     statements:e.statements.map(s=>({kind:s.kind,source_ref:s.source_ref,detail:s.detail,
       outlook:outlookFields(s),trial:chronicleTrialReport(s),outcome:chronicleOutlookStatement(s)?s.outcome:undefined,
       pinned_use_indices:chronicleStatementUses(view,s.source_ref)})),
-    follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
+    file_links:chronicleFileUses(view),follow_up_questions:e.followUps,files:r.files,exchange_files:r.exchange?.artifacts.map(a=>a.file),output:j?.output,
     handoff:chronicleHandoff(h),
     handoff_as_of:h?.as_of,first_available_at:h?.first_available_at,review_trigger:h?.next_review,
     decision:j?.decision??h?.outcome??null,rationale:j?.rationale??e.comparison?.rationale??null,

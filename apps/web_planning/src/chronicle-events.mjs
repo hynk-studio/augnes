@@ -90,7 +90,7 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     if(exchange?.kind==='request')link('Request basis',prior);
     link('Original request',exchange?.basis);
     const original=use?.original&&{kind:'return',index:use.index,file:use.original.file};
-    link('Returned work',use?.returned,r,{selection:original});
+    link('Returned work',use?.returned,r,{selection:original,output:use?.output});
     link('Original request',use?.request);
     link('Request basis',use?.request_basis);
     link('Source at review',use?.source_head);
@@ -129,19 +129,44 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
       const via=pins.get(note.source_ref);
       if(via&&(!material||material.kind==='authored'))carried.push(...via);
     }
-    // Older clients and the Worker exchange link indices. Append new
-    // trial pins after all pre-v6 links, regardless of note sort order.
-    for(const s of [...statements].sort((a,b)=>Number(a.version===6)-Number(b.version===6))){
+    // Readers and the Worker exchange link indices. Append file
+    // declarations after all legacy pins, including v6 trials.
+    const tier=s=>s.file!==undefined?2:Number(s.version===6);
+    for(const s of [...statements].sort((a,b)=>tier(a)-tier(b))){
       const kept=[];
-      for(const item of s.basis??(s.pin?[{pin:s.pin}]:[])){
+      // A claimed output must resolve to an earlier file of the declaring
+      // work. Never replace a missing output by another slot or its head.
+      let destination;
+      if(s.destination){
+        const {revision,index,fingerprint}=s.destination;
+        const saved=revision<r.revision&&chain[revision-1];
+        const file=saved?.files?.[index];
+        if(!file||saved.fingerprint!==fingerprint||saved.work_id!==r.work_id)continue;
+        destination={ref:chronicleRef(saved),index,file};
+      }
+      for(const item of s.basis??(s.pin?[{pin:s.pin,file:s.file}]:[])){
         kept.push({n:r.revision,index:links.length});
         links.push({role:item.role==='Context only'?'Context only':s.kind,ref:{fingerprint:item.pin},declared:s.source_ref,target:null,
-          basisRole:item.role,note:item.note,scope:item.scope,slot:item.file});
+          basisRole:item.role,note:item.note,scope:item.scope,slot:item.file,destination});
       }
       if(kept.length)pins.set(s.source_ref,kept);
     }
+    // Keep all older link indices. The request and the return each seal
+    // their own selection order. Neither records which inputs were used.
+    if(request?.files&&request.workspace_id===r.workspace_id&&request.files.length===r.files?.length){
+      for(const [dest,{index,original}] of request.files.entries())
+        link('Retained copy',request.request,request,{selection:{kind:'request',index,file:original.file},output:r.files[dest]});
+    }
+    if(exchange?.kind==='return'&&contribution?.indices&&contribution.indices.length===exchange.artifacts?.length){
+      for(const [dest,index] of contribution.indices.entries()){
+        const output=exchange.artifacts[dest].file;
+        link('Returned file',contribution.work,contribution,{selection:{kind:'file',index,file:output},output,returnIndex:dest});
+      }
+    }
     const nextNote=added.find(n=>n.why_included==='Next check');
-    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||
+    // Keep the participant's own step separate from the disclosed conditions.
+    const ownNext=request&&nextNote?.trust_class==='user_declaration'&&summary(nextNote);
+    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||ownNext||request?.next_action||
       update?.next_action||(nextNote&&summary(nextNote));
     // A continuation binds the submitting sign-in to its report only.
     // It carries the prior source selection without claiming its voices.
@@ -154,7 +179,7 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
 
 function chronicleFamily(role){
   if(['Branch origin','Compared source','Compared target','Joint task','Handoff','Acceptance','Candidate','Decision · handoff'].includes(role))return 'Work';
-  if(['Disclosed request','Returned from'].includes(role))return 'Contribution';
+  if(['Disclosed request','Returned from','Retained copy','Returned file'].includes(role))return 'Contribution';
   return 'Evidence';
 }
 function chronicleFile(event,link){
@@ -162,8 +187,12 @@ function chronicleFile(event,link){
   const match=(a,b)=>a&&a.name===b.name&&a.digest===b.digest&&a.role===b.role&&a.bytes===b.bytes;
   const selection=link.selection??{kind:'file',index:event.r.files?.findIndex(f=>match(f,link.file)),file:link.file};
   const {kind,index,file}=selection;
-  const actual=kind==='file'?event.r.files?.[index]:kind==='return'&&event.r.exchange?.kind==='return'?
+  const actual=kind==='file'?event.r.files?.[index]:(kind==='return'||kind==='request')&&event.r.exchange?.kind===kind?
     event.r.exchange.artifacts[index]?.file:null;
+  // The exchange writer assigns “results” on return, regardless of the
+  // source file’s role. Always present the original role at its own slot.
+  if(link.role==='Returned file'&&kind==='file'&&actual&&file.role==='results')
+    return match(actual,{...file,role:actual.role})?{kind,index,file:actual}:null;
   return match(actual,file)?selection:null;
 }
 
@@ -174,7 +203,7 @@ export {chronicleSame,chronicleRef,chronicleWork,chronicleQuestion,chronicleEven
 // proves only that its author pinned this version, never that it is true.
 export function chronicleEdge(from,to,link){
   if(!from||!to||!link||from.r.workspace_id!==to.r.workspace_id||from.id!==link.ref.fingerprint||
-      from.work===to.work&&from.n>=to.n)return;
+      from.work===to.work&&(from.n>=to.n||link.destination&&from.n>link.destination.ref.revision))return;
   // Statement pins bind an authored occurrence, never a carried copy,
   // another statement on the same save, or a text match.
   if(link.declared&&link.note&&!from.statements.some(s=>s.source_ref===link.note))return;
@@ -239,7 +268,7 @@ export function chronicleReference(edge,event){
       kind:source.kind,source:source.source,text:source.text,outcome:source.outcome,outlook:outlookFields(source),trial:chronicleTrialReport(source)}:undefined,
     evidence_role:edge.link.basisRole,application:edge.link.scope,
     pin_scope:edge.declared?(edge.note?'statement':edge.link.slot!==undefined?'file':'whole_revision'):undefined,
-    material:edge.selection,output:edge.output,
+    material:edge.selection,output:edge.output,declared_destination:edge.link.destination,
     required_notes:edge.note?edge.from.r.relations?.materials.find(m=>m.source_ref===edge.note)?.dependencies:undefined};
 }
 
@@ -276,9 +305,9 @@ export function chronicleChanges(original,through){
 
 // The same revision may contain a method file, an output file, and a
 // decision about something else. File replies belong to their own slot.
-function chronicleRelatedPin(subject,slot,link){
-  if(slot!==undefined)return link.slot===slot;
-  return !subject||link.slot===undefined&&(!link.note||link.note===subject);
+function chronicleRelatedPin(subject,material,reply){
+  if(material)return reply.selection?.kind===material.kind&&reply.selection.index===material.index;
+  return !subject||!reply.selection&&(!reply.note||reply.note===subject);
 }
 
 // Limit the transport to the cited save, its conditions, and a few direct
@@ -286,13 +315,16 @@ function chronicleRelatedPin(subject,slot,link){
 export function chroniclePreview(edge,visible,parse,provenance,reverse=false,summary=summaryFor(parse)){
   const e=reverse?edge.to:edge.from,{r}=e,last=visible.at(-1);
   const replies=[];
+  // The receiver's manifest reindexes the contributor's selected files.
+  const returned=edge.link.returnIndex;
+  const target=reverse?(returned===undefined?undefined:{kind:'return',index:returned}):edge.selection;
   for(const candidate of visible.slice(e.n)){
     for(const link of candidate.links){
       const response=chronicleEdge(e,candidate,link);
       if(!response)continue;
       // A whole-revision reply is still discoverable. A specific reply
       // addressing a *different* statement is outside this preview.
-      if(!chronicleRelatedPin(reverse?edge.declared:edge.note,reverse?undefined:edge.link.slot,link))continue;
+      if(!chronicleRelatedPin(reverse?edge.declared:edge.note,target,response))continue;
       replies.push(response);
     }
   }
@@ -325,7 +357,7 @@ export function chroniclePreview(edge,visible,parse,provenance,reverse=false,sum
 
 // Walk only the links on each receiving occurrence. A mention, a proof
 // used by another proof, or a carried note cannot establish another use.
-export function chronicleUsePreview(source,visible,parse,provenance,summary=summaryFor(parse),statement){
+export function chronicleUsePreview(source,visible,parse,provenance,summary=summaryFor(parse),statement,fileIndex){
   const uses=[];
   for(const event of visible){
     for(const link of event.links){
@@ -333,7 +365,10 @@ export function chronicleUsePreview(source,visible,parse,provenance,summary=summ
       // before ranking and truncating so sibling uses cannot crowd it out.
       if(statement&&(!link.declared||link.note!==statement))continue;
       const edge=chronicleEdge(source,event,link);
-      if(edge)uses.push(edge);
+      if(!edge)continue;
+      // The same slot in a return belongs to a separate manifest.
+      if(fileIndex!==undefined&&(edge.selection?.kind!=='file'||edge.selection.index!==fileIndex))continue;
+      uses.push(edge);
     }
   }
   if(!uses.length)return null;

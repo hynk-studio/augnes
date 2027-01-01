@@ -145,6 +145,143 @@ assert.equal(chronicleAgent(conflicting.read({}),'Lineage').references[0].source
 // A later review can use another file from the same exchange.
 const files=chain(8,6);
 const artifact=(index)=>({name:'evidence-'+index+'.txt',bytes:5,digest:seal(120+index),role:'source'});
+
+// Same bytes, different slots. Retaining a request and returning a selected
+// file are separate records. They do not say which inputs produced a result.
+{
+  const owner=chain(503,3),helper=chain(504,2),sameBytes={...artifact(0),name:'another.txt'};
+  const [request,reply]=owner.slice(1),[copy,prepared]=helper;
+  request.files=[artifact(0),sameBytes];
+  request.exchange={kind:'request',message:'Compare',artifacts:request.files.map(file=>({file}))};
+  copy.files=[sameBytes];
+  copy.contribution_request={workspace_id:'one',project_id:request.project_id,author_ref:request.author_ref,
+    request:ref(request),files:[{index:1,original:request.exchange.artifacts[1]}]};
+  prepared.files=[artifact(0),artifact(1),{...sameBytes,role:'report'}];
+  const project={project_id:prepared.project_id,author_ref:prepared.author_ref,work:ref(prepared),indices:[2,1]};
+  reply.exchange={kind:'return',message:'Results',basis:ref(request),contributor:{project},
+    artifacts:project.indices.map(i=>({file:{...prepared.files[i],role:'results'}}))};
+  const events=track(owner).model.events,[,ask,answer]=events,[kept,source]=track(helper).model.events;
+  assert.equal(kept.links.map(l=>l.role).join(','),'Disclosed request,Retained copy');
+  assert.equal(answer.links.map(l=>l.role).join(','),'Original request,Returned from,Returned file,Returned file');
+  const retained=chronicleEdge(ask,kept,kept.links[1]);
+  assert.equal(retained.selection.kind,'request');
+  assert.equal(retained.selection.index,1);
+  assert.equal(retained.output.name,sameBytes.name);
+  const returned=chronicleEdge(source,answer,answer.links[2]);
+  assert.equal(returned.selection.index,2);
+  assert.equal(returned.selection.file.role,'report');
+  assert.equal(returned.output.role,'results');
+  const later={...source,id:seal(992),n:3,links:[1,2].map(slot=>({
+    role:'Citation',declared:seal(993+slot),ref:{fingerprint:source.id},slot}))};
+  const preview=chroniclePreview(returned,[kept,source,later],chronicleDeclaration,chronicleProvenance);
+  assert.equal(preview.direct_responses.length,1);
+  assert.equal(preview.direct_responses[0].material.index,2);
+  assert.equal(chronicleEdge(source,answer,answer.links[3]).selection.index,1);
+  const uses=(from,to,index)=>chronicleUsePreview(from,to,()=>null,()=>null,undefined,undefined,index);
+  assert.equal(uses(ask,[kept,source],1),null);
+  assert.equal(uses(source,events,0),null);
+  const exact=uses(source,events,2);
+  assert.equal(exact.reference.family,'Contribution');
+  assert.equal(exact.reference.material.file.name,sameBytes.name);
+  assert.equal(exact.other_uses.length,0);
+  assert.equal(exact.link_index,2);
+  // Contributor files [2,1] became return slots [0,1]. The second file is
+  // accepted first. The first must stay undecided until its own review.
+  const [accept,defer]=chain(503,5).slice(3);
+  const accepted={...reply.exchange.artifacts[1].file,name:'checked.txt'};
+  accept.files=[accepted];
+  accept.relations={materials:[],file_materials:[{kind:'incorporated',from:ref(reply),file:accepted}]};
+  const basis={request:ref(request),request_basis:ref(owner[0]),returned:ref(reply),source_head:ref(reply)};
+  accept.return_use={...basis,index:1,original:reply.exchange.artifacts[1],decision:'unchanged',output:accepted};
+  defer.return_use={...basis,index:0,original:reply.exchange.artifacts[0],decision:'deferred',output:null};
+  defer.files=[accepted];
+  const decisionsFor=(index,...reviews)=>Array.from(uses(source,track([...owner,...reviews]).model.events,index)
+    .direct_responses.filter(item=>item.decision),item=>[item.material.index,item.decision]);
+  assert.deepEqual(decisionsFor(2,accept),[]);
+  assert.deepEqual(decisionsFor(1,accept),[[1,'unchanged']]);
+  assert.deepEqual(decisionsFor(2,accept,defer),[[0,'deferred']]);
+  assert.deepEqual(decisionsFor(1,accept,defer),[[1,'unchanged']]);
+
+  // A retained request includes the sender's instructions. Only the current
+  // format also records the participant's own next check as their declaration.
+  const retainedStep=notes=>track([{...copy,sources:notes,
+    contribution_request:{...copy.contribution_request,next_action:'Return by Friday.'}}]).model.events[0].next;
+  const nextCheck={why_included:'Next check',source_ref:seal(940),bounded_summary:'Verify four cells.'};
+  assert.equal(retainedStep([{...nextCheck,trust_class:'user_declaration'}]),'Verify four cells.');
+  assert.equal(retainedStep([{...nextCheck,trust_class:'imported_unverified'}]),'Return by Friday.');
+  assert.equal(retainedStep([]),'Return by Friday.');
+
+  assert.equal(chronicleEdge(ask,answer,answer.links[2]),undefined);
+  for(const patch of [{workspace_id:'foreign'},{project_id:'foreign'},{author_ref:'foreign'}])
+    assert.equal(chronicleEdge({...source,r:{...prepared,...patch}},answer,answer.links[2]),undefined);
+  const broken={...answer.links[2],selection:{...answer.links[2].selection,index:0}};
+  assert.equal(chronicleEdge(source,answer,broken),undefined);
+  const wrong={...ask,r:{...request,exchange:{...request.exchange,kind:'return'}}};
+  assert.equal(chronicleEdge(wrong,kept,kept.links[1]),undefined);
+  project.indices=[2];
+  assert.equal(track(owner).model.events[2].links.length,2);
+  copy.contribution_request.workspace_id='foreign';
+  assert.equal(track(helper).model.events[0].links.length,0);
+}
+
+// A revision-level use and a sibling with the same digest never make
+// another input or output a declared part of this derivation.
+{
+  const [source]=chain(506,1),work=chain(507,3,7);
+  source.files=[artifact(0),{...artifact(0),name:'other.txt'}];
+  work[0].files=[artifact(2),artifact(3)];
+  const into={revision:1,index:1,fingerprint:work[0].fingerprint};
+  const fileNote=(i,kind,index,target)=>{
+    const row=note(i,kind,'Desk','Use the selected file.',source.fingerprint);
+    row.compatibility_source_ref.external_id=chronicleNote(kind,'',source.fingerprint,'Desk',
+      row.bounded_summary,null,false,index,target).source;
+    return row;
+  };
+  const use=fileNote(980,'Reuse',0,into);
+  const cite=fileNote(981,'Citation',1);
+  const broad=note(982,'Reuse','Desk','Revision only.',source.fingerprint);
+  work[1].sources=[use,cite,broad];
+  work[2].sources=work[1].sources;
+  work[2].files=[artifact(3),artifact(2)];
+  const board=()=>chronicleCollection([track([source]),track(work)]);
+  const read=()=>board().read({selected:source.fingerprint});
+  const data=chronicleAgent(read(),'Lineage');
+  assert.equal(data.uses.length,3);
+  assert.equal(track(work).model.events[1].links[0].declared,broad.source_ref);
+  assert.equal(data.file_links.length,2);
+  const matches=index=>data.file_links[index].use_indices.map(i=>data.uses[i]);
+  assert.equal(matches(0).length,1);
+  const [hit]=matches(0);
+  assert.equal(hit.role,'Reuse');
+  assert.equal(hit.material.file.digest,source.files[0].digest);
+  assert.equal(hit.declared_destination.ref.fingerprint,work[0].fingerprint);
+  assert.equal(hit.declared_destination.index,1);
+  assert.equal(hit.declared_destination.file.name,work[0].files[1].name);
+  assert.equal(matches(1).length,1);
+  assert.equal(matches(1)[0].role,'Citation');
+  assert.equal(matches(1)[0].declared_destination,undefined);
+  assert.equal(board().read({selected:source.fingerprint,at:at(6)}).uses.length,0);
+  const reverse=chronicleUsePreview(read().event,track(work).model.events,chronicleDeclaration,chronicleProvenance,undefined,undefined,0);
+  assert.equal(reverse.reference.declared_destination.index,1);
+  assert.equal(reverse.other_uses.length,0);
+  const local=track(work).model.events;
+  const olderOutput={...local[1].links[1],ref:{fingerprint:local[1].id}};
+  local[1].r.files=[artifact(2)];
+  assert.equal(chronicleEdge(local[1],local[2],olderOutput),undefined);
+  for(const invalid of ['|file:8','|file:01','|file:-1','|file:0|to:bad','|file:0|detail|detail']){
+    const row=structuredClone(broad);
+    row.compatibility_source_ref.external_id+=invalid;
+    assert.equal(chronicleDeclaration(row),null);
+  }
+  for(const invalid of [fileNote(983,'Citation',1,into),fileNote(984,'Decision',1),fileNote(985,'Reuse',0,{...into,fingerprint:source.fingerprint,index:0})])
+    assert.equal(chronicleDeclaration(invalid),null);
+  for(const invalid of [fileNote(986,'Reuse',7,into),fileNote(987,'Reuse',0,{...into,index:7}),
+    fileNote(988,'Reuse',0,{...into,fingerprint:seal(7)}),fileNote(989,'Reuse',0,{...into,revision:2})]){
+    work[1].sources=[invalid];work[2].sources=[invalid];
+    assert.equal(read().uses.length,0);
+  }
+}
+
 files[1].exchange={kind:'request',message:'Check',artifacts:[]};
 files[2].exchange={kind:'return',basis:ref(files[1]),message:'Two files',artifacts:[0,1].map(i=>({file:artifact(i)}))};
 const output={...artifact(1),name:'renamed.txt'};
@@ -160,6 +297,13 @@ for(const index of [0,1]){
 const returns=chronicleCollection([track(files)]);
 const original=chronicleAgent(returns.read({selected:files[2].fingerprint}),'Lineage');
 assert.equal(original.exchange_files[1].name,'evidence-1.txt');
+const selectedReturn=original.file_links.find(row=>row.kind==='return'&&row.index===1);
+const decisions=selectedReturn.use_indices.map(i=>original.uses[i]);
+assert.equal(decisions.filter(e=>e.role==='File incorporated').length,0);
+assert.equal(decisions.filter(e=>e.role==='Returned work').length,1);
+const adopted=decisions.find(e=>e.role==='Returned work');
+assert.equal(adopted.decision,'unchanged');
+assert.equal(adopted.output.name,'renamed.txt');
 assert.equal(original.uses.find(x=>x.role==='File incorporated').material.index,1);
 assert.equal(original.uses.find(x=>x.role==='File incorporated').output.name,'renamed.txt');
 assert.equal(original.uses.filter(x=>x.role==='Selected evidence').map(x=>x.material.index).join(','),'0,1');
