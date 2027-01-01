@@ -540,19 +540,22 @@ function currentPositionV01(input: {
     };
   }
   if (effective.decision === "defer") {
-    const due = revisitDueV01(read.projection_observed_at, effective);
+    const timing = revisitTimingV01(read.projection_observed_at, effective);
+    const due = timing !== "pending";
     const proposalOnlyNextCandidate =
       selected.pilot_admission.review_mode ===
         "proposal_only_no_activation" && nextCandidatePresent;
     return {
       stage: "deferred_until_condition",
-      title: due ? "Deferred review is due" : "Deferred until condition",
-      summary: deferSummaryV01(effective, due),
+      title: timing === "unscheduled"
+        ? "Review needed"
+        : due ? "Deferred review is due" : "Review deferred",
+      summary: deferSummaryV01(effective, timing),
       next_meaningful_step: proposalOnlyNextCandidate
         ? "Review the next unresolved operational proposal candidate."
         : due
           ? "Review this selected suggestion again now."
-          : "Wait for the saved revisit condition or time.",
+          : "Keep this suggestion on hold.",
       primary_action_owner: proposalOnlyNextCandidate
         ? "candidate_selection"
         : due && !strategicDecisionUnavailable
@@ -861,7 +864,7 @@ export function selectNextSelectedWorkCandidateV01(input: {
       ? exactTransitionReceiptV01(read, candidate, effective)
       : null;
     if (!effective || (effective.decision === "defer" &&
-      revisitDueV01(read.projection_observed_at, effective))) {
+      revisitTimingV01(read.projection_observed_at, effective) !== "pending")) {
       return candidate;
     }
     if (
@@ -1108,32 +1111,32 @@ function latestExactSourceCompletionV01(
   return exact.at(-1) ?? null;
 }
 
-function revisitDueV01(
+// The clock can make a review due. It cannot verify a saved condition.
+function revisitTimingV01(
   observedAt: string,
   decision: ReviewDecisionV01,
-): boolean {
-  if (!decision.revisit) return true;
+): "pending" | "review_due" | "expired" | "unscheduled" {
+  if (!decision.revisit) return "unscheduled";
   const observed = timestampMillisecondsV01(observedAt);
-  if (observed === null) return false;
-  const revisit = timestampMillisecondsV01(decision.revisit.revisit_at);
+  if (observed === null) return "pending";
   const expires = timestampMillisecondsV01(decision.revisit.expires_at);
-  return (
-    (revisit !== null && observed >= revisit) ||
-    (expires !== null && observed >= expires)
-  );
+  if (expires !== null && observed >= expires) return "expired";
+  const revisit = timestampMillisecondsV01(decision.revisit.revisit_at);
+  return revisit !== null && observed >= revisit ? "review_due" : "pending";
 }
 
 function deferSummaryV01(
   decision: ReviewDecisionV01,
-  due: boolean,
+  timing: ReturnType<typeof revisitTimingV01>,
 ): string {
-  const condition = bounded(
-    decision.revisit?.condition_summary ??
-      "the saved revisit condition is met",
-  );
-  return due
-    ? `The saved revisit point is due: ${condition}`
-    : `Review remains deferred until ${condition}`;
+  const status = {
+    expired: "The deferral has expired.",
+    review_due: "The scheduled review time has arrived.",
+    unscheduled: "No review schedule is available.",
+    pending: "This suggestion is on hold.",
+  }[timing];
+  const condition = decision.revisit?.condition_summary;
+  return condition ? bounded(`${status} Condition to check — ${condition}`) : status;
 }
 
 function decisionTitleV01(decision: ReviewDecisionV01): string {

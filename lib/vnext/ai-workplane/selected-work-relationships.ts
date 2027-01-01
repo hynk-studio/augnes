@@ -500,7 +500,7 @@ function decisionAnswerV01(
         : decision.decision === "reject"
           ? "The project remains unchanged; the recorded rejection does not need application."
           : decision.decision === "defer"
-            ? "The saved revisit condition remains the source of when review resumes."
+            ? "A review date or expiry tells you when to look again. Check any saved condition separately."
             : "The decision is bound to this selected suggestion, while application remains a separate protected step.",
       basis: "user_decision",
       support_status: "exact",
@@ -1816,7 +1816,7 @@ function decisionConnectionExplanationV01(
     : decision.decision === "reject"
       ? "The saved decision is bound to this exact candidate and records that the project should remain unchanged."
       : decision.decision === "defer"
-        ? "The saved decision is bound to this exact candidate and preserves a separate revisit condition."
+        ? "The saved decision defers review of this suggestion."
         : decision.decision === "supersede"
           ? "The saved decision is bound to this exact candidate and requests replacement of earlier accepted meaning."
           : "The saved decision is bound to this exact candidate and requests removal of earlier accepted meaning.";
