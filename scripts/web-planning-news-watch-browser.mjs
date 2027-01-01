@@ -102,6 +102,8 @@ async function checkPublicDraft(browser, server, origin) {
   await click(page, `#intro-start #intro-draft[href="${draft.html}"]`);
   await ready(page, 'location.pathname === '+JSON.stringify(draft.html)+' && document.querySelector("#edition button:enabled")?.checkVisibility()', 'public draft editor opened');
   assert.equal(await page.eval('location.href'), new URL(draft.html, origin).href, 'a blank draft opens directly in this tab');
+  assert.equal(await page.eval('document.querySelector("#news-replay")'), null);
+  assert(!JSON.stringify(draft).includes('7.49%'), 'the public template does not list the private exercises');
   const html = {
     question: '강변역은 언제 문을 여나?',
     source: 'Transit bulletin, 8 Dec, §2\nTable A & its footnote. https://bulletin.example.test/dec-8',
@@ -360,6 +362,53 @@ async function chooseDraftFile(page, filename) {
   const {root: dom} = await page.send('DOM.getDocument');
   const {nodeId} = await page.send('DOM.querySelector', {nodeId: dom.nodeId, selector: '#news-watch-draft-file'});
   await page.send('DOM.setFileInputFiles', {nodeId, files: [path.join(root, filename)]});
+}
+
+async function checkReplays(page) {
+  await click(page, '#news-replay > summary');
+  const choose = value => fill(page, {'#news-replay-step': value});
+  const text = id => page.eval('document.querySelector("#news-replay-'+id+'").textContent');
+  const problem = await text('problem');
+  assert.match(problem, /7\.49%.*7\.38%/);
+  assert.doesNotMatch(problem, /7\.680|7\.896|opposite/);
+  await fill(page, {'#news-watch-title':'Personal headline'});
+  await choose('counts');
+  assert.equal(await text('problem'), problem);
+  await click(page, '#news-replay-task summary');
+  assert(!await page.eval('document.querySelector("#news-replay-finding").checkVisibility()'));
+  await downloadBrowserFiles(page, root, ['reporting-question.txt'], wait,
+    () => click(page,'#news-replay-question'), 'independent exercise');
+  assert.equal(await readFile(path.join(root,'reporting-question.txt'),'utf8'), problem);
+  await click(page, '#news-replay-use');
+  await ready(page, 'document.querySelector("#news-watch-draft-source").value.includes("7.896%")', 'topic comparison');
+  const original = await text('markdown');
+  assert.doesNotMatch(original, /Personal headline/);
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-original").textContent'), original);
+  assert.equal(await page.eval('document.querySelector("#news-watch-title").value'), 'Personal headline');
+  await fill(page, {'#news-watch-draft-judgment':'Private note'});
+  await choose('march-08');
+  await click(page, '#news-replay-example summary');
+  const early = await text('markdown');
+  assert.match(early, /scheduled to play/);
+  assert.doesNotMatch(early, /4–1|3–1|won game|Private note|Personal headline/);
+  const matchProblem = await text('problem');
+  await choose('march-15');
+  assert.equal(await text('problem'), matchProblem);
+  assert.doesNotMatch(matchProblem, /4–1|3–1|won|Private note|Personal headline/);
+  assert.match(await text('markdown'), /4–1/);
+  assert(await page.eval('document.querySelector("#news-replay-use").disabled'));
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-original").textContent'), original);
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-judgment").value'), 'Private note');
+  await fill(page, {'#news-watch-draft-judgment':''});
+  await click(page, '#news-watch-draft-clear');
+  await fill(page, {'#news-watch-title':''});
+  await choose('march-08');
+  await click(page, '#news-replay-use');
+  await ready(page, 'document.querySelector("#news-watch-draft-original").textContent === '+JSON.stringify(early), 'March 8 preview');
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-judgment").value'), '');
+  assert(await page.eval('document.querySelector("#news-watch-title").value.includes("March 8")'));
+  await click(page, '#news-watch-draft-clear');
+  await click(page, '#news-replay > summary');
 }
 
 async function checkDraftEdits(page, story) {
@@ -664,6 +713,7 @@ async function checkEdition(browser, origin, fresh, story, publicDraft) {
   const savedArticleBody = 'document.querySelector("#authored-text")?.value === ' + JSON.stringify(article) + ' && !busy';
   const workId = 'JSON.parse(document.querySelector("#work-record .record-binding pre").textContent).work_id';
   if (publicDraft) {
+    await checkReplays(page);
     await checkFallbackPreview(page, story, publicDraft.blank);
     await checkDraftEdits(page, story);
   }

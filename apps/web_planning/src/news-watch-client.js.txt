@@ -45,6 +45,7 @@ function displayNewsDesk(result) {
   $('news-watch-saved-rules').textContent = rules.length === 1 ? rules[0].bounded_summary :
     'To start an article, keep one context note with the attribution “'+newsRuleSource+'” in this work.';
   $('news-watch-story').hidden = rules.length !== 1;
+  showNewsReplay();
   showNewsArticleState();
 }
 
@@ -417,6 +418,7 @@ function showNewsArticleState() {
     edited ? 'Unsaved article edits' : newsDraft ? 'Local preview' : 'New article';
   if (state.textContent !== text) state.textContent = text;
   state.classList.toggle('edited',edited);
+  showReplayStatus();
 }
 
 function confirmLeavingNewsWatch() {
@@ -479,6 +481,7 @@ async function chooseNewsDraft() {
   }
   $('news-watch-draft-clear').hidden = false;
   picker.setCustomValidity('Wait for the local draft preview.');
+  showReplayStatus();
   message.textContent = 'Reading the file on this device…';
   const current = () => !accessLost && newsDialog.open && picker.files[0] === file;
   try {
@@ -649,6 +652,56 @@ async function startNewsArticle() {
     'Article ready in this tab. Write your article and choose Save article to store it in the project.');
 }
 
+const replayStep = $('news-replay-step');
+function showReplayStatus() {
+  const occupied = !!newsDraft || !!$('news-watch-draft-file').files.length;
+  $('news-replay-use').disabled = occupied || typeof DataTransfer !== 'function';
+  const hint = occupied ? 'Your current file and notes are unchanged. Remove the file first to preview another draft.' :
+    typeof DataTransfer !== 'function' ? 'Download the Markdown and choose it under Use a draft file.' :
+    $('news-watch-title').value ? 'Your title will stay. Check it against this comparison.' :
+    'Only the reporting question, first source and next check will enter the local preview.';
+  const status = $('news-replay-status');
+  if (status.textContent !== hint) status.textContent = hint;
+}
+
+function showNewsReplay() {
+  const option = replayStep.selectedOptions[0];
+  $('news-replay-finding').textContent = option.dataset.finding;
+  $('news-replay-problem').textContent = option.parentElement.dataset.problem;
+  $('news-replay-markdown').textContent = option.dataset.draft;
+  showReplayStatus();
+}
+
+function replayFile(question) {
+  const option = replayStep.selectedOptions[0];
+  return question ? new File([option.parentElement.dataset.problem], 'reporting-question.txt', {type:'text/plain'}) :
+    new File([option.dataset.draft], 'news-watch-'+option.value+'.md', {type:'text/markdown'});
+}
+
+function downloadReplay(question) {
+  const file = replayFile(question), link = document.createElement('a');
+  const url = URL.createObjectURL(file);
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+replayStep.onchange = showNewsReplay;
+$('news-replay-question').onclick = () => downloadReplay(true);
+$('news-replay-download').onclick = () => downloadReplay(false);
+$('news-replay-use').onclick = () => {
+  const picker = $('news-watch-draft-file');
+  if (accessLost || !newsDialog.open || !newsDesk || busy || newsDraft || picker.files.length ||
+      $('news-watch-desk').hidden || $('news-watch-story').hidden) return;
+  // Go through the ordinary local file preview, including its async identity
+  // check. A condition change never replaces the file being reviewed.
+  const transfer = new DataTransfer();
+  transfer.items.add(replayFile(false));
+  picker.files = transfer.files;
+  picker.dispatchEvent(new Event('change', {bubbles:true}));
+  picker.focus();
+};
 $('news-watch-draft-file').onchange = chooseNewsDraft;
 $('news-watch-draft-clear').onclick = removeNewsDraft;
 $('news-watch-story').oninput = showNewsArticleState;
@@ -672,6 +725,8 @@ newsDialog.addEventListener('close', () => {
   }
   $('news-watch-title').value = '';
   clearNewsDraft();
+  for (const panel of newsDialog.querySelectorAll('#news-replay, #news-replay details')) panel.open = false;
+  replayStep.selectedIndex = 0;
 });
 $('project-templates-open').onclick = () => run(() => openNewsWatchTemplate());
 $('choose-news-watch').onclick = $('news-watch-recheck').onclick = () => run(readNewsDesk);
