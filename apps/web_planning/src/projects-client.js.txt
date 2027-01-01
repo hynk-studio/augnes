@@ -43,6 +43,32 @@ async function projectRequest(path,body,projectId){
   const data=await r.json();if(!r.ok){const e=Error(data.error??'Project request unavailable');e.status=r.status;e.failure=data;throw e;}return data;
 }
 
+// Link to the selected occurrence. The editor resolves it against the
+// authorized history and keeps its current working revision.
+function planQuestionLinks(description,project,saved,step){
+  const q=step.follow_up,ref=q?.ref,origin=q?.basis;
+  const digest=value=>typeof value==='string' && /^sha256:[0-9a-f]{64}$/.test(value);
+  if(q?.question!==step.text || ref?.work_id!==saved.work_id || ref.revision!==step.basis.revision ||
+    ref.fingerprint!==step.basis.fingerprint || !digest(ref.source_ref) ||
+    !saved.sources.some(note=>note.source_ref===ref.source_ref) ||
+    origin?.work_id!==saved.work_id || !Number.isSafeInteger(origin.revision) ||
+    origin.revision<1 || origin.revision>=ref.revision || !digest(origin.fingerprint) ||
+    (q.source_ref!==null && !digest(q.source_ref)))throw Error('project_plan_mismatch');
+
+  function addLink(label,basis,note){
+    const row=document.createElement('div'),link=document.createElement('a');
+    link.href='/?project='+project.project_id+'#work='+saved.work_id+'&revision='+basis.revision+
+      '&fingerprint='+basis.fingerprint+'&note='+note;
+    link.textContent=label+' · revision '+basis.revision;
+    link.className='project-resume';
+    link.target='_blank';link.rel='noopener noreferrer';
+    row.append(link);description.append(row);
+  }
+  addLink('Follow-up question',ref,ref.source_ref);
+  // A revision-only citation designates no particular note.
+  if(q.source_ref!==null)addLink('Recorded source',origin,q.source_ref);
+}
+
 function savedPlanPreview(project){
   const details=document.createElement('details'),summary=document.createElement('summary');
   const content=document.createElement('div');
@@ -84,6 +110,7 @@ function savedPlanPreview(project){
           description.append(attribution);
         }
         fields.append(term,description);
+        return description;
       }
       addField('Goal',saved.definition.goal);
       // The work view already resolves carried notes, decisions and proposals.
@@ -97,7 +124,8 @@ function savedPlanPreview(project){
           !/^sha256:[0-9a-f]{64}$/.test(basis.fingerprint) ||
           (basis.revision===saved.revision && basis.fingerprint!==saved.fingerprint))throw Error('project_plan_mismatch');
         const note=step.source_ref && saved.sources.find(n=>n.source_ref===step.source_ref);
-        addField(labels[step.kind]+' · revision '+basis.revision,step.text,note?.compatibility_source_ref?.external_id);
+        const field=addField(labels[step.kind]+' · revision '+basis.revision,step.text,note?.compatibility_source_ref?.external_id);
+        if(step.kind==='follow_up')planQuestionLinks(field,project,saved,step);
       }
       if(!resume.next_steps.length)addField('Open questions and next checks','None labeled in this revision.',null,true);
       const record=document.createElement('details'),label=document.createElement('summary'),ref=document.createElement('code');

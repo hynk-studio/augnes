@@ -217,6 +217,40 @@ export async function checkProjectEntryClient(){
     assert.doesNotMatch(text(preview),/Publish immediately/);
   }
   await toggle(false);
+  // The question from revision 2 is still selected in revision 3. Its
+  // cited note from revision 1 is no longer in the current selection.
+  const currentPlan={...saved,revision:3,fingerprint:'sha256:'+'c'.repeat(64),sources:[saved.sources[0]]};
+  const currentHead={...head,revision:currentPlan.revision,fingerprint:currentPlan.fingerprint};
+  const question={question:'Recorded source',ref:{...head,source_ref:saved.sources[0].source_ref},
+    basis:decision.basis,source_ref:saved.sources[1].source_ref,conditions:{period:'September',as_of:null},previous:null};
+  const links=node=>[...(node.tag==='a'?[node]:[]),...node.children.flatMap(links)];
+  async function questionPreview(value){
+    const reading=toggle(true);
+    planReads.at(-1).reply({saved:currentPlan,resume:{head:currentHead,next_steps:[
+      {kind:'follow_up',basis:head,text:question.question,follow_up:value}]}});
+    await reading;
+    return links(preview);
+  }
+  const pins=await questionPreview(question);
+  const prefix='/?project='+first.project_id+'#work='+saved.work_id;
+  assert.deepEqual(pins.map(a=>a.href),[
+    prefix+'&revision=2&fingerprint='+head.fingerprint+'&note='+question.ref.source_ref,
+    prefix+'&revision=1&fingerprint='+decision.basis.fingerprint+'&note='+question.source_ref,
+  ]);
+  assert(pins.every(a=>a.target==='_blank' && a.rel==='noopener noreferrer'));
+  assert(pins[0].parent.parent.children.some(child=>child.tag==='bdi' && child.textContent===question.question && child.translate===false));
+  await toggle(false);
+  assert.deepEqual((await questionPreview({...question,source_ref:null})).map(a=>a.href),[pins[0].href]);
+  for(const change of [
+    {question:'A different question'}, {ref:{...question.ref,fingerprint:currentPlan.fingerprint}},
+    {ref:{...question.ref,source_ref:question.source_ref}}, {basis:{...question.basis,work_id:crypto.randomUUID()}},
+    {basis:head}, {source_ref:question.source_ref+'&extra=1'},
+  ]){
+    await toggle(false);
+    assert.deepEqual(await questionPreview({...question,...change}),[]);
+    assert.match(text(preview),/could not be read/);
+  }
+  await toggle(false);
   const mismatched=toggle(true);
   planReads.at(-1).reply({saved:{...saved,work_id:crypto.randomUUID(),definition:{goal:'Other work'}},resume:{head,next_steps:steps}});await mismatched;
   assert.match(text(preview),/could not be read/);
@@ -326,7 +360,6 @@ export async function checkProjectEntryClient(){
     await new vm.Script(source).runInContext(fresh);
     return fresh;
   }
-  const links=node=>[...(node.tag==='a'?[node]:[]),...node.children.flatMap(links)];
   const draftLinks=()=>links(element('projects')).filter(a=>a.href.endsWith('#template=news-watch'));
   listedProjects=[first,earlier];beta=true;canCreate=false;
   click({});
