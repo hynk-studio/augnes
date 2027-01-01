@@ -661,9 +661,18 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   const rows=(await snapshot()).file_links;
   assert.deepEqual(rows.map(row=>row.use_indices.length),[1,0]);
   assert.deepEqual(rows.map(row=>row.declared_inputs.length),[0,1]);
-  await click('.ch-file-links > summary');
-  await click('.ch-file-inputs[data-file-index="1"] .ch-go');
+  await click('.ch-trial-files > details:nth-child(3) .ch-file-jump');
+  assert(await c.eval(one('.ch-file-links')+'.open'));
+  const fileInput='.ch-file-inputs[data-file-index="1"]';
+  assert(await c.eval(one(fileInput)+'.parentElement===document.activeElement'));
+  assert.equal(await c.eval(one(fileInput+' .ch-file-name')+'.textContent'),'first.txt');
+  assert.equal(await c.eval(one(fileInput+' .ch-go + .ch-go')+'.dataset.event'),'2');
+  await click(fileInput+' .ch-go');
   assert(await c.eval(one('.ch-trial-files')+'.children[1].open'));
+  await click('.ch-trial-files > details:nth-child(2) .ch-file-jump');
+  assert.equal(await c.eval(one('.ch-file-output .ch-file-name')+'.textContent'),'second.txt');
+  await click('.ch-file-output .ch-go');
+  assert(await c.eval(one('.ch-trial-files')+'.children[2].open'));
   // Author another statement with a previous output, never the same
   // slot on the latest save. Changing revisions clears the selected file.
   await agent();await byText('.ch-rail button','Add to draft');
@@ -690,6 +699,7 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await click('[data-tick="1"]');
   assert.deepEqual((await snapshot()).file_links.map(row=>row.declared_inputs.length),[0,0]);
   assert.deepEqual((await snapshot()).file_links.map(row=>row.use_indices.length),[0,0]);
+  assert.equal(await c.eval(all('.ch-file-jump,.ch-file-pair')+'.length'),0);
   await click('#chronicle-close');
   console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:4,authored_citation:true,
     cold_reader:true,exact_file_links:true,other_uses:true,duplicate_grants:true,expiry:true,shared_preview_revoked:true,storage:'local D1',hosted_adoption:false}));

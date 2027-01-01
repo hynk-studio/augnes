@@ -323,9 +323,11 @@ The choice is limited to regular files in the editor's saved work.
 Request attachments and returned files have separate manifests.
 
 To retrace a result, keep **Latest** and select its revision mark. Under
-**Links by file**, **Declared inputs** goes to each cited file and identifies
-the later declaration separately. From a source, **Output** goes to that
-saved result. Include both works in the timeline for a cross-work claim.
+**Links by file**, select a file under **Declared sources** to open that
+exact copy. **Recorded later** opens the note describing its use. From
+a source, **Output** opens the saved result. In the saved file details,
+**View file links** jumps to that file's visible connections. Include both
+works in the timeline for a cross-work claim.
 A cutoff before the declaration hides it in both directions, even if the
 result itself was already present. Select a revision tick to set the cutoff.
 
