@@ -1428,7 +1428,11 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
     }
     if(host.canDraft()&&view.latest&&!finder.lookup?.preview){
       const add=button('Add to draft…','',()=>compose(add,e));
-      rail.append(add);
+      rail.append(el('h3','','New note or citation'),add,
+        hint('For a separate point, choose Citation under Record as. Select a file if needed, describe the point and save in Workspace. Then choose that statement.'),
+        el('h3','','Use saved evidence'),
+        hint(e.statements.length?'Choose a statement or the whole revision, then select Write decision.':
+          'You can choose this whole revision. It has no new statement to select separately.'));
       desk.eventChoices(rail,e);
     }
     rail.append(record);
