@@ -236,6 +236,22 @@ const artifact=(index)=>({name:'evidence-'+index+'.txt',bytes:5,digest:seal(120+
   assert.equal(matches(1)[0].declared_destination,undefined);
   assert.equal(board().read({selected:source.fingerprint,at:at(6)}).uses.length,0);
   const reverse=chronicleUsePreview(read().event,track(work).model.events,chronicleDeclaration,chronicleProvenance,undefined,undefined,0);
+  // The declaration, its source and its output are three occurrences.
+  // A later file with the same metadata cannot stand in for the output.
+  const atResult=(board,which=0)=>chronicleAgent(board.read({selected:work[which].fingerprint}),'Lineage');
+  const inputs=atResult(board()).file_links;
+  assert.equal(inputs[0].declared_inputs.length,0);
+  assert.equal(inputs[1].declared_inputs.length,1);
+  const [declared]=inputs[1].declared_inputs;
+  assert.equal(declared.declared_at.fingerprint,work[1].fingerprint);
+  assert.equal(declared.source.ref.fingerprint,source.fingerprint);
+  assert.equal(declared.source.material.index,0);
+  assert.equal(declared.source.declaration,use.source_ref);
+  assert.equal(declared.source.declared_destination.ref.fingerprint,work[0].fingerprint);
+  assert.equal(atResult(board(),2).file_links[0].declared_inputs.length,0);
+  const alone=atResult(chronicleCollection([track(work)]));
+  assert.equal(alone.file_links[1].declared_inputs.length,0);
+  assert(!JSON.stringify(alone).includes(source.fingerprint));
   assert.equal(reverse.reference.declared_destination.index,1);
   assert.equal(reverse.other_uses.length,0);
   const local=track(work).model.events;
@@ -253,6 +269,44 @@ const artifact=(index)=>({name:'evidence-'+index+'.txt',bytes:5,digest:seal(120+
     fileNote(988,'Reuse',0,{...into,fingerprint:seal(7)}),fileNote(989,'Reuse',0,{...into,revision:2})]){
     work[1].sources=[invalid];work[2].sources=[invalid];
     assert.equal(read().uses.length,0);
+  }
+}
+
+// Two answer files and a later result. All timestamps tie, so the
+// revision ceiling must apply before indexing either end of a declaration.
+{
+  const rows=chain(509,6);
+  const [brief,answers,story,first,last,repeat]=rows;
+  brief.files=[artifact(0),artifact(1)];
+  answers.files=[artifact(2),artifact(3)];
+  story.files=[artifact(4)];
+  story.exchange={kind:'request',message:'Review',artifacts:[{file:artifact(4)}]};
+  function declare(id,from,index,to,slot){
+    const n=note(id,'Reuse','Desk','Editorial statement',from.fingerprint);
+    n.compatibility_source_ref.external_id=chronicleNote('Reuse','',from.fingerprint,'Desk',
+      n.bounded_summary,null,false,index,{...ref(to),index:slot}).source;
+    return n;
+  }
+  first.sources=[declare(1011,brief,0,answers,0),declare(1012,brief,0,answers,1),
+    declare(1013,brief,1,answers,1)];
+  last.sources=[declare(1014,answers,0,story,0),declare(1015,answers,1,story,0)];
+  repeat.sources=last.sources;
+  const model=track(rows).model;
+  const read=(cut,rev)=>chronicleAgent(model.read(cut,rev),'Lineage').file_links;
+  assert.equal(read(3,2)[1].declared_inputs.length,0);
+  assert.equal(read(4,2)[1].declared_inputs.length,2);
+  assert.equal(read(4,3)[0].declared_inputs.length,0);
+  const [result,request]=read(6,3);
+  assert.equal(request.kind,'request');
+  assert.equal(request.declared_inputs,undefined);
+  assert.equal(result.declared_inputs.length,2);
+  for(const {declared_at,source} of result.declared_inputs){
+    assert.equal(declared_at.revision,5);
+    assert.equal(source.ref.revision,2);
+    const row=read(6,source.ref.revision)[source.material.index];
+    assert.equal(row.declared_inputs.length,source.material.index+1);
+    assert.equal(row.declared_inputs[0].source.ref.fingerprint,brief.fingerprint);
+    assert.equal(row.declared_inputs[0].source.material.index,0);
   }
 }
 

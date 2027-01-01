@@ -2,7 +2,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readWorkResume } from '../apps/web_planning/src/work-resume.ts';
-import { reference } from '../apps/web_planning/src/contract.ts';
+import { randomUUID } from 'node:crypto';
+import { reference, makeRevision, headBinding, normalizePayload, hash } from '../apps/web_planning/src/contract.ts';
+import { selectedFiles } from '../apps/web_planning/src/files.ts';
+import { projectWorkListItem } from '../apps/web_planning/src/work-list.ts';
 
 const id='11223344-5566-4788-89aa-bbccddeeff00';
 const fingerprint=n=>'sha256:'+String(n).padStart(64,'0');
@@ -112,4 +115,28 @@ test('an answer to an earlier request keeps that request’s originals',async()=
   assert.equal(after.open_exchange.originals.files[0].name,'other.txt');
   assert.equal(after.originals.files[0].digest,original.digest);
   assert.equal(after.adoption.file.digest,adopted.digest);
+});
+
+test('only the direct owner sees the validated retained origin after later edits',()=>{
+  const scope={workspace_id:randomUUID(),project_id:randomUUID(),author_ref:randomUUID()};
+  const owner={...scope,ownerHash:'owner',principalHash:'owner'};
+  const id=randomUUID();
+  function make(goal){return normalizePayload(scope,{goal,success_criteria:['inspect'],non_goals:[]},[]);}
+  const {payload}=selectedFiles(make('Received'),[{name:'prior.txt',role:'source',data:Buffer.from('example').toString('base64')}]);
+  const contribution_request={
+    workspace_id:scope.workspace_id, project_id:randomUUID(),author_ref:randomUUID(),grant_id:randomUUID(),
+    request:{work_id:randomUUID(),revision:1,fingerprint:hash('request')},disclosure_fingerprint:hash('permission'),
+    brief:'Private question',next_action:'Private requester condition',expires:1,files:[{index:0,original:{media_type:'text/plain',file:payload.files[0]}}]};
+  const start=makeRevision(scope,id,headBinding(),randomUUID(),{...payload,contribution_request},'2026-12-30T00:00:00.000Z');
+  const next=makeRevision(scope,id,headBinding(start),randomUUID(),make('Old copies'), '2026-12-31T00:00:00.000Z');
+  const row=projectWorkListItem(owner,id,[start,next]);
+  assert.equal(row.retained_request,true);
+  assert.equal(row.goal,'Old copies');
+  for(const x of [contribution_request.project_id,contribution_request.grant_id,contribution_request.brief,contribution_request.next_action,contribution_request.request.work_id,'prior.txt'])
+    assert(!JSON.stringify(row).includes(x));
+  for(const override of [{agentAuthority:{}},{mcpConnection:{}},{recipientHash:'recipient'},{successorId:'successor'},{principalHash:'else'}])
+    assert(!Object.hasOwn(projectWorkListItem({...owner,...override},id,[start,next]),'retained_request'));
+  const ordinary=makeRevision(scope,id,headBinding(),randomUUID(),make('Received'),'2026-12-30T00:00:00.000Z');
+  assert(!Object.hasOwn(projectWorkListItem(owner,id,[ordinary]),'retained_request'));
+  assert.throws(()=>projectWorkListItem(owner,id,[{...start,contribution_request:{...contribution_request,brief:'changed'}},next]));
 });

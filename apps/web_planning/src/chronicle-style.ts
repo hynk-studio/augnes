@@ -113,6 +113,7 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 .ch-option label:has(:checked) { background: var(--chosen); color: var(--selected); }
 .ch-option label small,.ch-row-name small { display: block; color: var(--muted); font-weight: 450; }
 .ch-compose { max-width: 38rem; margin: auto; }
+.ch-compose .ch-output-proof { display:block; overflow-wrap:anywhere; margin:.4rem 0; }
 .ch-compose h2 { margin: 0; }
 .ch-compose .ch-pin { margin: 1rem 0 .5rem; background: var(--soft); }
 .ch-compose [role=alert] { color: var(--error); }

@@ -111,12 +111,16 @@ function chronicleCollection(tracks){
     const project=rows.some(row=>row.project===focus)?focus:null;
     const event=byId.get(selected)??rows.find(row=>row.key===prefer&&(!project||row.project===project))?.last??
       rows.find(row=>!project||row.project===project)?.last;
+    // A declaration belongs to its own save. Project its input at the
+    // selected output only when both ends resolve inside this prefix.
+    const declaredInputs=[];
     const inputs=new Map(),outputs=new Map();
     for(const to of visible)for(const link of to.links){
       const from=byId.get(link.ref.fingerprint),edge=chronicleEdge(from,to,link);
       if(!edge)continue;
       if(!inputs.has(to.id))inputs.set(to.id,[]);
       if(!outputs.has(from.id))outputs.set(from.id,[]);
+      if(link.destination&&link.destination.ref.fingerprint===event?.id)declaredInputs.push(edge);
       inputs.get(to.id).push(edge);
       outputs.get(from.id).push(edge);
     }
@@ -127,6 +131,10 @@ function chronicleCollection(tracks){
     const sources=inputs.get(event?.id)??[];
     const uses=(outputs.get(event?.id)??[]).filter(({to})=>!project||to.r.project_id===project||to.work===event?.work);
     for(const edge of sources)connected.add(edge.from.id);
+    for(const edge of declaredInputs){
+      connected.add(edge.from.id);
+      connected.add(edge.to.id);
+    }
     for(const {n,index} of event?.carried??[]){
       const via=rows.find(r=>r.key===event.work).visible[n-1];
       connected.add(via.id);
@@ -201,7 +209,7 @@ function chronicleCollection(tracks){
         include(via,via.links[carried.index]);
       }
     }
-    return {at,cutoff,revision,anchor,snapshot,rows,scoped,project,direct,event,active,search,sources,uses,path,basis,evidence,pending,byId,inputs,outputs,
+    return {at,cutoff,revision,anchor,snapshot,rows,scoped,project,direct,event,active,search,sources,uses,declaredInputs,path,basis,evidence,pending,byId,inputs,outputs,
       latest:at===null&&(revision===null||revision===tracks[0].model.count),canAdd:tracks.length<6,linked:new Set(inputs.keys()),
       baseline:basis||sources.find(edge=>edge.role!=='Context only'&&edge.from.work===event?.work)?.from.n||(event?.n-1),
       following,
@@ -369,7 +377,12 @@ function chronicleStatementUses(view,statement){
 function chronicleFileUses(view){
   const r=view.event.r;
   const row=(kind,index)=>({kind,index,use_indices:[]});
-  const files=(r.files??[]).map((_,i)=>row('file',i));
+  const files=(r.files??[]).map((_,i)=>({...row('file',i),declared_inputs:[]}));
+  for(const edge of view.declaredInputs){
+    const dest=edge.link.destination;
+    files[dest.index].declared_inputs.push({declared_at:chronicleRef(edge.to.r),
+      source:chronicleReference(edge,edge.from)});
+  }
   const exchanged=(r.exchange?.artifacts??[]).map((_,i)=>row(r.exchange.kind,i));
   view.uses.forEach((edge,i)=>{
     if(!edge.selection)return;

@@ -5,8 +5,9 @@ import { PARTICIPATION_FORMAT, PARTICIPATION_COMPATIBILITY } from "./participati
 import { REASSESSMENT_FORMAT, REASSESSMENT_COMPATIBILITY, reassessmentRecord } from "./return-reassessment";
 import { USE_FORMAT, USE_COMPATIBILITY, returnUse } from "./return-use";
 import { canonical, COMPATIBILITY, fail, FINGERPRINT, FORMAT, hash, headBinding, RELATION_COMPATIBILITY, RELATION_FORMAT,
-  UUID, type Revision, type Scope } from "./contract";
+  UUID, type Revision } from "./contract";
 import { exchangeRecord, exchangeView, EXCHANGE_COMPATIBILITY, EXCHANGE_FORMAT, LARGE_COMPATIBILITY, LARGE_FORMAT, largeExchange } from "./exchange";
+import type { Access } from './access';
 import { fileManifest, FILE_COMPATIBILITY, FILE_FORMAT, FILE_RELATION_COMPATIBILITY, FILE_RELATION_FORMAT } from "./files";
 import { releaseWaitCount } from "./release-waits";
 
@@ -26,7 +27,7 @@ function preview(row:Revision) {
 }
 
 // Receives the complete bounded observation, never a page of a task's history.
-export function projectWorkListItem(scope:Scope,id:string,rows:Revision[]) {
+export function projectWorkListItem(scope:Access,id:string,rows:Revision[]) {
   const head = rows.at(-1)!;
   const awaiting = new Map<string,Revision>();
   const returns: {request:Revision;returned:Revision}[] = [];
@@ -72,7 +73,11 @@ export function projectWorkListItem(scope:Scope,id:string,rows:Revision[]) {
   }
   if (typeof head.definition?.goal!=="string" || !head.definition.goal || !Number.isFinite(Date.parse(head.recorded_at)))
     fail("history_observation_incomplete",503);
-  return {work_id:id,goal:head.definition.goal,exchanges:"/api/work/"+id+"/exchanges",recorded_at:head.recorded_at,
+  // Preserve the origin when later revisions change the title or files.
+  // The project picker needs no information about the other project.
+  const retained=rows[0].contribution_request && scope.ownerHash && scope.ownerHash===scope.principalHash &&
+    !scope.successorId && !scope.recipientHash && !scope.agentAuthority && !scope.mcpConnection;
+  return {work_id:id,goal:head.definition.goal,...(retained?{retained_request:true}:{}),exchanges:"/api/work/"+id+"/exchanges",recorded_at:head.recorded_at,
     ...headBinding(head),...releaseWaitCount(rows),branch_of:head.relations?.origin?.source.work_id??null,
     latest_continuation:[...rows].reverse().find(r=>r.continuation)?.continuation??null,
     overview:{awaiting_count:awaiting.size,return_count:returns.length,returned_file_count:returnedFiles,

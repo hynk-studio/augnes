@@ -138,6 +138,21 @@ The project name filter searches the loaded pages. Load more projects to
 include them. To find a more recent save in another work item, open
 **Account overview** and check **Latest activity**.
 
+To resume a separate task, expand **Other saved work** under the project
+where you kept it. The list reads one page of up to ten work items at a
+time and skips the continuing plan. Use **More saved work** to continue
+even if the first page only held the plan. **Retained request** means the
+first save preserved material from a contribution request. This owner
+label survives a change of goal or selected files. It records neither
+use nor acceptance.
+
+Expand the item to check its current goal and next steps. **Open work**
+opens its editor without replacing the continuing plan. For a saved
+follow-up, open the question or its recorded source in a separate tab.
+A revision-only basis has no individual source note link. If the selected
+head has changed, reopen the list to check the new version. The original
+project and its access controls remain separate.
+
 Where work sharing is enabled, a project owner opens a saved work, chooses
 **Share this saved work**, enters your email, purpose and expiry, and chooses
 **Read only** or **Read and add updates** before confirming the disclosure. You
@@ -290,12 +305,30 @@ This records the author's account. It cannot prove execution or transfer
 access. Matching titles, identical bytes and neighboring files add no links.
 A carried declaration keeps its original occurrence.
 
+To record an earlier result, select **Saved output revision in your work**
+and **Derived work file**. Changing revisions clears the file choice.
+Check the revision seal, file number, name, size and digest before staging.
+The choice is limited to regular files in the editor's saved work.
+Request attachments and returned files have separate manifests.
+
+To retrace a result, keep **Latest** and select its revision mark. Under
+**Links by file**, **Declared inputs** goes to each cited file and identifies
+the later declaration separately. From a source, **Output** goes to that
+saved result. Include both works in the timeline for a cross-work claim.
+A cutoff before the declaration hides it in both directions, even if the
+result itself was already present. Select a revision tick to set the cutoff.
+
 In Agent view, each `file_links` row has a `kind`, a zero-based `index` and
 `use_indices` into the current `uses`. Read each link's role and decision
 before interpreting it. A return decision and the material it incorporated
 share one entry in this list. A reuse claim can include a
 `declared_destination` with its own revision, index and file metadata.
-No selection-wide count represents all readers or all uses.
+For each regular file, `declared_inputs` contains the visible direct
+sources of that output. Each item separates `declared_at` (the later save)
+from `source.ref` and `source.material` (the input occurrence), and
+`source.declared_destination` (the selected output). This list uses
+validated links within the readable timeline. An empty list only describes
+this view. No selection-wide count represents all readers or all uses.
 
 **Quick nav** (Ctrl or Command + K) searches the visible history. **Agent
 view** previews the same selection locally. It sends nothing to a model.

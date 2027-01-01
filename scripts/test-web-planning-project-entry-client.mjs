@@ -19,8 +19,8 @@ export async function checkProjectEntryClient(){
     window:{addEventListener:(name,fn)=>events.set(name,fn)},document:{querySelector:()=>({content:'csrf'}),getElementById:element,
       createElement:tag=>Object.assign(element(crypto.randomUUID()),{tag})},
     fetch:async(path,options)=>{
-      if(path==='/api/project/continuation')return new Promise(resolve=>{
-        planReads.push({options,reply:(data,status=200)=>resolve(new Response(JSON.stringify(data),{status,headers:{'X-Web-Planning-Response':'1'}}))});
+      if(path==='/api/project/continuation'||path.startsWith('/api/work'))return new Promise(resolve=>{
+        planReads.push({path,options,reply:(data,status=200)=>resolve(new Response(JSON.stringify(data),{status,headers:{'X-Web-Planning-Response':'1'}}))});
       });
       if(options.method==='POST'){calls.push(JSON.parse(options.body));const status=await responses.shift();return new Response(JSON.stringify(status===200?{project:{project_id:'11111111-1111-4111-8111-111111111111'}}:{error:status===422?'invalid_relation_text':status===409?'beta_project_limit':'storage_unavailable'}),{status,headers:{'X-Web-Planning-Response':'1'}});}
       return new Response(JSON.stringify({projects:listedProjects,next:null,can_create_project:canCreate}),{headers:{'X-Web-Planning-Response':'1'}});
@@ -157,7 +157,8 @@ export async function checkProjectEntryClient(){
   field.value='';field.oninput();
   assert.deepEqual([current.hidden,legacy.hidden,unavailable.hidden],[false,false,false]);
   for(const [row,project] of [[legacy,earlier],[unavailable,erased]]){
-    assert.equal(row.children.length,1,'a project without a current continuation keeps its ordinary project link');
+    assert.equal(row.children.length,2,'work browsing stays available without a current plan');
+    assert.equal(row.children[1].className,'project-work');
     assert.equal(row.children[0].href,'/?project='+project.project_id);
   }
   assert.equal(planReads.length,0);
@@ -176,6 +177,67 @@ export async function checkProjectEntryClient(){
     ]};
   const head={work_id:saved.work_id,revision:saved.revision,fingerprint:saved.fingerprint};
   const steps=['open_question','next_check'].map((kind,i)=>({kind,basis:head,text:saved.sources[i].bounded_summary,source_ref:saved.sources[i].source_ref}));
+  // Find another work from the project alone. The plan can be the
+  // only item on page one. A subsequent page is an explicit read.
+  const other=current.children.find(row=>row.className==='project-work');
+  const byClass=(node,name)=>[...(node.className===name?[node]:[]),...node.children.flatMap(n=>byClass(n,name))];
+  const readDetails=(node,open=true)=>{node.open=open;return node.ontoggle();};
+  const workReads=planReads.length;
+  const pageOne=readDetails(other);
+  assert.equal(planReads.length,workReads+1);
+  assert.equal(planReads.at(-1).path,'/api/works');
+  planReads.at(-1).reply({items:[{...head,goal:'Plan only'}],next:head.work_id});
+  await pageOne;
+  assert.doesNotMatch(text(other),/Plan only/);
+  const nextWork=other.children[1].children.find(node=>node.tag==='button');
+  const pageTwo=nextWork.onclick();
+  assert.equal(planReads.at(-1).path,'/api/works?cursor='+head.work_id);
+  const separate={...head,work_id:'ffffffff-ffff-4fff-bfff-ffffffffffff',goal:'A separate work',retained_request:true};
+  planReads.at(-1).reply({items:[separate],next:null});
+  await pageTwo;
+  const [row]=byClass(other,'project-work-item');
+  assert.match(text(row),/Retained request.*A separate work/);
+  const ref={work_id:separate.work_id,revision:separate.revision,fingerprint:separate.fingerprint};
+  const basis={...ref,revision:1,fingerprint:'sha256:'+'0'.repeat(64)};
+  const q={question:'Which file?',ref:{...ref,source_ref:saved.sources[0].source_ref},basis,source_ref:saved.sources[1].source_ref};
+  const resumeWork={saved:{...saved,work_id:separate.work_id,definition:{goal:separate.goal}},
+    resume:{head:ref,permission:{role:'owner'},next_steps:[{kind:'follow_up',basis:ref,text:q.question,follow_up:q}]}};
+  const reply=async body=>{
+    const loading=readDetails(row);
+    assert.equal(planReads.at(-1).path,'/api/work/'+ref.work_id);
+    planReads.at(-1).reply(body);
+    await loading;
+  };
+  await reply(resumeWork);
+  const linkBase=projectLink.href+'#work='+ref.work_id;
+  assert.equal(byClass(row,'open-work')[0].href,linkBase);
+  assert.deepEqual(byClass(row,'project-resume').map(a=>a.href),[
+    linkBase+'&revision=2&fingerprint='+ref.fingerprint+'&note='+q.ref.source_ref,
+    linkBase+'&revision=1&fingerprint='+basis.fingerprint+'&note='+q.source_ref
+  ]);
+  for(const bad of [
+    {...resumeWork,saved:{...resumeWork.saved,project_id:crypto.randomUUID(),definition:{goal:'Other private work'}}},
+    {...resumeWork,resume:{...resumeWork.resume,permission:{role:'shared_reader'}}},
+    {...resumeWork,saved:{...resumeWork.saved,fingerprint:basis.fingerprint},resume:{...resumeWork.resume,head:{...ref,fingerprint:basis.fingerprint}}},
+    {...resumeWork,resume:{...resumeWork.resume,next_steps:[{...resumeWork.resume.next_steps[0],follow_up:{...q,basis:ref}}]}}
+  ]){
+    await readDetails(row,false);
+    await reply(bad);
+    assert.match(text(row),/Cannot confirm/);
+    assert.doesNotMatch(text(row),/Which file|Other private work/);
+    assert.equal(byClass(row,'open-work').length,0);
+  }
+  const late=readDetails(row);
+  await readDetails(other,false);
+  planReads.at(-1).reply(resumeWork);
+  await late;
+  assert.doesNotMatch(text(other),/Which file|A separate work/);
+  assert.equal(resume.href,projectLink.href+'#work='+first.continuation_work_id);
+  for(const {options} of planReads.slice(workReads)){
+    assert.equal(options.method,'GET');
+    assert.equal(options.headers['X-Web-Planning-Project'],first.project_id);
+  }
+  planReads.length=0;
   const old=toggle(true);
   assert.deepEqual(Object.keys(planReads[0].options.headers),['X-Web-Planning-Project']);
   assert.equal(planReads[0].options.headers['X-Web-Planning-Project'],first.project_id);

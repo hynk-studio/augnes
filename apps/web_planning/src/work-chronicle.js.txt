@@ -1484,23 +1484,42 @@ function renderChronicle(tracks,body,actions,host,hasDraft=false,bookmark=null){
       const panel=disclosure('Links by file · '+files.length);
       panel.classList.add('ch-file-links');
       panel.append(hint('Only links to this file in the selected histories. Reading, receiving and using a file are separate. Whole revisions are excluded.'));
-      for(const {kind,index,use_indices} of files){
+      for(const {kind,index,use_indices,declared_inputs} of files){
         const file=kind==='file'?e.r.files[index]:e.r.exchange.artifacts[index].file;
         const item=el('div','ch-file-uses');
         const name=(kind==='file'?'File':kind==='request'?'Request':'Return')+' '+(index+1)+' · '+file.name;
         item.append(mono(name));
+        if(declared_inputs?.length){
+          const inputs=el('div','ch-file-inputs ch-uses');
+          inputs.dataset.fileIndex=String(index);
+          const rows=el('div','ch-uses');
+          inputs.append(mono('Declared inputs · '+declared_inputs.length),rows);
+          pageOf(rows,declared_inputs,({source,declared_at})=>{
+            const group=el('div','ch-uses');
+            const input=go(view.byId.get(source.ref.fingerprint),'Source · File '+(source.material.index+1),
+              view,undefined,source.material.index);
+            group.append(input,go(view.byId.get(declared_at.fingerprint),
+              'Declared later · Rev '+declared_at.revision,view,source.declaration));
+            return group;
+          },'',3);
+          item.append(inputs);
+        }
         if(use_indices.length){
           const rows=el('div','ch-uses');
           pageOf(rows,use_indices,i=>{
             const edge=view.uses[i],target=responseLink(edge,view,false);
             const saved=edge.link.destination;
             const decision=edge.role==='Returned work'?edge.to.r.return_use?.decision:null;
-            if(saved)target.append(el('small','','Declared output · '+saved.file.name+' · Rev '+saved.ref.revision+' · File '+(saved.index+1)));
+            if(saved){
+              const group=el('div','ch-file-output ch-uses');
+              group.append(target,go(view.byId.get(saved.ref.fingerprint),'Output · File '+(saved.index+1),view,undefined,saved.index));
+              return group;
+            }
             if(decision)target.append(el('small','','Decision · '+decision));
             return target;
           },'',3);
           item.append(rows);
-        }else item.append(hint('No exact links in this view.'));
+        }else if(!declared_inputs?.length)item.append(hint('No exact links in this view.'));
         if(kind==='file'&&chronicleCanFindUses(view,finder.lookup)){
           const check=button('Find file links in other work','ch-find-file',()=>finder.uses(null,undefined,index),
             'Find file links in other work · '+name);

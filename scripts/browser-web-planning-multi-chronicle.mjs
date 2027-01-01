@@ -658,8 +658,37 @@ export async function checkFestivalChronicle({local,page,navigate,wait,settled,s
   await byText('.ch-article .ch-go','Declared output');
   assert.equal((await snapshot()).selected.fingerprint,source.fingerprint);
   assert(await c.eval(one('.ch-trial-files')+'.children[2].open'));
-  assert.deepEqual((await snapshot()).file_links.map(row=>row.use_indices.length),[1,0]);
+  const rows=(await snapshot()).file_links;
+  assert.deepEqual(rows.map(row=>row.use_indices.length),[1,0]);
+  assert.deepEqual(rows.map(row=>row.declared_inputs.length),[0,1]);
+  await click('.ch-file-links > summary');
+  await click('.ch-file-inputs[data-file-index="1"] .ch-go');
+  assert(await c.eval(one('.ch-trial-files')+'.children[1].open'));
+  // Author another statement with a previous output, never the same
+  // slot on the latest save. Changing revisions clears the selected file.
+  await agent();await byText('.ch-rail button','Add to draft');
+  await change('.ch-compose select','Reuse');
+  await change('.ch-source-file','1');
+  await change('.ch-output-file','1');
+  await change('.ch-output-revision','1');
+  assert.equal(await c.eval(one('.ch-output-file')+'.value'),'');
+  assert(await c.eval(one('.ch-output-file')+'.options[2].disabled'));
+  await change('.ch-output-file','0');
+  assert((await c.eval(one('.ch-output-proof')+'.textContent')).includes(source.files[0].digest));
+  await change('.ch-compose input[required]','Edition check');
+  await change('.ch-compose textarea','Review the first file against the second.');
+  await click('.ch-compose button[type=submit]');
+  await wait(()=>c.eval("!$('work-chronicle').open&&dirty"),'stage prior output');
+  await c.eval("$('save').click()");await savedAt(3);await settled(c);
+  await navigate(c,fileUrl);await savedAt(3);await settled(c);
+  await open();await agent();await click('[data-mark="1"]');
+  const historical=(await snapshot()).file_links[0].declared_inputs;
+  assert.equal(historical.length,1);
+  assert.equal(historical[0].declared_at.revision,3);
+  assert.equal(historical[0].source.material.index,1);
+  assert.equal(historical[0].source.declared_destination.ref.fingerprint,source.fingerprint);
   await click('[data-tick="1"]');
+  assert.deepEqual((await snapshot()).file_links.map(row=>row.declared_inputs.length),[0,0]);
   assert.deepEqual((await snapshot()).file_links.map(row=>row.use_indices.length),[0,0]);
   await click('#chronicle-close');
   console.log(JSON.stringify({festival_chronicle:'pass',works:6,forest_saves:24,grants:4,authored_citation:true,
