@@ -61,6 +61,15 @@ test('the formal correction uses its May payroll date and preserves a true round
   assert.equal(rounded.before, 'U.S. nonfarm payrolls fell by about 20.5 million jobs in April 2020.');
   assert.equal(rounded.after, rounded.before);
   assert.equal(rounded.disposition, 'keep');
+  const sign = claim(result, 'direction'), first = claim(result, 'historical');
+  assert.equal(sign.before, 'U.S. nonfarm payrolls fell in April 2020.');
+  assert.equal(sign.disposition, 'keep');
+  assert.deepEqual(sign.evidence, change.evidence);
+  assert.equal(first.disposition, 'keep');
+  assert.match(first.before, /first printing.*May 8, 2020.*decline at 20,500,000/);
+  assert.deepEqual(first.evidence.map(e => [e.subscription,e.value,e.sha256]), [
+    ['fixed edition','131072',sources['bls-original'].sha256], ['fixed edition','151572',sources['bls-original'].sha256],
+  ]);
   const current = {...structuredClone(sources['bls-corrected']), sha256: 'b'.repeat(64)};
   current.rows[0].values[3] = String(151582 - 20550);
   const tie = reviewNewsWatchEditions('custom', {previous: sources['bls-original'], current});

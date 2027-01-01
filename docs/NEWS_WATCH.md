@@ -230,6 +230,52 @@ POST the catalog's `previous` and `current` objects with an optional
 The request body limit is 65,536 bytes. Both routes return a preview. The
 ordinary work save records the editor's selection.
 
+### Ask another project to check one payroll statement
+
+In the [May 8, 2020 first printing](https://fraser.stlouisfed.org/files/docs/releases/bls/bls_employnews_202004.pdf)
+and the [May 11 payroll correction](https://www.bls.gov/news.release/archives/empsit_05082020.htm),
+read the seasonally adjusted total nonfarm row of Table B-1. Subtract March
+from April in each printing. The levels are in thousands of jobs.
+
+| Printing | April minus March | Change in jobs |
+|---|---|---|
+| May 8 | 131,072 − 151,572 | −20,500,000 |
+| May 11 | 131,045 − 151,582 | −20,537,000 |
+
+Revise the exact change. The decline, the rounded 20.5 million and a
+statement explicitly about the first printing still hold. Only the original
+cells support that last attribution. These checks concern the named editions.
+They say nothing about later benchmarks.
+
+1. Open a saved article and read its saved sentence review. In either
+   curated BLS payroll comparison choose **Preview evidence for a file
+   request** on one recorded decision. Read the exact file. It contains
+   the earlier catalog statement, a question, the next check and the cited
+   cells. A month omitted from a later table stays missing.
+2. Choose **Prepare file request** to fill the ordinary request form. Inspect
+   the brief, next action and attachments. Save explicitly. If the saved
+   article differs from the reviewed text you can still inspect the evidence.
+   A changed work revision requires a fresh preview.
+3. Invite a participant separately and choose what to disclose. The generated
+   file excludes private wording, notes, other decisions and project identifiers.
+   The invitation has its own attribution and scope. Participation can allow
+   the recipient to retain a copy in another project. Ending access to the
+   invitation leaves independently saved copies in place.
+4. In the receiving project, inspect the retained file, calculate from those
+   cells and select which results to return. The original owner reviews each
+   returned item and can incorporate one result while deferring another.
+   Receipt alone records no adoption.
+
+The owner can read
+`GET /api/work/{work}/news-watch-evidence/{revision}/{fingerprint-hex}/{report-slot}/{claim}`
+at the current work head. The zero-based slot identifies a saved review.
+Only `packet` goes into the UTF-8 request file. The owner response also
+identifies the head, report digest and whether the saved article matches
+the report's post-edit digest. This check compares a user-supplied report
+to the fixed catalog. It cannot attest to authorship, agreement or reuse.
+The reader accepts only `bls-correction` and `bls-routine`. It performs no
+live lookup, project write or invitation.
+
 ### A fixed customer support story
 
 After saving the project rules, open **Try a headline · Customer support**.

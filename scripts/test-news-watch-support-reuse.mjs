@@ -10,7 +10,8 @@ import { bundleWebPlanning, webRoot } from "./build-web-planning.mjs";
 import { makeRevision, normalizePayload } from "../apps/web_planning/src/contract.ts";
 import { selectedFiles } from "../apps/web_planning/src/files.ts";
 import { append } from "../apps/web_planning/src/store.ts";
-import { reviewApiSample } from "../apps/web_planning/src/news-watch-api-sample.ts";
+import { apiSamplePair } from "../apps/web_planning/src/news-watch-api-sample.ts";
+import { reviewNewsWatchEditions } from "../apps/web_planning/src/news-watch-sentence-review.ts";
 
 // Only the first pair uses the public CSV values. All register entries, later
 // months and corrections are local fixtures, generated without a private index.
@@ -184,11 +185,11 @@ async function ownerDesk(t) {
     env.AGENT_WATCH_REVIEW = {...f.review,...scope,owner_hash:owner,support_reuse:{...grant}};
     return env.AGENT_WATCH_REVIEW;
   }
-  async function save(edit=()=>{}, changed=false) {
-    const item = reviewApiSample(), work = randomUUID();
+  async function save(edit=()=>{}, changed=false, comparison=apiSamplePair.id) {
+    const item = reviewNewsWatchEditions(comparison), work = randomUUID();
     const {id,label,provenance,claims} = item;
     const original = claims.map(c=>c.before).join(" ");
-    const article = original.replace(claims[0].before,claims[0].after);
+    const article = claims.map(c=>c.after ?? c.before).join(" ");
     const report = {
       format:"augnes_news_watch_sentence_review.v1",comparison:{id,label,provenance},
       article:{name:"article.md",work_id:null,base_revision:0,base_fingerprint:null,
@@ -268,4 +269,56 @@ test("owner rechecks only verified saved claims, never a request-selected source
   };
   assert.deepEqual(await states(url),closed);
   assert.equal(f.reads.length,before+1);
+});
+
+test("one saved payroll decision yields only public catalog evidence at the selected editions",async t=>{
+  const {save,read,connect,sql,env} = await ownerDesk(t);
+  const f = register();
+  connect(f);
+  const correction = await save(r=>{
+    r.decisions = r.decisions.filter(d=>d.claim_id!=="rounded");
+    r.decisions[0].match="editor_linked";
+    r.decisions[0].original="Private wording";
+    r.decisions[0].note="Private memo";
+  },false,"bls-correction");
+  const routine = await save(undefined,false,"bls-routine");
+  const changed = await save(undefined,true,"bls-correction");
+  const sample = await save();
+  const bad = [];
+  for (const edit of [
+    r=>r.decisions[0].evidence[1].column++,
+    r=>r.decisions[0].evidence[0].value="0",
+    r=>r.decisions[0].evidence[0].url="https://example.test/private",
+    r=>r.decisions[1].claim_id="change",
+    r=>Object.assign(r.comparison,{id:"bls-routine",label:reviewNewsWatchEditions("bls-routine").label}),
+  ]) bad.push(await save(edit,false,"bls-correction"));
+
+  sql.exec("PRAGMA query_only=ON");
+  const url = (report,id="change")=>report.replace("news-watch-recheck","news-watch-evidence")+"/"+id;
+  const result = await read(url(correction));
+  assert.equal(result.article_matches,true);
+  const {packet} = result;
+  assert.deepEqual(Object.keys(packet).sort(),["claim_id","comparison_id","evidence","format","next_action","question","statement"]);
+  assert.equal(packet.format,"augnes_news_watch_evidence.v1");
+  assert.deepEqual([packet.comparison_id,packet.claim_id],["bls-correction","change"]);
+  const amount = reviewNewsWatchEditions("bls-correction").claims[0];
+  assert.equal(packet.statement,amount.before);
+  assert.deepEqual(packet.evidence,amount.evidence);
+  assert.doesNotMatch(JSON.stringify(packet),/Private|sha256:|article.md|20,537,000/);
+  assert.equal((await read(url(changed))).article_matches,false);
+  const original = await read(url(correction,"historical"));
+  assert.deepEqual(original.packet.evidence.map(e=>e.publicationDate),["2020-05-08","2020-05-08"]);
+  assert.equal((await read(url(routine))).packet.comparison_id,"bls-routine");
+  const missing = (await read(url(routine,"level"))).packet.evidence.at(-1);
+  assert.equal(missing.value,null);
+  assert.match(missing.issue,/outside the months/);
+  await read(url(correction,"rounded"),422);
+  await read(url(sample,"support-volume"),422);
+  await read(correction,422);
+  for(const path of bad) await read(url(path),422);
+  await read(url(correction),403,"other@example.test");
+  await read(url(correction),403,env.OWNER_EMAIL,randomUUID());
+  await read(url(correction).replace("/1/","/2/"),409);
+  await read(url(correction).replace("/1/change","/0/change"),422);
+  assert.deepEqual(f.reads,[]);
 });

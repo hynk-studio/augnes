@@ -40,7 +40,7 @@ import { accountOverviewPage } from './account-overview-page';
 import { accountOverviewQuery } from './account-overview-query';
 import { applyNewsWatch, readNewsWatchDesk } from './news-watch';
 import { droughtComparisonPath, readDroughtComparison } from './news-watch-drought';
-import { recheckSavedReview, type CheckShares } from './news-watch-recheck';
+import { previewPayrollEvidence, recheckSavedReview, type CheckShares } from './news-watch-recheck';
 import { newsWatchSentenceReviewPath, newsWatchReviewCatalog, reviewNewsWatchEditions, NewsWatchReviewInputError } from './news-watch-sentence-review';
 import { readWorkResume } from './work-resume';
 import { followUpOccurrences, followUpView } from './follow-up-questions';
@@ -644,6 +644,9 @@ export async function handle(request:Request,env:Environment,principal:Principal
       const recheck=path.match(/^\/api\/work\/([a-f0-9-]+)\/news-watch-recheck\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])$/);
       if(recheck && UUID.test(recheck[1]) && !url.search)
         return json(await recheckSavedReview(access,recheck[1],Number(recheck[2]),'sha256:'+recheck[3],Number(recheck[4]),checkShares));
+      const evidence=path.match(/^\/api\/work\/([a-f0-9-]+)\/news-watch-evidence\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])\/([a-z-]{1,32})$/);
+      if(evidence && UUID.test(evidence[1]) && !url.search)
+        return json(await previewPayrollEvidence(access,evidence[1],Number(evidence[2]),'sha256:'+evidence[3],Number(evidence[4]),evidence[5]));
       const fileMatch=path.match(/^\/api\/work\/([a-f0-9-]+)\/(files|exchange-files)\/([1-9][0-9]{0,15})\/([a-f0-9]{64})\/([0-7])$/);
       if(fileMatch && UUID.test(fileMatch[1]) && !url.search) {
         const chain=await readWork(access,fileMatch[1]);

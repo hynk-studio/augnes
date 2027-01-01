@@ -145,8 +145,8 @@ const newsSentenceReview = (() => {
   // A recheck reads the selected report. It never changes a staged review,
   // the article or the original dispositions. Closing discards the result.
   function clearRechecks(container) {
-    for (const output of container.querySelectorAll('.news-recheck-result')) output.replaceChildren();
-    for (const check of container.querySelectorAll('.news-recheck')) check.disabled = false;
+    for (const output of container.querySelectorAll('.news-recheck-result,.news-evidence-result')) output.replaceChildren();
+    for (const check of container.querySelectorAll('.news-recheck,.news-evidence-preview')) check.disabled = false;
   }
   window.addEventListener('pagehide', () => clearRechecks(history));
   panel.addEventListener('toggle', event => {
@@ -204,10 +204,67 @@ const newsSentenceReview = (() => {
       output.replaceChildren(...(visible() ? result : []));
     });
     check.className = 'news-recheck';
-    content.addEventListener('toggle', event => {
-      if (!content.open || event.oldState === 'open') clearRechecks(content);
-    });
     content.append(check, output);
+  }
+
+  // The saved report is private and user-authored. Only the public catalog
+  // selection returned by the owner endpoint can become a request file.
+  function offerEvidence(row, content, head, file, comparison, claim) {
+    if (!['bls-correction','bls-routine'].includes(comparison) ||
+        !['change','rounded','direction','historical','threshold','level'].includes(claim)) return;
+    const output = recordElement('div',null,'news-evidence-result');
+    const read = button('Preview evidence for a file request', () => inspect());
+    read.className = 'news-evidence-preview';
+    output.setAttribute('role','status');
+    row.append(read,output);
+    const visible = () => content.isConnected && content.open && panel.open && article() && saved === head && work === head.work_id;
+    const route = '/api/work/'+head.work_id+'/news-watch-evidence/'+head.revision+'/'+head.fingerprint.slice(7)+'/'+head.files.indexOf(file)+'/'+claim;
+    const name = comparison+'-'+claim+'.txt';
+    async function inspect(expected) {
+      if (!visible() || read.disabled) return;
+      const waiting = recordElement('p','Checking the saved evidence…');
+      output.replaceChildren(waiting);
+      read.disabled = true;
+      try {
+        const {revision,fingerprint,report_digest,article_matches,packet} = await api(route);
+        if (waiting.parentNode !== output || !visible()) return;
+        if (revision !== head.revision || fingerprint !== head.fingerprint || report_digest !== file.digest ||
+            typeof article_matches !== 'boolean' || packet.format !== 'augnes_news_watch_evidence.v1' ||
+            packet.comparison_id !== comparison || packet.claim_id !== claim) throw Error();
+        const text = JSON.stringify(packet,null,2)+'\n';
+        if (!expected) {
+          const stage = button('Prepare file request', () => { if (stage.parentNode === output) inspect(text); });
+          stage.className = 'news-evidence-stage';
+          stage.dataset.workEdit = '';
+          read.disabled = false;
+          output.replaceChildren(recordElement('p',name+' · This file includes one public statement and its source cells. It excludes the article, notes and decisions. '+
+            'A separate invitation can disclose the brief, next action, selected files and project and revision identifiers.'),
+            recordElement('pre',text), article_matches ? stage : recordElement('p','The saved article changed. This earlier evidence is available for inspection only.'));
+          return;
+        }
+        // A second read binds the staged bytes to the exact preview and current head.
+        if (!article_matches || expected !== text) throw Error();
+        if (busy || !editable() || readOnlyWork() || currentDraft() || $('exchange-new').disabled ||
+            !$('exchange-refresh').hidden || exchangeState?.head.fingerprint !== head.fingerprint) {
+          waiting.textContent = 'Finish any open draft and read the latest file requests before preparing this request.';
+          return;
+        }
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([text],name,{type:'text/plain'}));
+        beginExchange(null);
+        if (!exchangeDraft) throw Error();
+        exchangeDraft.fromEvidence = true;
+        $('exchange-upload').files = transfer.files;
+        $('exchange-message').value = packet.question;
+        $('exchange-next').value = packet.next_action;
+        waiting.textContent = 'Review the file request before saving. No invitation has been created.';
+      } catch (error) {
+        if (visible()) waiting.textContent = error.status === 409 ?
+          'The saved version changed. Refresh the work and preview again.' : 'This evidence could not be prepared. Check the saved review.';
+      } finally {
+        if (waiting.parentNode === output) read.disabled = false;
+      }
+    }
   }
 
   function showHistory() {
@@ -230,6 +287,9 @@ const newsSentenceReview = (() => {
               !Array.isArray(report.decisions) || !report.decisions.length) throw Error();
           const content = recordElement('details');
           content.open = true;
+          content.addEventListener('toggle', event => {
+            if (!content.open || event.oldState === 'open') clearRechecks(content);
+          });
           content.append(recordElement('summary', report.comparison.label),
             recordElement('p',report.comparison.provenance));
           showReviewBasis(content, report.article, head);
@@ -242,6 +302,7 @@ const newsSentenceReview = (() => {
             if (decision.match === 'editor_linked') row.append(recordElement('p','Linked statistical statement · '+decision.earlier_statement,'note-text'));
             if (decision.disposition === 'revise') row.append(recordElement('p','Staged wording · '+decision.proposed,'note-text'));
             row.append(evidencePanel(decision.evidence));
+            offerEvidence(row,content,head,file,report.comparison.id,decision.claim_id);
             content.append(row);
           }
           section.replaceChildren(content);
