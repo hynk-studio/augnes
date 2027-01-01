@@ -6,6 +6,8 @@ import { assertCanonicalNodeHeaderPair } from "./canonical-test-environment.mjs"
 export { canonicalRuntimeInputEnvironment } from "./canonical-test-environment.mjs";
 import { createBrowserBundleObserver, compareBrowserBundle, validBrowserBundle, BROWSER_BUNDLE_CONTRACT } from "./local-canonical-browser-bundle.mjs";
 
+// The index is part of the persisted declared-config resource ID.
+export const DECLARED_CONFIG_FILES = Object.freeze([".npmrc", "apps/augnes_apps/.npmrc", "apps/web_planning/.npmrc", "AGENTS.md", ".github/LOCAL_CANONICAL_VERIFICATION.md"]);
 export const INPUT_CONTRACT = "augnes.local-canonical-inputs.v3";
 export const LEGACY_INPUT_CONTRACT = "augnes.local-canonical-inputs.v2";
 export const supportedInputContract = value => [LEGACY_INPUT_CONTRACT, INPUT_CONTRACT].includes(value);

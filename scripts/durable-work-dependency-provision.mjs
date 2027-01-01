@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { historicalRootInstalledIdentity } from "./merged-r8a-fixture-dependencies.mjs";
 import { sha256 } from "./merged-r8a-dependency-provision.mjs";
 
@@ -29,7 +30,7 @@ export function assertDurableProvisionRecord(record, installed) {
   assert.equal(record.tree, DURABLE_WORK_TREE);
   assert.equal(record.platform, process.platform); assert.equal(record.arch, process.arch);
   assert.equal(record.node, process.versions.node); assert.equal(record.abi, process.versions.modules);
-  assert.equal(record.npm, "11.16.0");
+  assert.equal(record.npm, CANONICAL_NPM_VERSION);
   assert.deepEqual(record.sources, DURABLE_DEPENDENCY_SOURCES);
   assert.deepEqual(record.installed, installed, "historical installed material differs from preparation");
 }

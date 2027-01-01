@@ -204,30 +204,32 @@ owner artifact to gain capacity.
 
 ## Node and platform policy
 
-The Mac deciding profile uses Node.js 24.22.1 on macOS arm64. `.node-version`
-is the single repository version marker. The supported source-compatibility
-range is the maintained even LTS lines `^22.23.4 || ^24.22.1`, with npm 10 or
-11. Compatibility does not equal Canonical identity:
+The Mac deciding profile uses the exact Node 24 release in
+[.node-version](../.node-version) and the exact `CANONICAL_NPM_VERSION` in
+[the environment check](../scripts/local-canonical-environment.mjs) on macOS arm64.
+The executor fingerprints both files. It checks the Node on PATH, the executing
+Node and the npm version independently. Run this from the checkout to see the pair.
 
-- Node 24.22.1 may produce deciding evidence when all other gates pass.
-- Node 22.23.4 or later within Node 22 may be used for compatibility checks but is not the exact Canonical
-  runtime.
-- Node 25 and other versions produce an explicit mismatch. Quick mode may still
-  run as non-deciding feedback; changed and full fail before long phases.
+```sh
+node --input-type=module -e 'import { CANONICAL_NODE_VERSION, CANONICAL_NPM_VERSION } from "./scripts/local-canonical-environment.mjs"; console.log(CANONICAL_NODE_VERSION, CANONICAL_NPM_VERSION)'
+```
+
+[The source ranges](../package.json) cover patched Node 22 and 24 releases
+with npm 10 or 11. Other compatible pairs can provide compatibility feedback.
+A deciding run requires the exact pair before long phases.
 
 The policy does not install a version manager, switch the system runtime,
 invoke Homebrew, or modify global settings. For reproducible common-code checks, the prepared Linux x64 configuration
 uses the same Node/npm pins. Record the actual runtime and any dependency
 versions material to the claim in other environments.
 
-The compatibility evaluator enforces each line's security floor; it does not
-accept every release in those majors. Companion selects only Node 24.22.1 or
-later within Node 24 and retains its exact resolved path and v-prefixed version
-binding. Node's bundled Undici is separate from npm-installed dependencies:
-the minimum Node 24 bundles 7.30.1, while the minimum Node 22 bundles 6.29.1.
-The deciding npm baseline remains exactly 11.16.0 and is checked independently
-of Node. Task-owned binaries may be selected through PATH; global replacement
-and installed Companion adoption require separate authority.
+For a toolchain update, change the exact pins that moved. When a security fix
+raises a supported line's minimum, also update [the security floors](../plugins/augnes-operator/mcp/node-runtime-policy.mjs)
+and corresponding package engines and locks. Review Node's bundled Undici
+separately from installed packages. Companion accepts only supported Node 24
+and retains its exact resolved path and v-prefixed version binding. Task-owned
+binaries may be selected through PATH. Global replacement and installed
+Companion adoption require separate authority.
 
 When the selected Mac workload includes the Unit suite's Companion output observer,
 the executor checks the active Node and its matching sibling `include/node`, then
@@ -713,10 +715,9 @@ validation needs it; it is not committed, uploaded or adopted. Remove it only
 after its consumers settle and the corresponding review retention is released.
 
 Current graphs record exact approvals for their currently resolved install-script
-packages in `allowScripts`, including SQLite, esbuild and workerd. npm 11.16.0
-does not default-deny unlisted scripts unless `strict-allow-scripts` is enabled;
-this maintenance does not enable it. The Apps graph's versions remain unchanged;
-its explicit approvals follow the same rule.
+packages in `allowScripts`, including SQLite, esbuild and workerd. Review
+these entries against the lockfile before installation. The pinned npm
+requires `strict-allow-scripts` to default-deny unlisted scripts.
 
 Before Quick, owner-targeted, Full, or any isolated-context phases, the executor atomically acquires
 `.augnes-local-verification/checkout-owner.json` with exclusive creation. This
@@ -1231,7 +1232,17 @@ has settled, supply its ordinary v2 source or verifier correction proof with
 Set TOTAL to the number already consumed plus one. This records the decision on
 the exact successor with its own workload and preserves the original task and
 its ceiling. The existing source review, predecessor receipt and regression
-witnesses still qualify a defect correction. For an exact accepted-main
+witnesses still qualify a defect correction.
+
+A delegated v2 `source_revision` can also correct product code that wrote a
+tracked configuration file during execution. Require a settled source
+invalidation with one matching declared execution input, its original Git
+bytes restored, and no other input fault. Bind the review to the recorded
+input fault and reproduce the product defect before and after the fix.
+Keep the invalidated receipt and all consumed attempts. The new head must
+supply its own required coverage. Safety violations remain ineligible.
+
+For an exact accepted-main
 integration, use the existing v2 `accepted_main_integration` proof. The
 candidate must descend from the settled predecessor and declared base and
 match the complete reviewed diff. Preserve published PR history with ordinary

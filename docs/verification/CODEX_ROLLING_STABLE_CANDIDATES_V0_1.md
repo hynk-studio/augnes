@@ -8,7 +8,7 @@ checked-in qualified-runtime registry and production selection.
 ## Run boundary
 
 Use a clean task branch in the registered checkout or its linked worktree on
-macOS arm64 with repository-pinned Node 24.22.1. Fetch `origin/main` and use
+macOS arm64 with the [repository-pinned Node version](../../.node-version). Fetch `origin/main` and use
 that exact ancestor as the base. All worktrees share the registered checkout's
 release history and consumed claims. Keep the installed checkout on its working
 revision while investigating a new build.

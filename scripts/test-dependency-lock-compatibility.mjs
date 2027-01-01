@@ -5,6 +5,7 @@ import fs, { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { historicalPackageMatchesPlatform, historicalRootInstalledIdentity, materializeMergedR8ADependencies,
   materializeExactHistoricalRootDependencies, planMergedR8ADependencyView, R8A_CURRENT_ONLY_PARSER, snapshotMergedR8ACurrentInputs } from "./merged-r8a-fixture-dependencies.mjs";
 
@@ -18,16 +19,16 @@ import { assertDurableProvisionRecord, DURABLE_DEPENDENCY_SOURCES, DURABLE_WORK_
 
 const provision = { schema: "augnes.merged-r8a-dependencies.v1", commit: MERGED_R8A_COMMIT,
   tree: MERGED_R8A_TREE, platform: process.platform, arch: process.arch,
-  node: process.versions.node, abi: process.versions.modules, npm: "11.16.0",
+  node: process.versions.node, abi: process.versions.modules, npm: CANONICAL_NPM_VERSION,
   sources: R8A_DEPENDENCY_SOURCES, installed: [{ prefix: "", packages: 1, sha256: "a".repeat(64) }] };
 assertR8AProvisionRecord(provision, provision.installed);
-for (const [key, value] of Object.entries({ tree: "0".repeat(40), node: "v24.22.1", abi: "0", npm: "11.19.1", sources: {}, installed: [] }))
+for (const [key, value] of Object.entries({ tree: "0".repeat(40), node: process.version, abi: "0", npm: "11.16.0", sources: {}, installed: [] }))
   assert.throws(() => assertR8AProvisionRecord({ ...provision, [key]: value }, provision.installed));
 const durableProvision = { ...provision, schema: "augnes.durable-work-dependencies.v1",
   commit: DURABLE_WORK_PREDECESSOR, tree: DURABLE_WORK_TREE, sources: DURABLE_DEPENDENCY_SOURCES };
 assertDurableProvisionRecord(durableProvision, durableProvision.installed);
 for (const [key, value] of Object.entries({ commit: MERGED_R8A_COMMIT, tree: MERGED_R8A_TREE,
-  node: "v24.22.1", abi: "0", npm: "11.19.1", sources: R8A_DEPENDENCY_SOURCES, installed: [] }))
+  node: process.version, abi: "0", npm: "11.16.0", sources: R8A_DEPENDENCY_SOURCES, installed: [] }))
   assert.throws(() => assertDurableProvisionRecord({ ...durableProvision, [key]: value }, durableProvision.installed));
 
 const rootLock = createLock("augnes");

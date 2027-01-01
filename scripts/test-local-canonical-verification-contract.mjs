@@ -2,6 +2,7 @@
 
 import assert from "node:assert/strict";
 import ts from "typescript";
+import { CANONICAL_NODE_COMPATIBILITY, CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { WEB_PLANNING_D1_SEGMENTS, WEB_PLANNING_D1_TIMEOUTS } from "./web-planning-check-group.mjs";
 import { readImprovementOwnerRegistration } from "./local-canonical-improvement.mjs";
 import { projectExperienceSteps } from "./project-experience-serial-budget.mjs";
@@ -425,8 +426,8 @@ for (const retiredCommand of [
     `retired PR-comment publication command must remain absent: ${retiredCommand}`,
   );
 }
-assert.equal(nodeVersionMarker, "24.22.1");
-assert.equal(packageJson.engines.node, "^22.23.4 || ^24.22.1");
+assert.equal(nodeVersionMarker, CANONICAL_NODE_VERSION);
+assert.equal(packageJson.engines.node, CANONICAL_NODE_COMPATIBILITY);
 assert.equal(packageJson.engines.npm, ">=10 <12");
 assert.match(gitignore, /^\/next-env\.d\.ts$/mu);
 assert.equal(
@@ -451,8 +452,6 @@ for (const fragment of [
   `AUTHORIZED_REPOSITORY_ID =`,
   `AUTHORIZED_ORIGIN_URL =`,
   `matchCanonicalRepositoryIdentity`,
-  `CANONICAL_NODE_VERSION = "24.22.1"`,
-  `CANONICAL_NODE_COMPATIBILITY = SUPPORTED_NODE_RANGE`,
   `missing_\${safeLabel(label)}_commit`,
   `ensureBoundedLocalDirectory`,
   `unsafe_local_artifact_directory`,

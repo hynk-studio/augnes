@@ -7,7 +7,7 @@ import { settledIsolatedResources, cancelledPhase, verifySettledPhaseFailure } f
 import { validPhaseBrowserUse } from "./local-canonical-browser-identity.mjs";
 import { WHOLE_FILE_GIT_REVISION, WHOLE_FILE_GIT_HISTORY, isWholeFileGitRevision,
   wholeFileGitObservation, verifyWholeFileGitRemedy } from "./local-canonical-whole-file-git.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { REGISTERED_FIXTURE_BUDGET, verifyRegisteredFixtureBudget, FIXTURE_BUDGET_CLAIM,
   isMaintenanceFixtureBudget, MAINTENANCE_FIXTURE_CASE, MAINTENANCE_FIXTURE_GRANT,
   REGISTERED_INTEGRATION_BUDGET, INTEGRATION_BUDGET_CLAIM, verifyRegisteredIntegrationBudget,
@@ -535,7 +535,7 @@ export function verifyCanonicalTsRepair(p, prior, focused, {git, parse, bytes, c
         witness.fixture_sha256!==fixtureDigest || !sha(witness.environment) || witness.environment!==before.environment ||
         witness.file_sha256!==digest(git(["show",p.head+":"+file])) ||
         !equal(witness.modules,paths.map(name=>({path:name,sha256:digest(git(["show",head+":"+name]))}))) ||
-        witness.command!==command || witness.node_version!==CANONICAL_NODE_VERSION ||
+        witness.command!==command || witness.node_version!==HISTORICAL_REVISION_NODE_VERSION ||
         witness.runtime_inputs_sha256!==p.inputs.identity_sha256 || result?.exit_code!==exit || result.timed_out!==false ||
         result.cancelled!==false || result.cleanup_completed!==true || result.remaining_owned_processes!==0 ||
         result.termination_reason!=="natural_exit" || result.exit_observed!==true || result.streams_closed!==true ||
@@ -657,7 +657,7 @@ export function verifyGitSourceRepair(p, prior, focused, { git, parse, bytes, co
       fail("revision_git_regression_invalid");
     if (witness.tested_source_head !== head || witness.file_sha256 !== digest(git(["show", ((postPass || acquisition) ? p.head : head) + ":" + file])) ||
         witness.command !== command || witness.runtime_inputs_sha256 !== p.inputs.identity_sha256 ||
-        witness.node_version !== CANONICAL_NODE_VERSION || r?.exit_code !== exit || r.timed_out !== false ||
+        witness.node_version !== HISTORICAL_REVISION_NODE_VERSION || r?.exit_code !== exit || r.timed_out !== false ||
         r.cancelled !== false || r.cleanup_completed !== true || r.remaining_owned_processes !== 0 ||
         r.termination_reason !== "natural_exit" || r.exit_observed !== true || r.streams_closed !== true ||
         !bytes(witness.stdout,material ? 2*1024*1024 : undefined).length)

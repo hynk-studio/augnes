@@ -1,5 +1,5 @@
 import { digest } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { revisionWitnessNodeVersion } from "./local-canonical-environment.mjs";
 import { readFileSync, realpathSync, existsSync, lstatSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
@@ -91,7 +91,7 @@ export function verifyRepositoryTypecheck(p,prior,focused,{git,parse,bytes,compl
         w.tested_source_head!==head || w.tree!==git(["rev-parse",head+"^{tree}"]).toString().trim() ||
         w.source_tree_sha256!==sources(head) || !equal(w.config,configAt(head)) ||
         w.dirty!=="" || !equal(w.source_after,{head,dirty:"",files_unchanged:true}) || w.cache_before!=="absent" ||
-        w.runtime_inputs_sha256!==p.inputs.identity_sha256 || w.node_version!==CANONICAL_NODE_VERSION ||
+        w.runtime_inputs_sha256!==p.inputs.identity_sha256 || w.node_version!==revisionWitnessNodeVersion(git, p.head) ||
         !equal(w.diagnostics,diagnostics) || (exit===2 ? diagnostics.length===0 : diagnostics.length!==0) ||
         !output.includes("> npm run typegen && tsc --noEmit") || !output.includes("Types generated successfully") ||
         (output.match(/error TS\d+:/gu)??[]).length!==diagnostics.length ||

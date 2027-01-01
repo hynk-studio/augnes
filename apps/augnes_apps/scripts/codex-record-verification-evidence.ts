@@ -24,7 +24,7 @@ const EvidenceStatusSchema = z.enum([
   "needs_review",
 ]);
 
-const MetadataSchema = z.record(z.unknown());
+const MetadataSchema = z.record(z.string(), z.unknown());
 
 const EvidenceInputSchema = z.object({
   scope: z.string().min(1).optional(),

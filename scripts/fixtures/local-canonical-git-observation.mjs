@@ -7,7 +7,7 @@ import { digest, INPUT_CONTRACT, inputEventIdentity, createGitTrackingResource, 
 import { CHECKOUT_OWNER_FILE } from "../local-canonical-checkout-ownership.mjs";
 import { readPinnedEvidence } from "../local-canonical-evidence-retention.mjs";
 import { underFamilyMutation } from "../local-canonical-interruption-ledger.mjs";
-import { CANONICAL_NODE_VERSION } from "../local-canonical-environment.mjs";
+import { HISTORICAL_REVISION_NODE_VERSION } from "../local-canonical-environment.mjs";
 import { finalizeReceipt } from "../local-canonical-receipt.mjs";
 import { createPrivateReviewExport, inspectPrivateReviewExport } from "../local-canonical-review-export.mjs";
 import { REVIEWED_REVISION_PHASES, reconstructAttemptTip, inspectGitRevisionPreparation, prepareWholeFileGitRevision, readSourceCorrectionProof, reviewedRevisionAuthorityObservation } from "../local-canonical-attempts.mjs";
@@ -101,7 +101,7 @@ async function checkGitSourceSuccessor(c, h, initial, initialCapability) {
   p.source=artifact("source.json",{...get(p.source),reviewed_at:time(0)});
   const green=await behavior(c,false,h.run);
   assert.equal(red.result.exit_code,1);assert.equal(green.result.exit_code,0);
-  const witness=(run,hash,label)=>artifact(label+".json",{...run,node_version:CANONICAL_NODE_VERSION,file_sha256:hash,
+  const witness=(run,hash,label)=>artifact(label+".json",{...run,node_version:HISTORICAL_REVISION_NODE_VERSION,file_sha256:hash,
     runtime_inputs_sha256:p.inputs.identity_sha256,stdout:artifact(label+".log",run.output)});
   const before=witness(red,oldBlob,"red"),after=witness(green,digest(c.git(["show",p.head+":"+fixture])),"green");
   const focus={...get(p.focused),finished_at:green.finished_at,input_remedy_resources:[],failed_phase:"authority",
@@ -276,7 +276,7 @@ export async function checkSpentCommission(c, h, stage) {
     const green=await behavior(c,false,h.run);
     assert.equal(green.result.exit_code,0);
     const raw=readFileSync(path.join(c.checkout,file));
-    const witness=(label,run,content)=>artifact(label+".json",{...run,node_version:CANONICAL_NODE_VERSION,
+    const witness=(label,run,content)=>artifact(label+".json",{...run,node_version:HISTORICAL_REVISION_NODE_VERSION,
       file_sha256:digest(content),runtime_inputs_sha256:p.inputs.identity_sha256,stdout:artifact(label+".log",run.output)});
     const before=witness("red",red,Buffer.from(was)), after=witness("green",green,raw);
     p.source=artifact("source.json",{...readItem(p.source),reviewed_at:time(0)});
@@ -454,7 +454,7 @@ export async function checkFinalDependency(c,h,stage) {
   p.originals.stock=ref("prior-stock.log",JSON.stringify(failed.stock));
   const green=await probe();assert.equal(green.result.exit_code,0);
   const raw=readFileSync(path.join(c.checkout,file));
-  const witness=(name,run,bytes)=>ref(name+".json",{...run,node_version:CANONICAL_NODE_VERSION,
+  const witness=(name,run,bytes)=>ref(name+".json",{...run,node_version:HISTORICAL_REVISION_NODE_VERSION,
     file_sha256:digest(bytes),runtime_inputs_sha256:p.inputs.identity_sha256,stdout:ref(name+".log",run.output)});
   const before=witness("red",retained,oldBytes), after=witness("green",green,raw);
   p.source=ref("source.json",{...readItem(p.source),reviewed_at:time(0)});
@@ -634,7 +634,7 @@ export async function checkPostPass(c,h,stage) {
   p.originals.stock=ref("prior-stock.log",JSON.stringify(success.stock));
   const green=await behavior(c,false,h.run);assert.equal(green.result.exit_code,0);
   const raw=c.git(["show",p.head+":"+driver]),environment=digest({controlled:c.inputs,command:red.command});
-  const witness=(label,run,head)=>ref(label+".json",{...run,node_version:CANONICAL_NODE_VERSION,
+  const witness=(label,run,head)=>ref(label+".json",{...run,node_version:HISTORICAL_REVISION_NODE_VERSION,
     file_sha256:digest(raw),fixture_sha256:digest(raw),environment,runtime_inputs_sha256:p.inputs.identity_sha256,
     modules:[{path:subject,sha256:digest(c.git(["show",head+":"+subject]))}],stdout:ref(label+".log",run.output)});
   const before=witness("red",red,beforeHead),after=witness("green",green,p.head);
@@ -813,7 +813,7 @@ export async function runGitRevisionControls(c,h) {
   const bytes=blob(c.head,product);focus.source_files.push({path:product,byte_size:bytes.length,sha256:digest(bytes)});
   const witness=(head,exit,offset)=>({head,tested_source_head:head,finished_at:time(offset),environment:digest("fixture host"),
     fixture_sha256:digest(blob(c.head,fixture)),modules:[{path:product,sha256:digest(blob(head,product))}],command:command.command,
-    node_version:CANONICAL_NODE_VERSION,result:{...command.result,exit_code:exit},stdout:h.artifact(c,"stdout-"+exit+".log",exit?"synthetic assertion failed\n":"synthetic assertion passed\n")});
+    node_version:HISTORICAL_REVISION_NODE_VERSION,result:{...command.result,exit_code:exit},stdout:h.artifact(c,"stdout-"+exit+".log",exit?"synthetic assertion failed\n":"synthetic assertion passed\n")});
   const red=witness(previous,1,-15000),green=witness(c.head,0,-11000);
   const retain=(name,value)=>h.artifact(c,name+".json",value);
   focus.regression={path:fixture,before:retain("red",red),after:retain("green",green)};

@@ -24,8 +24,8 @@ const WorkEventTypeSchema = z.enum([
   "decision",
 ]);
 
-const WorkEventResultSchema = z.record(z.unknown());
-const ActionProofResultSchema = z.record(z.unknown());
+const WorkEventResultSchema = z.record(z.string(), z.unknown());
+const ActionProofResultSchema = z.record(z.string(), z.unknown());
 
 type WorkEventType = z.infer<typeof WorkEventTypeSchema>;
 

@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { observeInputFile, classifyInputChange, freezeInputContract, monitorInputContract, digest } from "./local-canonical-inputs.mjs";
 import { beginBrowserUse, validBrowserUse, browserConsumersForPhase, BROWSER_IDENTITY_PREFIX } from "./local-canonical-browser-identity.mjs";
 import { beginAttempt, finishAttempt, inspectAttemptHistory, inspectAttemptRecords, readSourceCorrectionProof } from "./local-canonical-attempts.mjs";
+import { verificationTask } from "./local-canonical-interruption-authority.mjs";
 import { prepareVerificationTask } from "./prepare-local-canonical-interruption.mjs";
 import { acquireCheckoutVerificationOwnership, releaseCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
 import { createCanonicalTestResourceRoot, beginCanonicalTestResourceUse, settleCanonicalTestResourceUse, cleanupCanonicalTestResources, buildCanonicalChildEnvironment } from "./canonical-test-environment.mjs";
@@ -574,6 +575,8 @@ async function exactPathControls({ name, sourceModule, defect, beforeSource, aft
     const readerFile = path.join(checkout, "scripts", "reader.mjs"); write(readerFile, "export const acceptsExactPath=false;\n");
     const moduleFile = path.join(checkout, sourceModule); mkdirSync(path.dirname(moduleFile), { recursive: true });
     write(moduleFile, beforeSource);
+    const config = path.join(checkout, "AGENTS.md");
+    if (name === "root-config") { write(config, "original"); git("add", "AGENTS.md"); }
     const oldHead = commit("original exact-path source"), oldTree = git("rev-parse", "HEAD^{tree}").toString().trim();
     const artifacts = path.join(checkout, ".augnes-local-verification", "exact-path-correction"); mkdirSync(artifacts);
     const receiptDir = path.join(checkout, ".augnes-local-verification", "receipts"); mkdirSync(receiptDir);
@@ -587,6 +590,31 @@ async function exactPathControls({ name, sourceModule, defect, beforeSource, aft
       write(path.join(receiptDir, `${disposition}.json`), original);
       if (disposition !== "unsettled") finishAttempt(a, { receiptFingerprint: original.integrity.content_fingerprint, disposition: outcome, cleanupComplete: original.cleanup.completed });
       priors[disposition] = { a, original };
+    }
+    // Use the actual input observer, then restore the tracked file before correction.
+    const branch = "codex/source-write";
+    function delegated(head, tree, total) {
+      const phase_ids = ["operability"], selection_sha256 = null;
+      const task = verificationTask({pull_request:42, branch, base:oldHead, head, tree, selection_sha256, phase_ids, maximum_total_attempts:total});
+      const inputContract = freezeInputContract({resources:[{id:"declared-config-3", file:config, classification:"execution"}],
+        pathKind:"isolated-model-free-v1", binding:{head, tree, selection_sha256,
+          phase_environment_fingerprints:[{id:"operability", fingerprint:digest("operability")}]}});
+      return {task, acceptedMain:oldHead, inputContract, contractFingerprint:inputContract.snapshot().fingerprint};
+    }
+    if (name === "root-config") {
+      const initial = delegated(oldHead, oldTree, 1);
+      const a = beginAttempt({...request, ...initial, branch, runId:"source-write"});
+      write(config, "auto-generated"); initial.inputContract.check({force:true});
+      const inputs = initial.inputContract.snapshot();
+      assert.equal(inputs.first_fault.disposition, "input_invalidation");
+      write(config, "original");
+      const original = finalizeReceipt({attempt:a, run:{id:a.attempt_id}, inputs,
+        repository:{head_sha:oldHead, tree_sha:oldTree, repository_id:"hynk-studio/augnes", origin:"https://github.com/hynk-studio/augnes.git"},
+        outcome:{disposition:"input_invalidation", first_fault:{disposition:"input_invalidation", resource:"source"}},
+        cleanup:{completed:true, remaining_owned_processes:0}});
+      write(path.join(receiptDir, "source-write.json"), original);
+      finishAttempt(a, {receiptFingerprint:original.integrity.content_fingerprint, disposition:"input_invalidation", cleanupComplete:true});
+      priors["source-write"] = {a, original};
     }
     const fixture = path.join(artifacts, "regression.mjs");
     write(fixture, regression);
@@ -609,7 +637,7 @@ async function exactPathControls({ name, sourceModule, defect, beforeSource, aft
       const { a, original } = priors[key];
       const review = { schema: "augnes.local-canonical-candidate-review.v1", kind, head, tree, predecessor_head: oldHead, predecessor_tree: oldTree,
         source_review: "complete", authority_reference: "https://github.com/hynk-studio/augnes/issues/1545", reviewed_at: new Date().toISOString(),
-        addresses_disposition: key, addresses_resource: name, prior_fault_fingerprint: digest(original.inputs.first_fault),
+        addresses_disposition: original.outcome.disposition, addresses_resource: original.inputs.first_fault.resource, prior_fault_fingerprint: digest(original.inputs.first_fault),
         delta_sha256: digest(git("diff", "--binary", "--no-ext-diff", "--no-textconv", oldHead, head, "--")),
         changed_paths: git("diff", "--name-only", oldHead, head, "--").toString().trim().split("\n").sort() };
       write(reviewFile, review);
@@ -690,6 +718,24 @@ async function exactPathControls({ name, sourceModule, defect, beforeSource, aft
     const newer = path.join(family("product_failure"), "attempt-2.json"); write(newer, { attempt_id: "unsettled newer attempt" });
     makeProof(); assert.throws(() => successor(readProof()), /attempt_lineage_identity_invalid/); rmSync(newer); checks.push("older attempt selection");
 
+    if (name === "root-config") {
+      const options = delegated(head, tree, 2);
+      const apply = () => beginAttempt({...request, ...options, branch, head, tree, runId:"corrected-source", sourceCorrection:readProof()});
+      const wrong = makeProof("source-write");
+      changeReview(wrong, r => r.prior_fault_fingerprint = digest("unrelated input")); write(proofFile, wrong);
+      assert.throws(apply, /candidate_guard_correction_unproven/);
+      assert(!existsSync(path.join(family("source-write"), "correction-successor.json")));
+      makeProof("source-write");
+      const attempt = apply();
+      const receipt = finalizeReceipt({attempt, repository:{branch, base_sha:oldHead, head_sha:head, tree_sha:tree},
+        run:{id:attempt.attempt_id}, phases:[{id:"operability"}], inputs:options.inputContract.snapshot(),
+        outcome:{disposition:"completed_success"}, cleanup:{completed:true}});
+      finishAttempt(attempt, {receiptFingerprint:receipt.integrity.content_fingerprint, disposition:"completed_success", cleanupComplete:true});
+      assert(inspectAttemptRecords({anchorRoot:checkout, repositoryRoot:checkout, receipt}));
+      assert.equal(inspectAttemptHistory({anchorRoot:checkout, repositoryRoot:checkout, branch}).consumed_attempts, 2);
+      assert.equal(parse(path.join(family("source-write"), "completion-1.json")).disposition, "input_invalidation");
+      checks.push("delegated product correction preserves invalidation and requires the exact observed fault");
+    }
     for (const key of ["product_failure", "user_cancellation", "completed_success"]) {
       makeProof(key); const proof = readProof(), attempt = successor(proof);
       assert.equal(attempt.number, 1); assert.equal(attempt.source_correction.prior_attempt_id, priors[key].a.attempt_id);

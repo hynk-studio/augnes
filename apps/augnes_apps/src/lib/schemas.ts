@@ -27,7 +27,7 @@ export const FetchResultSchema = z.object({
   title: z.string(),
   text: z.string(),
   url: z.string(),
-  metadata: z.record(FetchMetadataValueSchema).optional(),
+  metadata: z.record(z.string(), FetchMetadataValueSchema).optional(),
 });
 
 export const EvidenceRefSchema = z.object({

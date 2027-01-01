@@ -72,8 +72,8 @@ the existing checkout service.
 The guarded plugin setup uses the reviewed CLI `plugin marketplace list/add`
 and `plugin add` surface (originally verified with Codex CLI `0.147.0`). The host
 CLI version, Operator package version and Companion protocol/configuration
-versions are separate identities. The checked-in manifest and installer both
-require Operator **0.5.0**. Setup refreshes an already-installed local plugin
+versions are separate identities. The installer checks the package manifest against its approved release
+before changing the selected profile. Setup refreshes an already-installed local plugin
 and verifies the cached manifest/proxy/service core/skills as one
 reviewed copy, rejects a retained default `hooks/hooks.json`, and refuses any
 silently retained older cache. The
@@ -93,8 +93,8 @@ of direct high-confidence authority violations. No `Stop` hook is registered,
 so an automatic continuation cannot replace or condense the assistant's
 final answer.
 
-Plugin version 0.5.0 replaces stale pre-0.5 workflow-skill inventories while
-preserving the same Companion lifecycle and repository-continuity owners.
+When shipping changed proxy or skill content, bump the manifest version and
+the reviewed version in `scripts/augnes-operator-plugin-setup.mjs` together.
 Equal version labels alone do not prove equal cached bytes or a loaded client's
 tool inventory. A supported runtime schema difference alone is not a defect;
 the existing compatibility checks decide. When adopting a reviewed update,

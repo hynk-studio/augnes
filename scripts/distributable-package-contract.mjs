@@ -7,11 +7,12 @@ import {
   readdirSync,
 } from "node:fs";
 import path from "node:path";
+import { NODE_SECURITY_FLOORS } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 
 export const DISTRIBUTABLE_PACKAGE_CONTRACT = "augnes.distributable.v1";
 export const DISTRIBUTABLE_PACKAGE_CONTRACT_VERSION = 2;
 export const DISTRIBUTABLE_MANIFEST_FILE = "augnes-package.json";
-export const DISTRIBUTABLE_NODE_MINIMUM = "22.23.4";
+export const DISTRIBUTABLE_NODE_MINIMUM = NODE_SECURITY_FLOORS[22];
 // Historical manifests keep their schema-era minimum; execution checks the current policy.
 const LEGACY_MANIFEST_NODE_MINIMUM = "20.9.0";
 export const DISTRIBUTABLE_RUNTIME_CONTRACT =

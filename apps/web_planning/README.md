@@ -4270,18 +4270,20 @@ npm run web:test
 npm run web:test:browser
 ```
 
-The prepared Linux checkout and registered verification profiles use Node
-24.22.1 and npm 11.16.0. A Web PR can finish with Linux evidence covering its
+The prepared Linux checkout and registered verification profiles use
+[the Canonical toolchain](../../.github/LOCAL_CANONICAL_VERIFICATION.md#node-and-platform-policy).
+A Web PR can finish with Linux evidence covering its
 affected Worker, D1 and browser behavior. Use the actual hosted service for
 claims about AuthKit email delivery, live sessions or production bindings.
 [Choosing the verification environment](../../.github/LOCAL_CANONICAL_VERIFICATION.md#choosing-the-verification-environment)
 
-The web source compatibility range is `^22.23.4 || ^24.22.1`. Its three
-Miniflare paths use scoped overrides for sharp 0.35.5 and Undici 7.30.1.
-The inspected stable parent releases still pin affected Undici, so this keeps
-the existing Vite/Miniflare/Wrangler/workerd versions instead of introducing
-unrelated parent or major changes. Verify all nested paths after installation;
-Node's bundled HTTP client is a separate runtime dependency.
+[package.json](package.json) records supported Node and npm versions.
+Keep the three Miniflare consumers on a shared sharp release compatible with
+the root Next.js installation so a combined process loads one libvips version.
+The Web package also scopes security overrides to Miniflare's Undici,
+affected ws 8 releases and two older esbuild consumers. When a parent updates,
+remove overrides it no longer needs and check the resolved nested versions,
+installation approvals and the worker build.
 
 `web:dev` prints a loopback `/_local/login` URL. Enter the **synthetic workspace**,
 create work, add attributed notes, Save, and reopen **Saved context**. From a

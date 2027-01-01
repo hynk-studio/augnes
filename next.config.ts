@@ -11,6 +11,8 @@ const recoveryResponseHeaders = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // Supervised development must leave repository instructions intact.
+  agentRules: false,
   // The supervised source UI also runs in development mode. Keep its bottom
   // navigation and GuideBrief button clear. Direct Next development keeps the badge.
   ...(process.env.AUGNES_RUNTIME_CHILD_ROLE === "ui" ? { devIndicators: false as const } : {}),

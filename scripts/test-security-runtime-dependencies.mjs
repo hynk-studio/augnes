@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import semver from "semver";
 import { pathToFileURL } from "node:url";
 import { isSupportedNodeVersion } from "../plugins/augnes-operator/mcp/node-runtime-policy.mjs";
 
@@ -12,29 +13,35 @@ const requireRoot = createRequire(path.join(root, "package.json"));
 const { default: loadNextConfig } = requireRoot("next/dist/server/config");
 const { PHASE_DEVELOPMENT_SERVER } = requireRoot("next/constants");
 const nextConfig = await loadNextConfig(PHASE_DEVELOPMENT_SERVER, root);
+assert.equal(nextConfig.agentRules, false, "next dev must preserve repository instructions");
 assert.equal(nextConfig.experimental.agentUpgrade, false,
   "source runtime startup must not opt into Next advisory fetch or upgrade automation");
+// Keep security fixes independent of the reviewed lock and each consumer’s exact selection.
+const securityFloors = new Map([
+  ["next", "16.5.2"], ["sharp", "0.35.5"], ["undici", "7.30.1"],
+  ["smol-toml", "1.9.0"], ["@modelcontextprotocol/sdk", "1.32.0"],
+  ["zod", "4.6.6"], ["vite", "8.3.7"], ["ws", "8.23.4"],
+]);
 const inventory = [];
 const seenNative = new Set();
 for (const prefix of ["", "apps/augnes_apps", "apps/web_planning"]) {
   const project = path.join(root, prefix);
   const lock = JSON.parse(readFileSync(path.join(project, "package-lock.json")));
   for (const [relative, record] of Object.entries(lock.packages)) {
-    if (!/(?:^|\/)node_modules\/(?:next|sharp|undici|miniflare|esbuild|workerd)$/u.test(relative)) continue;
-    const location = path.join(project, relative);
     const name = relative.split("node_modules/").at(-1);
+    const floor = securityFloors.get(name);
+    if (!floor && !["miniflare", "esbuild", "workerd"].includes(name)) continue;
+    const location = path.join(project, relative);
     const manifest = JSON.parse(readFileSync(path.join(location, "package.json")));
     assert.equal(manifest.version, record.version, `${prefix}/${relative}`);
     inventory.push({ graph: prefix || "root", path: relative, version: record.version });
-    if (name === "next") assert.equal(record.version, "16.4.3");
+    if (floor) assert(semver.satisfies(record.version, `>=${floor}`), `${relative} requires >=${floor}`);
     if (name === "sharp") {
-      assert.equal(record.version, "0.35.5");
       const sharp = requireRoot(location);
       const output = await sharp({ create: { width: 2, height: 2, channels: 4, background: "#123456" } }).resize(1, 1).png().toBuffer();
       assert.equal((await sharp(output).metadata()).width, 1);
       seenNative.add(`sharp:${sharp.versions.vips}`);
     }
-    if (name === "undici") assert.equal(record.version, "7.30.1");
     if (name === "esbuild") {
       const code = execFileSync(path.join(location, "bin", "esbuild"), ["--loader=ts"],
         { input: "const value: number = 1", encoding: "utf8", timeout: 5_000 });
@@ -48,8 +55,9 @@ for (const prefix of ["", "apps/augnes_apps", "apps/web_planning"]) {
     }
     if (name === "miniflare") {
       const consumer = createRequire(path.join(location, "package.json"));
-      assert.equal(consumer("sharp").versions.sharp, "0.35.5");
-      assert.equal(consumer("undici/package.json").version, "7.30.1");
+      const overrides = requireRoot(path.join(project, "package.json")).overrides.miniflare;
+      assert.equal(consumer("sharp").versions.sharp, overrides.sharp);
+      assert.equal(consumer("undici/package.json").version, overrides.undici);
       const { Miniflare, convertV4MiniflareOptions } = await import(pathToFileURL(consumer.resolve("miniflare")).href);
       // Disable the optional remote cf metadata fetch and its checkout cache.
       // The retained v5 alpha exposes its explicit v4 compatibility adapter.

@@ -20,7 +20,7 @@ import {createPrivateReviewExport,inspectPrivateReviewExport} from "../local-can
 import {runBrowserRevisionControls, browserFixtureReceipt} from "./local-canonical-browser-revision.mjs";
 import {checkSpentCommission,completeGitRevisionControls,checkFinalDependency,checkPostPass,gitFixtureDeclaration,gitFixtureReceipt,runGitRevisionControls,runGitInputRevisionControls} from "./local-canonical-git-observation.mjs";
 import {GIT_ACQUISITION_REPAIR,gitAcquisitionIncident,gitRevisionInventory,gitReviewTarget} from "../local-canonical-git-observation.mjs";
-import {CANONICAL_NODE_VERSION} from "../local-canonical-environment.mjs";
+import {HISTORICAL_REVISION_NODE_VERSION} from "../local-canonical-environment.mjs";
 import {inspectGitRevisionPreparation} from "../local-canonical-attempts.mjs";
 import {fixtureRunId} from "./local-canonical-improvement.mjs";
 import {baseReceipt} from "./local-canonical-receipt-v3.mjs";
@@ -315,7 +315,7 @@ async function acquisitionProposalControls(parentRoot, lifecycle, retainMaterial
     p.originals.stock=artifact(c,"prior-stock.log",JSON.stringify(historicalStock));
     const green=await acquisitionBehavior();assert.equal(green.result.exit_code,0);
     const source=name=>c.git(["show",p.head+":"+name]);
-    const witness=(name,result,head)=>artifact(c,name+".json",{...result,node_version:CANONICAL_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
+    const witness=(name,result,head)=>artifact(c,name+".json",{...result,node_version:HISTORICAL_REVISION_NODE_VERSION,runtime_inputs_sha256:p.inputs.identity_sha256,
       file_sha256:digest(source(driver)),fixture_sha256:digest(source(driver)),modules:[{path:input,sha256:digest(c.git(["show",head+":"+input]))}],
       stdout:artifact(c,name+".log",result.result.exit_code?"synthetic acquisition assertion failed\n":"synthetic acquisition assertion passed\n")});
     const before=witness("red",red,priorHead),after=witness("green",green,p.head),afterRecord=read(path.join(c.artifacts,after.artifact));
@@ -432,8 +432,9 @@ async function ordinaryInitialControls(parentRoot,lifecycle) {
   const nativeFile=path.join(c.checkout,seed.original.phases[8].log.relative_path);write(nativeFile,seed.nativeLog);
   const preserved=[path.join(legacy,"attempt-1.json"),path.join(legacy,"completion-1.json"),path.join(c.artifacts,"receipt.json"),path.join(c.artifacts,"stock.log"),nativeFile];
   const hashes=preserved.map(file=>digest(readFileSync(file))),findings=[];
+  const delegationTime = time(-200000);
   const user={login:"synthetic-fixture",id:1,type:"User"},delegation={id:9,user,author_association:"OWNER",issue_url:"https://api.github.com/repos/hynk-studio/augnes/issues/999",
-    created_at:time(-200000),updated_at:time(-200000),body:ordinaryInitialPreparationDelegation(c.proof)};
+    created_at:delegationTime,updated_at:delegationTime,body:ordinaryInitialPreparationDelegation(c.proof)};
   c.proof.commission.delegation={id:delegation.id,sha256:digest(reviewedRevisionAuthorityObservation(delegation,"task_delegation"))};write(c.file,c.proof);
   c.authority={linked:{"repos/hynk-studio/augnes/issues/comments/9":delegation},pr:{number:999,state:"open",draft:true,merged:false,auto_merge:null,
     head:{sha:c.proof.head,ref:c.branch,repo:{full_name:"hynk-studio/augnes"}},base:{sha:c.base,ref:"main",repo:{full_name:"hynk-studio/augnes"}}}};
@@ -457,7 +458,8 @@ async function ordinaryInitialControls(parentRoot,lifecycle) {
       submitted_at:time(-2000),body:"Source review decision: ACCEPT / RETAIN for prospective qualification.\n"+[c.proof.base,c.proof.head,c.proof.tree,gitReviewTarget(c.proof),c.proof.prior_receipt_fingerprint,
         c.proof.inputs.inventory_sha256,c.proof.inputs.identity_sha256,c.proof.settlement.sha256,c.proof.commission.preparation_revision,ORDINARY_INITIAL_PREPARATION_HISTORY].join("\n")};
     c.proof.accepted.review={id:review.id,sha256:digest(reviewedRevisionAuthorityObservation(review,"accepted_revision"))};
-    const grant={id:11,user,author_association:"OWNER",issue_url:delegation.issue_url,created_at:time(-1000),updated_at:time(-1000),body:ordinaryInitialPreparationGrant(c.proof)};
+    const grantTime = time(-1000);
+    const grant={id:11,user,author_association:"OWNER",issue_url:delegation.issue_url,created_at:grantTime,updated_at:grantTime,body:ordinaryInitialPreparationGrant(c.proof)};
     c.proof.authorization={grant_comment_id:grant.id,grant_sha256:digest(reviewedRevisionAuthorityObservation(grant,"execution_commission"))};c.authority.review=review;c.authority.grant=grant;write(c.file,c.proof);
     let p=proof(c),a=await auth(c,p);const original=readFileSync(c.file);
     // Hash binding alone cannot establish chronology. The authenticated

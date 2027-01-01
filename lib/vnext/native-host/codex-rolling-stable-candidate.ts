@@ -520,7 +520,11 @@ const NATIVE_CANARY_PROFILE_V01 = Object.freeze({
   state: "existing_coherent_CODEX_HOME_and_SQLite", native_refresh_and_cache_writes: true,
   task: "fresh_ephemeral_fixed_non_tool", instructions: "exact_approved_sources",
   controls: "named_permissions_ambient_off_closed_command_environment",
-  model: SCOPED_CODEX_MODEL_V01, effort: SCOPED_CODEX_EFFORT_V01, timeout_ms: 60_000,
+  // The scoped task can load this module through its adapter. Read its
+  // bindings only when the profile is consumed, after module initialization.
+  get model() { return SCOPED_CODEX_MODEL_V01; },
+  get effort() { return SCOPED_CODEX_EFFORT_V01; },
+  timeout_ms: 60_000,
 });
 export function codexCandidateNativeAuthProfileFingerprintV01(
   receipt: Pick<CodexRollingReceiptV01, "candidate" | "native">, storage: CodexNativeAuthStorageV01,

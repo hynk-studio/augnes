@@ -8,7 +8,7 @@ import { runCanonicalChild, canonicalChildAcceptanceFailure } from "./canonical-
 import { buildCanonicalChildEnvironment, createCanonicalTestResourceRoot,
   createCanonicalTestResourceDirectory, beginCanonicalTestResourceUse,
   settleCanonicalTestResourceUse, cleanupCanonicalTestResources } from "./canonical-test-environment.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { CANONICAL_NODE_VERSION, CANONICAL_NPM_VERSION } from "./local-canonical-environment.mjs";
 import { MERGED_R8A_COMMIT, MERGED_R8A_TREE } from "./merged-r8a-fixture-build-config.mjs";
 import { mergedR8AInstalledIdentity } from "./merged-r8a-fixture-dependencies.mjs";
 import { R8A_DEPENDENCY_DIRECTORY, R8A_DEPENDENCY_SOURCES, assertR8ADependencySources,
@@ -56,7 +56,7 @@ try {
   }
   const npm = process.platform === "win32" ? "npm.cmd" : "npm";
   const version = spawnSync(npm, ["--version"], { env: environment, encoding: "utf8", timeout: 10_000 });
-  assert.equal(version.status, 0); assert.equal(version.stdout.trim(), "11.16.0");
+  assert.equal(version.status, 0); assert.equal(version.stdout.trim(), CANONICAL_NPM_VERSION);
   for (const prefix of ["", "apps/augnes_apps"]) {
     settled = false;
     const result = await runCanonicalChild({ suite: "historical-dependency-preparation",
@@ -69,7 +69,7 @@ try {
   }
   const record = { schema: "augnes.merged-r8a-dependencies.v1", commit: MERGED_R8A_COMMIT,
     tree: MERGED_R8A_TREE, platform: process.platform, arch: process.arch,
-    node: process.versions.node, abi: process.versions.modules, npm: "11.16.0",
+    node: process.versions.node, abi: process.versions.modules, npm: version.stdout.trim(),
     sources: R8A_DEPENDENCY_SOURCES, installed: mergedR8AInstalledIdentity(root) };
   writeFileSync(path.join(root, "provision.json"), `${JSON.stringify(record, null, 2)}\n`, { flag: "wx", mode: 0o600 });
   const verified = readPreparedR8ADependencies(repositoryRoot);

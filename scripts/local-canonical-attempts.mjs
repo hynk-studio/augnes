@@ -22,9 +22,9 @@ import { mkdirSync, lstatSync, readFileSync, readdirSync, realpathSync, writeFil
 import { AsyncLocalStorage } from "node:async_hooks";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { assertInputContractBinding, digest, validNodeHeaders, classifyInputChange, nonFaultInputChange, inputEventIdentity, comparePreparedDependencyInputs, preparedDependencyIdentity, observePreparedDependencyInputs, PREPARED_DEPENDENCY_CONTRACT } from "./local-canonical-inputs.mjs";
+import { DECLARED_CONFIG_FILES, assertInputContractBinding, digest, validNodeHeaders, classifyInputChange, nonFaultInputChange, inputEventIdentity, comparePreparedDependencyInputs, preparedDependencyIdentity, observePreparedDependencyInputs, PREPARED_DEPENDENCY_CONTRACT } from "./local-canonical-inputs.mjs";
 import { assertCheckoutVerificationOwnership } from "./local-canonical-checkout-ownership.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { CANONICAL_NODE_VERSION, HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 
 
 import { BROWSER_RUNTIME_INPUTS, validCanonicalRuntimeInputs } from "./local-canonical-inputs.mjs";
@@ -1376,6 +1376,8 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
   const completion = read(path.join(priorRoot, `completion-${proof.prior_number}.json`));
   const materialIntegration=followsSuccessfulReviewedIntegration(prior,completion,proof);
   const watchdogIntegration=followsWatchdogIntegration(prior,completion,proof);
+  const sourceInvalidation = delegatedCorrection && proof.schema === "augnes.local-canonical-source-correction.v2" &&
+    proof.kind === "source_revision" && completion.disposition === "input_invalidation" && !VERIFIER_MODULES.includes(proof.source_module);
   // A separately delegated integration is reviewed by its exact diff and
   // ancestry. Its merge shape does not prove or disprove a prior repair.
   const settledIntegration = delegatedCorrection && proof.kind === "accepted_main_integration" &&
@@ -1388,7 +1390,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
       completion.attempt_id !== prior.attempt_id || completion.receipt_fingerprint !== proof.prior_receipt_fingerprint ||
       completion.cleanup_complete !== true ||
       readdirSync(priorRoot).includes(`attempt-${proof.prior_number + 1}.json`) ||
-      !(proof.schema === "augnes.local-canonical-source-correction.v2" ?
+      !sourceInvalidation && !(proof.schema === "augnes.local-canonical-source-correction.v2" ?
         (proof.kind === "verifier_correction" ? ["safety_violation", "input_invalidation"] : proof.kind === "accepted_main_integration" ? (watchdogIntegration?["product_failure"]:settledIntegration?["completed_success", "product_failure", "unclassified_timeout"]:["completed_success"]) : ["completed_success", "product_failure", "user_cancellation"]) :
         ["product_failure", "user_cancellation"]).includes(completion.disposition)) throw fail("source_correction_predecessor_invalid");
   const git = args => execFileSync("git", args, { cwd: repositoryRoot, timeout: 10000, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
@@ -1401,7 +1403,7 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
     if (realpathSync(originalFile) !== originalFile) throw fail("candidate_prior_receipt_unsafe");
     const original = read(originalFile, 512 * 1024), originalValue = { ...original }; delete originalValue.integrity;
     if (hasRetiredQualificationMarker(original)) throw fail("qualification_route_retired");
-    if (settledIntegration && (!verifyReceiptIntegrity(original) || digest(original.attempt ?? null) !== digest(prior) ||
+    if ((settledIntegration || sourceInvalidation) && (!verifyReceiptIntegrity(original) || digest(original.attempt ?? null) !== digest(prior) ||
         original.repository?.repository_id !== "hynk-studio/augnes" ||
         original.repository?.origin !== "https://github.com/hynk-studio/augnes.git"))
       throw fail("candidate_review_binding_invalid");
@@ -1413,8 +1415,30 @@ function prepareSourceCorrection({ anchorRoot, repositoryRoot, branch, head, tre
         review.delta_sha256 !== digest(git(["diff", "--binary", "--no-ext-diff", "--no-textconv", prior.head, head, "--"])) ||
         digest(review.changed_paths) !== digest(candidateChangedPaths(git, prior.head, head)))
       throw fail("candidate_review_binding_invalid");
-    if (proof.kind === "verifier_correction" && (!VERIFIER_MODULES.includes(proof.source_module) ||
-        original.inputs?.first_fault?.disposition !== completion.disposition || review.addresses_disposition !== completion.disposition ||
+    if (sourceInvalidation) {
+      // The source observer can stop the phase before the input monitor records the file.
+      // Only a single, restored execution input can use ordinary product correction.
+      const inputs = original.inputs, fault = inputs?.first_fault;
+      const file = DECLARED_CONFIG_FILES.find((_, i) => fault?.resource === `declared-config-${i}`);
+      const resource = inputs?.resources?.find(r => r.id === fault?.resource);
+      const events = inputs?.events?.filter(e => !nonFaultInputChange(e.disposition));
+      const change = events?.[0];
+      if (!file || original.outcome.first_fault?.resource !== "source" ||
+          original.outcome.first_fault.disposition !== completion.disposition || original.cleanup.remaining_owned_processes !== 0 ||
+          inputs.secondary_faults?.length !== 0 || events?.length !== 1 || change.resource !== fault.resource ||
+          change.observed_at !== fault.observed_at || change.monotonic_ns !== fault.monotonic_ns ||
+          change.classification !== "execution" || resource?.classification !== "execution" ||
+          change.identity !== inputEventIdentity(change) || change.disposition !== completion.disposition ||
+          classifyInputChange(resource.before, change.after, resource, inputs) !== completion.disposition ||
+          !sha(change.after?.sha256) || change.after.sha256 === resource.before.sha256 ||
+          digest(git(["show", `${prior.head}:${file}`])) !== resource.before.sha256 ||
+          git(["diff", "--raw", "--no-renames", prior.head, head, "--", file]).length !== 0)
+        throw fail("candidate_source_invalidation_unproven");
+    }
+    if (proof.kind === "verifier_correction" && !VERIFIER_MODULES.includes(proof.source_module))
+      throw fail("candidate_guard_correction_unproven");
+    if ((sourceInvalidation || proof.kind === "verifier_correction") &&
+        (original.inputs?.first_fault?.disposition !== completion.disposition || review.addresses_disposition !== completion.disposition ||
         review.prior_fault_fingerprint !== digest(original.inputs.first_fault) || review.addresses_resource !== original.inputs.first_fault.resource))
       throw fail("candidate_guard_correction_unproven");
     if (proof.kind === "accepted_main_integration") {
@@ -3035,7 +3059,7 @@ function validateRevisionMaterials(file, p, repositoryRoot, authorizedShape) {
     for (const [witness, head, code] of [[red,prior.head,1],[green,p.head,0]]) {
       if (witness.head !== head || witness.tested_source_head !== head || !revisionEqual(witness.modules, modules.map(name => ({path:name,sha256:digest(git(["show", `${head}:${name}`]))}))) ||
           witness.fixture_sha256 !== fixtureHash || !sha(witness.environment) || witness.environment !== red.environment ||
-          witness.node_version !== CANONICAL_NODE_VERSION || witness.command !== green.command ||
+          witness.node_version !== HISTORICAL_REVISION_NODE_VERSION || witness.command !== green.command ||
           witness.result.exit_code !== code || witness.result.timed_out !== false || witness.result.cancelled !== false ||
           witness.result.cleanup_completed !== true || witness.result.remaining_owned_processes !== 0 || witness.result.termination_reason !== "natural_exit" ||
           witness.result.exit_observed !== true || witness.result.streams_closed !== true || !revisionTime(witness.finished_at))

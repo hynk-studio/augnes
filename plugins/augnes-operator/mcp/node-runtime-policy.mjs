@@ -1,7 +1,7 @@
 // Source compatibility and patched minimums, independent of the exact
 // Canonical toolchain and of a packaged native addon's ABI.
-export const SUPPORTED_NODE_RANGE = "^22.23.4 || ^24.22.1";
-export const NODE_SECURITY_FLOORS = Object.freeze({ 22: "22.23.4", 24: "24.22.1" });
+export const NODE_SECURITY_FLOORS = Object.freeze({ 22: "22.24.0", 24: "24.24.0" });
+export const SUPPORTED_NODE_RANGE = Object.values(NODE_SECURITY_FLOORS).map(floor => "^" + floor).join(" || ");
 
 export function isSupportedNodeVersion(version, { major = null } = {}) {
   if (typeof version !== "string" || version !== version.trim() ||

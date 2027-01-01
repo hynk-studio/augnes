@@ -162,7 +162,7 @@ function runSharedMechanicsCases() {
     64,
   );
   const providerRequest = {
-    model: "gpt-4.1-mini",
+    model: "synthetic-model",
     input: [
       { role: "system", content: [{ type: "input_text", text: "fixed" }] },
       { role: "user", content: [{ type: "input_text", text: dynamicText }] },
@@ -502,18 +502,28 @@ async function runTemporalCases() {
     contextWithControls,
     successTransport(buildMockTemporalPreview(context), captured),
   );
-  assert.equal(output.model, "gpt-4.1-mini");
+  assert.ok(output.model);
   assert.equal(output.preview.non_authority_boundary.length > 0, true);
   const request = parseRequest(captured[0]);
   const dynamic = parseDynamic(request);
   assert.deepEqual(Object.keys(dynamic).sort(), ["context", "project_id"]);
   assert.equal(dynamic.context.evidence_anchors.length, 8);
-  assert.equal(request.model, "gpt-4.1-mini");
+  assert.equal(request.model, output.model);
   assert.deepEqual(
     request.input.map((item: { role: string }) => item.role),
     ["system", "user"],
   );
   assert.equal(captured[0]?.includes(REJECTED_MARKER), false);
+
+  const override = "synthetic-successor";
+  const configured = await buildOpenAITemporalPreviewForTest(
+    contextWithControls,
+    successTransport(buildMockTemporalPreview(context), captured),
+    override,
+  );
+  assert.notEqual(output.model, override);
+  assert.equal(configured.model, override);
+  assert.deepEqual(parseRequest(captured[1]), { ...request, model: override });
 
   const overBound = makeTemporalContext({ evidenceCount: 9 });
   await expectBlocked(
@@ -650,9 +660,10 @@ async function planWithOpenAIForTest(
 async function buildOpenAITemporalPreviewForTest(
   context: TemporalPreviewContext,
   transport: BoundedModelTransport,
+  model?: string,
 ) {
   const adapter = createOpenAIResponsesAdapterV01({
-    environment: { OPENAI_API_KEY: "test-only-placeholder" },
+    environment: { OPENAI_API_KEY: "test-only-placeholder", OPENAI_MODEL: model },
     transport: async (request) => transport(request.body),
   });
   const session = await adapter.prepare(

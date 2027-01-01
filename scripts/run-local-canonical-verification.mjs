@@ -36,7 +36,7 @@ import { isGitObservationRevision, isInventoryBoundRevision, isMaterialSourceRev
   GIT_CURRENT_STOCK_COMPARISON, gitRevisionStockComparison } from "./local-canonical-git-observation.mjs";
 import { isProspectiveRequalification } from "./local-canonical-prospective-requalification.mjs";
 import { isBrowserRevision, browserBindingMatches, verifyBrowserRevisionPreservation } from "./local-canonical-browser-revision.mjs";
-import { browserInstallationRoot } from "./local-canonical-inputs.mjs";
+import { browserInstallationRoot, DECLARED_CONFIG_FILES } from "./local-canonical-inputs.mjs";
 import { BROWSER_IDENTITY_PREFIX, validPhaseBrowserUse, browserConsumersForPhase, MAX_BROWSER_USE_RECORDS, parseBrowserUseLine } from "./local-canonical-browser-identity.mjs";
 import { fileURLToPath } from "node:url";
 
@@ -214,6 +214,7 @@ const EXECUTOR_SOURCE_FILES = Object.freeze([
   "scripts/local-canonical-stock-verifier-output.mjs",
   "scripts/local-canonical-companion-matrix-integration.mjs",
   "scripts/local-canonical-companion-observer.mjs",
+  ".node-version",
 ]);
 const RECEIPT_RETENTION = 20;
 const LOG_RUN_RETENTION = 5;
@@ -1555,7 +1556,7 @@ function invocationInputResources({ verificationContext, browserExecutablePath, 
     { id: "node-executable", file: realpathSync(process.execPath), classification: "execution", ...(runtimeInputs ? { readOnlyExecutable: true } : {}) },
     ...(runtimeInputs ? [{ id: "node-headers", file: path.join(path.dirname(path.dirname(realpathSync(process.execPath))), "include", "node"), classification: "execution", nodeHeaders: true }] : []),
     ...["npm", "git", "gh"].map(name => ({ id: `${name}-executable`, file: resolveExecutionTool(name), classification: "execution" })),
-    ...[".npmrc", "apps/augnes_apps/.npmrc", "apps/web_planning/.npmrc", "AGENTS.md", ".github/LOCAL_CANONICAL_VERIFICATION.md"].map((file, i) => ({ id: `declared-config-${i}`, file: path.join(repositoryRoot, file), classification: "execution" })),
+    ...DECLARED_CONFIG_FILES.map((file, i) => ({ id: `declared-config-${i}`, file: path.join(repositoryRoot, file), classification: "execution" })),
     { id: "npm-prefix-config", file: path.join(path.dirname(path.dirname(process.execPath)), "etc", "npmrc"), classification: "execution" },
     { id: "historical-r8a-provision", file: path.join(repositoryRoot, R8A_PROVISION_MANIFEST), classification: "execution" },
     { id: "historical-durable-provision", file: path.join(repositoryRoot, DURABLE_PROVISION_MANIFEST), classification: "execution" },

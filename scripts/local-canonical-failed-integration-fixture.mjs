@@ -2,7 +2,7 @@
 // lifecycle. This reader grants no reservation, retry, or execution authority.
 import path from "node:path";
 import { digest, validCanonicalRuntimeInputs, preparedDependencyIdentity, comparePreparedDependencyInputs, PREPARED_DEPENDENCY_CONTRACT } from "./local-canonical-inputs.mjs";
-import { CANONICAL_NODE_VERSION } from "./local-canonical-environment.mjs";
+import { HISTORICAL_REVISION_NODE_VERSION } from "./local-canonical-environment.mjs";
 import { artifactReader } from "./local-canonical-improvement.mjs";
 import { registeredFixtureBudget } from "./local-canonical-fixture-budget-witness.mjs";
 import { gitRevisionInventory } from "./local-canonical-git-observation.mjs";
@@ -251,7 +251,7 @@ function partitionPositives(part,receipt,p,runtime,actual,{read,git}) {
   const before=read(part.source_before,{canonical:false}),after=read(part.source_after,{canonical:false}),registration=read(part.registration,{canonical:false});
   keys(before,"head tree status source node executable");keys(after,"source unchanged");
   requireThat(before.head === receipt.repository.head_sha && before.tree === receipt.repository.tree_sha && typeof before.status === "string" &&
-    before.node === "v"+CANONICAL_NODE_VERSION && typeof before.executable === "string" && path.isAbsolute(before.executable) &&
+    before.node === "v"+HISTORICAL_REVISION_NODE_VERSION && typeof before.executable === "string" && path.isAbsolute(before.executable) &&
     digest(before.executable) === runtime.node.location_fingerprint && equal(before.source,after.source) && after.unchanged === true &&
     equal(Object.keys(before.source).sort(),sourcePaths),"positive_source_invalid");
   for (const [file,hash] of Object.entries(before.source)) requireThat(sha(hash) && hash === digest(sourceAt(git,part.source_head,file)),"positive_source_invalid");
