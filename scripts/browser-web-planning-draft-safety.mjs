@@ -51,6 +51,23 @@ export async function browserDraftSafety({c,root,click,set,saved,settled,wait,ba
         changed();
       })()`);
       await click(c,'save');await saved(c,3);
+      // Exercise the record-to-reader boundary even on clients whose parser
+      // only emits whole-revision pins. Render detached records synchronously.
+      const scopes=await c.eval(`(()=>{
+        const parse=chronicleDeclaration;
+        const note=saved.sources.find(n=>parse(n)?.pin===saved.predecessor);
+        const pins=[];
+        try{
+          for(const file of [0,1,undefined]){
+            chronicleDeclaration=n=>n===note?{...parse(n),kind:'Citation',file}:parse(n);
+            recordWorkspace(saved,saved,note.source_ref,{basisFiles:(_,ref)=>{
+              pins.push([ref.pin===saved.predecessor,ref.declared===note.source_ref,ref.file??null]);
+            }});
+          }
+        }finally{chronicleDeclaration=parse;}
+        return pins;
+      })()`);
+      assert.deepEqual(scopes,[[true,true,0],[true,true,1],[true,true,null]]);
       await set(c,'goal','Unsaved title');
       const before=await c.eval('JSON.stringify([saved,selectedFiles,draft(),dirty,location.href])');
       const offset=requests.length;

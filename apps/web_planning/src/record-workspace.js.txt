@@ -256,7 +256,7 @@ function recordWorkspace(head,revision,selectedRef,options={}) {
       if(judgment)details.append(recordPair('Recorded comparison',judgment.disposition.replaceAll('_',' ')+(judgment.rationale?' · '+judgment.rationale:'')));
       aside.append(details);
       if(statement&&options.basisFiles&&(!material||material.kind==='authored')){
-        if(statement.pin)options.basisFiles(aside,{pin:statement.pin,declared:note.source_ref},'Files from the cited revision');
+        if(statement.pin)options.basisFiles(aside,{pin:statement.pin,file:statement.file,declared:note.source_ref},'Files from the cited revision');
         for(const link of statement.basis??[])options.basisFiles(aside,{...link,declared:note.source_ref},'Check files · '+link.role);
       }
       if(statement?.basis){
