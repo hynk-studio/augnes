@@ -17,6 +17,7 @@ function missingDestination(body){
 function choosePending(rows,key){
   if(accessLost)return;
   pendingChoices=rows;pending=rows.find(v=>v.request_key===key)??null;participantPreferred(grant,pending?.request_key??null);
+  if(pendingChoices.length)drawRetentionPreview();
   $('pending-choice').replaceChildren(new Option('Select a pending return',''));
   for(const row of rows)$('pending-choice').append(new Option((row.message??row.title)+' · '+row.request_key,row.request_key));
   $('pending-choice').value=pending?.request_key??'';
@@ -28,6 +29,7 @@ function controls(){
   const locked=busy||accessLost||!state||!!pendingChoices.length;
   $('own-project').disabled=locked;
   $('own-work').disabled=$('retain-fields').disabled=locked||!$('own-project').value;
+  drawRetentionPreview();
   $('project-return-fields').disabled=locked||!state?.can_submit||!selectedOwnWork();
   $('fields').disabled=locked||!state?.can_submit;
   $('return-preview').hidden=!state?.can_submit||!!pendingChoices.length;
@@ -431,12 +433,56 @@ function drawRetainFiles(){
     label.append(check,document.createTextNode(f.name+' · '+f.bytes+' bytes'+(check.disabled?' · Reserved name. Download the original or ask for a renamed copy.':'')));
     $('retain-files').append(label);
   }
+  drawRetentionPreview();
 }
+// A disclosure can omit originals. Use the request's actual file indices for
+// both views, never a checkbox's position within the visible subset.
+function retentionSelection(){
+  const indices=[...$('retain-files').querySelectorAll('input:checked')].map(e=>Number(e.value));
+  const selected=state.items[0].files.filter(f=>indices.includes(Number(f.download.split('/').at(-1))));
+  return {indices,selected,total:selected.reduce((n,f)=>n+f.bytes,0)};
+}
+function drawRetentionPreview(){
+  const panel=$('retain-preview'),count=$('retain-count'),selection=$('retain-selection'),identities=$('retain-identities');
+  const destination=$('own-project').selectedOptions[0];
+  panel.hidden=accessLost||!state?.independent_projects||!!pendingChoices.length||!destination?.value;
+  selection.replaceChildren();identities.replaceChildren();
+  if(panel.hidden){
+    count.textContent='';$('retain-details').open=false;
+    return;
+  }
+  const {selected,total}=retentionSelection(),original=state.items[0];
+  let summary='Selected files · '+selected.length+' / 8 · '+total.toLocaleString('en-US')+' / 524,288 bytes';
+  if(total>524288)summary+=' (+'+(total-524288).toLocaleString('en-US')+' B)';
+  const oversized=selected.some(f=>f.bytes>262144);
+  if(!selected.length||oversized||total>524288)summary+=' · Needs revision before saving.';
+  count.className=total>524288||oversized?'usage-notice':'';
+  if(count.textContent!==summary)count.textContent=summary;
+  function row(parent,label,value){
+    const p=document.createElement('p'),name=document.createElement('strong'),data=document.createElement('bdi');
+    name.textContent=label;data.translate=false;data.textContent=value;
+    p.className='note-text';p.append(name,' · ',data);parent.append(p);
+  }
+  row(selection,'Destination',destination.text);
+  row(selection,'Original request files',selected.map(f=>f.name+(f.bytes>262144?' · '+f.bytes+' / 262,144 B':'')).join('\n')||'—');
+  row(selection,'Retained brief · Unclassified / needs review',original.message);
+  if(original.next_action)row(selection,'Next action in the request',original.next_action);
+  row(identities,'Destination',destination.value);
+  row(identities,'Goal',$('own-title').value.trim()||'—');
+  row(identities,'Next check',$('own-next').value.trim()||'—');
+  row(identities,'Source record',state.project_id+' / '+original.ref.work_id);
+  row(identities,'Revision',original.ref.revision+' · '+original.ref.fingerprint);
+  for(const file of selected){
+    row(identities,'Original request files','#'+file.download.split('/').at(-1)+' · '+file.name+' · '+file.bytes+' B · '+file.digest);
+  }
+}
+$('retain-form').oninput=drawRetentionPreview;
 async function loadProjects(append=false){
   if(!append){
     projectCursor=null;$('more-projects').hidden=true;
     $('own-project').replaceChildren(new Option('Select a project you own',''));
     clearOwnWorks();
+    drawRetentionPreview();
   }
   const result=await json('/projects'+(append&&projectCursor?'?cursor='+encodeURIComponent(projectCursor):''));
   for(const p of result.projects)if(p.project_id!==state.project_id)$('own-project').append(new Option(p.name,p.project_id));
@@ -462,10 +508,10 @@ $('own-project').onchange=()=>run(()=>loadOwnWorks());$('load-own-works').onclic
 $('own-work').onchange=()=>{drawResultFiles();controls();};
 $('retain-form').onsubmit=e=>{e.preventDefault();run(async()=>{
   if(pendingChoices.length||!state?.independent_projects||!$('own-project').value)return;
+  const {indices,selected,total}=retentionSelection();
   const body={operation:'retain',destination_project_id:$('own-project').value,request_key:crypto.randomUUID(),request:state.items[0].ref,
-    indices:[...$('retain-files').querySelectorAll('input:checked')].map(e=>Number(e.value)),title:$('own-title').value,next_action:$('own-next').value,confirm:'retain-selected-request'};
-  const selected=state.items[0].files.filter(f=>body.indices.includes(Number(f.download.split('/').at(-1))));
-  if(!validText(body.title)||!validText(body.next_action)||!body.indices.length||selected.some(f=>f.bytes>262144)||selected.reduce((n,f)=>n+f.bytes,0)>524288)throw Error('Choose at least one original within the retained-work limits, a title and a next step');
+    indices,title:$('own-title').value,next_action:$('own-next').value,confirm:'retain-selected-request'};
+  if(!validText(body.title)||!validText(body.next_action)||!body.indices.length||selected.some(f=>f.bytes>262144)||total>524288)throw Error('Choose at least one original within the retained-work limits, a title and a next step');
   choosePending(await journal('put',body),body.request_key);await send(false);
 });};
 $('project-return-form').onsubmit=e=>{e.preventDefault();run(async()=>{

@@ -35,8 +35,22 @@ export async function browserCrossProjectContributions({owner,participant,local,
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
   const ownNext='Read the venue confirmation and correct the notice.';
   await set(b,'own-title','B checks the notice');await set(b,'own-next',ownNext);
+  const original=await b.eval('state.items[0]');
+  const preview=()=>b.eval("$('retain-preview').textContent");
+  await b.eval("document.querySelector('#retain-files input').click()");
+  assert(!(await preview()).includes(original.files[0].digest));
+  await b.eval("document.querySelector('#retain-files input').click()");
+  const selection=await preview();
+  assert(await b.eval("!$('retain-preview').hidden"));
+  for(const value of [independent.project_id,ownNext,original.message,original.next_action,original.ref.fingerprint,
+    original.files[0].name,original.files[0].digest])assert(selection.includes(value));
+  assert.doesNotMatch(selection,/A_PRIVATE|private\.txt/);
+  assert.deepEqual(await b.eval("journal('get')"),[]);
   const retaining=await barrier(b,api+'/retain');await click(b,'retain');await retaining.wait();await retaining.release('disconnect');assert.equal(await b.eval('pending.operation'),'retain');
   const retainedBody=await b.eval('pending');
+  assert.equal(retainedBody.destination_project_id,independent.project_id);
+  assert.deepEqual(retainedBody.indices,[Number(original.files[0].download.split('/').at(-1))]);
+  assert(await b.eval("$('retain-preview').hidden&&!$('retain-identities').textContent"));
   await pendingSummaryReady(b,wait);
   await enter(b,link);assert.equal(await b.eval('pending'),null);
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',independent.project_id);
@@ -70,6 +84,7 @@ export async function browserCrossProjectContributions({owner,participant,local,
     if(action==='clear')await choose(b,'own-project','');
     else{await click(b,'load-projects');await settled(b);}
     assert(await b.eval("!$('own-project').value&&!$('own-work').value&&!ownWorks.length&&!$('own-works').children.length&&!$('result-files').children.length&&!$('share-project-source').checked"));
+    assert(await b.eval("$('retain-preview').hidden&&!$('retain-selection').textContent&&!$('retain-identities').textContent"));
     assert(await b.eval("$('project-send').matches(':disabled')&&!$('send').matches(':disabled')"));
     await click(b,'project-send');await settled(b);
     assert.deepEqual(await b.eval("journal('get')"),[]);
@@ -194,6 +209,7 @@ async function browserSelectedMethod({owner,participant,local,root,click,set,set
   await click(b,'load-projects');await settled(b);await choose(b,'own-project',project.project_id);
   await set(b,'own-title','B prepares seed envelopes for the garden club');await set(b,'own-next','Pack 23 seed envelopes in boxes of capacity 6; verify the count.');
   await set(b,'message','Keep my separate return draft.');
+  assert(!(await b.eval("$('retain-preview').textContent")).includes('Keep my separate return draft.'));
   b.beforeRequest={method:'POST',path:'/api/participation/'+link.split('/').at(-1)+'/project-works',unavailable:true};
   await click(b,'retain');await settled(b);
   assert.match(await b.eval("$('status').innerText"),/saved.*refresh/i);
