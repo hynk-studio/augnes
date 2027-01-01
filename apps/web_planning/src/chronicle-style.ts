@@ -164,6 +164,19 @@ html:has(#work-chronicle[open]) { overflow: hidden; }
 #ch-uses-target { margin-top: .55rem; }
 .ch-pin-uses, .ch-file-uses { display:grid; min-width:0; overflow-wrap:anywhere; gap:.4rem; padding:.7rem 0; border-top:1px solid var(--line); }
 .ch-pin-uses:focus-within, .ch-file-uses:focus-within { border-color:var(--trace); }
+.ch-file-links, .ch-file-uses > div, .ch-file-pair { min-width:0; }
+.ch-file-uses:focus, .ch-file-pair:focus { outline:2px solid var(--focus); outline-offset:2px; }
+.ch-file-name { font-weight:650; overflow-wrap:anywhere; }
+.ch-file-label { display:block; color:var(--trace); font-size:.85rem; margin:.5rem 0 .25rem; }
+.ch-file-pair { border-inline-start:3px solid var(--observation); margin-bottom:.65rem; }
+#work-chronicle .ch-file-pair .ch-go {
+  grid-template-columns:minmax(0,1fr); border:0; margin:0; min-height:44px;
+  padding:.45rem .7rem; white-space:normal; overflow-wrap:anywhere;
+}
+#work-chronicle .ch-file-pair .ch-go:first-child { background:var(--paper); }
+#work-chronicle .ch-file-pair .ch-go:first-child:hover { background:var(--soft); }
+#work-chronicle .ch-file-pair .ch-go + .ch-go { font-size:.82rem; }
+#work-chronicle .ch-file-jump { min-height:44px; }
 .ch-pin-uses .ch-value { font:inherit; }
 .ch-statement-jump { margin-top:.5rem; }
 .ch-find-pins,.ch-statement-jump { white-space:normal; max-width:100%; }
