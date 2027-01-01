@@ -199,7 +199,7 @@ export async function load(review:PrivateReview, source:Source) {
 type Loaded = Awaited<ReturnType<typeof load>>;
 type Active = Extract<Loaded,{state:"included"}>;
 
-async function previous(review:PrivateReview, source:Source, current:Active) {
+export async function previous(review:PrivateReview, source:Source, current:Active) {
   const spec = current.previous;
   if (spec?.state !== "include") return null;
   const prior = await loadPin(review,source,{state:"include",sha256:spec.sha256});
@@ -224,7 +224,7 @@ function scope(source:Source, {context:o,question:q,point:p}:Row, measured:boole
 
 // An explicit link is necessary but cannot override a changed definition.
 // Both the direct status route and the edition comparison use this decision.
-function compareScope(source:Source, old:Row, next:Row, links:Active["corrections"]) {
+export function compareScope(source:Source, old:Row, next:Row, links:Active["corrections"]) {
   const measured = !old.point.reason && !next.point.reason;
   if (scope(source,old,measured) !== scope(source,next,measured)) return "scope_changed";
   return measured && links.get(old.point.ref) === next.point.ref ? "corrected" : null;

@@ -49,8 +49,17 @@ function month(index: 1 | 2) {
   const [record, bp] = support[index];
   const total = topics.reduce((sum, row) => sum + row[index][1], 0);
   return {
-    period:index === 1 ? '2026-09' : '2026-10', record, sample:percent(bp),
+    bp, total, period:index === 1 ? '2026-09' : '2026-10', record, sample:percent(bp),
     published:percent(total), within:(100 * bp / total).toFixed(3),
+  };
+}
+
+// Bind a saved claim to the same two inputs used for the displayed figures.
+export function apiSampleBasis() {
+  const months = [month(1), month(2)];
+  return {
+    commit, sha256, topic:support[0], topics:topics.length,
+    periods:months.map(m => m.period), support:months.map(m => m.bp), totals:months.map(m => m.total),
   };
 }
 

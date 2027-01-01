@@ -274,12 +274,48 @@ under **Exact source record (JSON)** and use **Reopen this exact note**.
 The reader shows the cited revision. The editor uses the current article.
 Reopen the current work from the shelf to review saved decisions.
 
-This fixed exercise does not poll a publisher or a private register.
-A new month cannot establish earlier volumes. A correction needs a new
-edition and review of the affected sentences. Do not cite withdrawn or
-inaccessible evidence as current. For a second project, select exactly the
-material to disclose in an invitation. The recipient decides what to retain
-and return. An imported brief does not create a personal follow-up.
+### Recheck saved evidence before reuse
+
+In **Saved sentence reviews**, read the customer support review and choose
+**Recheck saved evidence**. Each result identifies the measure and its
+recorded line. Lines belong to the saved review, even if the article has
+changed. For a sentence linked by an editor, the check covers the statistic
+alone. It cannot validate the editor’s wording. Reading leaves the draft,
+saved revision and original decisions intact. Close and recheck before
+another use. No publisher is contacted.
+
+| Observation at the check | What to do |
+| --- | --- |
+| The cited observation is still in the permitted register | Retain the dated basis. A later month can coexist with it. |
+| Only the sum of published shares was corrected | Revisit the within-topics share. Check the replacement citation for the full sample if that reference was also replaced. |
+| A customer support input was corrected | Review both affected shares when both corrections are confirmed. Follow each link independently. |
+| A row is missing, the method changed or a new edition lacks a correction link | Pause reuse. Absence alone does not establish withdrawal. |
+| The register is on hold, withdrawn, expired, unavailable or unlinked | Pause reuse. Withdrawal here concerns the authorized register. Publisher status remains unverified. |
+
+The volume question stays open in every case. Neither an elapsed review
+date nor another percentage supplies comparable counts. To change a
+statement, inspect the replacement under its own permission and edit the
+article explicitly. No status substitutes another file or approves a title.
+
+The authenticated owner read uses
+`GET /api/work/{work}/news-watch-recheck/{revision}/{fingerprint-hex}/{file-index}`
+with the current saved revision and zero-based report slot. The response
+binds the result to the revision, fingerprint and report digest. It returns
+only the selected claims. `article_matches` compares the saved article with
+the recorded post-staging digest. A changed head requires a refresh.
+No private observation IDs, values or unpublished notes are returned.
+
+The isolated owner Worker requires a matching private register with a
+separate `support_reuse` grant containing `sample` and `topics` observation
+references for this exact comparison and an ISO `expires_at` timestamp.
+The project cannot provide these fields. Corrections require a granted
+prior snapshot and an explicit same-scope link for each replaced reference.
+With no grant, other projects and the beta editor see unlinked shares.
+There is no production binding or automatic refresh.
+
+For a second project, select exactly the material to disclose in an
+invitation. The recipient decides what to retain and return. An imported
+brief does not create a personal follow-up.
 
 ## Bring a local draft into a project
 
