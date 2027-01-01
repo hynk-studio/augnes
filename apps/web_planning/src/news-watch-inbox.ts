@@ -9,7 +9,7 @@ export function inboxPage(owner:boolean) {
     <title>Link reviews · News Watch · Augnes</title>${appearanceHead}
     <link rel="stylesheet" href="${inboxPath}.css">
     <script defer src="${inboxPath}.js"></script></head><body class="public-page">
-    ${publicHeader({recipient:!owner,canExplore:!owner,active:'news'})}
+    ${publicHeader({surface:'inbox', recipient:!owner,canExplore:!owner,active:'news'})}
     <main id="main" class="nw-inbox" tabindex="-1">
       <div class="nw-line"><a href="${owner?'/':newsWatchStartPath}">← ${owner?'Workspace':'AI history'}</a>
         <span>News Watch / ${graph.asOf}</span></div>
@@ -33,7 +33,7 @@ export function inboxPage(owner:boolean) {
         <form>
           <label>Decision<select required name="action"><option value="">Choose an action</option></select></label>
           <fieldset hidden><legend>Revised proposal</legend>
-            <label>Relationship<select name="type">${[...new Set(graph.edges.map(e=>e.type))].sort().map(t=>`<option>${t}</option>`).join('')}</select></label>
+            <label>Relationship<select name="type">${[...new Set(graph.edges.map(e=>e.type))].sort().map(t=>`<option value="${t}">${t}</option>`).join('')}</select></label>
             <label>Passage in the target source<textarea name="locator" maxlength="300" rows="3"></textarea></label>
             <label>What does it establish?<textarea name="reason" maxlength="1500" rows="5"></textarea></label>
           </fieldset>

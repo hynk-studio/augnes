@@ -72,13 +72,13 @@ body > .site-header {
 }
 .site-header #header-options:popover-open a:hover { background: var(--soft); }
 /* Nested in the compact settings popover, and directly on the home page. */
-.site-header .language-trigger {
+header .language-trigger {
   color: var(--title); background: transparent; border: 0; font: inherit;
   font-size: .94rem; min-height: 44px; padding: .4rem .25rem;
 }
 .site-header #header-options:popover-open .language-trigger { text-align: start; padding: .5rem .75rem; }
-.site-header .language-trigger:hover { color: var(--link); text-decoration: underline; }
-.site-header #intro-language {
+header .language-trigger:hover { color: var(--link); text-decoration: underline; }
+header #intro-language {
   position: fixed; inset: 0; margin: auto; width: min(25rem,100% - 1.5rem);
   max-height: calc(100dvh - 2rem); overflow: auto; padding: .9rem;
   border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 .6rem 2rem #14162f22;

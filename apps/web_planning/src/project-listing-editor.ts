@@ -3,6 +3,7 @@ import { escape } from './page';
 import type { ownerListing } from './project-directory';
 import { listingEditorFile } from './project-listing-assets';
 import { findingKinds, overviewLimit, resourceKinds, type ListingMaterial, type ProjectMilestone, type ProjectResource } from './project-overview';
+import { languagePicker } from './web-language';
 import { appearanceButton, appearanceHead } from './web-appearance';
 import { workspaceAssetRoot } from './workspace-brand';
 
@@ -172,7 +173,7 @@ export function listingPage(access:Access,csrf:string,state:OwnerListing,feedbac
   <link rel="stylesheet" href="/style.css">
   ${archived?'':`<script src="${workspaceAssetRoot}${listingEditorFile}" defer></script>`}</head>
   <body><a class="skip" href="#listing-management">Skip to content</a>
-  <header><a id="listing-back" class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a>${appearanceButton}<a href="${escape(access.signout)}">Sign out</a></header>
+  <header><a id="listing-back" class="note-text" href="/?project=${project}">Back to ${escape(access.projectName || 'project')}</a>${languagePicker('participate')}${appearanceButton}<a href="${escape(access.signout)}">Sign out</a></header>
   <main id="listing-management" tabindex="-1">
   <div class="recipient-work"><h1>Manage public listing</h1>
     <div class="project-line"><p>${listing?'Listed in':'Not listed in'} <a href="/public-projects">Public projects</a></p>

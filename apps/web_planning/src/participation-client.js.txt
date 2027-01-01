@@ -5,7 +5,7 @@ let state=null,pending=null,busy=false,edit=null,cursor=null,accessLost=false,pe
 const participantReadTools=attachParticipantReadTools(()=>state,loseAccess);
 const accessNotice='Access to this request may have ended or your session may have expired. Reopen the request in this browser to check access and any pending return. Sign in again if prompted.';
 const status=text=>{$('status').textContent=text;};
-function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);}
+function text(parent,value){const p=document.createElement('p');p.textContent=value;parent.append(p);return p;}
 function button(parent,label,fn){const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>run(fn);parent.append(b);return b;}
 const journal=(action,value)=>participantJournal(grant,action,value);
 // Older clients could journal an empty destination. The server rejects it
@@ -139,7 +139,7 @@ async function feedback(append=false){
     section.dataset.fileIndex=String(f.file_index);
     section.dataset.recordedAt=f.recorded_at;
     text(section,f.disposition+' · returned file '+(f.file_index+1)+' · '+f.recorded_at);
-    text(section,f.explanation);
+    text(section,f.explanation).translate=false;
     text(section,'Next action shared by the request owner — '+f.next_action);
     $('feedback').append(section);
   }
@@ -171,7 +171,7 @@ async function refresh(rows){
   const returns=state.items.filter(item=>item.kind==='return');
   $('returned').replaceChildren();
   for(const item of returns){
-    text($('returned'),item.message);
+    text($('returned'),item.message).translate=false;
     text($('returned'),'Next action you suggested — '+item.next_action);
     for(const file of item.files)drawFile($('returned'),file,false);
   }

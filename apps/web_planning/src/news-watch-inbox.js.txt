@@ -100,16 +100,21 @@
       a.append(element('small',(source===item.to?'Target':'Earlier record')+' · '+source.date),element('strong',source.title+' ↗'));
       pair.append(a);
     }
-    card.append(pair,element('p',p.reason),element('p','Evidence · '+p.locator));
+    const reason=element('p',p.reason);
+    reason.translate=false;
+    card.append(pair,reason,element('p','Evidence · '+p.locator));
     if (item.to.date===item.from.date) card.append(element('p','Same date. Confirm direction in the review note.','nw-issue'));
     for (const group of item.overlap) card.append(element('p','Shared claim · '+group.claim+' ('+group.members.join(', ')+')','nw-issue'));
     if (item.note) card.append(element('p','Latest note · '+item.note));
     if (view.history) {
       const history=element('details','');
       history.append(element('summary','Decision history ('+view.history.length+')'));
-      for (const step of view.history)
-        history.append(element('p',[step.revision+' · '+step.action+' · '+step.at,step.note,
-          step.proposal.type+' · '+step.proposal.locator,step.proposal.reason].filter(Boolean).join('\n')));
+      for (const step of view.history) {
+        const record=element('p',[step.revision+' · '+step.action+' · '+step.at,step.note,
+          step.proposal.type+' · '+step.proposal.locator,step.proposal.reason].filter(Boolean).join('\n'));
+        record.translate=false;
+        history.append(record);
+      }
       card.append(history);
     }
     if (item.actions.length) {

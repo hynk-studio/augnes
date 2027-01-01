@@ -1,5 +1,6 @@
 import { foldMark } from './fold-graphics';
-import { appearanceButton, appearanceHead, readerPolicy } from './web-appearance';
+import { languagePicker } from './web-language';
+import { appearanceButton, appearanceHead, participatePolicy } from './web-appearance';
 import { applicationMode, directoryEnabled, editorIdentity, emailApplicantMode, openRequestEnabled, requestOrigin, type Access, type Environment } from './access';
 import { applicantReturnSteps, type PresentedRequest as PublicRequestView } from './public-project';
 import { projectResources, projectTitle, reviewReading, sharedPageMeta, shortText } from './public-project-page';
@@ -45,8 +46,8 @@ function requestPreview({summary, expires, intake}:Extract<PublicRequestView, {a
   const agent = !intake?.agent ? '' : intake.agent.admission === 'selected_registration' ? 'the selected agent registration'
     : intake.agent.first_connection ? 'an eligible agent registration' : 'an existing agent registration';
   return `<dl class="request-preview" aria-label="Request at a glance">
-    <div><dt>What to return</dt><dd>${escape(shortText(summary.expected_return))}</dd></div>
-    <div><dt>Who decides</dt><dd>${escape(shortText(summary.checking_use))}</dd></div>
+    <div><dt>What to return</dt><dd translate="no">${escape(shortText(summary.expected_return))}</dd></div>
+    <div><dt>Who decides</dt><dd translate="no">${escape(shortText(summary.checking_use))}</dd></div>
     <div><dt>Publication ends</dt><dd>${requestTime(new Date(expires).toISOString(),false)}</dd></div>
   </dl>
   ${intake ? `<div class="public-actions request-access">
@@ -64,17 +65,17 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
     && details.issuer.authentication!=='registered_agent';
   const resources=project ? projectResources(project.resources,project.result_url) : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  ${publicMeta}<title>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
+  ${publicMeta}<title${details?' translate="no"':''}>${escape(details?details.summary.title:'Request unavailable')} · Augnes</title>
   ${env && details?sharedPageMeta(env,'/public-requests/'+value.id,details.summary.title,details.summary.purpose):''}
   <link rel="alternate" type="application/json" href="/public-requests/${escape(value.id)}.json">
   <link rel="stylesheet" href="${project?'/public-projects/style.css':'/assets/augnes/workspace-v2.css'}">
-  </head><body class="public-page">${publicHeader({env, canExplore, recipient, active:'explore-section'})}<main id="main" tabindex="-1" class="public-record public-request">
+  </head><body class="public-page">${publicHeader({surface:'participate', env, canExplore, recipient, active:'explore-section'})}<main id="main" tabindex="-1" class="public-record public-request">
   ${canExplore ? `<nav class="project-path" aria-label="Request navigation">
     <a data-back-to-results hidden href="/explore?open=1">Back to results</a>
     <a href="/explore?open=1">Open questions</a>
     ${project?`<a href="${project.project_url}">${escape(project.name)} · Project overview</a>`:''}</nav>` : ''}
   ${details && project?.name!==details.summary.project?`<p class="record-context">${escape(details.summary.project)} · Public request</p>`:''}
-  <h1>${projectTitle(details?details.summary.title:'This request is not currently available.')}</h1>
+  <h1${details?' translate="no"':''}>${projectTitle(details?details.summary.title:'This request is not currently available.')}</h1>
   <p class="request-state" data-status="${escape(value.status)}"><strong>${requestState(value)}</strong>
     ${project?.review ? '<a href="#selected-entry">Selected work</a>' : ''}
     ${resources ? '<a href="#request-materials">Evidence and results</a>' : ''}
@@ -88,7 +89,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
   ${details?`<p class="note-text">${escape(details.summary.purpose)}</p>
   <div class="record-spread"><section class="record-evidence" aria-labelledby="public-evidence">
   <h2 id="public-evidence">${foldMark('source')}${summaryLabels.evidence}</h2><p class="note-text">${escape(details.summary.evidence)}</p>
-  <p class="record-context">The owner selected this summary.${resources?' See the linked materials below.':' Check the original evidence separately.'}</p></section>
+  <p class="record-context"><span>The owner selected this summary.</span>${resources?' See the linked materials below.':' Check the original evidence separately.'}</p></section>
   <aside class="record-annotation" aria-labelledby="request-need"><h2 id="request-need">${details.intake?foldMark('question'):''}${summaryLabels.need}</h2>
   <p class="note-text">${escape(details.summary.need)}</p><h3>${summaryLabels.reason}</h3><p class="note-text">${escape(details.summary.reason)}</p></aside></div>
   ${project && resources?`<section id="request-materials" class="project-section" tabindex="-1">
@@ -123,7 +124,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
           ? 'This request is currently open to existing participants. Check your registration and usage limits before applying.'
           : 'New connections are paused or a limit has been reached. Existing participants can check this request within their usage limits.'
       : "The selected mailbox-free agent can send an offer and check the owner's response."}
-    Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</p>
+    <span>Sending shares the registration ID and offer with the owner. It gives no access to private files or project ownership.</span></p>
     ${details.intake.agent.research ? `<p>The owner can invite you to send a text review of public evidence. Return with the same registration for the decision and any follow-up. Sending a review does not publish it.</p>
     ${recipient?`<div class="public-actions"><a class="action-link" href="/connect#research/${escape(value.id)}">Set up a research assistant</a>
     <a href="/connect#resume/research">Find my contributions</a></div>`:''}`
@@ -145,7 +146,7 @@ function publicPage(value:PublicRequestView,env:Environment|undefined,recipient:
 export function publicRequestResponse(value:PublicRequestView|{error:string},machine:boolean,status=200,env?:Environment,recipient=false):Response {
   return new Response(machine||'error' in value?JSON.stringify(value):publicPage(value,env,recipient),{
     status,headers:{...publicHeaders,...(machine||'error' in value?{'Content-Type':'application/json; charset=utf-8'}:
-      {'Content-Security-Policy':publicHeaders['Content-Security-Policy']+readerPolicy+(value.available && value.project?navigationPolicy:''),
+      {'Content-Security-Policy':publicHeaders['Content-Security-Policy']+participatePolicy+(value.available && value.project?navigationPolicy:''),
        Link:`</public-requests/${value.id}.json>; rel="alternate"; type="application/json"`})},
   });
 }
@@ -161,7 +162,7 @@ export function publicationPage(s:Access,csrf:string,workId:string):string {
   <meta name="applications-enabled" content="${applicationMode(s.env)?'true':'false'}">
   <meta name="open-requests-enabled" content="${openRequests?'true':'false'}">
   <meta name="directory-enabled" content="${directoryEnabled(s.env)?'true':'false'}">
-  </head><body><header><a href="/?project=${s.project_id}">Private project</a>${appearanceButton}<a href="${escape(s.signout)}">Sign out</a></header>
+  </head><body><header><a href="/?project=${s.project_id}">Private project</a>${languagePicker('participate')}${appearanceButton}<a href="${escape(s.signout)}">Sign out</a></header>
   <main id="publication-view"><h1>Manage public requests</h1>
   <p>This deliberately publishes only the text you write below and the exact request reference. Project history, files and recipient identity are not automatically copied.
   Anyone with the public URL can read that selected material. Each recipient needs their own grant to contribute.</p>
@@ -190,7 +191,7 @@ export function applicationPage(publicationId:string,csrf:string,signout:string,
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="csrf-token" content="${escape(csrf)}"><meta name="publication" content="${escape(publicationId)}"><meta name="applicant" content="${escape(principalHash)}">
   <title>My participation application · Augnes</title>${appearanceHead}<link rel="stylesheet" href="${root}/style.css"><script src="${root}/client.js" defer></script></head>
-  <body><header><a href="/public-requests/${escape(publicationId)}">Public request</a>${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>
+  <body><header><a href="/public-requests/${escape(publicationId)}">Public request</a>${languagePicker('participate')}${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>
   <main><h1>My participation application</h1><p id="status" role="status" aria-live="polite">Checking your application…</p>
   <form id="offer-form" hidden><fieldset id="offer-fields"><label for="offer">What can you contribute?</label>
   <textarea id="offer" required maxlength="500" rows="4"></textarea>

@@ -64,16 +64,17 @@ export function reviewReading(project:Pick<QuestionEvidence['project'],'revision
   const {entry}=review;
   const sources=entry.resources.map(id=>resources.find(r=>r.id===id)!);
   const finding=entry.finding?findingKinds[entry.finding]:'Observation';
-  const note=(label:string,body:string)=>body?`<h3>${label}</h3><p class="note-text">${escape(body)}</p>`:'';
+  const note=(label:string,body:string,fallback='')=>body?`<h3>${label}</h3><p class="note-text">${escape(body)}</p>`:
+    fallback?`<h3>${label}</h3><p>${escape(fallback)}</p>`:'';
   return `<section id="selected-entry" class="question-reading" aria-labelledby="entry-title" tabindex="-1">
     <div class="reading-heading">
       <p class="record-context">${foldMark('prior')}Selected by the project owner · Listing revision ${project.revision}${entry.date?' · '+dateLabel(entry.date):''}</p>
       <h2 id="entry-title">${escape(entry.title)}</h2>
     </div>
     <div class="reading-notes">
-      <div>${note(finding,entry.observation || 'No observation supplied.')}
+      <div>${note(finding,entry.observation,'No observation supplied.')}
         ${note(foldMark('recorded')+'Decision',entry.decision)}</div>
-      <div>${note('Limits',entry.limits || 'The owner did not specify limits.')}
+      <div>${note('Limits',entry.limits,'The owner did not specify limits.')}
         ${note(foldMark('question')+'Next question',entry.next_question)}</div>
     </div>
     ${entry.question || entry.work?`<details><summary>Question and work</summary>
@@ -93,14 +94,14 @@ export function questionEvidencePage(value:QuestionEvidence,env:Environment,reci
     ${publicMeta}<title>${escape(request.title)} · Evidence · Augnes</title>
     <link rel="alternate" type="application/json" href="${escape(value.json_url)}">
     <link rel="stylesheet" href="/public-projects/style.css">
-    </head><body class="public-page">${publicHeader({env, recipient, active:'explore-section'})}
+    </head><body class="public-page">${publicHeader({surface:'participate', env, recipient, active:'explore-section'})}
     <main id="main" tabindex="-1" class="public-record public-request">
       <nav class="project-path" aria-label="Evidence navigation">
-        <a href="${escape(project.project_url)}">${escape(project.name)}</a>
+        <a href="${escape(project.project_url)}" translate="no">${escape(project.name)}</a>
         <a href="${escape(request.request_url)}">Current request</a>
         <a type="application/json" href="${escape(value.json_url)}">Evidence JSON</a>
       </nav>
-      <h1>${projectTitle(request.title)}</h1>
+      <h1 translate="no">${projectTitle(request.title)}</h1>
       <p class="note-text">${escape(request.need)}</p>
       ${reviewReading(project,value,resources,true)}
       ${resources.length?`<section class="project-section"><div><h2>Entry sources</h2>
@@ -232,11 +233,11 @@ export function projectPreview(p:ProjectPreview) {
 export function publicProjectPage(p:PublicProject,env:Environment,recipient:boolean) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    ${publicMeta}<title>${escape(p.name)} · Augnes</title>
+    ${publicMeta}<title translate="no">${escape(p.name)} · Augnes</title>
     ${sharedPageMeta(env,p.project_url,p.name,p.purpose)}
     <link rel="alternate" type="application/json" href="${p.project_json_url}">
     <link rel="stylesheet" href="/public-projects/style.css">
-    </head><body class="public-page">${publicHeader({env, recipient, active:'explore-section'})}
+    </head><body class="public-page">${publicHeader({surface:'participate', env, recipient, active:'explore-section'})}
     <main id="main" tabindex="-1" class="public-project">
       <nav class="project-path" aria-label="Project navigation">
         <a data-back-to-results hidden href="/public-projects">Back to results</a>

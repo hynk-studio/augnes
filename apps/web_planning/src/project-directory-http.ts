@@ -1,6 +1,6 @@
 import { approvedListing, discoveryDocument, discoveryPaths, searchEnabled, searchGrants, searchablePage } from './public-search';
 import { navigationPolicy } from './public-navigation';
-import { readerPolicy, connectPolicy, explorePolicy } from './web-appearance';
+import { readerPolicy, participatePolicy, connectPolicy, explorePolicy } from './web-appearance';
 import { talkDiscovery } from './lounge-store';
 import { agentConversationGuide } from './agent-conversations';
 import { conversationsEnabled, emailApplicantMode, requestOrigin, requireSharedHomeSchema, sharedHomeEnabled, workspaceConfigured, type Environment } from './access';
@@ -314,13 +314,13 @@ export async function directoryResponse(
         if(!UUID.test(requestId))fail('not_found',404);
         const value=await readQuestionEvidence(env,id,revision,requestId,!!recipient);
         if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
-        const page=readResponse(request,questionEvidencePage(value,env,!!recipient),'text/html; charset=utf-8');
+        const page=readResponse(request,questionEvidencePage(value,env,!!recipient),'text/html; charset=utf-8',200,'',participatePolicy);
         page.headers.set('Link',`<${value.json_url}>; rel="alternate"; type="application/json"`);
         return page;
       }
       const value=await readPublicProject(env,id,!!recipient);
       if(json)return readResponse(request,JSON.stringify(value),'application/json; charset=utf-8');
-      const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy);
+      const page=readResponse(request,publicProjectPage(value,env,!!recipient),'text/html; charset=utf-8',200,navigationPolicy,participatePolicy);
       page.headers.set('Link',`<${value.project_json_url}>; rel="alternate"; type="application/json"`);
       return recipient && approvedListing(searchGrants(env),value) ? searchablePage(page,env,url) : page;
     }

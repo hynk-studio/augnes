@@ -47,7 +47,7 @@ export function modelConnectionResponse(request: Request, url: URL, env: Environ
       const model = hasStudy ? reviewConfiguration(env).model : null;
       body = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         + appearanceHead + modelOriginsMeta(env) + '<title>Model settings · Augnes</title><link rel="stylesheet" href="/model-connections/style.css"></head><body class="public-page">'
-        + publicHeader({env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model settings</h1>'
+        + publicHeader({surface:'settings', env, canExplore:hasStudy, active:'settings', recipient}) + '<main id="main" tabindex="-1" class="public-record model-settings-page"><h1>Model settings</h1>'
         + (hasStudy
           ? '<p class="public-lead">You can <a href="' + studyPath + '#review-study">check the Palmer claims</a> and save a review in your browser without a model.</p>'
           : '<p class="public-lead">This site does not offer the Palmer review. You can still set a preference for this tab.</p>')

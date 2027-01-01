@@ -1,3 +1,4 @@
+import { languagePicker } from './web-language';
 import { appearanceButton, appearanceHead } from './web-appearance';
 import { escape } from './page';
 import { statuses, type conversations, type noteSettings } from './conversations';
@@ -14,13 +15,13 @@ export function conversationPage(title:string,content:string,signout:string,back
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${title} · Augnes</title>${appearanceHead}<link rel="stylesheet" href="/style.css"></head>
     <body><a class="skip" href="#messages">Skip to content</a>
-    <header><a href="${escape(back)}">${back==='/'?'Workspace':'Back to listing settings'}</a>${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>
+    <header><a href="${escape(back)}">${back==='/'?'Workspace':'Back to listing settings'}</a>${languagePicker('participate')}${appearanceButton}<a href="${escape(signout)}">Sign out</a></header>
     <main id="messages" tabindex="-1"><div class="recipient-work"><h1>${title}</h1>${content}</div></main></body></html>`;
 }
 
 export function compose(csrf:string,note?:{name:string;history:string[];listing_id:string;revision:number;intake_id:string}) {
   const action=note?'send-note':'send-suggestion';
-  return `<p>${note?`To the owner of <strong>${escape(note.name)}</strong> · Public revision ${note.revision}.
+  return `<p>${note?`To the owner of <strong translate="no">${escape(note.name)}</strong> · Public revision ${note.revision}.
       <a href="/public-projects/${note.listing_id}">Review the project</a>`:
       'To the Augnes operator. This goes directly to the operator, outside project inboxes.'}</p>
     <p class="conversation-privacy">Private to you and the recipient. They see “Email participant” and your message. Your email stays hidden.
@@ -32,7 +33,7 @@ export function compose(csrf:string,note?:{name:string;history:string[];listing_
           ${note.history.map((title,i)=>`<option value="${i+1}">${i+1}. ${escape(title)}</option>`).join('')}
         </select></label>`:''}
       ${body(note?'What did you notice? Mention the step, source or wording if relevant.':'What should Augnes change, and why?')}
-      <p class="hint">${guidance} Send up to five messages per UTC day.</p>
+      <p class="hint"><span>${guidance}</span> Send up to five messages per UTC day.</p>
       <button class="primary" type="submit" name="action" value="${action}">${note?'Send private note':'Send suggestion'}</button>
     </form><p>Check <a href="/conversations">My conversations</a> with the same email for replies.</p>`;
 }
@@ -41,8 +42,7 @@ function controls(csrf:string,s:Settings) {
   if(s.archived)return '<p>This project is archived. You can still read earlier notes.</p>';
   if(!s.id)return '<p>No public listing. Publish a page to let visitors leave private notes. Earlier correspondence stays here.</p>';
   const action=s.open?'close-notes':'open-notes';
-  return `<h2>${escape(s.name)}</h2><p>Private notes are <strong>${s.open?'open':'closed'}</strong> for public revision ${s.revision}.
-    Publishing a new revision closes intake. Existing notes and replies stay here.</p>
+  return `<h2 translate="no">${escape(s.name)}</h2><p>Private notes are <strong>${s.open?'open':'closed'}</strong> for public revision ${s.revision}. Publishing a new revision closes intake. Existing notes and replies stay here.</p>
     <form id="${action}" method="post">${input('csrf',csrf)}${input('listing_id',s.id)}${input('revision',s.revision)}${input('previous',s.previous)}
       <button type="submit" name="action" value="${action}">${s.open?'Close notes':'Open notes for this revision'}</button>
       <a href="/public-projects/${s.id}">View public page</a></form>`;
@@ -56,7 +56,7 @@ function reply(csrf:string,item:List['items'][number]) {
       <label>Status <select name="status" required><option value="">Choose an update</option>
         ${statuses.map(s=>`<option value="${s}">${label(s)}</option>`).join('')}</select></label>
       ${body('What led to this decision? Explain what changed or what remains open.')}
-      <p class="hint">Visible to the sender. ${guidance} ${8-item.responses.length} updates left.</p>
+      <p class="hint">Visible to the sender. <span>${guidance}</span> ${8-item.responses.length} updates left.</p>
       <button type="submit" name="action" value="respond">Send reply</button>
     </form></details>`;
 }

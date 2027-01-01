@@ -195,8 +195,8 @@ function showFileDecision(parent,revision,useRecord,history,head,selected){
   const use=useRecord.return_use;
   const review=revision.return_reassessment;
   const decision=review??use;
-  addText(parent,'h3',use.original.file.name+' · '+decision.decision);
-  if(review)paragraph(parent,review.context);
+  addText(parent,'h3',use.original.file.name+' · '+decision.decision).translate=false;
+  if(review)paragraph(parent,review.context).translate=false;
   paragraph(parent,'Reason: '+decision.rationale);
   if(decision.limits)paragraph(parent,'Limits: '+decision.limits);
   if(decision.reported_check)paragraph(parent,'Reported check: '+decision.reported_check);
@@ -241,7 +241,7 @@ function showFollowUpQuestions(parent,value,cited=false){
       facts.append(recordPair('Work revision',String(item.basis.revision)),recordPair('Original source note','Unspecified'));
     }
     for(const [field,label] of Object.entries(questionLabels)){
-      if(Object.hasOwn(item.conditions,field))facts.append(recordPair(label,item.conditions[field]??'Unknown'));
+      if(Object.hasOwn(item.conditions,field))facts.append(recordPair(label,item.conditions[field]??'Unknown',null,item.conditions[field]===null));
     }
     detail.append(facts,recordNoteLink('Reopen saved question · revision '+item.ref.revision,item.ref));
     if(item.previous)detail.append(recordNoteLink('Previous question · revision '+item.previous.revision,item.previous));
@@ -317,7 +317,7 @@ function followUpInput(){
 
 function showRecipientBrief(box,value,history){
   const head=value.saved;
-  addText(box,'h1',head.definition.goal);
+  addText(box,'h1',head.definition.goal).translate=false;
   const limits=document.createElement('div');
   limits.id='limits';
   box.append(limits);
@@ -375,7 +375,7 @@ function showRecipientBrief(box,value,history){
     const update=last.continuation;
     addText(box,'h2','Latest recipient report');
     addText(box,'small','Revision '+last.revision+' · '+update.principal_ref);
-    paragraph(box,update.report);
+    paragraph(box,update.report).translate=false;
     paragraph(box,'Proposed next step: '+update.next_action);
     if(update.handoff)showHandoff(box,last);
     recordLink(box,last.revision);
@@ -384,7 +384,7 @@ function showRecipientBrief(box,value,history){
   const comparison=head.relations?.review;
   if(comparison){
     addText(box,'h2','Saved comparison');
-    paragraph(box,comparison.rationale);
+    paragraph(box,comparison.rationale).translate=false;
     if(comparison.next_question)paragraph(box,'Next question: '+comparison.next_question);
     recordLink(box,head.revision);
   }
@@ -397,7 +397,7 @@ function showRecipientBrief(box,value,history){
     const exchange=lastExchange.exchange;
     addText(box,'h2',exchange.kind==='return'?'Latest file return':'Latest file request');
     addText(box,'small','Revision '+lastExchange.revision+' · '+(exchange.contributor?.principal_ref??lastExchange.author_ref));
-    paragraph(box,exchange.message);
+    paragraph(box,exchange.message).translate=false;
     if(exchange.next_action)paragraph(box,'Proposed next step: '+exchange.next_action);
     recordLink(box,lastExchange.revision);
   }
@@ -417,7 +417,7 @@ function show(value){
   current=value;const h=value.saved,box=$('work-context'),history=value.history??[h];box.replaceChildren();
   let archive=box;
   if(manage){
-    addText(box,'h2',h.definition.goal);
+    addText(box,'h2',h.definition.goal).translate=false;
     paragraph(box,'Success criteria: '+h.definition.success_criteria.join('; '));
     if(h.definition.non_goals?.length)paragraph(box,'Outside this work: '+h.definition.non_goals.join('; '));
     box.append(sharedRecord(h,history));
