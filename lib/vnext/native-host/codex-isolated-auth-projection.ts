@@ -1,16 +1,16 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import {
   chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
 } from "node:fs";
 import path from "node:path";
+import { codexExecutableFingerprintV01 } from "./codex-executable-fingerprint";
 import { assertCodexSyntheticAppServerPrefixV01 } from "./codex-synthetic-app-server-fixture.mjs";
 
 import {
@@ -2624,7 +2624,7 @@ function exactExecutableV01(
       exact !== value ||
       !stat.isFile() ||
       stat.isSymbolicLink() ||
-      sha256FileV01(exact) !== fingerprint
+      codexExecutableFingerprintV01(exact) !== fingerprint
     )
       throw new Error();
     return { path: exact, device: stat.dev, inode: stat.ino, fingerprint };
@@ -2642,7 +2642,7 @@ function assertIdentityV01(identity: DirectoryIdentityV01): void {
       stat.dev !== identity.device ||
       stat.ino !== identity.inode ||
       (stat.isDirectory() && (stat.mode & BigInt(0o077)) !== BigInt(0)) ||
-      (stat.isFile() && sha256FileV01(identity.path) !== identity.fingerprint)
+      (stat.isFile() && codexExecutableFingerprintV01(identity.path) !== identity.fingerprint)
     )
       throw new Error();
   } catch {
@@ -2994,7 +2994,4 @@ function withinV01(parent: string, candidate: string): boolean {
     !relative.startsWith("..") &&
     !path.isAbsolute(relative)
   );
-}
-function sha256FileV01(value: string): string {
-  return `sha256:${createHash("sha256").update(readFileSync(value)).digest("hex")}`;
 }
