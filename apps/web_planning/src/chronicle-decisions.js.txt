@@ -77,14 +77,14 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     if(!box)return;
     const head=el('div','ch-panel-title'),done=button('Back to selection','',()=>close(true));
     head.append(el('h2','','Chosen evidence'),done);
-    box.append(head,hint('Only the items you include when writing a decision or change will enter the draft.'));
+    box.append(head,hint('Removing a choice here leaves saved notes and decisions intact.'));
     for(const [id,spec] of chosen){
       const line=el('div','ch-basis-edit'),more=disclosure('Exact revision');
       field(line,[spec.source,'Rev '+spec.ref.revision].join(' · '),spec.text);
       field(line,'Reported trial',spec.trialCitation);
       field(more,'Revision fingerprint',spec.ref.fingerprint);
       field(more,'Statement',spec.note||'Whole revision');
-      const remove=button('Remove','',()=>{
+      const remove=button('Remove from selection','',()=>{
         chosen.delete(id);line.remove();update();onChoice();
         if(chosen.size)done.focus({preventScroll:true});
         else{clearTimeout(timer);close();returnFocus();}
@@ -134,6 +134,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       trialCitation:chronicleTrialCitation(chronicleTrialReport(s))};
   }
   function eventChoices(box,e){
+    if(visible&&e.statements.length===1)box.append(el('div','ch-value',short(e.statements[0].text)));
     choices(box,chronicleRef(e.r),e.statements.map(statementChoice),trackChoice(e),e.title);
   }
   function previewChoices(box,item,update){
@@ -262,7 +263,11 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       hint(origin.head.definition.goal),
       hint('Your words, roles and pins will be visible to readers of this work. The originals stay in their own work. No access is shared.'));
     const kind=el('select'),outcome=el('select');
-    if(decision)form.append(hint('Returning to the same selection restores your unsent wording until you clear the selection or leave Chronicle.'));
+    if(decision){
+      form.append(hint('Returning to the same selection restores your unsent wording until you clear the selection or leave Chronicle.'));
+      if(items.some(item=>item.note))form.append(hint('If two decisions rely on the same statement, a correction can flag both even when their scopes differ.'));
+      form.append(hint('Context only marks a reference. At least one item must have a role the decision relies on.'));
+    }
     if(amend){
       options(kind,chronicleChangeKinds,'Select a change');
       control(form,'Type of change',kind,formData,'kind');
@@ -369,7 +374,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     }
     function measure(){
       fit.textContent=warning.textContent='';
-      notice.textContent=omit.size?'Adding this note will remove '+omit.size+' saved '+(omit.size===1?'note':'notes')+' from this draft.':'';
+      notice.textContent=omit.size?'Adding this note will leave out '+omit.size+' saved '+(omit.size===1?'note':'notes')+' from this draft. Earlier saves stay intact.':'';
       const {text}=build();
       count.textContent=[...text].length.toLocaleString('en-US')+' / 2,000 characters including pins · '+
         new TextEncoder().encode(text).byteLength.toLocaleString('en-US')+' bytes of note text';
