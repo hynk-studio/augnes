@@ -179,6 +179,7 @@ let runtimeStartCount = 0;
 let runtimeShutdownCount = 0;
 let runtimeProviderCredentialEnabled = REAL_PROVIDER_ACCEPTANCE;
 const requests = [];
+let recoveryPointer = null;
 const responses = [];
 const consoleErrors = [];
 const pageErrors = [];
@@ -535,6 +536,18 @@ function emitRequestDiagnostics(checkpoint) {
     process.stdout.write(`${JSON.stringify({ project_experience_guide_lifecycle: guideLifecycle.snapshot() })}\n`);
     process.stdout.write(`${JSON.stringify({ project_experience_inspector_lifecycle: inspectorLifecycle.snapshot() })}\n`);
     process.stdout.write(`${JSON.stringify({ project_experience_flight_consumption: requestVerdicts.rscConsumptionSnapshot() })}\n`);
+    if (checkpoint === "scenario_failure" &&
+        result.failure?.endsWith(":condition_timeout:project_root_rebound") &&
+        recoveryPointer) {
+      // Temporal evidence only. The scenario owns request and persistence checks.
+      const starts = requests.slice(recoveryPointer.requestOffset).filter(
+        (entry) => entry.path === "/api/vnext/projects" && entry.method === "POST",
+      );
+      process.stdout.write(`${JSON.stringify({ project_experience_recovery_pointer: {
+        scrolled: recoveryPointer.scrolled,
+        project_post_starts_since_dispatch: starts.length,
+      } })}\n`);
+    }
   } catch {
     // Reporting cannot replace the original verdict or throw over its failure.
     try { process.stderr.write('{"project_experience_request_diagnostic":"report_unavailable"}\n'); } catch { /* Existing lifecycle still owns settlement. */ }
@@ -4385,11 +4398,27 @@ async function clickButtonByTextByMouse(text, rootSelector = "body") {
       (candidate) => candidate.textContent?.trim() === ${JSON.stringify(text)}
     );
     if (!(button instanceof HTMLButtonElement) || button.disabled) return null;
-    const rect = button.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return null;
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    // Focus can precede the first frame of a smooth scroll. A nonempty
+    // rectangle alone does not make its center a valid mouse target.
+    const center = () => {
+      const rect = button.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    };
+    let point = center();
+    if (!point) return null;
+    const scrolled = point.x < 0 || point.x >= innerWidth || point.y < 0 || point.y >= innerHeight;
+    if (scrolled) {
+      button.scrollIntoView({ behavior: "instant", block: "center", inline: "nearest" });
+      point = center();
+      if (!point) return null;
+    }
+    const hit = button.contains(document.elementFromPoint(point.x, point.y));
+    return { ...point, scrolled, hit };
   })()`);
   assert(point, `button_missing:${text}`);
+  assert.equal(point.hit, true, `button_center_unreachable:${text}`);
+  recoveryPointer = { scrolled: point.scrolled, requestOffset: requests.length };
   await dispatchMouseClick(point.x, point.y);
 }
 
