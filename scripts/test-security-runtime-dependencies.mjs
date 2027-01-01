@@ -13,6 +13,7 @@ const requireRoot = createRequire(path.join(root, "package.json"));
 const { default: loadNextConfig } = requireRoot("next/dist/server/config");
 const { PHASE_DEVELOPMENT_SERVER } = requireRoot("next/constants");
 const nextConfig = await loadNextConfig(PHASE_DEVELOPMENT_SERVER, root);
+assert.equal(nextConfig.agentRules, false, "next dev must preserve repository instructions");
 assert.equal(nextConfig.experimental.agentUpgrade, false,
   "source runtime startup must not opt into Next advisory fetch or upgrade automation");
 // Keep security fixes independent of the reviewed lock and each consumer’s exact selection.
