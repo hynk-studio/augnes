@@ -160,11 +160,13 @@ function chronicleEvents(chain,questionOccurrences,parse,summary=summaryFor(pars
     if(exchange?.kind==='return'&&contribution?.indices&&contribution.indices.length===exchange.artifacts?.length){
       for(const [dest,index] of contribution.indices.entries()){
         const output=exchange.artifacts[dest].file;
-        link('Returned file',contribution.work,contribution,{selection:{kind:'file',index,file:output},output});
+        link('Returned file',contribution.work,contribution,{selection:{kind:'file',index,file:output},output,returnIndex:dest});
       }
     }
     const nextNote=added.find(n=>n.why_included==='Next check');
-    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||request?.next_action||
+    // Keep the participant's own step separate from the disclosed conditions.
+    const ownNext=request&&nextNote?.trust_class==='user_declaration'&&summary(nextNote);
+    const next=judgment?.next_action||comparison?.next_question||exchange?.next_action||ownNext||request?.next_action||
       update?.next_action||(nextNote&&summary(nextNote));
     // A continuation binds the submitting sign-in to its report only.
     // It carries the prior source selection without claiming its voices.
@@ -313,13 +315,16 @@ function chronicleRelatedPin(subject,material,reply){
 export function chroniclePreview(edge,visible,parse,provenance,reverse=false,summary=summaryFor(parse)){
   const e=reverse?edge.to:edge.from,{r}=e,last=visible.at(-1);
   const replies=[];
+  // The receiver's manifest reindexes the contributor's selected files.
+  const returned=edge.link.returnIndex;
+  const target=reverse?(returned===undefined?undefined:{kind:'return',index:returned}):edge.selection;
   for(const candidate of visible.slice(e.n)){
     for(const link of candidate.links){
       const response=chronicleEdge(e,candidate,link);
       if(!response)continue;
       // A whole-revision reply is still discoverable. A specific reply
       // addressing a *different* statement is outside this preview.
-      if(!chronicleRelatedPin(reverse?edge.declared:edge.note,reverse?undefined:edge.selection,response))continue;
+      if(!chronicleRelatedPin(reverse?edge.declared:edge.note,target,response))continue;
       replies.push(response);
     }
   }

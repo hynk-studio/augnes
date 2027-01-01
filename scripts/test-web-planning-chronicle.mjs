@@ -185,6 +185,32 @@ const artifact=(index)=>({name:'evidence-'+index+'.txt',bytes:5,digest:seal(120+
   assert.equal(exact.reference.material.file.name,sameBytes.name);
   assert.equal(exact.other_uses.length,0);
   assert.equal(exact.link_index,2);
+  // Contributor files [2,1] became return slots [0,1]. The second file is
+  // accepted first. The first must stay undecided until its own review.
+  const [accept,defer]=chain(503,5).slice(3);
+  const accepted={...reply.exchange.artifacts[1].file,name:'checked.txt'};
+  accept.files=[accepted];
+  accept.relations={materials:[],file_materials:[{kind:'incorporated',from:ref(reply),file:accepted}]};
+  const basis={request:ref(request),request_basis:ref(owner[0]),returned:ref(reply),source_head:ref(reply)};
+  accept.return_use={...basis,index:1,original:reply.exchange.artifacts[1],decision:'unchanged',output:accepted};
+  defer.return_use={...basis,index:0,original:reply.exchange.artifacts[0],decision:'deferred',output:null};
+  defer.files=[accepted];
+  const decisionsFor=(index,...reviews)=>Array.from(uses(source,track([...owner,...reviews]).model.events,index)
+    .direct_responses.filter(item=>item.decision),item=>[item.material.index,item.decision]);
+  assert.deepEqual(decisionsFor(2,accept),[]);
+  assert.deepEqual(decisionsFor(1,accept),[[1,'unchanged']]);
+  assert.deepEqual(decisionsFor(2,accept,defer),[[0,'deferred']]);
+  assert.deepEqual(decisionsFor(1,accept,defer),[[1,'unchanged']]);
+
+  // A retained request includes the sender's instructions. Only the current
+  // format also records the participant's own next check as their declaration.
+  const retainedStep=notes=>track([{...copy,sources:notes,
+    contribution_request:{...copy.contribution_request,next_action:'Return by Friday.'}}]).model.events[0].next;
+  const nextCheck={why_included:'Next check',source_ref:seal(940),bounded_summary:'Verify four cells.'};
+  assert.equal(retainedStep([{...nextCheck,trust_class:'user_declaration'}]),'Verify four cells.');
+  assert.equal(retainedStep([{...nextCheck,trust_class:'imported_unverified'}]),'Return by Friday.');
+  assert.equal(retainedStep([]),'Return by Friday.');
+
   assert.equal(chronicleEdge(ask,answer,answer.links[2]),undefined);
   for(const patch of [{workspace_id:'foreign'},{project_id:'foreign'},{author_ref:'foreign'}])
     assert.equal(chronicleEdge({...source,r:{...prepared,...patch}},answer,answer.links[2]),undefined);
