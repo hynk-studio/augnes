@@ -1232,7 +1232,17 @@ has settled, supply its ordinary v2 source or verifier correction proof with
 Set TOTAL to the number already consumed plus one. This records the decision on
 the exact successor with its own workload and preserves the original task and
 its ceiling. The existing source review, predecessor receipt and regression
-witnesses still qualify a defect correction. For an exact accepted-main
+witnesses still qualify a defect correction.
+
+A delegated v2 `source_revision` can also correct product code that wrote a
+tracked configuration file during execution. Require a settled source
+invalidation with one matching declared execution input, its original Git
+bytes restored, and no other input fault. Bind the review to the recorded
+input fault and reproduce the product defect before and after the fix.
+Keep the invalidated receipt and all consumed attempts. The new head must
+supply its own required coverage. Safety violations remain ineligible.
+
+For an exact accepted-main
 integration, use the existing v2 `accepted_main_integration` proof. The
 candidate must descend from the settled predecessor and declared base and
 match the complete reviewed diff. Preserve published PR history with ordinary
