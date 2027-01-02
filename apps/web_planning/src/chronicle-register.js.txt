@@ -93,6 +93,21 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     for(const use of list)reference(panel,use,file);
     box.append(panel);
   }
+  function workChanges({decision_revision,through_revision,fields}){
+    const labels={goal:'Goal',success_criteria:'Success criteria',non_goals:'Exclusions'};
+    const names=Object.keys(fields).map(key=>labels[key]);
+    const panel=disclosure('Work changes · Rev '+decision_revision+' → '+through_revision+' · '+names.join(' / '));
+    panel.classList.add('ch-work-changes');
+    panel.append(hint('Compare the work at the original decision with the selected revision. Check whether the changes affect this use.'));
+    const text=value=>Array.isArray(value)?value.join('\n')||'None recorded':value;
+    for(const [key,{before,after}] of Object.entries(fields)){
+      const pair=el('div','ch-pair');
+      field(pair,'At decision · '+labels[key],text(before));
+      field(pair,'Rev '+through_revision+' · '+labels[key],text(after));
+      panel.append(pair);
+    }
+    return panel;
+  }
   function terms(file){
     const {decision,terms:t}=file;
     const current=el('div','ch-terms-state');
@@ -111,12 +126,14 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
       for(const b of conditions)list.append(el('li','',b.scope));
       current.append(list);
     }
+    if(file.work_definition_changes)current.append(workChanges(file.work_definition_changes));
     if(pending.length){
       const [basis,check]=pending[0];
       checkpoint(current,file,basis,check);
       field(current,'Change to check',check.change.text);
-      if(pending.length>1)current.append(hint('More changes to review under each basis.'));
+      if(pending.length>1)current.append(hint(pending.length+' open reviews shown. Expand the basis below to inspect each one.'));
     }
+    if(t.current_basis.some(b=>!b.checks||b.more_checks))current.append(hint('This view may omit changes to the cited sources.'));
     if(t.version){
       const version=t.version;
       const compact=version.text.length>240||version.source.length>70;
@@ -270,9 +287,10 @@ function chronicleRegisterPanel(box,report,position,ui,actions){
     terms(file);
     if(file.issues.length)box.append(hint('Some updates could not be matched. Check the saved statements.'));
     const caption=el('div','ch-proof-head');
-    const prompts=el('h3','','Questions · '+file.question_counts.active+' open');
+    const {active,check}=file.question_counts;
+    const prompts=el('h3','','Questions · '+active+' open'+(check?' · '+check+' to check':''));
     prompts.tabIndex=-1;
-    if(file.question_counts.total)nav.append(button('Questions · '+file.question_counts.active+' open ↓','ch-jump-questions',()=>{
+    if(file.question_counts.total)nav.append(button(prompts.textContent+' ↓','ch-jump-questions',()=>{
       prompts.focus({preventScroll:true});prompts.scrollIntoView({block:'start'});
     }));
     caption.append(prompts);

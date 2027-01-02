@@ -439,4 +439,44 @@ export function checkDecisionContinuity({chain,at,note,track,chronicleDeclaratio
   assert.equal(inspected(null).question_counts.check,0);
   const fixed=chronicleCollection([track(work.slice(0,3))]).read({revision:2});
   assert.equal(chronicleRegister(fixed,false,null).revision,2);
+
+  // Compare against the decision's first save in its own work. A note can
+  // mention the new requirement before anyone adds it to the definition.
+  const desk=chain(73,6),reference=chain(74,1);
+  const rule='Confirm access on Sundays';
+  const base=note(3200,'Observation','Notice','The north entrance opens on weekdays.');
+  save(reference[0],10,base);
+  const choice=write(3201,'Decision','Use north',[pin('Observation',reference[0],base)],{},2);
+  save(desk[0],11);
+  save(desk[1],12,choice);
+  save(desk[2],13,choice,note(3202,'Observation','Request',rule));
+  save(desk[3],14);
+  save(desk[4],14);
+  save(desk[5],15);
+  const original=desk[1].definition;
+  desk[0].definition.goal='Before the decision';
+  desk[3].definition.success_criteria=[rule];
+  desk[4].definition={...original,goal:'Check both entrances',non_goals:['Parking']};
+  const history=chronicleCollection([reference,desk].map(track));
+  const detail=v=>chronicleRegister(v,false,null,{index:0}).entries[0];
+  const until=day=>history.read({at:at(day),selected:reference[0].fingerprint,direct:true});
+  assert.equal(detail(until(13)).work_definition_changes,undefined);
+  const tied=chronicleCollection([track(desk)]).read({revision:4});
+  const isolated=detail(tied);
+  assert.equal(isolated.terms.current_basis[0].status,'not_checked');
+  assert(!JSON.stringify(isolated).includes(reference[0].fingerprint));
+  assert.deepEqual(JSON.parse(JSON.stringify(isolated.work_definition_changes)),{
+    decision_revision:2,through_revision:4,fields:{success_criteria:{before:original.success_criteria,after:[rule]}}});
+  const view=until(14),entry=detail(view);
+  assert.equal(chronicleRegister(view,false,null).entries[0].work_definition_changes,undefined);
+  assert.deepEqual(JSON.parse(JSON.stringify(entry.work_definition_changes)),{
+    decision_revision:2,through_revision:5,fields:{goal:{before:original.goal,after:'Check both entrances'},
+      non_goals:{before:[],after:['Parking']}}});
+  assert.equal(entry.terms.current_basis[0].original.statement,base.source_ref);
+  assert.equal(entry.question_counts.total,0);
+  assert.equal(entry.reviews.length,0);
+  assert.equal(entry.applicability,'unverified');
+  assert.equal(chronicleImpact(view,null,false,true).cases.length,0);
+  // The end points match again. Intermediate saves remain on the timeline.
+  assert.equal(detail(history.read({})).work_definition_changes,undefined);
 }

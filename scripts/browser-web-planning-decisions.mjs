@@ -431,12 +431,13 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   const walk=projects.walk,trail=records.W10;
   const observed=trail.sources.find(n=>n.compatibility_source_ref.external_id.endsWith('|W10'));
   const target={pin:trail.fingerprint,note:observed.source_ref};
-  await save('walk','Directions','Observation','Prepare the trail notice.',null,'Recheck the trail.',{
+  const dispatch=await save('walk','Directions','Observation','Prepare the trail notice.',null,'Recheck the trail.',{
     extra:[decision('Dispatch','Offer the trail.',[{role:'Condition',...target}])]});
   const change=(name,ref)=>({label:'Unclassified / needs review',provenance:'user_declaration',observed_at:null,
     text:JSON.stringify({text:'Inspect the path.',basis:[{role:'Change target',...ref}]}),
     source:'augnes.chronicle.v2|Correction|'+name});
-  await save('walk','Station','Observation','Trail update.',null,'Check the gate.',{extra:[change('Gate',target)]});
+  const criteria=['Check the width at both gates.'];
+  await save('walk','Station','Observation','Trail update.',null,'Check the gate.',{criteria,extra:[change('Gate',target)]});
   for(const prefix of ['East','West'])await save('walk',prefix,'Observation','Local updates.',null,'Check the gate.',
     {extra:Array.from({length:3},(_,i)=>change(prefix+' '+i,target))});
   await clock(21);
@@ -445,6 +446,21 @@ export async function checkDecisions({local,page,navigate,wait,settled,set}){
   c=await page(local.env.LOCAL_SESSION);
   await navigate(c,local.origin+'/?project='+walk.project.project_id);
   await restored(walk.head.revision);await click('#open-chronicle');
+  await click('.ch-register-open');
+  await click('.ch-decision-row','Dispatch');
+  await click('.ch-register .ch-work-changes:not([open])','','summary');
+  const detail=await c.eval('JSON.parse(document.querySelector(".ch-register pre").textContent).entries[0]');
+  assert.deepEqual(detail.work_definition_changes,{decision_revision:dispatch.revision,through_revision:walk.head.revision,
+    fields:{success_criteria:{before:dispatch.definition.success_criteria,after:criteria}}});
+  assert.deepEqual(await c.eval('[...document.querySelectorAll(".ch-work-changes[open] .ch-value")].map(e=>e.innerText)'),
+    [dispatch.definition.success_criteria.join('\n'),criteria[0]]);
+  assert(detail.terms.current_basis[0].more_checks);
+  await c.send('Emulation.setDeviceMetricsOverride',{width:320,height:700,deviceScaleFactor:1,mobile:true});
+  await waitFor('window.innerWidth===320','narrow decision comparison');
+  assert(await c.eval("$('work-chronicle').scrollWidth<=$('work-chronicle').clientWidth+1"));
+  await c.send('Emulation.clearDeviceMetricsOverride');
+  assert.equal(await c.eval('dirty'),false);
+  await click('.ch-register button','Close');
   await click('.ch-review-all','Review changes in this work');
   const queueState=()=>c.eval('JSON.parse(document.querySelector(".ch-case-queue pre").textContent)');
   await click('.ch-next-open');
