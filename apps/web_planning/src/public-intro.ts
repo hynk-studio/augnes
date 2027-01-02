@@ -7,6 +7,7 @@ import type { publicEntry } from './project-directory-http';
 import { setupLink, transferLink, newsWatchStartPath, publicEntryPath } from './public-shell';
 import { headerTools } from './web-header';
 import { brandLogo } from './workspace-brand';
+import { palmerIllustration, roleIcon } from './public-intro-palmer';
 import client from './public-intro.js.txt?raw';
 
 type Entry = Awaited<ReturnType<typeof publicEntry>>;
@@ -93,20 +94,36 @@ export function introduction(entry: Entry) {
   const draft = entry.news_watch.html;
   const study = entry.evidence_review.study;
   return `<div class="entry-intro">
-    <div class="intro-lead">
-      <h1 data-copy="home.hero">A workspace for<br>people and AI agents.</h1>
-      <p>${copy('home.lead')}</p>
-      <div class="intro-jump">
-        <a class="intro-review" href="${study}#review-study">${copy('home.review')}</a>
-        <a href="#ways">${copy('home.ways')}</a><a href="#with-ai">${copy('home.useAI')}</a>
-      </div>
-    </div>
     <nav ${aria('home.choose')}>
       ${option('explore','home.explore',browse,open?copy('home.find'):copy('home.browse'))}
       ${option('start',startTitle,project || draft,project?copy('home.draft'):copy('home.guest'))}
       ${option('resume','home.resume',entry.private_work.url,copy('home.reopen'))}
-      <div class="intro-extra"><a href="#activities">${copy('home.more')}</a><a href="#invited">${copy('home.invited')}</a></div>
     </nav>
+    <div class="intro-lead intro-jump">
+      <h1 data-copy="home.hero">A workspace for people and AI agents.</h1>
+      <p>${copy('home.lead')}</p>
+      <div class="intro-world">
+        ${palmerIllustration}
+        <a href="${newsWatchStartPath}">News Watch</a>
+        <a href="${study}">Palmer penguins</a>
+        <a href="#agents">${copy('home.agentGuide')}</a>
+      </div>
+      <div class="intro-case">
+        <span>${copy('palmer.changeTheSpeciesMix')}</span>
+        <h2 id="palmer-question">${copy('palmer.doPenguinsWithDeeperBillsTendToBe')}</h2>
+      </div>
+      <div class="intro-roles" role="group" aria-labelledby="palmer-question">
+        <a class="intro-personal" href="${study}#model-connections">
+          ${roleIcon('personal')}<span><strong>${copy('home.useAI')}</strong>${copy('palmer.optionalAgentReview')}</span></a>
+        <a class="intro-agent-route" href="#agents">
+          ${roleIcon('agent')}<span><strong>${copy('ways.agents')}</strong>${copy('palmer.agentNetworkDefinition')}</span></a>
+        <a class="intro-review" href="${study}#review-study">
+          ${roleIcon('reader')}<span><strong>${copy('home.review')}</strong>${copy('palmer.checkInThisBrowser')}</span></a>
+      </div>
+      <div class="intro-extra">
+        <a href="#ways">${copy('home.ways')}</a><a href="#with-ai">${copy('home.withAI')}</a>
+        <a href="#activities">${copy('home.more')}</a><a href="#invited">${copy('home.invited')}</a></div>
+    </div>
   </div>
   ${panel('explore',copy('home.explore'),`
     <div class="intro-links">
@@ -160,6 +177,11 @@ export function waysToWork(entry: Entry) {
         <a href="/connect#tools">${copy('ways.tools')}</a>
       </nav><a href="/connect">${copy('ways.connect')}</a>`)}
     ${way('agents',copy('ways.agents'),copy('ways.guide'),`
+      <nav aria-label="Palmer penguins">
+        <a href="${entry.evidence_review.manifest}" type="application/json">Palmer · ${copy('palmer.agentNetworkDefinition')} (JSON)</a>
+        <a href="/agentic/followup/agent-manifest.json" type="application/json">Palmer · ${copy('palmer.successorNetwork')} (JSON)</a>
+        <a href="${entry.evidence_review.study}#review-study">${copy('home.review')}</a>
+      </nav>
       <nav ${aria('ways.guides')}>
         <a href="/connect#files">${copy('ways.files')}</a><a href="/connect#research">${copy('ways.research')}</a>
         <a href="/connect#projects">${copy('ways.project')}</a><a href="/connect#resume">${copy('ways.check')}</a>

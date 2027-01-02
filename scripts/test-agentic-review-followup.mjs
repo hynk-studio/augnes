@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
-import {calculateFits,calculateSpeciesPairs,checkScopeAction,compareClaims,readPublicFits} from '../apps/web_planning/src/agentic-review-data.mjs';
+import {calculateFits,calculateSpeciesPairs,checkScopeAction,compareClaims,readPublicFits,samplePlot} from '../apps/web_planning/src/agentic-review-data.mjs';
 import {buildPalmerHostReview,evidenceRecord,localMethodRevision,nextQuestion,recheckWhen,sourceHash,sourceRevision,study} from '../apps/web_planning/src/palmer-review-basis.mjs';
 import {EVIDENCE_REVIEW_FORMAT,PERSONAL_EVIDENCE_REVIEW_FORMAT,prepareProjectReview,readProjectReview,validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
 import {assess,checkOriginal,confirmProposal,makeHandoff,questions,supportsFollowup,verifyHandoff} from '../apps/web_planning/src/palmer-followup.mjs';
@@ -25,6 +25,27 @@ test('the three paired fits pool both sexes and use the recorded-sex cohort only
   const changed = Buffer.from(bytes);
   changed[changed.length-3]++;
   await assert.rejects(calculateSpeciesPairs(changed),/published edition/);
+});
+
+test('the four views use verified birds and never add coordinates to the review', async () => {
+  const result = await checkScopeAction.run({operation:'compare_pairs'},{},packet);
+  const other = await calculateFits(bytes);
+  const original = JSON.stringify([packet,result]);
+  const samples = [packet.rows.find(item => item.id === 'recorded-sex'),...result.rows];
+  assert.deepEqual(samples.map(row => row.n),[333,187,265,214]);
+  for (const row of samples) {
+    assert.equal(samplePlot(other,row),undefined);
+    assert.equal(samplePlot(packet,structuredClone(row)),undefined);
+    const {points,ends:[a,b]} = samplePlot(packet,row);
+    assert.equal(points.length,row.n);
+    assert.equal(Number(((b.y-a.y)/(b.x-a.x)).toFixed(2)),row.slope);
+    const omitted = row.id.split('-')[1];
+    assert(!points.some(point => point.species.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase() === omitted));
+    const first = points[0].x;
+    points[0].x = 0;
+    assert.equal(samplePlot(packet,row).points[0].x,first);
+  }
+  assert.equal(JSON.stringify([packet,result]),original);
 });
 
 test('only the original verified packet shares its cohort across independent pair fits',async () => {

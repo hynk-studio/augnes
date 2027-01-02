@@ -6,6 +6,9 @@ const speciesNames = {Adelie:'Adélie', Chinstrap:'Chinstrap', Gentoo:'Gentoo'};
 // Only a packet produced here can reuse its verified cohort. Copies, including
 // files and tool payloads, carry neither the bird records nor this association.
 const recordedSexByPacket = new WeakMap();
+// Keep the unrounded regression line local to its fit. It is never a tool
+// result, an extra packet field, or a claim in the exported file.
+const lineByFit = new WeakMap();
 
 export async function sha256(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -13,7 +16,7 @@ export async function sha256(bytes) {
 }
 
 // Fit body mass against bill depth with a free intercept. Round only the returned display value.
-function fit(id, label, birds) {
+function fit(id, label, birds, cohort) {
   const n = birds.length;
   const meanX = birds.reduce((sum, bird) => sum + bird.x, 0) / n;
   const meanY = birds.reduce((sum, bird) => sum + bird.y, 0) / n;
@@ -23,7 +26,22 @@ function fit(id, label, birds) {
     xy += (bird.x - meanX) * (bird.y - meanY);
   }
   if (!n || !xx) throw new Error('This comparison has insufficient measurements.');
-  return {id, label, n, slope:Number((xy / xx).toFixed(2)), unit:'g/mm'};
+  const slope = xy / xx;
+  const row = {id, label, n, slope:Number(slope.toFixed(2)), unit:'g/mm'};
+  if (cohort) lineByFit.set(row,{cohort,birds,slope,intercept:meanY - slope * meanX});
+  return row;
+}
+
+// Only draw samples from the verified cohort already in this tab. A copied
+// or file-supplied packet cannot trigger another fetch or provide a line.
+export function samplePlot(packet,row) {
+  const cohort = recordedSexByPacket.get(packet);
+  const line = lineByFit.get(row);
+  if (!cohort || cohort !== line?.cohort || row.n !== line.birds.length) return;
+  const points = line.birds.map(({species,x,y}) => ({species:speciesNames[species],x,y}));
+  const depths = points.map(point => point.x);
+  const ends = [Math.min(...depths),Math.max(...depths)].map(x => ({x,y:line.intercept + x * line.slope}));
+  return {points,ends};
 }
 
 async function verifiedBirds(bytes) {
@@ -50,7 +68,7 @@ export async function calculateFits(bytes) {
   const birds = await verifiedBirds(bytes);
   const known = birds.filter(bird => bird.sex !== 'NA');
   const rows = [fit('all-birds', 'All measured birds', birds),
-    fit('recorded-sex', 'Birds with recorded sex', known)];
+    fit('recorded-sex', 'Birds with recorded sex', known, known)];
   for (const [species, label] of Object.entries(speciesNames)) {
     for (const sex of ['female', 'male']) {
       const subset = known.filter(bird => bird.species === species && bird.sex === sex);
@@ -64,7 +82,7 @@ export async function calculateFits(bytes) {
 
 function speciesPairFits(birds) {
   return Object.entries(speciesNames).map(([omitted, label]) =>
-    fit('without-' + omitted.toLowerCase(), 'Without ' + label, birds.filter(bird => bird.species !== omitted)));
+    fit('without-' + omitted.toLowerCase(), 'Without ' + label, birds.filter(bird => bird.species !== omitted), birds));
 }
 
 export async function calculateSpeciesPairs(bytes) {
