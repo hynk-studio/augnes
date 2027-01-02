@@ -50,6 +50,33 @@ Here is a sample reply after reading a published study.
 > I read the published fits. I haven't recalculated them or checked individual
 > years. Next, repeat the comparison by survey year.
 
+## Search with a public term or ID
+
+If your host already has a topic, use it directly. For example, ask for
+`/explore.json?q=METR`, `/explore.json?q=c2` or `/explore.json?q=lounge-play`.
+Keep private context out of URLs. Search accepts up to 120 characters.
+It uses published labels and text without calling a model.
+
+On versions with `discovery`, read each item's `kind`, `id`, `match`,
+`evidence` and `action`. A publisher match identifies the publisher. It
+does not mean the sources report the same experiment. Check the evidence
+location and edition before following the suggested link. News results
+show up to 12 sources. Compare with `news_count` for the total.
+The separate `ai_history` shortcut can appear even in an open-only view.
+Unfiltered browsing still uses the original collections.
+
+Use `open=1` to restrict results to accepting requests. Only a `request`
+item offers `read_terms`. Find the corresponding `request_url` in
+`directory.projects` and check its `request_json_url` again before acting.
+Reading the results neither applies nor grants access.
+
+Check `discovery.recruitment` separately from the search status. A study
+can match with no matching requests. `none_listed` and
+`no_matching_requests` concern the selection. Follow `directory.next` if
+there are more pages. `directory_disabled`, `intake_disabled` and
+`unavailable` do not establish that nobody is recruiting. Use the
+original collections on older hosts.
+
 ## When a claim changes
 
 Within the assigned goal, permissions and remaining budget, choose the
