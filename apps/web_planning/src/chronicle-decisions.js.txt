@@ -108,6 +108,15 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       update();onChoice();
       // Keep the clicked line in reach as the selection bar appears.
       b.scrollIntoView({block:'nearest'});
+      // A wrapped sticky bar can exceed the scroll padding. Leave room for the focus ring.
+      if(!bar.hidden&&b.matches(':focus-visible')){
+        const rect=b.getBoundingClientRect(),edge=bar.getBoundingClientRect();
+        if(rect.bottom>edge.top&&rect.top<edge.bottom&&rect.right>edge.left&&rect.left<edge.right){
+          const section=b.closest('.ch-section');
+          const scroller=section&&section.scrollHeight>section.clientHeight?section:b.closest('dialog');
+          scroller?.scrollBy({top:Math.ceil(rect.bottom-edge.top)+8,behavior:'instant'});
+        }
+      }
       if(spec.choice.grant_id)return host.checkSelection();
     });
     b.dataset.pick=id;
