@@ -343,14 +343,26 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       chronicleQuestionEditor({form,formData,file,focus,review:subject,proof,ui,measure,checking});
     const omit=new Set(),earlier=host.carriedNotes?.()||[];
     const selection=disclosure('Adjust selected context'),notice=hint('');
+    const costs=new Map();
+    let fitVersion=0,refreshFit=false,allNotesTotal='';
     if(earlier.length){
       selection.classList.add('ch-omit');
       selection.append(hint('Choose saved notes to leave out of this draft. Chronicle can still read their earlier revisions. Required and unsaved notes stay selected.'));
+      if(host.capacity)selection.append(hint('Use Check fit to include the new note in the total. Then change a checkbox to recalculate without saving.'));
       for(const n of earlier){
         const option=el('label','ch-pin'),check=el('input'),description=el('span');
         check.type='checkbox';
-        check.oninput=()=>{if(check.checked)omit.add(n.id);else omit.delete(n.id);measure();};
-        description.append(mono('Leave out note '+n.number+' · '+n.kind+' · '+n.source),el('span','ch-value',n.text));
+        check.oninput=()=>{
+          if(check.checked)omit.add(n.id);else omit.delete(n.id);
+          measure(true);
+          const version=fitVersion;
+          if(refreshFit)host.use(()=>{
+            if(form.isConnected&&version===fitVersion)return prepare(true);
+          });
+        };
+        const cost=el('strong','ch-value');
+        costs.set(n.id,cost);
+        description.append(mono('Leave out note '+n.number+' · '+n.kind+' · '+n.source),cost,el('span','ch-value',n.text));
         option.append(check,description);selection.append(option);
       }
       form.append(selection,notice);
@@ -381,7 +393,10 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         outcome:subject?outcome.value:undefined,occurrence:formData.occurrence,additional,updates,effect});
       return {source,text,included,excluded:[...omit].join(',')};
     }
-    function measure(){
+    function measure(selectionOnly=false){
+      fitVersion++;
+      if(selectionOnly!==true){refreshFit=false;allNotesTotal='';}
+      for(const [id,cost] of costs)cost.textContent=omit.has(id)?'Left out of this draft':'';
       fit.textContent=warning.textContent='';
       notice.textContent=omit.size?'Adding this note will leave out '+omit.size+' saved '+(omit.size===1?'note':'notes')+' from this draft. Earlier saves stay intact.':'';
       const {text}=build();
@@ -420,12 +435,16 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         return form.isConnected&&text===next.text&&source===next.source&&observed_at===(next.observed_at??null)&&excluded===next.excluded;
       };
       if(inspect){
+        const version=++fitVersion,detail={};
         fit.textContent='Checking this note with the current draft…';
-        let message;
-        try{message=await host.capacity(note,omit);}
+        let message,checked=false;
+        try{message=await host.capacity(note,new Set(omit),detail);checked=true;}
         catch{message='Capacity could not be checked. Review the draft in Workspace.';}
-        if(current()){
-          fit.textContent=message;
+        if(current()&&version===fitVersion){
+          refreshFit=checked;
+          if(!omit.size||!checked)allNotesTotal=detail.total||'';
+          for(const [id,cost] of costs)cost.textContent=omit.has(id)?'Left out of this draft':detail.sizes?.get(id)||'';
+          fit.textContent=message+(omit.size&&allNotesTotal&&detail.total?' With all notes included, this draft uses '+allNotesTotal+'.':'');
           if(earlier.length&&message.startsWith('Review the draft'))selection.open=true;
         }
         return;

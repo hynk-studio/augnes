@@ -258,13 +258,27 @@ function chronicleSessionFor(head,dialog,body){
     const eligible=carriedNotes();
     return [...omit].every(id=>eligible.some(n=>n.id===id));
   }
-  async function capacity(note,omit){
+  async function capacity(note,omit,detail){
     if(!checkOmissions(omit))throw Error('refresh_required');
     const check=crypto.randomUUID(),expected=binding(head),material=draft(false,omit),epoch=inputEpoch;
+    // Response positions follow the filtered draft, including required notes.
+    // The new note comes last and has no Workspace row yet.
+    const rows=[...$('notes').children].filter(row=>!omit?.has(row.id));
     material.notes.push(note);
     material.material_edits.push({adapts:null,dependencies:[]});
     const data=await api('/api/work/'+work+'/capacity',{check_id:check,expected,...material});
     if(!current()||inputEpoch!==epoch||!validCapacity(data,check,expected))throw Error('refresh_required');
+    // Keep returning a string for tabs that loaded an older Chronicle.
+    if(detail){
+      detail.total=data.selection.used===null?'':number(data.selection.used)+' bytes';
+      detail.sizes=new Map();
+      const shared=new Set(data.rows.map(row=>row.duplicate_of));
+      rows.forEach(({id},i)=>{
+        const {bytes,duplicate_of}=data.rows[i]??{};
+        detail.sizes.set(id,bytes==null?'Size unavailable':number(bytes)+' stored bytes'+
+          (duplicate_of||shared.has(i+1)?' · identical notes count once':''));
+      });
+    }
     return [data.fits?'Fits this selection.':'Review the draft before saving.',
       capacityQuantity('Selected context',data.selection),data.issues[0]&&capacityReason(data.issues[0])].filter(Boolean).join(' ');
   }
