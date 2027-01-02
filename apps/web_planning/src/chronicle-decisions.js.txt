@@ -8,7 +8,7 @@ function chronicleTarget(line,subject,field){
 // Labels and locators stay here. Only the writer's chosen roles, scopes and
 // immutable seals can enter the ordinary Workspace note.
 function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
-  const {el,button,hint,short,mono,field,disclosure}=ui;
+  const {el,button,hint,mono,field,disclosure}=ui;
   const chosen=new Map(),bar=el('div','ch-basket');
   const message=hint(''),summary=button('','ch-show-picks',inspect),write=button('Write decision…','primary ch-write',()=>compose(write));
   const change=button('Record change…','ch-amend',()=>compose(change,'change'));
@@ -111,7 +111,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       if(spec.choice.grant_id)return host.checkSelection();
     });
     b.dataset.pick=id;
-    b.dataset.label=short(spec.source||'Rev '+spec.ref.revision);
+    b.dataset.label=spec.source||'Rev '+spec.ref.revision;
     b.title=spec.text;
     refresh(b);return b;
   }
@@ -120,7 +120,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     const group=items.length>1?disclosure('Choose evidence from this revision'):box;
     if(group!==box)box.append(group);
     for(const item of items){
-      if(items.length>1)group.append(hint(short(item.text)));
+      if(items.length>1)group.append(el('div','ch-value',item.text));
       group.append(pick({...item,ref,choice}));
     }
     const whole=pick({ref,choice,source:'Whole revision',text:title});
@@ -134,7 +134,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
       trialCitation:chronicleTrialCitation(chronicleTrialReport(s))};
   }
   function eventChoices(box,e){
-    if(visible&&e.statements.length===1)box.append(el('div','ch-value',short(e.statements[0].text)));
+    if(visible&&e.statements.length===1)box.append(el('div','ch-value',e.statements[0].text));
     choices(box,chronicleRef(e.r),e.statements.map(statementChoice),trackChoice(e),e.title);
   }
   function previewChoices(box,item,update){
@@ -151,7 +151,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
     // different, newly declared statement on the same revision.
     if(items.length===1&&items[0].note!==o.statement){
       const extra=disclosure('Other statement on this revision');
-      extra.append(hint(items[0].text),pick({...items[0],ref:o.ref,choice:item.choice}));box.append(extra);
+      extra.append(el('div','ch-value',items[0].text),pick({...items[0],ref:o.ref,choice:item.choice}));box.append(extra);
       choices(box,o.ref,[],item.choice,o.revision_summary);
     }else choices(box,o.ref,items,item.choice,o.revision_summary);
   }
@@ -341,7 +341,7 @@ function chronicleDecisionDesk(host,origin,tracks,ui,open,close,onChoice){
         const option=el('label','ch-pin'),check=el('input'),description=el('span');
         check.type='checkbox';
         check.oninput=()=>{if(check.checked)omit.add(n.id);else omit.delete(n.id);measure();};
-        description.append(mono('Leave out note '+n.number+' · '+n.kind+' · '+n.source),el('span','ch-value',short(n.text)));
+        description.append(mono('Leave out note '+n.number+' · '+n.kind+' · '+n.source),el('span','ch-value',n.text));
         option.append(check,description);selection.append(option);
       }
       form.append(selection,notice);
