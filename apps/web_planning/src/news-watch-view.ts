@@ -1,3 +1,4 @@
+import { historyIndex } from './news-watch-story';
 import { apiSampleQuestion as exercise } from './news-watch-api-sample';
 import { newsWatchFields, newsWatchHeading } from './news-watch-format';
 import { droughtComparisonPath, droughtDates, droughtQuestion } from './news-watch-drought';
@@ -28,7 +29,7 @@ export function newsWatchSentenceReview(owner: boolean) {
 }
 
 export function newsWatchDialog(deskPrefix: string, projectName: string) {
-  const format = escape(JSON.stringify({ heading: newsWatchHeading, fields: newsWatchFields }));
+  const format = escape(JSON.stringify({ heading: newsWatchHeading, fields: newsWatchFields, history: historyIndex }));
   const dateOptions = '<option value="">Choose a map date</option>' +
     droughtDates.map(date => `<option value="${date}">${date}</option>`).join('');
   return `<dialog id="news-watch-dialog" data-desk-prefix="${deskPrefix}" data-draft-format="${format}" aria-labelledby="news-watch-heading">
@@ -95,6 +96,7 @@ export function newsWatchDialog(deskPrefix: string, projectName: string) {
       <p class="hint">Use up to 2,000 characters per note. Save article keeps the full original.</p>
       <details><summary>Read original Markdown</summary><pre id="news-watch-draft-original"></pre></details>
       <label for="news-watch-draft-source">First source</label><textarea rows="2" id="news-watch-draft-source" placeholder="Source, date and passage or link"></textarea>
+      <div id="news-watch-reply" hidden><strong translate="no">Unverified AI review</strong><pre dir="auto" translate="no"></pre></div>
       <label for="news-watch-draft-judgment">Current judgment (optional)</label><textarea rows="2" id="news-watch-draft-judgment" aria-describedby="news-watch-judgment-help"></textarea>
       <p class="hint" id="news-watch-judgment-help">A reporting question of up to 2,000 characters stays open alongside your judgment. Longer questions stay in the original file.</p>
       <label for="news-watch-draft-quote"><input type="checkbox" id="news-watch-draft-quote">Quote this judgment from the original draft</label>

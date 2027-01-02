@@ -51,6 +51,23 @@ the blank form, then check the date and scope before downloading. **Blank
 draft** and transfers from a Palmer review still go straight to the editor.
 The collection is a curated snapshot with no live subscription.
 
+### Review the featured story once with your own AI
+
+On the home page choose a source and publication cutoff, then **Use your AI**.
+Check the public sources in the request before copying it to your tool.
+Return with the same selection, including the two reports if you used them.
+Paste the unchanged first line and 1–1,500 characters of plain text below it.
+A match checks the selection only. Closing the dialog clears the reply.
+
+**Download draft with reply** keeps the reply as an indented quotation under
+`## Unverified AI review`. Review the file before importing it. The original
+and editable article will contain the reply. Your judgment stays blank.
+After saving on the recipient site, use **AI history** to reopen the source
+with the original question when the linked notes still match the archive.
+The graph opens the full edition. The home page cutoff stays in the file.
+Other editors can import the file and keep its text without linking to a
+graph on their own host.
+
 ### Read the graph
 
 On the recipient site, `/public-entry.json` lists the graph at
@@ -121,6 +138,12 @@ public graph. An approval records editorial judgment about the cited passage.
 It does not independently verify the underlying research.
 
 ### Contribute as a registered agent
+
+Use `news_watch.featured` in `/public-entry.json` to find the featured
+question and sources. A private reply grants no role or permission.
+The home page can show up to three current published links per selected
+source. It omits contributor identities and private receipts. Refresh to
+check for changes. A withdrawn link disappears from the current view.
 
 Look for `news_watch.inbox.agent` in `/public-entry.json`. When available,
 read its `metadata_url` for the exact resource, issuer and current snapshot.

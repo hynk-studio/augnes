@@ -1,3 +1,4 @@
+import type { StoryActivity } from './public-intro-activity';
 import { createHash } from 'node:crypto';
 import { messages } from '../../../design/i18n/catalogue.mjs';
 import { aria, copy, languagePicker, type CopyKey } from './web-language';
@@ -87,14 +88,14 @@ function recipeExample() {
   </div>`;
 }
 
-export function introduction(entry: Entry) {
+export function introduction(entry: Entry, activity?: StoryActivity) {
   const open = entry.open_requests?.status === 'open';
   const browse = open ? '/explore?open=1' : '/explore';
   const project = entry.requester_enrollment?.start_url;
   const startTitle = project ? 'home.startProject' : 'home.startQuestion';
   const draft = entry.news_watch.html;
   const study = entry.evidence_review.study;
-  const story = featuredStory(browse);
+  const story = featuredStory(browse, activity);
   const heading = story ? 'h2' : 'h1';
   return `<div class="entry-intro">
     <nav ${aria('home.choose')}>

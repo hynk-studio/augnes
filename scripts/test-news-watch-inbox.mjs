@@ -194,3 +194,52 @@ test('bounded submitters and stable pages when the last item changes',async t=>{
   f.env.WORKSPACE_ID=randomUUID();
   assert.equal((await data(editor())).items.length,0);
 });
+
+test('the owner editor can import a draft without offering the recipient-only graph', async t=>{
+  const f=await fixture(t);
+  delete f.env.PROJECT_ENTRY_MODE; // Open the owner's editor directly.
+  const editor=f.browser(owner,true);
+  const html=await (await editor(null,'',{path:'/'})).text();
+  assert(html.includes('id="news-watch-draft-file"'));
+  assert.match(html, /id="news-watch-context"[^>]*data-history-link="false"/);
+  assert.equal((await editor(null,'',{path:graph})).status,404);
+  assert.equal((await f.visit(graph)).status,200);
+});
+
+test('only independently approved relationships return to the featured story, without private receipt data', async t=>{
+  const f=await fixture(t);
+  const publisher=f.browser(owner,true);
+  const news=(await data(f.visit('/public-entry.json'))).news_watch;
+  assert.deepEqual(news.featured.sources,['c2','c4','c3','c5']);
+  const access=news.inbox.agent.metadata_url;
+  assert((await f.story()).includes('href="'+access+'"'));
+  await data(publisher());
+  const proposed={...proposal('c4','c5'),locator:'Synthetic check · paragraph 2'};
+  const pending=await data(f.agent('writer',send(f,proposed)));
+  const receipt='?id='+pending.id;
+  assert(!(await f.story()).includes(proposed.locator));
+  await data(f.agent('outsider',null,receipt),404);
+  const ready=await data(f.agent('editor',review(f,pending,'recommend',{checked:true})));
+  assert(!(await f.story()).includes(proposed.locator));
+  const approved=await data(publisher(review(f,ready,'approve',{publish:true})));
+  const html=await f.story();
+  assert.equal(html.split(proposed.locator).length-1,2,'one public reference for each endpoint');
+  assert(html.includes(proposed.reason));
+  assert.deepEqual([...html.matchAll(/data-story-source="(\w+)" data-published/g)].map(m=>m[1]),['c4','c5']);
+  for (const id of ['c4','c5']) {
+    assert(html.split('data-story-reading="'+id+'"')[1].split('</details>')[0].includes(proposed.locator));
+  }
+  for (const value of [pending.id,'Private decision note','agent_reg_writer',owner]) assert(!html.includes(value));
+  f.env.NEWS_WATCH_INBOX='read-only-v1';
+  assert((await f.story()).includes('Agent submissions are paused.'));
+  assert.equal((await data(f.agent('writer',null,receipt))).items[0].state,'approved');
+  f.env.NEWS_WATCH_INBOX='review-v1';
+  await data(publisher(review(f,approved,'withdraw')));
+  assert(!(await f.story()).includes(proposed.locator));
+  assert.equal((await data(f.agent('writer',null,receipt))).items[0].state,'withdrawn');
+  delete f.env.WORKOS_AGENT_ISSUER;
+  assert(!(await f.story()).includes(access));
+  f.sql.exec('DROP TABLE web_planning_news_link');
+  const unavailable=await f.story();
+  assert(unavailable.includes('Public updates could not be checked.') && unavailable.includes('id="story-brief"'));
+});

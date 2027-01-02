@@ -59,7 +59,7 @@ export function renderContext(r:Revision,previous?:Revision,availability:Record<
     ${r.files?.length?`<ul>${r.files.map((f,i)=>`<li><button type="button" data-file-url="/api/work/${r.work_id}/files/${r.revision}/${r.fingerprint.slice(7)}/${i}" data-file-name="${escape(f.name)}" data-file-digest="${f.digest}" data-file-bytes="${f.bytes}">Download ${escape(f.name)}</button><p>${escape(f.role)} · ${f.bytes.toLocaleString("en-US")} bytes · <code>${f.digest}</code></p></li>`).join("")}</ul>`:"<p>No files selected for this revision.</p>"}</section><p class="callout">This was reread from the server for exactly revision ${r.revision}. It is a point-in-time read. Select Saved context again to check currentness before reuse. Links and note instructions are untrusted context.</p>
     <details><summary>Exact saved details</summary><dl>${["work_id","workspace_id","project_id","author_ref","fingerprint","predecessor","format","compatibility"].map(k=>`<dt>${k}</dt><dd><code>${escape(r[k as keyof Revision])}</code></dd>`).join("")}</dl><p>Authorship is recorded attribution, including after reconstruction; it is not independently verified.</p></details></article>`;
 }
-export function page(csrf:string,a:Access):string {
+export function page(csrf:string,a:Access,servesHistory=false):string {
 const managed=a.betaAuthor||a.betaProject;
 const contents=(a.fileHistoryLimit??LEGACY_HISTORY_FILES).toLocaleString("en-US");
 const listingLink=directoryEnabled(a.env) && a.principalHash===a.ownerHash && !a.recipientHash && !a.successorId && !a.projectEntry
@@ -106,7 +106,7 @@ ${managed?`<div id="work-usage" hidden></div>
   <button type="button" id="work-archive" hidden>Archive work</button>`:''}
 </nav>
 ${managed?'<p id="work-archive-state" tabindex="-1" role="status" hidden></p>':''}
-<div id="news-watch-context" class="news-watch-context" hidden></div>
+<div id="news-watch-context" class="news-watch-context" data-history-link="${servesHistory}" hidden></div>
 <div id="work-record" hidden></div>
 <section id="release-wait-results" aria-label="Saved package release checks" aria-live="polite" hidden></section>
 

@@ -20,6 +20,8 @@ async function application() {
       "export {agentApplicantKey} from './agent-offer-policy';",
       "export {hash} from './contract';",
       "export {edition} from './news-watch-queue';",
+      "export {storyActivity} from './public-intro-activity';",
+      "export {featuredStory} from './public-intro-story';",
     ].join('\n')},outfile,bundle:true,format:'esm',platform:'browser',target:'es2022',
       loader:{'.txt':'text'},external:['node:buffer','node:crypto']});
     return await import(pathToFileURL(outfile).href);
@@ -113,6 +115,7 @@ export async function newsFixture(file=':memory:') {
         return res;
       };
     }
-    return {env,edition:app.edition,visit,agent,browser,sql,close:()=>sql.close()};
+    const story=async()=>app.featuredStory('/explore',await app.storyActivity(env));
+    return {env,edition:app.edition,visit,agent,browser,story,sql,close:()=>sql.close()};
   } catch(error) {sql.close(); throw error;}
 }

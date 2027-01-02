@@ -1,3 +1,4 @@
+import { storyActivity, type StoryActivity } from './public-intro-activity';
 import { introduction, introHeader, introPolicy, waysToWork } from './public-intro';
 import { palmerCover } from './fold-research';
 import { accountPolicy, homePolicy } from './web-appearance';
@@ -121,6 +122,7 @@ type SignInOptions = {
   failureStatus?:400|403;
   conversations?:boolean;
   entry?:Awaited<ReturnType<typeof publicEntry>>;
+  story?:StoryActivity;
   pattern?:RegExp;
   help?:string;
   metadata?:string;
@@ -141,7 +143,7 @@ function form(title:string,action:string,button:string,options:SignInOptions={})
   const loginForm='<form method="post" action="'+action+'"><button class="primary"'+(entry?' data-copy="home.email"':'')+'>'+button+'</button></form>'+capture;
   const alternate=entry ? `<link rel="alternate" type="application/json" href="${publicEntryPath}">` : '';
   const body = entry ? `
-    ${introduction(entry)}
+    ${introduction(entry,options.story)}
     ${waysToWork(entry)}
     <div class="public-split intro-activities">
       <section><h2 id="activities" tabindex="-1" data-copy="home.more">More activities</h2>
@@ -219,6 +221,7 @@ async function signin(path:string,env:RecipientEnvironment,failureStatus?:400|40
     : 'Use the email for your project or invitation. The project owner controls access to private files.';
   return form(heading,path==='/'?'/auth/login':'/auth/login?next='+encodeURIComponent(path),'Sign in with email',{
     conversations:conversationsEnabled(env) && emailApplicantMode(env),entry,pattern:locationPattern(path),help,application:await applicationContext(path,env),
+    story:entry ? await storyActivity(env) : undefined,
     metadata:entry ? sharedPageMeta(env,'/',entry.title,entry.description) : '',
   });
 }

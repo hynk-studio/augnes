@@ -247,8 +247,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       }
       assert(targets(intro).includes(entry.news_watch.html + '/from/c2'));
       const agentStory = main.match(/<dialog[^>]* id="story-agents"[^>]*>([^]*?)<\/dialog>/)[1];
-      assert.deepEqual(targets(agentStory), ['#agents', browse]);
-      assert(agentStory.includes('No public agent activity or open role is linked to this story.'),
+      assert.deepEqual(targets(agentStory), [graph + '#c2', '/public-entry.json', '#agents', browse]);
+      assert.equal(entry.news_watch.featured.graph, entry.news_watch.ai_history.json);
+      assert.equal(entry.news_watch.featured.question, 'c2');
+      assert(agentStory.includes('No agent submission route is available here.'));
+      assert(agentStory.includes('There is no open role for this story.'),
         'public directory availability says nothing about this particular study');
       const panel = task => main.match(new RegExp('<dialog[^>]* id="intro-' + task + '"[^>]*>([^]*?)</dialog>'))[1];
       const explore = panel('explore'), start = panel('start'), resume = panel('resume');

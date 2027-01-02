@@ -95,7 +95,13 @@ async function checkPublicDraft(browser, server, origin) {
     await ready(page, 'document.querySelector("#intro-status").textContent.includes("Question copied")', 'copy acknowledged');
     assert.equal(await page.eval('document.querySelector("#intro-question").value'), question);
     await fill(transferred, {'#question':''});
-    await transferred.send('Page.close');
+    // The closing tab can drop its own CDP reply. Keep the acknowledgement
+    // on the originating connection and confirm the exact target is gone.
+    const {targetInfo:{targetId}} = await transferred.send('Target.getTargetInfo');
+    const {success} = await page.send('Target.closeTarget',{targetId});
+    assert(success);
+    const list = 'http://' + new URL(page.ws.url).host + '/json/list';
+    await wait(async () => !(await (await fetch(list)).json()).some(t => t.id === targetId),'transfer tab closed');
   } finally { await transferred.close(); }
   await page.send('Page.bringToFront');
   await fill(page, {'#intro-question':''});
@@ -434,6 +440,21 @@ async function checkDraftEdits(page, story) {
 async function checkFallbackPreview(page, story, blank) {
   await chooseDraftFile(page, story.filename);
   await ready(page, 'document.querySelector("#news-watch-title").value === ' + JSON.stringify(story.question), 'previously suggested title');
+  const history=JSON.parse(await readFile(new URL('../apps/web_planning/src/news-watch-ai-history.json',import.meta.url),'utf8'));
+  const prompt=history.questions.find(q=>q.id==='c2'), follow=history.nodes.find(n=>n.id==='c5');
+  assert.equal(await page.eval('document.querySelector("#news-watch-context").dataset.historyLink'),'true',
+    'the recipient editor can return to the public graph');
+  const selection='/news-watch/ai-history#c5/for/c2';
+  const evidence=[follow.title,follow.url,follow.summary,'AI history through '+history.asOf+' · '+selection].join('\n');
+  const reply=['# News Watch · Edition 1','## Reporting question',prompt.question,'## First source',evidence,
+    '## Next check',prompt.recheck,'## Unverified AI review','    ## First source\n    <i>Untrusted</i>'].join('\n\n');
+  await writeFile(path.join(root,'one-review.md'),reply,{flag:'wx'});
+  await chooseDraftFile(page,'one-review.md');
+  await ready(page,'document.querySelector("#news-watch-reply pre").checkVisibility()','one-time reply preview');
+  assert.equal(await page.eval('document.querySelector("#news-watch-reply pre").textContent'),'## First source\n<i>Untrusted</i>');
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-judgment").value'),'');
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-source").value'),evidence);
+  assert.equal(await page.eval('document.querySelector("#news-watch-draft-trigger").value'),prompt.recheck);
   const ambiguous = blank.replace(/^\[.+\]$/m, 'Which planned service opened?')
     .replace('## First source', '## First source\n\nA disputed observation.\n\n## First source');
   const published = await readFile(path.join(root, story.filename), 'utf8');
@@ -447,6 +468,7 @@ async function checkFallbackPreview(page, story, blank) {
     await writeFile(path.join(root, filename), markdown, {flag: 'wx'});
     await chooseDraftFile(page, filename);
     await ready(page, 'document.querySelector("#news-watch-draft-original").textContent === ' + JSON.stringify(markdown), 'unmapped file retains its full original');
+    assert(await page.eval('document.querySelector("#news-watch-reply").hidden && !document.querySelector("#news-watch-reply pre").textContent'));
     const fields = await page.eval(`Array.from(document.querySelectorAll('#news-watch-title, #news-watch-draft-review textarea'), input => input.value)`);
     assert.deepEqual(fields, ['', '', '', ''], 'blank and ambiguous drafts offer no inferred title, source, judgment or trigger');
   }
