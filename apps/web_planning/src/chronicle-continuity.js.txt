@@ -260,12 +260,28 @@ function chronicleDecisionFiles(view,filter,lookup){
   const rank=f=>selected.has(owners.get(f.s))?0:urgent(f)?1:2;
   return files.sort((a,b)=>rank(a)-rank(b)||b.event.available.localeCompare(a.event.available));
 }
+// Compare the work that recorded the decision, even when the reader is
+// focused elsewhere. A source preview cannot advance this work's cutoff.
+function chronicleDecisionWorkChanges(event,through){
+  if(through===event)return;
+  const {goal_changed,through_conditions:current}=chronicleChanges(event,through);
+  if(!current)return;
+  const original=event.r.definition,fields={};
+  if(goal_changed)fields.goal={before:original.goal,after:current.goal};
+  for(const [key,after] of [['success_criteria',current.criteria],['non_goals',current.exclusions]]){
+    const before=original[key];
+    if(JSON.stringify(before)!==JSON.stringify(after))fields[key]={before,after};
+  }
+  return {decision_revision:event.n,through_revision:through.n,fields};
+}
 function chronicleDecisionState(view,file,canDraft,lookup,offset=0,history=false){
   const {event,s,counts,questions,responses}=file;
+  const row=view.rows.find(r=>r.key===event.work);
   const prior=event.links.filter(link=>link.declared===s.source_ref);
   const attention=q=>Number(!chronicleQuestionOpen(q)&&!chronicleQuestionNeedsCheck(q));
   const ordered=[...questions.values()].sort((a,b)=>attention(a)-attention(b));
-  return {decision:chroniclePoint(event,s),project:view.rows.find(r=>r.key===event.work).caption,
+  return {decision:chroniclePoint(event,s),project:row.caption,
+    work_definition_changes:history?chronicleDecisionWorkChanges(event,row.through):undefined,
     terms:chronicleTermInfo(view,file,lookup,history),
     original_basis:prior.map(link=>({role:link.basisRole,scope:link.scope,...chronicleUseInfo(view,event,link,lookup)})),
     question_counts:counts,questions:ordered.slice(offset,offset+6).map(q=>chronicleQuestionInfo(q,history,view,lookup)),
