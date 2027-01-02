@@ -280,6 +280,8 @@ async function browser(root) {
         await ready(page, 'document.documentElement.lang === ' + JSON.stringify(tag) +
           ' && !document.querySelector("#intro-language:popover-open")', 'locale loaded ' + tag);
         assert.deepEqual(await page.eval('[document.documentElement.lang, document.documentElement.dir]'), [tag, dir]);
+        assert.equal(await readText(page, '#story-title'), translate(tag, 'home.watchStory'));
+        assert.equal(await readText(page, '[data-story-reading=c2] p'), translate(tag, 'home.watchStudyNote'));
         assert.equal(await readText(page, agentGuide), translate(tag, 'home.agentGuide'));
         assert.equal(await readText(page, '#agents'), translate(tag, 'ways.agents'));
         assert.deepEqual(await destinations(), beforeLanguage);
@@ -288,6 +290,39 @@ async function browser(root) {
         }
       }
     }
+    // No automatic assistant handoff, role registration or reading receipt.
+    const storyRequests = requests.length;
+    const followUp = '[data-story-source=c5]';
+    await click(page, followUp);
+    assert.deepEqual(await page.eval(`['#story-compare','#story-draft'].map(s => document.querySelector(s).getAttribute('href'))`),
+      ['/news-watch/ai-history#c5/for/c2','/news-watch/first-edition/from/c5/for/c2']);
+    await click(page, '.story-time button:first-of-type');
+    assert(await page.eval(`document.querySelector('#story-pending').checkVisibility() &&
+      getComputedStyle(document.querySelector('.story-update')).display === 'none' &&
+      !document.querySelector('.intro-story [data-story-source=c5]').checkVisibility() &&
+      !document.querySelector('.intro-story [data-story-reading]:not([hidden]), #story-draft:not([hidden]), .intro-story [data-open=brief]:not([hidden])')`));
+    await page.eval('history.back()');
+    await ready(page, 'document.querySelector("[data-story-reading=c5]")?.checkVisibility()', 'restore follow-up');
+    await page.eval('document.querySelector(".intro-story [data-open=brief]").focus()');
+    await press('Enter');
+    await ready(page, 'document.querySelector("#story-brief:modal")', 'manual public brief');
+    const briefText = () => page.eval('document.querySelector("#story-brief textarea").value');
+    const minimal = await briefText();
+    assert(minimal.includes('Did AI speed up software development?') && minimal.includes('2025-07-10') &&
+      minimal.includes('2026-02-24') && minimal.includes('#c5/for/c2') && !minimal.includes('TechCrunch'));
+    await click(page, '#story-both');
+    const extended = await briefText();
+    assert(extended.includes('TechCrunch') && extended.includes('Ars Technica'));
+    await click(page, '#story-select');
+    assert(await page.eval('document.activeElement.selectionEnd === document.activeElement.value.length'));
+    await press('Escape');
+    await ready(page, 'document.activeElement.matches("[data-open=brief]")', 'dismiss without submitting');
+    await click(page, '.story-agents');
+    await click(page, '#story-agents [data-done]');
+    assert.equal(requests.length, storyRequests);
+    assert.deepEqual(await page.eval('copies'), []);
+    await click(page, '[data-story-source=c2]');
+    assert.deepEqual(await destinations(), beforeLanguage);
     await page.eval(`document.querySelector('${taskLink('explore')}').focus()`);
     await press('Enter');
     await opened('explore');
