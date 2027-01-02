@@ -108,7 +108,9 @@ async function digestHex(bytes) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte => byte.toString(16).padStart(2,'0')).join('');
 }
 
-export async function prepareProjectReview(bytes, basis) {
+// The optional loader takes no file or project data. Only a Palmer handoff
+// needs the study's published measurements and its exact decision verifier.
+export async function prepareProjectReview(bytes, basis, loadPalmer) {
   requireField(bytes instanceof Uint8Array && bytes.length > 0 && bytes.length <= MAX_EVIDENCE_REVIEW_BYTES, 'file size');
   requireField(fields(basis, ['workspace_id','project_id','work_id','revision','fingerprint'])
     && [basis.workspace_id,basis.project_id,basis.work_id].every(id => typeof id === 'string' && uuid.test(id))
@@ -119,22 +121,34 @@ export async function prepareProjectReview(bytes, basis) {
     raw = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
     parsed = JSON.parse(raw);
   } catch { throw new Error('Invalid research review: expected a UTF-8 JSON document.'); }
-  const review = validateEvidenceReview(parsed);
+  const handoff = parsed?.format === 'augnes_palmer_followup.v1';
+  const review = validateEvidenceReview(handoff ? parsed.original : parsed);
   const hash = await digestHex(bytes);
-  const boundHost = review.method === 'host_review' && review.inference?.kind === 'host';
-  const selected = boundHost ? {workspace_id:basis.workspace_id,project_id:basis.project_id,work_id:basis.work_id,
+  let followup;
+  if (handoff) {
+    requireField(typeof loadPalmer === 'function', 'Palmer follow-up verification unavailable');
+    const {verifyHandoff,packet,run} = await loadPalmer();
+    try {
+      const {decision,reviewer,result} = await verifyHandoff(parsed,packet,run);
+      followup = {decision,rows:result.rows,reviewer,raw};
+    } catch {
+      throw new Error('Invalid research review: the follow-up does not match the original review and the recalculated evidence.');
+    }
+  }
+  const bound = handoff || (review.method === 'host_review' && review.inference?.kind === 'host');
+  const selected = bound ? {workspace_id:basis.workspace_id,project_id:basis.project_id,work_id:basis.work_id,
     revision:basis.revision,fingerprint:basis.fingerprint} : basis;
   const header = attachmentPrefix + JSON.stringify(selected) + '\nOriginal review SHA-256: ' + hash
     + '\nApplicability: awaiting project review' + originalMarker;
   const text = header + raw;
-  // A host can reach the same conclusion on a later revision while retaining both reviews.
-  const fileHash = boundHost ? await digestHex(encoder.encode(text)) : hash;
-  return { review, basis:selected, name: 'research-review-' + fileHash + '.txt', text };
+  // Identical host results and handoffs can be reconsidered on later revisions.
+  const fileHash = bound ? await digestHex(encoder.encode(text)) : hash;
+  return { review, ...(handoff ? {followup} : {}), basis:selected, name: 'research-review-' + fileHash + '.txt', text };
 }
 
 // The caller first verifies the retained work-file descriptor. Rebuild the
 // portable document's own header and digest before presenting it as a review.
-export async function readProjectReview(name, stored) {
+export async function readProjectReview(name, stored, loadPalmer) {
   requireField(typeof stored === 'string' && stored.length <= MAX_EVIDENCE_REVIEW_BYTES + 1024
     && stored.startsWith(attachmentPrefix), 'saved attachment');
   const end = stored.indexOf('\n', attachmentPrefix.length);
@@ -144,7 +158,7 @@ export async function readProjectReview(name, stored) {
   try { basis = JSON.parse(stored.slice(attachmentPrefix.length, end)); }
   catch { throw new Error('Invalid research review: saved project revision.'); }
   const original = encoder.encode(stored.slice(marker + originalMarker.length));
-  const prepared = await prepareProjectReview(original, basis);
+  const prepared = await prepareProjectReview(original, basis, loadPalmer);
   requireField(prepared.name === name && prepared.text === stored, 'saved attachment identity');
   return prepared;
 }

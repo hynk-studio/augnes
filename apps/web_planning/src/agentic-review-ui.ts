@@ -34,7 +34,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
           <p id="review-cost" class="hint">Free. No account, model or API key needed.</p>
           <p id="review-status" role="status" aria-live="polite"></p>
           <a id="review-jump" href="#review-current" hidden>Review your selection ↓</a>
-          <p id="successor-intro">Save a review or open a Palmer review file. Then switch to the successor to test a new claim.</p>
+          <p id="successor-intro">Would the result hold for every pair of species?</p>
+          <button id="successor-example" type="button" aria-describedby="sample-note">Try a sample handoff</button>
+          <p class="hint" id="sample-note">Take over two checked claims and test a new one. This leaves your own review untouched.</p>
           <button id="successor-start" type="button" hidden>Switch to successor</button>
         </div>
       </div>
@@ -136,8 +138,9 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
         <p role="status" id="review-transfer"></p>`:''}
         ${projectEntryEnabled(env)?`<details id="review-project"><summary>Take a review into an existing project</summary>
           <p>You need permission to edit the saved work. Reviews don’t sync to your account.</p>
-          <ol><li>Download the review JSON or use the file you received.</li>
-            <li>Open the saved work in your <a href="/projects">workspace</a>. Under Files for the next saved revision,
+          <ol><li>Choose the original review JSON or the follow-up JSON. The follow-up includes both reviews.</li>
+            <li>Open your <a href="/projects">workspace</a> and choose a saved project. If you’re new, create and save a project first.
+              Under Files for the next saved revision,
               choose <strong>Attach a research review</strong> and select the file.</li>
             <li>Check the preview, choose <strong>Add review to this draft</strong>, then save the next revision.
               This adds source material. The project owner decides what to adopt.</li></ol>
@@ -185,6 +188,10 @@ export function penguinReviewSection(env:Environment, sourceRevision:string, rec
             <label class="successor-choice"><input type="checkbox" id="successor-choose"><span id="successor-choice"></span></label>
             <button id="successor-download" type="button" class="primary" disabled>Download follow-up JSON</button>
             <p class="hint" id="successor-export" role="status">This file includes the original review. Reopen it with Open review JSON on this page.</p>
+            <div class="public-actions" id="successor-handoff" hidden>
+              <button type="button" id="successor-reopen">Open a review file</button>
+              ${projectEntryEnabled(env)?'<button type="button" id="successor-project">Take a review into an existing project</button>':''}
+            </div>
           </div>
         </div>
       </div>

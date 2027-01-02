@@ -795,7 +795,8 @@ review. Check the current work before carrying an observation forward.
 
 ### Review a published study
 
-Open `/research/palmer-penguins` and choose **Check the claims**. The browser
+Choose **Review a study** on the home page, or open
+`/research/palmer-penguins` and choose **Check in this browser**. The browser
 checks the pinned CSV and fits the two pooled and six group slopes. Select the
 sentences to retain or revise and save the comparison on this device. Its JSON
 includes the source revision and digest, cited measurements, proposed wording,
@@ -804,6 +805,13 @@ download work without a model. Use **Open a review file** to reopen the
 download in another browser. The page compares its source revision and rows
 with the current measurements and displays the recorded wording and reviewer.
 The study and its published evidence also work with JavaScript disabled.
+
+On a first visit, **Try a sample handoff** starts with both claims selected.
+If a compatible review is already saved, **Switch to successor** uses that
+selection instead. Test the species pairs, inspect the counterexample, then
+choose whether to reject the new claim. **Download follow-up JSON** includes
+the original review, the new decision and its evidence. Open the file in
+another browser to check both against the published CSV without a model.
 
 On the public study page, open **Copy selected claims** after checking the
 measurements. The preview includes the checked claims and a link back to the
@@ -821,6 +829,13 @@ An authorized person or client can retrieve that file from the work or its
 complete export. Reconsider its applicability when either the source or the
 project advances. The [selected-source handoff](../../docs/WEB_EXPORT_NATIVE_HANDOFF.md)
 can carry selected text into an authorized local project.
+
+The same attachment control accepts a Palmer follow-up. Preview and readback
+load the public CSV and recalculate the result in the browser. If the CSV
+cannot be verified, retry when it is available. The file cannot establish
+authorship or prove a model ran. After saving, use **Read saved research
+review** and **Download follow-up JSON** to recover the exact file. In Palmer,
+choose **Open a review file** and then **Open rechecked follow-up**.
 
 #### Run a review method in a browser
 

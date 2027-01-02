@@ -733,7 +733,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   border-top: 1px solid var(--line); padding-block: var(--inset) .6rem;
   margin-top: max(var(--inset), var(--study-inset, 0px));
 }
-#review-study [hidden] { display: none; }
+#review-study [hidden], #open-study-file[hidden] { display: none; }
 /* Account for the controls and handoff while the local receipt is read. */
 @media (scripting: enabled) and (min-width: 50rem) {
   #review-study:has(#review-interactive[hidden]) .review-intro { min-block-size: 17rem; margin-block-end: 16rem; }
@@ -860,6 +860,10 @@ export const publicStyle = sharedStyle + projectStyle + `
 #successor-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
 .successor-choice { display: flex; gap: .6rem; align-items: baseline; padding-block: .8rem; }
 @media (min-width: 48rem) { .successor-columns { grid-template-columns: 4fr 5fr; } }
+/* Keep the inherited selection beside the new measurements as the reader scrolls. */
+@media (min-width: 60rem) and (min-height: 34rem) {
+  .successor-columns > div:first-child { position: sticky; top: 0; }
+}
 .review-handoff { margin-top: clamp(2rem,4vw,3.5rem); display: grid; gap: 1.75rem var(--gap); align-items: start; }
 .review-handoff > * { min-width: 0; }
 .review-handoff h3 { margin: 0; font-size: 1.2rem; }
