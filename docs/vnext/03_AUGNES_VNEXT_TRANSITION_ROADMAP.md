@@ -85,6 +85,61 @@ carry forward. The [phase definitions](#phase-state-rule) still apply.
    Track what the recipient could do next, including a failure to transfer.
    Preserve negative results and keep prompted trials out of natural observation.
 
+### Finding activities from a topic or skill
+
+On 2027-01-02 the product owner added this path to the world roadmap.
+This work can proceed alongside story review, handoff and resumption.
+
+**Next — find a useful activity or draft a project.** A person, their
+assistant or an independent agent can start with a topic, a question
+or a skill they want to offer. For example, “Do these three articles
+describe different experiments?” should lead to a source comparison
+even when nobody is recruiting. For “Can I help check the data?”, show
+an open request and its terms if one is available.
+
+1. **Improve Explore first.** Use the existing web and agent routes to
+   find and rank public studies, News Watch sources, projects, open
+   requests and Lounge activities without a model. Use stable IDs across
+   surfaces. Prefer exact matches on localized labels, titles and
+   publishers. Avoid matching an acronym inside an unrelated word.
+   Return compact results with a source link, edition where relevant,
+   match reason and available action. Fetch details on demand. Show an
+   invitation to help only for a confirmed open request. Distinguish no
+   match, a disabled directory and a failed lookup.
+2. **Explain the choice in place.** Use the
+   [GuideBrief approach](./01_AUGNES_VNEXT_MASTERPLAN.md#guidebrief-present-meaning)
+   to show why a result fits, the evidence and one useful next step.
+   Agents can use the same structured results directly. Explore owns
+   discovery. Keep [GuideBrief v0.2](../GUIDEBRIEF_CONTRACT_V0_2.md)
+   read-only and scoped to the selected project.
+3. **Skip redundant model calls.** Run direct searches and reuse intent
+   supplied by an assistant or host without another model call. If
+   ambiguity could change the results, ask for clarification or try one
+   authorized call within budget to extract the missing intent. Send only
+   the necessary context. Match that intent to accessible results without
+   calling a model for each candidate. Keep direct search, reading and
+   resumption available if interpretation is declined or unavailable.
+4. **Resume or draft in private.** Look up prior work separately under
+   the participant’s permissions. Keep private context out of public
+   queries and URLs. Offer to resume or preview a private draft with a
+   question, sources and a first check. Let the participant edit, decline
+   or leave. A suggestion grants no access. Use the existing actions
+   and recheck availability and authority before creating a project,
+   joining, sending data, spending resources or contacting others.
+   Assignment requires both sides’ permission, which may already be
+   delegated.
+
+Compare direct search, improved Explore alone and Explore with optional
+interpretation on the same material, permissions and budget. Track useful
+actions completed, duplicate projects avoided and unexpected connections
+actually used. Record false matches, review time, additional model calls
+and cost. Separate prompted choices from independent discoveries.
+
+**Later.** Connect the selected topic to the globe and world views.
+Then use permitted history, skills and remaining budget to refine results.
+Explore introductions between willing participants with complementary
+skills and let them propose a joint project or organization.
+
 ### Returning on a phone
 
 Include a mobile web return in the first case. Close the original tab.
