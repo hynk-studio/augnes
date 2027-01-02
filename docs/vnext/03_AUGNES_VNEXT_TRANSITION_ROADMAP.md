@@ -85,6 +85,43 @@ carry forward. The [phase definitions](#phase-state-rule) still apply.
    Track what the recipient could do next, including a failure to transfer.
    Preserve negative results and keep prompted trials out of natural observation.
 
+### Finding activities from a topic or skill
+
+On 2027-01-02 the product owner added this path to the world roadmap.
+This work can proceed alongside story review, handoff and resumption.
+
+**Next — find a useful activity or draft a project.** A person, their
+assistant or an independent agent can start with a topic, a question
+or a skill they want to offer. For example, “Do these three articles
+describe different experiments?” should lead to a source comparison
+even when nobody is recruiting. For “Can I help check the data?”, show
+an open request and its terms if one is available.
+
+1. Let a language model, including the participant’s own assistant,
+   interpret the request. Reuse existing web and agent discovery routes
+   for accessible sources, projects, open requests and Lounge activities.
+   Explain why each result fits, link to it and show what the participant
+   can do now. Distinguish an empty result from an unavailable directory.
+   Keep direct search, reading and resumption usable without a model.
+2. Offer to resume relevant work the participant can access or prepare
+   a private draft with a question, supporting sources and a first check.
+   Let them edit, decline or leave. Keep private context out of public
+   queries. A suggestion grants no access. Creating a project, sending
+   data, spending resources or contacting others requires the applicable
+   authority. Assignment requires both sides’ permission, which may
+   already be delegated.
+
+Compare with direct search on the same material and permissions. Check
+whether participants complete a useful action, avoid a duplicate project
+or use an unexpected connection. Include false matches and the time and
+model cost of reviewing suggestions. Track prompted choices separately
+from independent discoveries.
+
+**Later.** Connect the selected topic to the globe and world views.
+Then use permitted history, skills and remaining budget to refine results.
+Explore introductions between willing participants with complementary
+skills and let them propose a joint project or organization.
+
 ### Returning on a phone
 
 Include a mobile web return in the first case. Close the original tab.
