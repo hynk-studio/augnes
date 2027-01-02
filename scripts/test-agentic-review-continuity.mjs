@@ -59,6 +59,9 @@ test('carry one checked Palmer handoff from home through a private revision and 
   await page.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   await page.send('Page.navigate',{url:origin+'/'});
   await ready(page,'document.querySelector(".intro-review")?.checkVisibility()','home shortcut');
+  assert.deepEqual(await page.eval('Array.from(document.querySelectorAll(".intro-roles a"), el => el.getAttribute("href"))'),[
+    '/research/palmer-penguins#model-connections','#agents','/research/palmer-penguins#review-study',
+  ]);
   await page.eval('document.querySelector(".intro-review").focus()');
   await page.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
   await page.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
@@ -75,6 +78,13 @@ test('carry one checked Palmer handoff from home through a private revision and 
     return prior.right<counter.left && prior.top>=bounds.top && counter.bottom<=bounds.bottom &&
       prior.bottom<=bounds.bottom && counter.top>=bounds.top;
   })()`));
+  await click(page,'#successor-plot > summary');
+  assert.equal(await page.eval('document.querySelectorAll("#successor-plot circle").length'),333);
+  await click(page,'#successor-plot [data-sample=without-gentoo]');
+  assert.match(await readText(page,'#successor-sample-live'),/214 birds .*\+214\.45/);
+  assert.equal(await page.eval('document.querySelectorAll("#successor-plot circle").length'),214);
+  assert(await page.eval('!document.querySelector("#successor-choose").checked && document.querySelector("#successor-download").disabled'));
+  await click(page,'#successor-plot > summary');
   await click(page,'#successor-choose');
   const file = await download(page,'#successor-download','first-download');
   const raw = await readFile(file), record = JSON.parse(raw);
@@ -86,6 +96,7 @@ test('carry one checked Palmer handoff from home through a private revision and 
   assert(await page.eval('document.activeElement.matches("#review-file > summary") && document.querySelector("#review-saved").hidden'));
   await choose(page,'#review-file-input',file);
   await click(page,'#successor-file');
+  await ready(page,'document.querySelector("#successor-plot [data-sample=recorded-sex]")?.getAttribute("aria-pressed")==="true"','recomputed plot');
   await click(page,'#successor-project');
   assert(await page.eval('document.activeElement.matches("#review-project > summary") && document.querySelector("#review-project").open'));
   await click(page,'#review-project a[href="/projects"]');

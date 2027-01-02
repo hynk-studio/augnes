@@ -846,6 +846,25 @@ export const publicStyle = sharedStyle + projectStyle + `
 .successor-columns { display: grid; gap: 1.2rem; align-items: start; }
 .successor-columns > div { min-width: 0; }
 .successor-columns > div:first-child { background: var(--soft); padding: 1rem; }
+#successor-plot { margin-block: .5rem; }
+#successor-plot > summary { color: var(--link); font-weight: 600; }
+#successor-plot [role=group] { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; margin-block: .4rem .8rem; }
+#successor-plot button { min-width: 0; padding: .4rem; font-size: .9rem; }
+#successor-plot button[aria-pressed=true] {
+  color: var(--selected); background: var(--chosen); border-color: var(--selected);
+  font-weight: 600; text-decoration: underline; text-underline-offset: .2em;
+}
+#successor-sample-live { font-variant-numeric: tabular-nums; font-weight: 600; }
+#successor-plot svg { display: block; width: 100%; height: auto; fill: currentColor; font-size: 13px; direction: ltr; }
+#successor-plot [data-species="Adélie"] { --point: var(--trace); }
+#successor-plot [data-species="Chinstrap"] { --point: var(--warning-line); }
+#successor-plot [data-species="Gentoo"] { --point: var(--selected); }
+#successor-plot circle { fill: var(--point); fill-opacity: .72; }
+#successor-plot .sample-key { display: flex; flex-wrap: wrap; gap: .3rem .9rem; font-size: .9rem; margin-block: .5rem; }
+#successor-plot .sample-key span::before {
+  content: ""; display: inline-block; width: .65em; height: .65em; margin-inline-end: .35em;
+  border-radius: 50%; background: var(--point);
+}
 #successor-claims { padding-left: 1.2rem; }
 #successor-claims li + li { margin-top: .75rem; }
 #successor-claims small { display: block; }

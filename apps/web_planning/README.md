@@ -51,8 +51,14 @@ any supported offer route separately from access to private files.
 
 Follow `assistant_connections.url` for the machine-readable connection catalogue. It identifies the routes this recipient site offers and the native or file-based routes that need separate setup. A client can request a transport and any number of required operations. [Host connection criteria](../../docs/HOST_INTEGRATIONS.md#connect-an-assistant-to-augnes)
 
-The signed-out home offers **Review a study** for a two-claim comparison and
-**Start your own question** for a News Watch draft. **Resume** separates a
+On the signed-out home, **Use your AI** opens the Palmer study’s model
+settings. **For agents** leads to the agent guide and the two public network
+definitions. Neither link starts a review or sends a question to a model.
+**Review a study** opens the two-claim comparison in the browser. The drawing
+links published resources and illustrates the three routes without reporting
+live events or activity counts.
+
+Choose **Start your own question** for a News Watch draft. **Resume** separates a
 browser review from a private workspace. In **Resume with an assistant**,
 the Research tab also opens a saved Palmer review, a review JSON file or
 model settings when independent agent access is unavailable. Use **Account
@@ -808,8 +814,12 @@ The study and its published evidence also work with JavaScript disabled.
 
 On a first visit, **Try a sample handoff** starts with both claims selected.
 If a compatible review is already saved, **Switch to successor** uses that
-selection instead. Test the species pairs, inspect the counterexample, then
-choose whether to reject the new claim. **Download follow-up JSON** includes
+selection instead. Test the species pairs, then open **Compare the four
+samples on a plot**. Compare all 333 birds with recorded sex against each of
+the three pairs on the same axes. The Adélie and Chinstrap pair has a positive
+slope even though the full set has a negative slope. Changing the view leaves
+the judgment unchanged. Choose whether to reject the new claim.
+**Download follow-up JSON** includes
 the original review, the new decision and its evidence. Open the file in
 another browser to check both against the published CSV without a model.
 

@@ -15,7 +15,12 @@ function build(surface: Surface) {
   // The home page embeds a search form and sign-in help. Ship just those
   // shared messages, without pulling in the whole directory or account UI.
   const workflow = (key: Key) => /^(connect|palmer|news|explore|account|signin|entrySearch|workShared|workspace|editor)\./.test(key);
-  const common = all.filter(key => surface === 'home' ? !workflow(key) : nav(key));
+  const featured = new Set<Key>([
+    'palmer.doPenguinsWithDeeperBillsTendToBe', 'palmer.changeTheSpeciesMix',
+    'palmer.checkInThisBrowser', 'palmer.optionalAgentReview',
+    'palmer.agentNetworkDefinition', 'palmer.successorNetwork',
+  ]);
+  const common = all.filter(key => surface === 'home' ? !workflow(key) || featured.has(key) : nav(key));
   const body = all.filter(key => {
     if (!workflow(key)) return false;
     if (key.startsWith(surface + '.')) return true;

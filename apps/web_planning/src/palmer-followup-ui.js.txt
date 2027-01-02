@@ -1,4 +1,4 @@
-import {checkScopeAction, readPublicFits} from './review-data.js';
+import {checkScopeAction, readPublicFits, samplePlot} from './review-data.js';
 import {compareClaims, sourceHash, study} from './palmer-review-basis.mjs';
 import {questions, assess, checkOriginal, confirmProposal, makeHandoff} from './palmer-followup.mjs';
 
@@ -45,6 +45,79 @@ function showRows(target,rows) {
   target.append(table);
 }
 
+// Fixed axes make the full sample and the three omissions comparable. The
+// segment stops at the observed depths for this sample.
+function scatter({points,ends}) {
+  const svg = (name,attributes,text) => {
+    const item = document.createElementNS('http://www.w3.org/2000/svg',name);
+    for (const [key,value] of Object.entries(attributes)) item.setAttribute(key,value);
+    if (text) item.textContent = text;
+    return item;
+  };
+  const x = depth => 44 + (depth - 13) * 29;
+  const y = mass => 182 - (mass - 2500) * .04;
+  const chart = svg('svg',{viewBox:'0 0 316 228','aria-hidden':'true'});
+  chart.append(svg('text',{x:4,y:14},'Body mass (g)'));
+  for (const mass of [3000,4000,5000,6000]) {
+    chart.append(svg('line',{x1:41,y1:y(mass),x2:305,y2:y(mass),stroke:'var(--line)'}),
+      svg('text',{x:36,y:y(mass)+4,'text-anchor':'end'},String(mass)));
+  }
+  for (const depth of [14,16,18,20,22])
+    chart.append(svg('text',{x:x(depth),y:200,'text-anchor':'middle'},String(depth)));
+  chart.append(svg('text',{x:306,y:223,'text-anchor':'end'},'Bill depth (mm)'));
+  for (const point of points) {
+    chart.append(svg('circle',{cx:x(point.x),cy:y(point.y),r:2.6,'data-species':point.species}));
+  }
+  const [a,b] = ends;
+  chart.append(svg('line',{x1:x(a.x),y1:y(a.y),x2:x(b.x),y2:y(b.y),stroke:'currentColor','stroke-width':2.5}));
+  return chart;
+}
+
+function showPlot(packet,rows) {
+  const samples = [packet.rows.find(row => row.id === 'recorded-sex'),...rows];
+  const panel = document.createElement('details');
+  panel.id = 'successor-plot';
+  const choices = document.createElement('div');
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label','Choose the birds to plot');
+  const live = document.createElement('p');
+  live.id = 'successor-sample-live';
+  live.setAttribute('role','status');
+  const figure = document.createElement('div');
+  const buttons = samples.map((row,index) => {
+    const button = node('button',index ? row.label : 'All three species');
+    button.type = 'button';
+    button.dataset.sample = row.id;
+    button.addEventListener('click',() => display(index));
+    return button;
+  });
+  function display(index) {
+    const row = samples[index];
+    const plot = samplePlot(packet,row);
+    if (!plot) {
+      figure.replaceChildren();
+      live.textContent = 'Recheck the samples to see this plot.';
+      return;
+    }
+    buttons.forEach((button,i) => button.setAttribute('aria-pressed',String(i === index)));
+    const slope = (row.slope > 0 ? '+' : '') + row.slope.toFixed(2).replace('-','−');
+    live.textContent = (pairs[row.id] ?? 'All three species') + ' · ' + row.n + ' birds · ' + slope + ' g/mm';
+    const legend = document.createElement('div');
+    legend.className = 'sample-key';
+    for (const name of new Set(plot.points.map(point => point.species))) {
+      const label = node('span',name);
+      label.dataset.species = name;
+      legend.append(label);
+    }
+    figure.replaceChildren(scatter(plot),legend);
+  }
+  choices.append(...buttons);
+  panel.append(node('summary','Compare the four samples on a plot'),choices,live,figure,
+    node('small','Each dot is one bird with recorded sex. The line shows the pooled fit. Changing the view leaves the decision unchanged.'));
+  display(0);
+  get('rows').after(panel);
+}
+
 function showOriginal(review,packet) {
   get('claims').replaceChildren(...compareClaims(packet).map(claim => {
     const item = document.createElement('li');
@@ -67,6 +140,7 @@ function status(message,warning=false) {
 }
 
 function clearDecision() {
+  get('plot')?.remove();
   get('result').hidden = true;
   get('handoff').hidden = true;
   get('choose').checked = false;
@@ -76,7 +150,7 @@ function clearDecision() {
   status('');
 }
 
-function showDecision({result,decision,reviewer,reopened}, warning='') {
+function showDecision({result,decision,reviewer,reopened}, packet, warning='') {
   const route = reopened ? 'File rechecked · reported ' + (reviewer ? reviewer.route + ' model' : 'browser check') :
     reviewer ? 'Agent result checked' : 'Browser check';
   const prefix = warning ? warning + ' Previous result · ' : '';
@@ -84,6 +158,8 @@ function showDecision({result,decision,reviewer,reopened}, warning='') {
   get('verdict').textContent = verdicts[decision.assessment];
   get('finding').textContent = decision.finding;
   showRows(get('rows'),result.rows);
+  get('plot')?.remove();
+  if (result.operation === 'compare_pairs') showPlot(packet,result.rows);
   get('next').replaceChildren(node('strong','Next check · '),decision.next_question);
   get('choice').textContent = decision.assessment === 'unresolved' ? 'Keep this question open and request data' :
     decision.assessment === 'revise' ? 'Reject only the new claim about every species pair' : 'Keep this finding for the recorded-sex sample';
@@ -173,7 +249,7 @@ export function bindSuccessor({route,download}) {
       get('source').textContent = 'Eight fits verified against the published CSV. The original selection stays intact.';
       if (previous) {
         chosen = {...previous,reopened:true};
-        showDecision(chosen);
+        showDecision(chosen,packet);
       }
     } catch {
       if (pending === controller) get('source').textContent = 'Could not verify the original review. Return to the editor and recheck the CSV.';
@@ -183,7 +259,7 @@ export function bindSuccessor({route,download}) {
   }
 
   function incomplete(message) {
-    if (chosen && chosen.decision.id === question().id) showDecision(chosen,message);
+    if (chosen && chosen.decision.id === question().id) showDecision(chosen,packet,message);
     else status(message,true);
   }
 
@@ -209,7 +285,7 @@ export function bindSuccessor({route,download}) {
       }
       if (pending !== controller || q !== question()) return;
       chosen = answer;
-      showDecision(answer);
+      showDecision(answer,packet);
     } catch {
       if (pending === controller) incomplete(useAgent ?
         'Agent review incomplete. Check the connection, evidence choice and citations, or check in this browser.' :
