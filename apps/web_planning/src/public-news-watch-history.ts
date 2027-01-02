@@ -25,12 +25,44 @@ export function historyDraftSource(pathname: string) {
   return {node, prompt};
 }
 
+type HistoryNode = typeof archive.nodes[number];
+
+function citation(node: HistoryNode) {
+  return `${node.date} · ${node.source} · ${node.title}\n${node.url}\n${node.summary}`
+    + (node.additionalUrl ? '\n' + node.additionalUrl : '');
+}
+
+// Use only the bundled archive. A question can survive several hops, so the
+// selected source and the question source need not share a direct edge.
+function draftEvidence(selected: HistoryNode, origin: HistoryNode, selection: string) {
+  const lines = [
+    citation(selected),
+    `AI history through ${archive.asOf} · ${path}#${selection}`,
+    `Question source (${origin.id}) · ${citation(origin)}`,
+  ];
+  const cited = new Set([selected.id, origin.id]);
+  const edge = archive.edges.find(e => cited.has(e.from) && cited.has(e.to));
+  if (edge) lines.push(`${edge.from} → ${edge.to} · ${edge.type} · ${edge.reason}`);
+  for (const group of archive.overlap) {
+    if (!group.members.includes(selected.id) && !group.members.includes(origin.id)) continue;
+    lines.push(`Shared claim · ${group.claim} (${group.members.join(', ')})`);
+    for (const id of group.members) {
+      if (cited.has(id)) continue;
+      const member = records.get(id)!;
+      lines.push(`${id} · ${member.source} · ${member.url}`);
+      if (member.additionalUrl) lines.push(member.additionalUrl);
+      cited.add(id);
+    }
+  }
+  return lines.join('\n');
+}
+
 export function historyExample({node, prompt}: NonNullable<ReturnType<typeof historyDraftSource>>) {
   const selection = node.id + (prompt && prompt.id !== node.id ? '/for/' + prompt.id : '');
   const question = prompt?.question ?? `What changed after “${node.title}”?`;
   const trigger = prompt?.recheck ?? 'When a later release, correction or independent study changes this account.';
-  const source = `${node.date} · ${node.source} · ${node.title}\n${node.url}\n${node.summary}`
-    + (node.additionalUrl ? '\n' + node.additionalUrl : '');
+  const origin = prompt && prompt.id !== node.id ? records.get(prompt.id) : undefined;
+  const source = origin ? draftEvidence(node, origin, selection) : citation(node);
   return `<div class="fold-strip fold-archive">
     <a href="${path}#${selection}" target="_blank" rel="noopener">${escape(node.title)}
       <small>AI history ↗ · ${escape(node.source)} · ${node.date}</small>

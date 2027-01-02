@@ -77,6 +77,37 @@ export async function checkAIHistory(visit, news) {
     assert(continued.includes('href="' + html + '#' + pair + '"'), 'return to source and question ' + pair);
     assert(continued.includes('href="' + records.get(id).url + '" target="_blank" rel="noreferrer"'));
   }
+  // Only the example field travels with the Markdown. The header also has data-source attributes.
+  async function draftSource(selection) {
+    const response = await visit(news.html + '/from/' + selection);
+    assert.equal(response.status, 200);
+    const example = (await response.text()).match(/<button\b[^>]*\bid="draft-example"[^>]*>/);
+    assert(example, 'missing draft example for ' + selection);
+    const source = example[0].match(/\bdata-source="([^"]*)"/)[1];
+    assert([...source].length <= 2000, 'fits the project source note');
+    return source;
+  }
+  const followup = await draftSource('c5/for/c2');
+  assert(followup.includes(html + '#c5/for/c2') && followup.includes(graph.asOf));
+  assert(followup.includes(records.get('c2').summary));
+  assert(followup.includes(overlap.find(g => g.members.includes('c2')).claim));
+  assert(followup.includes('c2 → c5') && followup.includes(edges.find(e => e.from === 'c2' && e.to === 'c5').reason));
+  const report = await draftSource('c3/for/c2');
+  for (const id of ['c2','c3','c4']) {
+    for (const source of [followup, report]) {
+      const url = records.get(id).url;
+      assert(source.includes(url) && source.indexOf(url) === source.lastIndexOf(url), id + ' cited once');
+    }
+  }
+  assert(followup.includes(records.get('c5').url));
+  const reverse = await draftSource('e1/for/c2');
+  assert(reverse.includes('e1 → c2') && reverse.includes('comparison'));
+  assert((await draftSource('a5/for/b1')).includes(records.get('b0').url));
+  const indirect = await draftSource('g28/for/c2');
+  assert(indirect.includes(records.get('g28').additionalUrl) && indirect.includes(records.get('c2').url));
+  assert(!indirect.includes('→'), 'retaining a question does not establish a direct link');
+  const detached = await draftSource('c3');
+  assert(detached.includes(records.get('c3').url) && !detached.includes(records.get('c2').url));
   for (const invalid of ['c5/for/c3', 'c5/for/', 'c5/for/c2/for/e1', 'unknown/for/c2']) {
     const res = await visit(news.html + '/from/' + invalid);
     // Anonymous requests that miss public routes receive the Worker's standard denial.
