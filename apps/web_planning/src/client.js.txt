@@ -1280,14 +1280,19 @@ function renderResearchReview(panel,prepared,caption,retained=false){
   panel.replaceChildren();
   const {review,basis}=prepared;
   const host=review.inference?.kind==='host' && review.inference.host;
-  panel.append(
-    recordElement('p',caption+' · revision '+basis.revision),
+  panel.append(recordElement('p',caption+' · revision '+basis.revision));
+  const original=prepared.followup && retained?recordElement('details'):panel;
+  if(original!==panel){
+    original.append(recordElement('summary','Original review · '+review.claims.length+(review.claims.length===1?' selected claim':' selected claims')));
+    panel.append(original);
+  }
+  original.append(
     recordElement('p',review.study+' · source '+review.source.revision+' · '+review.method),
     recordElement('p',host?'Reported review host · '+host:review.reviewer?'Reported reviewer · '+review.reviewer.network:'Reported local review'),
   );
   if(review.inference && !host){
     const {kind,model,origin}=review.inference;
-    panel.append(recordElement('p','Reported personal model · '+model+' via '+(kind==='otari'?'Otari relay':'direct provider')+' at '+origin));
+    original.append(recordElement('p','Reported personal model · '+model+' via '+(kind==='otari'?'Otari relay':'direct provider')+' at '+origin));
   }
   const claims=recordElement('ul');
   for(const claim of review.claims){
@@ -1307,16 +1312,17 @@ function renderResearchReview(panel,prepared,caption,retained=false){
     recordElement('p','Reviewed work fingerprint · '+basis.fingerprint));
   if(review.method_revision)evidence.append(recordElement('p','Method revision · '+review.method_revision));
   if(review.reviewer?.sha256)evidence.append(recordElement('p','Reported reviewer SHA-256 · '+review.reviewer.sha256));
-  panel.append(claims,evidence,recordElement('p','Next question · '+review.next_question),
+  original.append(claims,evidence,recordElement('p','Next question · '+review.next_question),
     recordElement('p','Recheck when · '+review.recheck_when));
   if(prepared.followup){
-    const {decision,reviewer,raw}=prepared.followup;
+    const {decision,rows,reviewer,raw}=prepared.followup;
     const heading={retain:'Supported by the original data',revise:'Counterexample found',unresolved:'New evidence needed'};
-    panel.append(recordElement('h4','Follow-up · '+heading[decision.assessment]),
+    panel.append(recordElement('h4','Palmer follow-up · '+heading[decision.assessment]),
       recordElement('p',decision.claim),recordElement('p',decision.finding));
-    if(decision.rows.length){
+    if(rows.length){
       const cited=recordElement('ul');
-      for(const row of decision.rows)cited.append(recordElement('li',row.id+' · '+row.slope+' '+decision.unit+' (n='+row.n+')'));
+      for(const row of rows)cited.append(recordElement('li',row.label+' · '+row.n+' birds · '+
+        (row.slope>0?'+':'')+row.slope.toFixed(2)+' '+decision.unit));
       panel.append(cited);
     }
     panel.append(recordElement('p','Next check · '+decision.next_question),

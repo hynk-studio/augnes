@@ -56,6 +56,7 @@ test('carry one checked Palmer handoff from home through a private revision and 
   }
   const first = await profile('first');
   const page = await first.publicPage();
+  await page.send('Emulation.setDeviceMetricsOverride',{width:1280,height:720,deviceScaleFactor:1,mobile:false});
   await page.send('Page.navigate',{url:origin+'/'});
   await ready(page,'document.querySelector(".intro-review")?.checkVisibility()','home shortcut');
   await page.eval('document.querySelector(".intro-review").focus()');
@@ -65,6 +66,15 @@ test('carry one checked Palmer handoff from home through a private revision and 
   await click(page,'#successor-local');
   await ready(page,'document.querySelector("#successor-result").checkVisibility()','example checked');
   assert.match(await readText(page,'#successor-finding'),/\+214\.45/);
+  assert(await page.eval(`(()=>{
+    const box=document.querySelector('#successor');
+    box.scrollTop=box.scrollHeight;
+    const prior=document.querySelector('#successor-claims').getBoundingClientRect();
+    const counter=document.querySelector('#successor-rows [data-counterexample]').getBoundingClientRect();
+    const bounds=box.getBoundingClientRect();
+    return prior.right<counter.left && prior.top>=bounds.top && counter.bottom<=bounds.bottom &&
+      prior.bottom<=bounds.bottom && counter.top>=bounds.top;
+  })()`));
   await click(page,'#successor-choose');
   const file = await download(page,'#successor-download','first-download');
   const raw = await readFile(file), record = JSON.parse(raw);
@@ -120,6 +130,12 @@ test('carry one checked Palmer handoff from home through a private revision and 
   await click(fresh,'#projects a[href="/?project='+project+'"]');
   await click(fresh,'[data-read-research-review]');
   await ready(fresh,'document.querySelector("#file-selection").innerText.includes("+214.45")','checked pair');
+  assert.match(await readText(fresh,'#file-selection'),/Without Gentoo · 214 birds · \+214\.45/);
+  const prior = '[data-read-research-review] + div > details';
+  assert(await fresh.eval('!document.querySelector("'+prior+'").open'));
+  await click(fresh,prior+' > summary');
+  assert.match(await readText(fresh,prior),/Within each of the six/);
+  await click(fresh,prior+' > summary');
   assert.deepEqual(await fresh.eval('saved.files[0]'),savedFile);
   assert.equal(await fresh.eval('saved.revision'),2);
   const resume = await fresh.eval('document.querySelector("#file-selection a[href*=review-file-input]").href');

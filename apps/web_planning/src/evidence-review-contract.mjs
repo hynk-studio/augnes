@@ -129,8 +129,8 @@ export async function prepareProjectReview(bytes, basis, loadPalmer) {
     requireField(typeof loadPalmer === 'function', 'Palmer follow-up verification unavailable');
     const {verifyHandoff,packet,run} = await loadPalmer();
     try {
-      const {decision,reviewer} = await verifyHandoff(parsed,packet,run);
-      followup = {decision,reviewer,raw};
+      const {decision,reviewer,result} = await verifyHandoff(parsed,packet,run);
+      followup = {decision,rows:result.rows,reviewer,raw};
     } catch {
       throw new Error('Invalid research review: the follow-up does not match the original review and the recalculated evidence.');
     }

@@ -860,6 +860,10 @@ export const publicStyle = sharedStyle + projectStyle + `
 #successor-status[data-state=warning] { background: var(--warning); border-color: var(--warning-line); }
 .successor-choice { display: flex; gap: .6rem; align-items: baseline; padding-block: .8rem; }
 @media (min-width: 48rem) { .successor-columns { grid-template-columns: 4fr 5fr; } }
+/* Keep the inherited selection beside the new measurements as the reader scrolls. */
+@media (min-width: 60rem) and (min-height: 34rem) {
+  .successor-columns > div:first-child { position: sticky; top: 0; }
+}
 .review-handoff { margin-top: clamp(2rem,4vw,3.5rem); display: grid; gap: 1.75rem var(--gap); align-items: start; }
 .review-handoff > * { min-width: 0; }
 .review-handoff h3 { margin: 0; font-size: 1.2rem; }

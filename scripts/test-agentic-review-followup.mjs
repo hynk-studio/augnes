@@ -86,14 +86,15 @@ test('a project carries either review without dropping the successor or relabell
   const plain = await prepareProjectReview(Buffer.from(JSON.stringify(original)),basis,offline);
   assert.deepEqual((await readProjectReview(plain.name,plain.text,offline)).review,original);
   for (const q of questions) {
-    const decision = assess(q,await run({operation:q.operation}));
+    const result = await run({operation:q.operation});
+    const decision = assess(q,result);
     const file = await makeHandoff(original,decision,null);
     const raw = JSON.stringify(file,null,2).replaceAll('\n','\r\n')+'\r\n';
     const input = Buffer.from(raw);
     const prepared = await prepareProjectReview(input,basis,load);
     const restored = await readProjectReview(prepared.name,prepared.text,load);
     assert.deepEqual(restored.review,original);
-    assert.deepEqual(restored.followup,{decision,reviewer:null,raw});
+    assert.deepEqual(restored.followup,{decision,rows:result.rows,reviewer:null,raw});
     await assert.rejects(prepareProjectReview(input,basis),/verification unavailable/);
     await assert.rejects(readProjectReview(prepared.name,prepared.text,offline),/no measurements/);
     const later = await prepareProjectReview(input,{...basis,revision:2},load);
