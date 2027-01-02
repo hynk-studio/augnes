@@ -442,6 +442,8 @@ async function checkFallbackPreview(page, story, blank) {
   await ready(page, 'document.querySelector("#news-watch-title").value === ' + JSON.stringify(story.question), 'previously suggested title');
   const history=JSON.parse(await readFile(new URL('../apps/web_planning/src/news-watch-ai-history.json',import.meta.url),'utf8'));
   const prompt=history.questions.find(q=>q.id==='c2'), follow=history.nodes.find(n=>n.id==='c5');
+  assert.equal(await page.eval('document.querySelector("#news-watch-context").dataset.historyLink'),'true',
+    'the recipient editor can return to the public graph');
   const selection='/news-watch/ai-history#c5/for/c2';
   const evidence=[follow.title,follow.url,follow.summary,'AI history through '+history.asOf+' · '+selection].join('\n');
   const reply=['# News Watch · Edition 1','## Reporting question',prompt.question,'## First source',evidence,

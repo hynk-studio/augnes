@@ -62,9 +62,11 @@ A match checks the selection only. Closing the dialog clears the reply.
 **Download draft with reply** keeps the reply as an indented quotation under
 `## Unverified AI review`. Review the file before importing it. The original
 and editable article will contain the reply. Your judgment stays blank.
-After saving, use **AI history** to reopen the source with the original
-question when the linked notes still match the archive. The graph opens the
-full edition. The home page cutoff stays in the file.
+After saving on the recipient site, use **AI history** to reopen the source
+with the original question when the linked notes still match the archive.
+The graph opens the full edition. The home page cutoff stays in the file.
+Other editors can import the file and keep its text without linking to a
+graph on their own host.
 
 ### Read the graph
 

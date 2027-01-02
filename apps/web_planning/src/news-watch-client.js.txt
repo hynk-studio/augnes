@@ -355,6 +355,9 @@ function newsHistorySelection({source,question,trigger}) {
 }
 
 function savedNewsLink(revision) {
+  // The shared editor can import the same evidence on every host. Only the
+  // recipient Worker serves the graph at this relative path.
+  if ($('news-watch-context').dataset.historyLink !== 'true') return;
   const notes = revision.sources.filter(s => s.trust_class === 'imported_unverified');
   const find = label => notes.filter(s => s.why_included === label);
   const sources = find('Unclassified / needs review'), questions = find('Open question');

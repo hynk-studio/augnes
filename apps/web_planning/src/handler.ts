@@ -581,7 +581,7 @@ export async function handle(request:Request,env:Environment,principal:Principal
       if(path==='/publications.js'&&!url.search)return new Response(publicationsScript,{headers:{...headers,'Content-Type':'text/javascript; charset=utf-8'}});
       if(path==="/" && (!url.search || selectedProject(request))) {
         const csrf=csrfToken(access,request);
-        return html(page(csrf,access),{"Set-Cookie":csrfCookie(access,csrf),
+        return html(page(csrf,access,principal.ingress==='public-recipient'),{"Set-Cookie":csrfCookie(access,csrf),
           "Content-Security-Policy":headers["Content-Security-Policy"]+"; media-src blob:"});
       }
       if(path==="/client.js" && !url.search) return new Response(betaUsageClient+'\n'+client+"\n"+fileNames+"\n"+ownerFiles+"\n"+recordWorkspaceClient+"\n"+exchangeRecovery+"\n"+exchangeClient+"\n"+returnTimingClient+"\n"+historyClient+"\n"+searchClient+"\n"+participantJournal+"\n"+reassessmentClient+"\n"+releaseWaitClient+"\n"+originalImageScript+"\n"+newsWatchClient+"\n"+newsSentenceReviewClient+"\n"+recordingClient,{headers:{...headers,"Content-Type":"text/javascript; charset=utf-8"}});

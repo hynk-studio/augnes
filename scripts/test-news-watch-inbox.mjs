@@ -195,6 +195,17 @@ test('bounded submitters and stable pages when the last item changes',async t=>{
   assert.equal((await data(editor())).items.length,0);
 });
 
+test('the owner editor can import a draft without offering the recipient-only graph', async t=>{
+  const f=await fixture(t);
+  delete f.env.PROJECT_ENTRY_MODE; // Open the owner's editor directly.
+  const editor=f.browser(owner,true);
+  const html=await (await editor(null,'',{path:'/'})).text();
+  assert(html.includes('id="news-watch-draft-file"'));
+  assert.match(html, /id="news-watch-context"[^>]*data-history-link="false"/);
+  assert.equal((await editor(null,'',{path:graph})).status,404);
+  assert.equal((await f.visit(graph)).status,200);
+});
+
 test('only independently approved relationships return to the featured story, without private receipt data', async t=>{
   const f=await fixture(t);
   const publisher=f.browser(owner,true);
