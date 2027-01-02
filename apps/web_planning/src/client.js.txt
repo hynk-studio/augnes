@@ -1277,6 +1277,7 @@ function clearResearchReview(revision){
   $('stage-research-review').hidden=true;
 }
 function renderResearchReview(panel,prepared,caption,retained=false){
+  panel.replaceChildren();
   const {review,basis}=prepared;
   const host=review.inference?.kind==='host' && review.inference.host;
   panel.append(
@@ -1307,8 +1308,45 @@ function renderResearchReview(panel,prepared,caption,retained=false){
   if(review.method_revision)evidence.append(recordElement('p','Method revision · '+review.method_revision));
   if(review.reviewer?.sha256)evidence.append(recordElement('p','Reported reviewer SHA-256 · '+review.reviewer.sha256));
   panel.append(claims,evidence,recordElement('p','Next question · '+review.next_question),
-    recordElement('p','Recheck when · '+review.recheck_when),
-    recordElement('p',retained?'Applicability at attachment was left for project review.':'Attaching this file leaves its applicability for project review.'));
+    recordElement('p','Recheck when · '+review.recheck_when));
+  if(prepared.followup){
+    const {decision,reviewer,raw}=prepared.followup;
+    const heading={retain:'Supported by the original data',revise:'Counterexample found',unresolved:'New evidence needed'};
+    panel.append(recordElement('h4','Follow-up · '+heading[decision.assessment]),
+      recordElement('p',decision.claim),recordElement('p',decision.finding));
+    if(decision.rows.length){
+      const cited=recordElement('ul');
+      for(const row of decision.rows)cited.append(recordElement('li',row.id+' · '+row.slope+' '+decision.unit+' (n='+row.n+')'));
+      panel.append(cited);
+    }
+    panel.append(recordElement('p','Next check · '+decision.next_question),
+      recordElement('p','Rechecked against the Palmer CSV. Reported review · '+(reviewer?reviewer.route+' model':'browser check')+'. Authorship is unverified.'));
+    if(retained){
+      const download=recordElement('button','Download follow-up JSON');
+      download.type='button';download.dataset.exportHandoff='';
+      const head=saved;
+      download.onclick=()=>{
+        if(!accessLost && saved===head && panel.isConnected && !panel.hidden)
+          downloadBytes(new Blob([raw],{type:'application/json'}),'palmer-followup-'+decision.id+'.json');
+      };
+      const open=recordElement('a','Open a review file in Palmer');
+      open.href='/research/palmer-penguins#review-file-input';open.target='_blank';open.rel='noopener noreferrer';
+      panel.append(download,document.createTextNode(' '),open);
+    }
+  }
+  panel.append(recordElement('p',retained?'Applicability at attachment was left for project review.':'Attaching this file leaves its applicability for project review.'));
+}
+const palmerUnavailable='The Palmer measurements could not be verified. Try again when the published CSV is available.';
+async function loadPalmerReview(){
+  try{
+    const [{readPublicFits,checkScopeAction},{verifyHandoff}]=await Promise.all([
+      import('/agentic/review-data.js'),import('/agentic/palmer-followup.mjs'),
+    ]);
+    const packet=await readPublicFits({}, {signal:AbortSignal.timeout(15000)});
+    return {verifyHandoff,packet,run:args=>checkScopeAction.run(args,{},packet)};
+  }catch{
+    throw new Error(palmerUnavailable);
+  }
 }
 // A file picker reads local material. Only staging the reviewed selection edits the draft.
 $('research-review-file').oninput=event=>event.stopPropagation();
@@ -1321,16 +1359,19 @@ $('research-review-file').onchange=async function(){
   stage.hidden=true;panel.replaceChildren();
   if(!file||!head||accessLost)return;
   const current=()=>!accessLost && saved===head && this.files[0]===file && this.isConnected;
+  panel.textContent='Checking the review…';
   try{
     const {prepareProjectReview,MAX_EVIDENCE_REVIEW_BYTES}=await import('/planning-review.mjs');
     if(!current())return;
     if(file.size>MAX_EVIDENCE_REVIEW_BYTES)throw new Error('Research review files must be at most 32 KiB.');
     const basis={...scope,work_id:head.work_id,...binding(head)};
-    const prepared=await prepareProjectReview(new Uint8Array(await file.arrayBuffer()),basis);
+    const prepared=await prepareProjectReview(new Uint8Array(await file.arrayBuffer()),basis,loadPalmerReview);
     if(!current())return;
     preparedResearchReview=prepared;renderResearchReview(panel,prepared,head.definition.goal);stage.hidden=false;
   }catch(error){
-    if(current())panel.textContent=error.message.startsWith('Invalid research review:')||file.size>32768
+    if(!current())return;
+    this.value='';
+    panel.textContent=error.message.startsWith('Invalid research review:')||error.message===palmerUnavailable||file.size>32768
       ? error.message : 'The review could not be read. Choose the file again.';
   }
 };
@@ -1418,14 +1459,15 @@ function addSavedResearchReview(row,file){
     if(!panel.hidden){panel.hidden=true;button.setAttribute('aria-expanded','false');return;}
     const head=saved;
     if(!head || accessLost)return;
-    panel.replaceChildren();panel.hidden=false;button.setAttribute('aria-expanded','true');
+    panel.textContent='Checking the review…';panel.hidden=false;button.setAttribute('aria-expanded','true');
     try{
       const [{readProjectReview},stored]=await Promise.all([import('/planning-review.mjs'),fileText(file,head)]);
-      const original=await readProjectReview(file.name,stored);
+      const original=await readProjectReview(file.name,stored,loadPalmerReview);
       if(!accessLost && saved===head && panel.isConnected)renderResearchReview(panel,original,'Recorded project basis',true);
     }catch(error){
       if(accessLost)throw error;
-      if(saved===head && panel.isConnected)panel.textContent='The saved review could not be verified. Open Saved context to check the file.';
+      if(saved===head && panel.isConnected)panel.textContent=error.message===palmerUnavailable?error.message:
+        'The saved review could not be verified. Open Saved context to check the file.';
     }
   });
 }

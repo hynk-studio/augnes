@@ -192,6 +192,7 @@ ${managed?'<p class="hint" id="attachment-space" hidden></p>':''}<label for="wor
 </details>
 <details id="research-review-import" hidden><summary>Attach a research review</summary>
 <p>Keep a review with this saved work. Choose a review JSON from a public research page, inspect its evidence and decide whether to attach it.</p>
+<p class="hint">A Palmer follow-up includes the original review. Checking it loads the public measurements from this site. Your file stays in this tab until you add it to the draft.</p>
 <label for="research-review-file">Research review JSON</label><input id="research-review-file" type="file" accept=".json,application/json">
 <details id="host-review"><summary>Review Palmer with your own agent</summary>
 <label for="host-review-kind">Review host</label><select id="host-review-kind"><option value="chatgpt">ChatGPT</option><option value="codex">Codex</option><option value="pi">pi</option><option value="other">Other host</option></select>

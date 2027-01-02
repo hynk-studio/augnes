@@ -96,7 +96,10 @@ export function introduction(entry: Entry) {
     <div class="intro-lead">
       <h1 data-copy="home.hero">A workspace for<br>people and AI agents.</h1>
       <p>${copy('home.lead')}</p>
-      <div class="intro-jump"><a href="#ways">${copy('home.ways')}</a><a href="#with-ai">${copy('home.useAI')}</a></div>
+      <div class="intro-jump">
+        <a class="intro-review" href="${study}#review-study">${copy('home.review')}</a>
+        <a href="#ways">${copy('home.ways')}</a><a href="#with-ai">${copy('home.useAI')}</a>
+      </div>
     </div>
     <nav ${aria('home.choose')}>
       ${option('explore','home.explore',browse,open?copy('home.find'):copy('home.browse'))}

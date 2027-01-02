@@ -39,6 +39,9 @@ body > .intro-header {
 .intro-jump { display: flex; flex-wrap: wrap; margin-top: 1.25rem; gap: 0 1.6rem; }
 .intro-jump a { gap: .5rem; }
 .intro-jump a::after { content: '↓' / ''; }
+.intro-jump .intro-review { font-weight: 650; color: var(--selected); }
+.intro-jump .intro-review::after { content: '→' / ''; }
+[dir=rtl] .intro-jump .intro-review::after { content: '←' / ''; }
 .entry-intro nav { border-top: 1px solid var(--line); }
 .entry-intro [data-task] {
   width: 100%; gap: clamp(.9rem,1.6vw,1.5rem); padding: 1.5rem .25rem;
@@ -109,7 +112,7 @@ body > .intro-header {
   .entry-intro [data-task] { padding-block: .6rem; }
 }
 @container entry (max-width: 21rem) {
-  .intro-jump { flex-wrap: nowrap; }
+  .intro-jump { column-gap: .85rem; }
   .intro-jump a { text-wrap: balance; }
   .entry-intro [data-task] { gap: .75rem; }
   .intro-mark { width: 2.25rem; }

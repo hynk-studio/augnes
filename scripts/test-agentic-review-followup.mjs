@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {readFile} from 'node:fs/promises';
 import {calculateFits,calculateSpeciesPairs,checkScopeAction,compareClaims,readPublicFits} from '../apps/web_planning/src/agentic-review-data.mjs';
 import {buildPalmerHostReview,evidenceRecord,localMethodRevision,nextQuestion,recheckWhen,sourceHash,sourceRevision,study} from '../apps/web_planning/src/palmer-review-basis.mjs';
-import {EVIDENCE_REVIEW_FORMAT,PERSONAL_EVIDENCE_REVIEW_FORMAT,validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
+import {EVIDENCE_REVIEW_FORMAT,PERSONAL_EVIDENCE_REVIEW_FORMAT,prepareProjectReview,readProjectReview,validateEvidenceReview} from '../apps/web_planning/src/evidence-review-contract.mjs';
 import {assess,checkOriginal,confirmProposal,makeHandoff,questions,supportsFollowup,verifyHandoff} from '../apps/web_planning/src/palmer-followup.mjs';
 
 const bytes = await readFile(new URL('../apps/web_planning/src/agentic-review-data.csv.txt',import.meta.url));
@@ -73,6 +74,34 @@ test('reuse, additional measurements and an open question preserve the inherited
     assert.deepEqual(validateEvidenceReview(file.original),original);
   }
   assert.equal(JSON.stringify(original),before);
+});
+
+test('a project carries either review without dropping the successor or relabelling the chosen revision',async () => {
+  const basis = {workspace_id:randomUUID(),project_id:randomUUID(),work_id:randomUUID(),revision:1,fingerprint:'sha256:'+'b'.repeat(64)};
+  const load = async (...args) => {
+    assert.deepEqual(args,[]);
+    return {verifyHandoff,packet,run};
+  };
+  const offline = async () => { throw new Error('no measurements'); };
+  const plain = await prepareProjectReview(Buffer.from(JSON.stringify(original)),basis,offline);
+  assert.deepEqual((await readProjectReview(plain.name,plain.text,offline)).review,original);
+  for (const q of questions) {
+    const decision = assess(q,await run({operation:q.operation}));
+    const file = await makeHandoff(original,decision,null);
+    const raw = JSON.stringify(file,null,2).replaceAll('\n','\r\n')+'\r\n';
+    const input = Buffer.from(raw);
+    const prepared = await prepareProjectReview(input,basis,load);
+    const restored = await readProjectReview(prepared.name,prepared.text,load);
+    assert.deepEqual(restored.review,original);
+    assert.deepEqual(restored.followup,{decision,reviewer:null,raw});
+    await assert.rejects(prepareProjectReview(input,basis),/verification unavailable/);
+    await assert.rejects(readProjectReview(prepared.name,prepared.text,offline),/no measurements/);
+    const later = await prepareProjectReview(input,{...basis,revision:2},load);
+    assert.notEqual(later.name,prepared.name);
+    await assert.rejects(readProjectReview(prepared.name,later.text,load),/attachment identity/);
+    file.decision.evidence_ids.push('uncited');
+    await assert.rejects(prepareProjectReview(Buffer.from(JSON.stringify(file)),basis,load),/does not match/);
+  }
 });
 
 test('personal and host review versions preserve the original method and attribution on reopening',async () => {

@@ -68,6 +68,7 @@ function status(message,warning=false) {
 
 function clearDecision() {
   get('result').hidden = true;
+  get('handoff').hidden = true;
   get('choose').checked = false;
   get('download').disabled = true;
   get('export').textContent = 'Includes the original review. Reopen this file with Open review JSON on the study page.';
@@ -87,6 +88,7 @@ function showDecision({result,decision,reviewer,reopened}, warning='') {
   get('choice').textContent = decision.assessment === 'unresolved' ? 'Keep this question open and request data' :
     decision.assessment === 'revise' ? 'Reject only the new claim about every species pair' : 'Keep this finding for the recorded-sex sample';
   get('result').hidden = false;
+  get('handoff').hidden = !reopened;
   get('status').focus({preventScroll:true});
   const room = dialog.getBoundingClientRect().bottom - get('status').getBoundingClientRect().top;
   get('status').scrollIntoView({block:room < Math.min(340,dialog.clientHeight / 2) ? 'start' : 'nearest'});
@@ -219,6 +221,16 @@ export function bindSuccessor({route,download}) {
   get('ask').addEventListener('click',() => check(true));
   get('local').addEventListener('click',() => check(false));
   get('choose').addEventListener('change',controls);
+  function leaveFor(id) {
+    const panel = document.getElementById(id);
+    dialog.close();
+    panel.open = true;
+    const target = panel.querySelector('summary');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'center'});
+  }
+  get('reopen').addEventListener('click',() => leaveFor('review-file'));
+  get('project')?.addEventListener('click',() => leaveFor('review-project'));
   get('download').addEventListener('click',async () => {
     if (!chosen || pending || !get('choose').checked) return;
     const selection = chosen;
@@ -228,6 +240,7 @@ export function bindSuccessor({route,download}) {
       const file = await makeHandoff(original,selection.decision,selection.reviewer);
       if (pending !== controller || selection !== chosen || !get('choose').checked) return;
       const name = download(file);
+      get('handoff').hidden = false;
       get('export').textContent = 'Download requested · ' + name + '. Open this file in a fresh browser to verify both reviews.';
     } catch {
       if (pending === controller) get('export').textContent = 'Could not prepare this file. Your original review is unchanged.';

@@ -1,6 +1,6 @@
 import {checkScopeAction, compareClaims, draftClaims, localMethodRevision, matchesComparison, nextQuestion, readFitsAction, readPublicFits,
   recheckWhen, sameMeasurements, sha256, sourceHash, study} from '/agentic/review-data.js';
-import {matchesPalmerRecord, publishedPalmerRows} from '/agentic/palmer-review-basis.mjs';
+import {matchesPalmerRecord, publishedPalmerRows, sourceRevision} from '/agentic/palmer-review-basis.mjs';
 import {followupFormat, supportsFollowup, verifyHandoff} from '/agentic/palmer-followup.mjs';
 import {bindSuccessor} from '/agentic/followup-ui.js';
 import {EVIDENCE_REVIEW_FORMAT, MAX_EVIDENCE_REVIEW_BYTES, PERSONAL_EVIDENCE_REVIEW_FORMAT,
@@ -80,6 +80,18 @@ function openSavedSuccessor() {
 }
 el('successor-start').addEventListener('click',openSavedSuccessor);
 el('successor-saved').addEventListener('click',openSavedSuccessor);
+// This is the published example, never the reader's selection or an agent run.
+// open() checks the original against the pinned CSV before enabling any action.
+el('successor-example').addEventListener('click',() => {
+  if (running) return;
+  const rows = publishedPalmerRows();
+  successor.open({
+    format:EVIDENCE_REVIEW_FORMAT,study,method:'augnes_review',method_revision:localMethodRevision,
+    source:{revision:sourceRevision,sha256:sourceHash},unit:'g/mm',
+    evidence:rows.map(({id,n,slope}) => ({id,n,slope})),claims:compareClaims({rows}),
+    reviewer:null,next_question:nextQuestion,recheck_when:recheckWhen,
+  },'Sample handoff · Browser check');
+});
 
 function showRoute() {
   const connection = settings?.current();
@@ -200,6 +212,7 @@ function controls() {
   el('review-recover').disabled = running || needsReload;
   el('successor-start').disabled = el('successor-saved').disabled = running || needsReload;
   el('successor-file').disabled = running;
+  el('successor-example').disabled = running;
   showRoute();
   el('review-local').hidden = !mustChooseLocal;
   el('review-selection').disabled = running;
@@ -534,6 +547,7 @@ function showSaved(record) {
   el('review-saved').hidden = false;
   const supported = supportsFollowup(record.review);
   el('successor-start').hidden = el('successor-saved').hidden = !supported;
+  el('successor-example').hidden = el('sample-note').hidden = supported;
   el('successor-intro').textContent = supported ? 'Test a new claim with saved version ' + record.revision + '.' :
     'Save a check of the current Palmer edition to try a follow-up.';
 }
@@ -737,6 +751,7 @@ async function ask(event) {
       actions:{read_fits:{...readFitsAction, run:async (input, context) => {
         const verified = await readPublicFits(input,context);
         actionRead = true;
+        if (!controller.signal.aborted) status('Eight fits checked. Waiting for the agent to cite the evidence for each claim…');
         return verified;
       }}},
       peerRequiresActions:['read_fits'],
@@ -1372,6 +1387,7 @@ restore().catch(() => {
   el('review-actions').hidden = false;
   el('review-agent').hidden = false;
   el('review-interactive').hidden = false;
+  el('open-study-file').hidden = false;
   el('resume-link').hidden = false;
   el('review-fallback').hidden = true;
   if (follow) {

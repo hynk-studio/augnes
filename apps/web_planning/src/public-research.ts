@@ -270,7 +270,8 @@ ${palmer ? studyNavigation(Boolean(plot)) : ''}
 <p class="record-context"><a data-back-to-results hidden>← Back to results</a>
   <a href="/explore">Explore</a> / Published research / ${study.label}</p>
 <div class="public-title"><h1>${study.question ?? study.title}</h1>
-${palmer?'<a href="#review-study" class="action-link">Review the two claims ↓</a>':''}</div>
+${palmer?`<div class="public-actions"><a href="#review-study" class="action-link">Review the two claims ↓</a>
+  <a id="open-study-file" href="#review-file-input" hidden>Open a review file</a></div>`:''}</div>
 <p class="public-lead">${study.introduction}</p>
 ${palmer ? `<p class="study-source">${foldMark('prior')}${study.source} · <a href="/agentic/penguins.csv" download="penguins.csv">Download the CSV used here</a></p>` : ''}
 ${palmer ? comparisonBench(plot) : `${study.path === '/research/openrefine-recipes' ? recipeRuns :

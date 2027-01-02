@@ -733,7 +733,7 @@ export const publicStyle = sharedStyle + projectStyle + `
   border-top: 1px solid var(--line); padding-block: var(--inset) .6rem;
   margin-top: max(var(--inset), var(--study-inset, 0px));
 }
-#review-study [hidden] { display: none; }
+#review-study [hidden], #open-study-file[hidden] { display: none; }
 /* Account for the controls and handoff while the local receipt is read. */
 @media (scripting: enabled) and (min-width: 50rem) {
   #review-study:has(#review-interactive[hidden]) .review-intro { min-block-size: 17rem; margin-block-end: 16rem; }
