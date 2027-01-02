@@ -104,4 +104,103 @@
       finish(fallback);
     }
   };
+
+  // Keep public source and publication cutoff in the fragment only. With
+  // scripts off the same anchors lead straight to the published graph.
+  const story = document.querySelector('.intro-story');
+  if (!story) return;
+  const times = story.querySelector('.story-time');
+  const dates = [...times.querySelectorAll('[data-until]')];
+  const sources = [...story.querySelectorAll('[data-story-source]')];
+  const readings = [...story.querySelectorAll('[data-story-reading]')];
+  const compare = story.querySelector('#story-compare');
+  const personal = story.querySelector('[data-open=brief]');
+  const draftLink = story.querySelector('#story-draft');
+  const brief = story.querySelector('#story-brief');
+  const both = brief.querySelector('#story-both');
+  const text = brief.querySelector('textarea');
+  const id = link => link.dataset.storySource;
+  const reading = link => readings.find(item => item.dataset.storyReading === id(link));
+  let selected, until;
+
+  function show(link, date) {
+    selected = link;
+    until = date;
+    const pending = link.dataset.date > date;
+    story.toggleAttribute('data-early', date === dates[0].dataset.until);
+    for (const button of dates) {
+      button.setAttribute('aria-pressed', String(button.dataset.until === date));
+    }
+    for (const item of sources) {
+      item.hidden = item.dataset.date > date;
+      if (item === link && !pending) item.setAttribute('aria-current', 'true');
+      else item.removeAttribute('aria-current');
+      reading(item).hidden = item !== link || pending;
+    }
+    story.querySelector('#story-pending').hidden = !pending;
+    compare.hidden = personal.hidden = draftLink.hidden = pending;
+    story.querySelector('.story-earth').href = (pending ? sources[0] : link).getAttribute('href');
+    compare.href = link.getAttribute('href');
+    draftLink.href = link.dataset.draft;
+  }
+
+  function restore() {
+    const match = /^#watch-([a-z0-9]+)(-early)?$/.exec(location.hash);
+    const link = sources.find(item => id(item) === match?.[1]);
+    show(link || sources[0], dates[link && match?.[2] ? 0 : 1].dataset.until);
+  }
+  function choose(link, date) {
+    if (selected === link && date === until) return;
+    const suffix = date === dates[0].dataset.until ? '-early' : '';
+    history.pushState(null, '', '#watch-' + id(link) + suffix);
+    show(link, date);
+  }
+  const plainClick = event => !event.defaultPrevented && !event.button &&
+    !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+  for (const item of sources) item.addEventListener('click', event => {
+    if (!plainClick(event)) return;
+    event.preventDefault();
+    choose(item, until);
+  });
+  for (const button of dates) button.onclick = () => choose(selected, button.dataset.until);
+  window.addEventListener('popstate', () => {
+    for (const panel of story.querySelectorAll('dialog[open]')) panel.close();
+    if (!location.hash || location.hash.startsWith('#watch-')) restore();
+  });
+  restore();
+  times.hidden = false;
+
+  function preview() {
+    const lines = sources.filter(link => link.dataset.date <= until &&
+      (link === sources[0] || link === selected || (both.checked && link.hasAttribute('data-report'))))
+      .map(link => {
+        const item = reading(link);
+        return (link === selected ? 'Selected · ' : '') + item.querySelector('b').textContent +
+          ' · ' + link.dataset.date + '\n' + item.dataset.original + '\n' + item.querySelector('a').href;
+      });
+    text.value = [text.dataset.question, 'Published through ' + until,
+      ...lines, 'Next check · ' + text.dataset.recheck,
+      'Source graph · ' + story.dataset.edition + '\n' + selected.href].join('\n\n');
+  }
+  both.onchange = preview;
+  brief.querySelector('#story-select').onclick = () => { text.focus(); text.select(); };
+  for (const trigger of story.querySelectorAll('[data-open]')) {
+    const panel = story.querySelector('#story-' + trigger.dataset.open);
+    if (!panel?.showModal) continue;
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-controls', panel.id);
+    trigger.addEventListener('click', event => {
+      if (!plainClick(event)) return;
+      event.preventDefault();
+      if (panel === brief) { both.checked = false; preview(); }
+      panel.showModal();
+      panel.scrollTop = 0;
+    });
+  }
+  for (const panel of story.querySelectorAll('dialog')) {
+    panel.addEventListener('click', event => {
+      if (event.target.closest('[data-done],a')) panel.close();
+    });
+    panel.addEventListener('close', () => { both.checked = false; text.value = ''; });
+  }
 })();

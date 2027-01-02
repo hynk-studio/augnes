@@ -241,6 +241,15 @@ export async function checkProjectDirectory({ root: owned, passed }) {
       assert.deepEqual(tasks.map(([link, task]) => [task, targets(link)[0]]), [
         ['explore', browse], ['start', project || entry.news_watch.html], ['resume', entry.private_work.url],
       ], 'each task provides a working destination without JavaScript');
+      const graph = entry.news_watch.start_url;
+      for (const selection of ['c2','c4/for/c2','c3/for/c2','c5/for/c2']) {
+        assert(targets(intro).includes(graph + '#' + selection), 'script-free source keeps the study question');
+      }
+      assert(targets(intro).includes(entry.news_watch.html + '/from/c2'));
+      const agentStory = main.match(/<dialog[^>]* id="story-agents"[^>]*>([^]*?)<\/dialog>/)[1];
+      assert.deepEqual(targets(agentStory), ['#agents', browse]);
+      assert(agentStory.includes('No public agent activity or open role is linked to this story.'),
+        'public directory availability says nothing about this particular study');
       const panel = task => main.match(new RegExp('<dialog[^>]* id="intro-' + task + '"[^>]*>([^]*?)</dialog>'))[1];
       const explore = panel('explore'), start = panel('start'), resume = panel('resume');
       assert.equal(targets(explore)[0], browse);
