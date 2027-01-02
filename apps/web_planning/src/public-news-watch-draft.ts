@@ -1,3 +1,4 @@
+import { featuredCase } from './news-watch-story';
 import { dot, foldMark, graphic, repeat, round } from './fold-graphics';
 import { appearanceHead } from './web-appearance';
 import { escape } from './page';
@@ -22,6 +23,7 @@ export const newsWatchDraft = {
   template_url: path + '.md',
   archived_comparison_url: '/news-watch/drought.json',
   ai_history: aiHistory,
+  featured: featuredCase,
   filename: 'news-watch-template.md',
   instructions: 'Save the Markdown locally and replace the three bracketed prompts. Reopen the file when the next check comes due.',
   markdown: article(field => `[${field.prompt}]`),

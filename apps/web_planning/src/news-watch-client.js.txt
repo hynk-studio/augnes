@@ -334,6 +334,46 @@ function newsArticleOrigins(revision) {
     .map(m => m.from).sort((a,b) => a.revision-b.revision);
 }
 
+// Look up an existing source and question, never render a Markdown URL.
+// A match is a navigation aid, not approval or proof of authorship.
+function newsHistorySelection({source,question,trigger}) {
+  const {path,asOf,sources,questions,legacy} = newsFormat.history;
+  const lines = source.split('\n');
+  const markers = lines.filter(line => line.startsWith('AI history through '));
+  if (markers.length === 0) {
+    const old = legacy.find(row => row.citation === source && questions[row.question] === question && row.trigger === trigger);
+    if (!old) return;
+    return old.id === old.question ? old.id : old.id + '/for/' + old.question;
+  }
+  const prefix = 'AI history through ' + asOf + ' · ' + path + '#';
+  if (markers.length !== 1 || !markers[0].startsWith(prefix)) return;
+  const selection = markers[0].slice(prefix.length);
+  const [id,origin=id,...extra] = selection.split('/for/');
+  if (extra.length || !Object.hasOwn(sources,id) || !Object.hasOwn(questions,origin) ||
+      sources[id] !== lines[1] || questions[origin] !== question) return;
+  return selection;
+}
+
+function savedNewsLink(revision) {
+  const notes = revision.sources.filter(s => s.trust_class === 'imported_unverified');
+  const find = label => notes.filter(s => s.why_included === label);
+  const sources = find('Unclassified / needs review'), questions = find('Open question');
+  if (sources.length !== 1 || questions.length !== 1) return;
+  const basis = revision.relations?.materials?.find(m => m.source_ref === questions[0].source_ref);
+  if (!basis?.dependencies?.includes(sources[0].source_ref)) return;
+  const triggers = find('Next check');
+  const selection = newsHistorySelection({source:sources[0].bounded_summary,question:questions[0].bounded_summary,
+    trigger:triggers.length === 1 ? triggers[0].bounded_summary : null});
+  if (!selection) return;
+  const link = recordElement('a','AI history · ' + newsFormat.history.asOf + ' · ' + selection + ' ↗');
+  link.id = 'news-watch-return';
+  link.href = newsFormat.history.path + '#' + selection;
+  link.target = '_blank';
+  link.rel = 'noreferrer';
+  link.dir = 'ltr';
+  $('news-watch-context').append(link);
+}
+
 function showNewsWatchContext(revision, citation) {
   if (!revision) return;
   if (citation && citation.fingerprint !== revision.fingerprint) {
@@ -362,7 +402,10 @@ function showNewsWatchContext(revision, citation) {
     return;
   }
   const used = newsArticleOrigins(revision);
-  if (used.length) newsArticleContext(used);
+  if (used.length) {
+    newsArticleContext(used);
+    savedNewsLink(revision);
+  }
 }
 
 // Only the known, unambiguous edition layout can supply suggestions. The
@@ -370,6 +413,19 @@ function showNewsWatchContext(revision, citation) {
 function newsDraftSections(text) {
   const lines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/);
   if (lines.shift()?.trimEnd() !== newsFormat.heading) return null;
+  // A review is a separate, indented quotation. Never infer evidence,
+  // a judgment or a command from the pasted body, even if it has headings.
+  const review = lines.indexOf('## Unverified AI review');
+  let reply;
+  if (review >= 0) {
+    const tail = lines.splice(review);
+    if (tail[1] !== '') return null;
+    const block = tail.slice(2);
+    if (block.at(-1) === '') block.pop();
+    if (!block.length || !block.every(line => line.startsWith('    '))) return null;
+    reply = block.map(line => line.slice(4)).join('\n');
+    if (!reply.trim() || [...reply].length > 1500) return null;
+  }
   const headings = new Map(newsFormat.fields.map(field => ['## '+field.label,field.name]));
   const sections = new Map();
   let current;
@@ -387,6 +443,10 @@ function newsDraftSections(text) {
   const values = Object.fromEntries([...sections].map(([key,body]) => [key,body.join('\n').trim()]));
   for (const field of newsFormat.fields) {
     if (values[field.name] === '['+field.prompt+']') values[field.name] = '';
+  }
+  if (reply) {
+    if (!newsHistorySelection(values)) return null;
+    values.reply = reply;
   }
   return values;
 }
@@ -452,6 +512,8 @@ function clearNewsDraft(keepPicker = false) {
   $('news-watch-draft-review').hidden = $('news-watch-draft-review').disabled = true;
   $('news-watch-draft-clear').hidden = true;
   $('news-watch-draft-original').textContent = '';
+  $('news-watch-reply').hidden = true;
+  $('news-watch-reply').querySelector('pre').textContent = '';
   $('news-watch-draft-status').textContent = '';
   if (!keepPicker) showNewsArticleState();
 }
@@ -498,6 +560,8 @@ async function chooseNewsDraft() {
     newsDraft = {name:file.name, files:picker.files, source, text, sections};
     $('news-watch-draft-clear').hidden = false;
     $('news-watch-draft-original').textContent = text;
+    $('news-watch-reply').hidden = !sections?.reply;
+    $('news-watch-reply').querySelector('pre').textContent = sections?.reply ?? '';
     const title = $('news-watch-title'), question = sections?.question?.replace(/\s+/g,' ') ?? '';
     if (!title.value && question.length <= title.maxLength) title.dataset.suggested = title.value = question;
     $('news-watch-draft-review').disabled = $('news-watch-draft-review').hidden = false;
