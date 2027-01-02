@@ -44,8 +44,9 @@ export function directorySearch(query = '', open = false):string {
 }
 
 export function directoryItems(projects: Directory['projects'], {
-  heading='h2', withActivities=false, questionsFirst=false,
-}: {heading?:'h2'|'h3'; withActivities?:boolean; questionsFirst?:boolean} = {}): string {
+  heading='h2', withActivities=false, questionsFirst=false, note, intakeUnavailable=false,
+}: {heading?:'h2'|'h3'; withActivities?:boolean; questionsFirst?:boolean;
+    note?:(project:Directory['projects'][number])=>string; intakeUnavailable?:boolean} = {}): string {
   return projects.map(project => {
     const activity=withActivities && relatedActivity(project);
     const current=project.highlight || project.status;
@@ -58,7 +59,7 @@ export function directoryItems(projects: Directory['projects'], {
     const purpose=`<p translate="no" dir="auto">${escape(shortText(project.purpose,260))}</p>`;
     const status=current?`<p class="project-status">${foldMark('source')}<strong>${project.highlight?'Highlight':'Status'}</strong> · <bdi translate="no">${escape(shortText(current))}</bdi></p>`:'';
     const sharedQuestion=question===project.purpose;
-    const prompt=!question?'<p class="hint">No open request listed.</p>':
+    const prompt=intakeUnavailable?'':!question?'<p class="hint">No open request listed.</p>':
       sharedQuestion && !questionsFirst?`<p class="open-question">${foldMark('question')}<strong>Open for contributions</strong></p>`:
       `<p class="open-question">${foldMark('question')}<strong>Open question</strong> · <bdi translate="no">${escape(shortText(question,sharedQuestion?260:160))}</bdi></p>`;
     const actions=`<div class="public-actions">
@@ -71,6 +72,7 @@ export function directoryItems(projects: Directory['projects'], {
     const header=drawing && !questionsFirst?`<div class="project-heading">${title}${drawing}</div>`:title;
     return `<article class="context-note project-card">
       ${header}
+      ${note?.(project)??''}
       ${questionsFirst ? prompt + actions + (sharedQuestion?'':purpose) + status + drawing : purpose + status + prompt + actions}
     </article>`;
   }).join('');

@@ -254,6 +254,14 @@ function readCursor(env:Environment,token:string,filter:string):Cursor {
 
 // SQLite lower() only folds ASCII. Normalize the question displayed on the
 // card in the same way as listing text. Never persist it in the listing.
+// Short ASCII terms are common acronyms. Bound them before paging, both
+// here and in SQLite. Only literal letters can enter a GLOB pattern.
+const shortWord=/^[a-z]{2,4}$/;
+export function directoryTerm(text:string,term:string) {
+  if(!shortWord.test(term))return text.includes(term);
+  return new RegExp('(^|[^a-z0-9])'+term+'([^a-z0-9]|$)').test(text);
+}
+
 async function questionMatches(db:Database,env:Environment,request:string,terms:string[]) {
   const {results}=await db.prepare(`${publications}, cards AS (
     SELECT d.revision,d.search_text,json_extract(d.material,'$.name') AS name,${request} AS request_id
@@ -265,11 +273,18 @@ async function questionMatches(db:Database,env:Environment,request:string,terms:
     .bind(...publicationScopeValues(env)).all<{request_id:string;revision:number;search_text:string;question:string}>();
   return results.flatMap(row=>{
     const question=searchable(row.question);
-    return terms.every(term=>row.search_text.includes(term) || question.includes(term)) ? [[row.request_id,row.revision]] : [];
+    return terms.every(term=>directoryTerm(row.search_text,term) || directoryTerm(question,term))
+      ? [[row.request_id,row.revision]] : [];
   });
 }
 
 export async function readDirectory(env:Environment,params:URLSearchParams,showApps=false) {
+  const {projects,next}=await readDirectoryPage(env,params,showApps);
+  return {projects,next};
+}
+
+// Keep a readable page usable when only the intake migration is missing.
+export async function readDirectoryPage(env:Environment,params:URLSearchParams,showApps=false) {
   const db=publicDatabase(env),{query,open}=directoryQuery(params);
   const filter=hash(canonical([env.WORKSPACE_ID,query,open]));
   const after=params.has('cursor')?readCursor(env,params.get('cursor')!,filter):null;
@@ -280,7 +295,13 @@ export async function readDirectory(env:Environment,params:URLSearchParams,showA
   const rank=query?`CASE WHEN d.search_name=? THEN 0 WHEN instr(d.search_name,?)>0 THEN 1 ELSE 2 END`:'0';
   const terms=query.split(' ');
   const questions=query && apps?await questionMatches(db,env,request,terms):[];
-  const match=query?`AND (NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(ranked.search_text,term.value)=0)
+  // Only the projected request_id is public. A private publication selection
+  // or a closed request must never become discoverable through an ID lookup.
+  const byId=UUID.test(query);
+  const words=terms.filter(term=>shortWord.test(term)).map(term=>'*[^a-z0-9]'+term+'[^a-z0-9]*');
+  const match=query?`AND (${byId?'ranked.id=? OR ranked.request_id=? OR ':''}
+    (NOT EXISTS(SELECT 1 FROM json_each(?) term WHERE instr(ranked.search_text,term.value)=0)
+      AND NOT EXISTS(SELECT 1 FROM json_each(?) word WHERE (' '||ranked.search_text||' ') NOT GLOB word.value))
     OR (request_id,listing_revision) IN (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?)))`:'';
   const next=after?(query?'AND (rank>? OR (rank=? AND (listed_at,id)<(?,?)))':'AND (listed_at,id)<(?,?)'):'';
   const order=`ORDER BY ${query?'rank,':''}listed_at DESC,id DESC`;
@@ -291,7 +312,8 @@ export async function readDirectory(env:Environment,params:URLSearchParams,showA
     WHERE 1 ${open?'AND request_id IS NOT NULL':''} ${match} ${next} ${order} LIMIT ?)
     SELECT page.*${apps?',p.*':''} FROM page
       ${apps?'LEFT JOIN web_planning_public_request p ON p.publication_id=page.request_id':''} ${order}`)
-    .bind(...publicationScopeValues(env),...(query?[query,query,JSON.stringify(terms),JSON.stringify(questions)]:[]),
+    .bind(...publicationScopeValues(env),...(query?[query,query,...(byId?[query,query]:[]),
+      JSON.stringify(terms),JSON.stringify(words),JSON.stringify(questions)]:[]),
       ...(after?[...(query?[after.rank,after.rank]:[]),after.listed_at,after.id]:[]),pageSize+1)
     .all<Cursor & Publication & ListedRow & {request_id:string|null}>();
   const page=rows.results.slice(0,pageSize);
@@ -307,6 +329,6 @@ export async function readDirectory(env:Environment,params:URLSearchParams,showA
       request_url:row.request_id?'/public-requests/'+row.request_id:null};
   });
   const last=page.at(-1);
-  return {projects,next:rows.results.length>pageSize && last?seal({env},{kind:'public_project_page',filter,
+  return {projects,intakeUnavailable:configured && !apps,next:rows.results.length>pageSize && last?seal({env},{kind:'public_project_page',filter,
     rank:last.rank,listed_at:last.listed_at,id:last.id}):null};
 }

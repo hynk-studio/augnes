@@ -1,18 +1,20 @@
 import { foldMark } from './fold-graphics';
+import { messages } from '../../../design/i18n/catalogue.mjs';
 import { collaborationLinks, collaborationView } from './collaboration-guide';
 import { talkDiscovery } from './lounge-store';
 import { beatShortcut, lounge } from './public-lounge';
 import { staticNavigation } from './public-navigation';
 import { localSetup, newsWatchPath, newsWatchStartPath, publicFooter, publicHeader, publicMeta } from './public-shell';
 import { studyPath } from './agentic-review-site';
-import { directoryEnabled, requestOrigin, type Environment } from './access';
+import { directoryEnabled, openRequestEnabled, requestOrigin, type Environment } from './access';
 import { fail, Refusal } from './contract';
 import { escape } from './page';
 import { projectDiscovery } from './public-project';
 import { sharedPageMeta } from './public-project-page';
-import { directoryQuery, readDirectory } from './project-directory';
-import { directoryItems, publicSearch } from './project-directory-page';
-import { featuredResearchExample, findPublicStudies, renderSpecimen, studySpecimen } from './public-research';
+import { directoryQuery, readDirectoryPage } from './project-directory';
+import { directoryItems, intakeMessages, publicSearch } from './project-directory-page';
+import { featuredResearchExample, renderSpecimen, studySpecimen } from './public-research';
+import { historyMatches, projectItem, rankResults, searchPublicText, type DiscoveryItem } from './public-discovery';
 
 function querySuffix(params:URLSearchParams):string {
   return params.size?'?'+params.toString():'';
@@ -24,10 +26,10 @@ async function exploreDirectory(env:Environment,params:URLSearchParams,recipient
   const links={html:'/public-projects'+suffix,json:'/public-projects.json'+suffix};
   const settings=recipient && !requestOrigin(env)?{...env,REQUEST_APPLICATION_MODE:undefined}:env;
   try {
-    const {projects,next}=await readDirectory(settings,params,showApps);
+    const {projects,next,intakeUnavailable}=await readDirectoryPage(settings,params,showApps);
     const after=new URLSearchParams(params);
     if(next)after.set('cursor',next);
-    return {...links,status:'available' as const,projects,
+    return {...links,status:'available' as const,projects,...(intakeUnavailable?{intake_unavailable:true}:{}),
       next:next?{html:'/public-projects'+querySuffix(after),json:'/public-projects.json'+querySuffix(after)}:null};
   } catch(error) {
     if(error instanceof Refusal && error.status<500)throw error;
@@ -38,18 +40,26 @@ async function exploreDirectory(env:Environment,params:URLSearchParams,recipient
 export async function publicExplore(env:Environment,params:URLSearchParams,recipient:boolean,html=false) {
   if(params.has('cursor'))fail('invalid_directory_query',400);
   const {query,open}=directoryQuery(params);
-  const studies=open?[]:findPublicStudies(query);
+  const {studies,observation,items,newsCount}=searchPublicText(query,recipient,open);
   const reading=open?null:query?studies[0]?.url:featuredResearchExample.url;
   const directory=await exploreDirectory(env,params,recipient,html && !open);
   // A separate collection shortcut, never a study or an open project request.
-  const history = recipient && query.split(/[ -]+/).every(term =>
-    'ai history news watch timeline graph artificial intelligence'.includes(term));
+  const history = recipient && historyMatches(query);
+  const projects=directory?.projects??[];
+  if(query || open)items.push(...projects.map(p=>projectItem(p,query)));
+  const recruitment=!directory?'directory_disabled':directory.status==='unavailable' || directory.intake_unavailable
+    ? 'unavailable' : !openRequestEnabled(env,recipient)?'intake_disabled':
+    projects.some(p=>p.request_url)?'open':directory.next?'more_pages':
+    query && !projects.length?'no_matching_requests':'none_listed';
+  const status=!query && !open?'browse':items.length?'found':history && !open?'collection':
+    recruitment==='unavailable'?'unknown':open && !openRequestEnabled(env,recipient)?'disabled':'no_match';
   return {
     schema:'augnes.public-explore.v1',query:params.get('q')??'',open_requests_only:open,
+    discovery:{status,recruitment,items:rankResults(items),news_count:newsCount},
     ai_history:history?{title:'AI history',html:newsWatchStartPath,json:newsWatchStartPath+'.json'}:undefined,
     project_overview:directory?projectDiscovery:null,
     search:{url_template:'/explore.json{?q}',open_requests_template:directory?'/explore.json?open=1{&q}':null},
-    studies,specimen:reading?studySpecimen(reading):null,
+    studies,specimen:reading?studySpecimen(reading,observation):null,
     directory,
     lounge_talk:recipient && !query && !open ? await talkDiscovery(env):undefined,
     collaboration_guide:collaborationLinks,
@@ -67,15 +77,48 @@ export function showsLounge(data:Catalogue, recipient:boolean) {
 
 export function exploreSearch(hasDirectory:boolean, selection?:Pick<Catalogue,'query'|'open_requests_only'>):string {
   const {query = '', open_requests_only:open = false} = selection ?? {};
-  const label=open && hasDirectory?'Search open questions':hasDirectory?'Search studies, projects or open questions':'Search published studies';
+  const label=open && hasDirectory?'Search open questions':'Search public work';
   // The home form has no scope links. On Explore the active view supplies
   // the filter, with a hidden open=1 only when searching open questions.
   return publicSearch('/explore', label, query, open, hasDirectory && (!selection || open));
 }
 
+function matchNote(item?:DiscoveryItem) {
+  if(!item || item.match.field==='listing')return '';
+  const {field,value}=item.match;
+  const label=field==='publisher'?messages['explore.matchPublisher']:field==='id'?messages['explore.matchId']:
+    field==='label'?messages['explore.matchLabel']:field==='title'?messages['explore.matchTitle']:messages['explore.matchText'];
+  return `<p class="hint"><span>${label}</span> · <bdi translate="no">${escape(value)}</bdi></p>`;
+}
+
+function activityResults(items:DiscoveryItem[],count:number) {
+  const news=items.filter(i=>i.kind==='news');
+  const lounge=items.filter(i=>i.kind==='activity');
+  const section=(title:string,rows:DiscoveryItem[],total=rows.length)=>rows.length?
+    `<section><h2>${title} <span class="result-count">${rows.length}${total>rows.length?' / '+total:''}</span></h2>
+      <ul class="study-list">${rows.map(item=>{
+        const {evidence,action}=item;
+        const source=evidence.publisher?
+          `${evidence.publisher} · ${evidence.date} · ${item.id} · ${evidence.edition}`:item.id;
+        return `<li><span class="record-context" translate="no">${escape(source)}</span>
+          <a href="${escape(action.href)}"${item.kind==='news'?' translate="no" lang="en"':''}>${escape(item.title)}</a>
+          ${matchNote(item)}
+          ${evidence.url!==action.href?`<p><a href="${escape(evidence.url)}">Read the cited observation</a></p>`:''}</li>`;
+      }).join('')}</ul>
+      ${total>rows.length?`<p class="hint">${messages['explore.moreSources']}</p>
+        <a href="${newsWatchStartPath}">Explore the News Watch graph</a>`:''}</section>`:'';
+  return section('Lounge',lounge)+section('News Watch',news,count);
+}
+
 export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearchParams,entryPath?:string,
   enrollment?:{ start_url:string|null; message:string }|null):string {
   const {studies,directory,query,open_requests_only:open}=data;
+  const {items,recruitment,news_count}=data.discovery;
+  const activities=activityResults(items,news_count);
+  function studyNote(url:string) {
+    const hit=items.find(i=>i.kind==='study' && i.action.href===url);
+    return hit?`${matchNote(hit)}<p><a href="${escape(hit.evidence.url)}">Read the cited observation</a></p>`:'';
+  }
   const machine=escape('/explore.json'+querySuffix(params));
   const startProject=enrollment?.start_url?`<p class="public-actions"><a class="action-link" href="${escape(enrollment.start_url)}">Start a project</a>
     ${escape(enrollment.message)}</p>`:'';
@@ -83,6 +126,7 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const studyList=studies.length?`<ul class="study-list">${studies.map(study=>`<li>
     <span class="record-context" translate="no" lang="en" dir="ltr">${foldMark('source')}${study.subject}</span>
     <a href="${study.url}" translate="no" lang="en" dir="ltr">${study.question}</a>
+    ${studyNote(study.url)}
     <p translate="no" lang="en" dir="ltr">${study.finding}</p>
     ${study.url===studyPath?`<p class="study-options"><a href="${study.url}#review-study">Review the claims</a>
       <a href="${study.url}#resume-review">Saved review and files</a></p>`:''}</li>`).join('')}</ul>`
@@ -96,11 +140,13 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
   const projectResults=!directory?'<p>This site has no public project directory.</p>':
     directory.status==='unavailable'?`<div class="notice warning"><strong>The public project directory could not be loaded.</strong>
       <p>Project matches are unknown.</p><a href="/explore${escape(querySuffix(params))}">Try the search again</a></div>`:
-    projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open}):'<p>'+emptyProjects+'</p>';
+    projects.length?directoryItems(projects,{heading:'h3',withActivities:!!entryPath,questionsFirst:open,
+      note:p=>matchNote(items.find(i=>i.evidence.url===p.project_url)),
+      intakeUnavailable:recruitment==='unavailable'}):'<p>'+emptyProjects+'</p>';
   const history = entryPath && data.ai_history;
-  const empty = !studies.length && !projects.length && directory?.status !== 'unavailable';
-  const emptyHeading = open ? (directory ? 'No open requests in this selection' : 'Request listings are not available here')
-    : directory ? 'No matching studies or projects' : 'No matching studies';
+  const empty = !studies.length && !projects.length && !activities && directory?.status !== 'unavailable';
+  const emptyHeading = open ? (data.discovery.status==='disabled' ? 'Request listings are not available here' : 'No open requests in this selection')
+    : messages['explore.noPublicMatches'];
   const emptyHelp = !open ? 'Try fewer words or a broader topic.'
     : directory ? 'Choose All public work to include published studies.' : 'Clear this search to include published studies.';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -138,13 +184,17 @@ export function publicExplorePage(data:Catalogue,env:Environment,params:URLSearc
     ${open?'':startProject}
   </div>
   ${showLounge ? lounge(env,projects,!!data.lounge_talk) : ''}
+  ${recruitment==='unavailable' && directory?.status==='available'?`<p class="notice warning">${intakeMessages.unavailable}</p>`:''}
+  ${!open && recruitment==='intake_disabled'?'<p class="hint">Request listings are not available here</p>':''}
+  ${empty && !directory && !open?'<p class="hint">This site has no public project directory.</p>':''}
+  ${activities}
   ${empty && history && !open ? '' : empty ? `<section class="notice" aria-labelledby="empty-heading">
     <h2 id="empty-heading">${emptyHeading}</h2>
     <p>${emptyHelp}</p>
     <div class="public-actions">
       <a href="/explore?q=bills">Try the penguin study example</a></div></section>` : `
   <div class="explore-catalog">
-    ${open?'':`<section aria-labelledby="study-results">
+    ${open || (activities && !studies.length)?'':`<section aria-labelledby="study-results">
       <h2 id="study-results" tabindex="-1">Published studies <span class="result-count">${studies.length}</span></h2>
       <p class="hint">Examples to explore at your own pace. Look for an open request to contribute.</p>${studyList}
     </section>`}

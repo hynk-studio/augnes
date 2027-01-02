@@ -117,14 +117,14 @@ export const publicResearchExamples = cases.map(({ path, label, title }) => ({
   url: path, subject: label, question: title,
 }));
 
-export function findPublicStudies(query:string) {
-  const terms=query.split(' ').filter(Boolean);
-  return cases.filter(study=>{
-    const text=[study.label,study.title,study.question,study.finding,study.caption,...study.observations.map(row=>row.label+' '+row.result)]
-      .join(' ').normalize('NFKC').toLowerCase();
-    return terms.every(term=>text.includes(term));
-  }).map(study=>({url:study.path,subject:study.label,question:study.title,finding:study.finding}));
-}
+// Index only the published text. Keep the existing Explore study projection stable.
+export const studySearchIndex = cases.map(study=>({
+  study:{url:study.path,subject:study.label,question:study.title,finding:study.finding},
+  text:[study.question??study.title,study.finding,study.caption],
+  observations:study.observations.map(row=>({id:row.id,text:row.label+' '+row.result})),
+  initial:study.initialObservation,
+  edition:study.path===penguinPath ? penguinEdition : undefined,
+}));
 
 function researchSection(heading: string, otherExamples: typeof publicResearchExamples, anchor = 'public-research') {
   return `<section aria-labelledby="${anchor}">
@@ -141,13 +141,13 @@ function publishedCase(path:string) {
   return selected;
 }
 
-export function studySpecimen(path:string) {
+export function studySpecimen(path:string,observation?:string) {
   const study=publishedCase(path);
-  const cited=study.observations.findIndex(row=>row.id===study.initialObservation);
+  const cited=study.observations.findIndex(row=>row.id===(observation??study.initialObservation));
   const start=Math.max(0,cited-1);
   return {subject:study.label,caption:study.caption,columns:study.columns,
     observations:study.observations.slice(start,start+2).map(({label,result})=>({label,result})),
-    source_url:study.path+'#observation-'+study.initialObservation};
+    source_url:study.path+'#observation-'+study.observations[cited].id};
 }
 
 export function renderSpecimen(sample:ReturnType<typeof studySpecimen>):string {

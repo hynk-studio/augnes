@@ -828,6 +828,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await checkEntryStatus('unavailable');
     const partial = await catalogue('?q=bills');
     assert.equal(partial.directory.status, 'unavailable');
+    assert.equal(partial.discovery.recruitment,'unavailable');
+    assert.equal(partial.discovery.status,'found');
+    assert.equal((await catalogue('?open=1')).discovery.status,'unknown');
     assert.equal(partial.studies.length, 1);
     const partialPage = await (await visit('/explore?q=bills')).text();
     assert(partialPage.includes('href="' + partial.studies[0].url + '"'));
@@ -842,6 +845,8 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     await server.db.prepare('DROP INDEX web_planning_beta_project').run();
     try {
       await checkEntryStatus('unavailable');
+      assert.equal((await catalogue('?q=bills')).discovery.recruitment,'unavailable');
+      assert.equal((await catalogue('?open=1')).discovery.recruitment,'unavailable');
       assert.deepEqual(await profiles('?need=submit_offer'), []);
       assert.deepEqual(await profiles('?need=read_feedback'), []);
       assert.deepEqual((await profiles(delegated)).map(p => p.id), ['account-mcp']);
@@ -896,9 +901,9 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const directRead = await success(await server.mf.dispatchFetch(server.origin + '/public-requests/' + linkOnly.id + '.json'));
     assert.equal(directRead.summary.title, 'Specialist invitation');
     const publicA = listing('OpenRefine', 'Replay a cleaning recipe.', {
-      keywords: 'data cleaning, recipe', result_url: '/research/openrefine-recipes', publication_id: linked.id,
+      keywords: 'data cleaning, recipe, millimetres', result_url: '/research/openrefine-recipes', publication_id: linked.id,
     });
-    const publicB = listing('OpenRefine Clinic', 'Clean a new export.', { keywords: 'workshop' });
+    const publicB = listing('OpenRefine Clinic', 'Clean a new export.', { keywords: 'workshop, AlphaGeometry' });
     const publicC = listing('Recipe Archive', 'Compare OpenRefine exports.', {
       keywords: 'case studies', result_url: 'https://example.org/records/recipe-v1.csv',
     });
@@ -955,6 +960,24 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert.equal(card.open_question, 'One independent replay.');
     assert.equal(card.request_json_url,card.request_url+'.json');
     assert.equal(card.request_title,'Replay the recipe');
+    assert.equal(requests.discovery.recruitment,'open');
+    assert(requests.discovery.items.every(i=>i.kind==='request' && i.action.kind==='read_terms'));
+    const [byQuestion]=(await catalogue('?q=Replay+the+recipe')).discovery.items;
+    assert.equal(byQuestion.match.field,'question');
+    assert.equal(byQuestion.action.href,card.request_url);
+    assert.equal(byQuestion.evidence.url,card.project_url);
+    for(const id of [card.id,byQuestion.id]) {
+      const byId=await catalogue('?open=1&q='+id);
+      assert.deepEqual(byId.directory.projects,[card]);
+      assert.equal(byId.discovery.items[0].match.field,'id');
+      assert.equal(byId.discovery.items[0].action.href,card.request_url);
+    }
+    assert.deepEqual((await catalogue('?q='+a.project.project_id)).discovery.items,[]);
+    assert.deepEqual((await catalogue('?q='+linkOnly.id)).discovery.items,[]);
+    assert.equal((await catalogue('?q=METR')).discovery.recruitment,'no_matching_requests');
+    assert.equal((await catalogue('?q=millimetres')).discovery.recruitment,'open');
+    assert.equal((await catalogue('?q=DATA')).discovery.recruitment,'open');
+    assert.deepEqual((await catalogue('?q=METR&open=1')).discovery.items,[]);
     assert.deepEqual(names(await search(publicOrigin,card.request_title)),[publicA.name]);
     assert.deepEqual(names((await catalogue('?open=1&q=OPENREFINE+the+recipe')).directory),[publicA.name],
       'a name and live question can match different query terms');
@@ -1033,6 +1056,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const resultOnly = (await search(publicOrigin, 'OpenRefine')).projects[0];
     assert.equal(resultOnly.result_url, publicA.result_url);
     assert.equal(resultOnly.request_url, null);
+    assert.deepEqual((await catalogue('?q='+byQuestion.id)).discovery.items,[]);
+    const closedDiscovery=(await catalogue('?q='+card.id)).discovery;
+    assert.equal(closedDiscovery.recruitment,'none_listed');
+    assert.equal(closedDiscovery.items[0].action.kind,'view_project');
+    assert.equal(closedDiscovery.items[0].action.href,card.project_url);
     assert.equal((await success(await visit(resultOnly.project_json_url))).open_request, null);
     assert(!('open_question' in resultOnly) && !('request_json_url' in resultOnly));
     for (const id of [linked.id, linkOnly.id]) {
@@ -1044,6 +1072,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     }
     await usePublic({ ...publicBindings, PUBLIC_PROJECT_REQUEST_ORIGIN: '' });
     await checkEntryStatus('none_listed');
+    assert.equal((await catalogue('?q=bills')).discovery.recruitment,'intake_disabled');
     assert.deepEqual(names(await open(publicOrigin)), []);
     assert.equal((await search(publicOrigin, 'OpenRefine')).projects[0].result_url, publicA.result_url);
     await usePrivate();
@@ -1157,6 +1186,11 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     const ownerExplore = await success(await server.mf.dispatchFetch(server.origin + '/explore.json'));
     assert(!Object.hasOwn(ownerExplore, 'lounge_activities'));
     const cataloguePage=await success(await server.mf.dispatchFetch(server.origin+'/explore.json?q=Catalog+window'));
+    assert.equal(cataloguePage.discovery.recruitment,'more_pages');
+    for(const q of ['METR','lounge-play']) {
+      const owner=await success(await server.mf.dispatchFetch(server.origin+'/explore.json?q='+q));
+      assert(!owner.discovery.items.some(i=>i.kind==='activity' || i.kind==='news'));
+    }
     assert.deepEqual(cataloguePage.directory.projects,first.projects);
     assert.deepEqual(await success(await server.mf.dispatchFetch(server.origin+cataloguePage.directory.next.json)),second);
     assert.equal(second.next, null);
@@ -1263,6 +1297,7 @@ export async function checkProjectDirectory({ root: owned, passed }) {
     assert((await (await visit('/explore')).text()).includes('id="collaboration"'));
     const disabledResults = await (await visit('/explore?open=1')).text();
     assert.equal((await catalogue('?open=1')).directory,null);
+    assert.equal((await catalogue('?open=1')).discovery.recruitment,'directory_disabled');
     assert(disabledResults.includes('Request listings are not available here'));
     assert(!disabledResults.includes('No open requests') && !disabledResults.includes('name="open"'));
     assert(disabledResults.includes('href="/explore">Clear search'));
